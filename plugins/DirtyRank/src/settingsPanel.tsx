@@ -363,7 +363,15 @@ export function DirtyRankSettings(props: PanelProps) {
           <OverallScoringSettings draft={draft} changed={changed} />
         </React.Fragment>,
       )}
-      {panel("battles", <BattleSettings draft={draft} changed={changed} />)}
+      {panel(
+        "battles",
+        <BattleSettings
+          draft={draft}
+          changed={changed}
+          presetEstimate={presetEstimate}
+          estimateError={estimateError}
+        />,
+      )}
       {panel("leaderboards", <LeaderboardSettings draft={draft} changed={changed} />)}
       {panel(
         "boxes",

@@ -1,6 +1,6 @@
 import { constants, defaults, limits } from "@generated/dirtyRank.settings";
 import { COHORTS } from "../constants";
-import type { RankCategory, RankGenderBox, RankPerformer, RankSettingsDraft } from "../types";
+import type { RankCategory, RankGenderBox, RankPerformer, RankSettings, RankSettingsDraft } from "../types";
 import { asObject, coerceBoolean, parseMaybeJson } from "../../../DirtyPlugins/src/shared/values";
 import {
   cohortLabel,
@@ -297,6 +297,70 @@ export function parseEnabledCohorts(value: unknown, fallback: string[]) {
   const result = COHORTS.filter(item => requested.has(item[0])).map(item => item[0]);
   return result.length ? result : fallback.slice();
 }
+export const CONFIDENCE_GROUP_KEYS = [
+  "groupTopCount",
+  "groupTopDeviation",
+  "groupNextCount",
+  "groupNextDeviation",
+  "groupRestDeviation",
+] as const;
+export type ConfidenceGroupKey = (typeof CONFIDENCE_GROUP_KEYS)[number];
+/** Ready-made group sizes and deviations; choosing one fills all five group values. */
+export const CONFIDENCE_PRESETS = constants.confidencePresets.map(preset => Object.assign({}, preset));
+/** The preset whose five values the settings hold exactly, if any. */
+export function confidencePresetFor(settings: Pick<RankSettingsDraft, ConfidenceGroupKey>) {
+  return (
+    CONFIDENCE_PRESETS.find(preset => CONFIDENCE_GROUP_KEYS.every(key => Number(settings[key]) === preset[key])) || null
+  );
+}
+export function confidencePresetName(settings: Pick<RankSettingsDraft, ConfidenceGroupKey>) {
+  const preset = confidencePresetFor(settings);
+  return preset ? preset.name : "Custom groups";
+}
+/**
+ * The top group, the next group (counting the top one) and everyone else, each with the
+ * rating deviation battles bring them to.
+ */
+export function confidenceGroups(settings: Pick<RankSettings, ConfidenceGroupKey>) {
+  const top = settings.groupTopCount;
+  const next = Math.max(top, settings.groupNextCount);
+  return [
+    { label: "Top " + top, count: top, deviation: settings.groupTopDeviation },
+    { label: next > top ? "Top " + next : "Next group", count: next, deviation: settings.groupNextDeviation },
+    { label: "Everyone else", count: Infinity, deviation: settings.groupRestDeviation },
+  ];
+}
+const GROUP_LABELS: Record<ConfidenceGroupKey, string> = {
+  groupTopCount: "Top group size",
+  groupTopDeviation: "Top group RD",
+  groupNextCount: "Next group size",
+  groupNextDeviation: "Next group RD",
+  groupRestDeviation: "Everyone else RD",
+};
+/**
+ * The first invalid group value. Saved deviations are also kept between the deviation
+ * floor and the initial deviation, as the provisional threshold is.
+ */
+export function confidenceGroupError(settings: Pick<RankSettingsDraft, ConfidenceGroupKey>) {
+  for (const key of CONFIDENCE_GROUP_KEYS) {
+    const value = settings[key],
+      limit = limits[key];
+    const whole = key === "groupTopCount" || key === "groupNextCount";
+    if (
+      !String(value).trim() ||
+      !Number.isFinite(Number(value)) ||
+      (whole && !Number.isInteger(Number(value))) ||
+      Number(value) < limit.min ||
+      Number(value) > limit.max
+    ) {
+      const kind = whole ? "a whole number" : "a number";
+      return { key, message: GROUP_LABELS[key] + " must be " + kind + " from " + limit.min + " to " + limit.max + "." };
+    }
+  }
+  if (Number(settings.groupNextCount) < Number(settings.groupTopCount))
+    return { key: "groupNextCount" as const, message: "Next group size must be at least the top group size." };
+  return null;
+}
 export function settingsFromConfiguration(configuration: unknown) {
   const source = asObject(configuration);
   // Mirrors the backend's _bounded/_bounded_integer helpers and their schema limits.
@@ -311,8 +375,9 @@ export function settingsFromConfiguration(configuration: unknown) {
   const genderBoxes = parseGenderBoxes(source.genderBoxes, [cohort]);
   const enabledCohorts = genderBoxes.filter(box => box.enabled).map(box => box.id);
   if (enabledCohorts.indexOf(cohort) === -1) cohort = enabledCohorts[0];
-  let confidenceGoal = String(source.confidenceGoal || defaults.confidenceGoal).toLowerCase();
-  if (["all", "ranking", "top"].indexOf(confidenceGoal) === -1) confidenceGoal = defaults.confidenceGoal;
+  const groupTopCount = boundedInteger("groupTopCount");
+  const groupDeviation = (key: "groupTopDeviation" | "groupNextDeviation" | "groupRestDeviation") =>
+    Math.min(initialDeviation, Math.max(deviationFloor, bounded(key, deviationFloor, initialDeviation)));
   return {
     categoriesByCohort: parseCategoriesByCohort(source.categories, genderBoxes),
     genderBoxes,
@@ -330,8 +395,11 @@ export function settingsFromConfiguration(configuration: unknown) {
     hideBattleStandings: flag("hideBattleStandings"),
     autoPlayTopScenes: flag("autoPlayTopScenes"),
     includePerformersWithoutImages: flag("includePerformersWithoutImages"),
-    confidenceGoal,
-    confidenceTopN: boundedInteger("confidenceTopN"),
+    groupTopCount,
+    groupTopDeviation: groupDeviation("groupTopDeviation"),
+    groupNextCount: Math.max(groupTopCount, boundedInteger("groupNextCount")),
+    groupNextDeviation: groupDeviation("groupNextDeviation"),
+    groupRestDeviation: groupDeviation("groupRestDeviation"),
     initialRating: bounded("initialRating"),
     initialDeviation,
     evidenceWeight: bounded("evidenceWeight"),
@@ -373,8 +441,11 @@ export function serializedSettings(settings: RankSettingsDraft) {
     hideBattleStandings: Boolean(settings.hideBattleStandings),
     autoPlayTopScenes: Boolean(settings.autoPlayTopScenes),
     includePerformersWithoutImages: Boolean(settings.includePerformersWithoutImages),
-    confidenceGoal: settings.confidenceGoal,
-    confidenceTopN: Number(settings.confidenceTopN),
+    groupTopCount: Number(settings.groupTopCount),
+    groupTopDeviation: Number(settings.groupTopDeviation),
+    groupNextCount: Number(settings.groupNextCount),
+    groupNextDeviation: Number(settings.groupNextDeviation),
+    groupRestDeviation: Number(settings.groupRestDeviation),
     initialRating: settings.initialRating,
     initialDeviation: settings.initialDeviation,
     evidenceWeight: settings.evidenceWeight,
@@ -400,21 +471,8 @@ export function validateSettings(settings: RankSettingsDraft) {
   }
   const performerCountError = leaderboardPerformerCountError(settings);
   if (performerCountError) return performerCountError;
-  if (
-    settings.confidenceGoal === "top" &&
-    (!String(settings.confidenceTopN).trim() ||
-      !Number.isInteger(Number(settings.confidenceTopN)) ||
-      Number(settings.confidenceTopN) < limits.confidenceTopN.min ||
-      Number(settings.confidenceTopN) > limits.confidenceTopN.max)
-  ) {
-    return (
-      "Top performers to stabilize must be between " +
-      limits.confidenceTopN.min +
-      " and " +
-      limits.confidenceTopN.max +
-      "."
-    );
-  }
+  const groupError = confidenceGroupError(settings);
+  if (groupError) return groupError.message;
   for (const box of settings.genderBoxes) {
     const names = new Set();
     const cohortCategories = categoriesFor(settings, box.id);

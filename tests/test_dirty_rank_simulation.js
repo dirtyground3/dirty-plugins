@@ -143,7 +143,7 @@ function simulate(seed, informed) {
   const truth = Object.fromEntries(ids.map(id => [id, 1.5 * gaussian(random)]));
   const performers = ids.map(id => ({ id, name: id, gender: "FEMALE", image_path: "/portrait.svg" }));
   const category = { id: "appearance", name: "Appearance", enabled: true, weight: 1 };
-  const settings = rank.settingsFromConfiguration({ confidenceGoal: "ranking" });
+  const settings = rank.settingsFromConfiguration({});
   const theta = new Map(ids.map(id => [id, 0]));
   let verdicts = rank.emptyPoolVerdicts("appearance", "FEMALE");
   const slips = new Set();

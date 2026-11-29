@@ -225,15 +225,16 @@ def normalize_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
     enabled_cohorts = [box["id"] for box in boxes if box["enabled"]]
     if cohort not in enabled_cohorts:
         cohort = enabled_cohorts[0]
-    confidence_goal = str(source.get("confidenceGoal") or DEFAULTS["confidenceGoal"]).lower()
-    if confidence_goal not in {"all", "ranking", "top"}:
-        confidence_goal = DEFAULTS["confidenceGoal"]
     overall_strategy = source.get("overallScoreStrategy")
     if overall_strategy not in ("weighted", "power", "rating", "proven"):
         overall_strategy = DEFAULTS["overallScoreStrategy"]
     initial_deviation = _bounded(source, "initialDeviation")
     # Floor and provisional threshold are bounded by the other deviations, not only their static limits.
     deviation_floor = _bounded(source, "deviationFloor", maximum=initial_deviation)
+    group_top_count = _bounded_integer(source, "groupTopCount")
+
+    def group_deviation(key: str) -> float:
+        return min(initial_deviation, max(deviation_floor, _bounded(source, key, deviation_floor, initial_deviation)))
     raw_top_count = _finite_number(source.get("leaderboardTopCount"), float(DEFAULTS["leaderboardTopCount"]), -1000000.0, 1000000.0)
     top_count = int(raw_top_count) if raw_top_count in (3, 4, 5) else DEFAULTS["leaderboardTopCount"]
     raw_performer_count = source.get("leaderboardPerformerCount")
@@ -259,8 +260,11 @@ def normalize_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
         "hidePerformerImages": flag("hidePerformerImages"),
         "hideBattleStandings": flag("hideBattleStandings"),
         "includePerformersWithoutImages": flag("includePerformersWithoutImages"),
-        "confidenceGoal": confidence_goal,
-        "confidenceTopN": _bounded_integer(source, "confidenceTopN"),
+        "groupTopCount": group_top_count,
+        "groupTopDeviation": group_deviation("groupTopDeviation"),
+        "groupNextCount": max(group_top_count, _bounded_integer(source, "groupNextCount")),
+        "groupNextDeviation": group_deviation("groupNextDeviation"),
+        "groupRestDeviation": group_deviation("groupRestDeviation"),
         "initialRating": _bounded(source, "initialRating"),
         "initialDeviation": initial_deviation,
         "evidenceWeight": _bounded(source, "evidenceWeight"),

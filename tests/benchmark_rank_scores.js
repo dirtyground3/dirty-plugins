@@ -15,7 +15,7 @@ if (baseline) {
   const old = requireSource("DirtyRank", "benchmark-baseline.ts", { contents: source });
   domains.unshift([baseline, old]);
 }
-const settings = current.settingsFromConfiguration({ confidenceGoal: "all" });
+const settings = current.settingsFromConfiguration({});
 const rows = [];
 for (const count of [250, 1000, 3000, 5000]) {
   const people = Array.from({ length: count }, (_, index) => ({

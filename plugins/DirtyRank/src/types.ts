@@ -2,6 +2,7 @@ import type * as R from "react";
 import type { HubApi, SharedProps } from "../../DirtyPlugins/src/types";
 import type { SavedVerdict, VerdictInformation } from "./domain/rating";
 import type { PoolVerdicts } from "./domain/verdicts";
+import type { BattleEstimate } from "./domain/matchmaking";
 export interface RankCategory {
   id: string;
   name: string;
@@ -35,8 +36,11 @@ export interface RankSettingsDraft {
   hideBattleStandings: boolean;
   autoPlayTopScenes: boolean;
   includePerformersWithoutImages: boolean;
-  confidenceGoal: string;
-  confidenceTopN: number | string;
+  groupTopCount: number | string;
+  groupTopDeviation: number | string;
+  groupNextCount: number | string;
+  groupNextDeviation: number | string;
+  groupRestDeviation: number | string;
   initialRating: number | string;
   initialDeviation: number | string;
   evidenceWeight: number | string;
@@ -66,7 +70,7 @@ export interface RankSettingsSectionProps {
   addBox?: () => void;
   removeBox?: (id: string) => void;
   currentParameters?: Partial<RankSettingsDraft>;
-  presetEstimate?: { capped: boolean; battles: number; performers: number } | null;
+  presetEstimate?: BattleEstimate | null;
   estimateError?: boolean;
 }
 
@@ -76,7 +80,11 @@ export interface RankSettings
     | "leaderboardTopCount"
     | "leaderboardPerformerCount"
     | "overallPower"
-    | "confidenceTopN"
+    | "groupTopCount"
+    | "groupTopDeviation"
+    | "groupNextCount"
+    | "groupNextDeviation"
+    | "groupRestDeviation"
     | "initialRating"
     | "initialDeviation"
     | "evidenceWeight"
@@ -86,7 +94,11 @@ export interface RankSettings
   leaderboardTopCount: number;
   leaderboardPerformerCount: number;
   overallPower: number;
-  confidenceTopN: number;
+  groupTopCount: number;
+  groupTopDeviation: number;
+  groupNextCount: number;
+  groupNextDeviation: number;
+  groupRestDeviation: number;
   initialRating: number;
   initialDeviation: number;
   evidenceWeight: number;

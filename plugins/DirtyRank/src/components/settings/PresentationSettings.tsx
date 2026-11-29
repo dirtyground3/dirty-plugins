@@ -6,11 +6,16 @@ import {
   leaderboardTopCount,
 } from "../../domain/navigation";
 import {
+  CONFIDENCE_GROUP_KEYS,
+  CONFIDENCE_PRESETS,
   OVERALL_SCORE_PARAMETERS,
   OVERALL_SCORE_STRATEGIES,
+  confidenceGroupError,
+  confidencePresetFor,
   overallScoreParameterError,
   overallScoreStrategy,
 } from "../../domain/settings";
+import type { ConfidenceGroupKey } from "../../domain/settings";
 import { React, ui } from "../../runtime";
 import type * as R from "react";
 import { limits } from "@generated/dirtyRank.settings";
@@ -66,55 +71,117 @@ export function BattleSettings(props: RankSettingsSectionProps) {
           )}
         </div>
       </ui.SettingsSection>
-      <ui.SettingsSection
-        title="Matchmaking"
-        description="Choose what battles should make reliable: each battle is the pair whose verdict adds the most information to this goal. Every mode gives each eligible performer battles; narrower goals stop refining ratings that no longer affect the result. Fine-tune how quickly ratings settle under Advanced."
-      >
-        <div className="dirty-rank-settings-grid dirty-rank-settings-grid-compact">
-          <Field id="dirty-rank-confidence-goal" label="Optimize battles for">
-            <select
-              className="form-control"
-              id="dirty-rank-confidence-goal"
-              onChange={event => {
-                changed({ confidenceGoal: event.target.value });
-              }}
-              value={draft.confidenceGoal}
-            >
-              <option value="ranking">Leaderboard order (recommended)</option>
-              <option value="top">Top performers</option>
-              <option value="all">Every performer rating</option>
-            </select>
-          </Field>
-          {draft.confidenceGoal === "top" && (
-            <Field
-              id="dirty-rank-confidence-top-n"
-              label="Top performers to stabilize"
-              error={
-                !String(draft.confidenceTopN).trim() ||
-                !Number.isInteger(Number(draft.confidenceTopN)) ||
-                Number(draft.confidenceTopN) < limits.confidenceTopN.min ||
-                Number(draft.confidenceTopN) > limits.confidenceTopN.max
-                  ? "Enter a whole number from " + limits.confidenceTopN.min + " to " + limits.confidenceTopN.max + "."
-                  : ""
-              }
-            >
-              <input
-                className="form-control"
-                id="dirty-rank-confidence-top-n"
-                max={limits.confidenceTopN.max}
-                min={limits.confidenceTopN.min}
-                onChange={event => {
-                  changed({ confidenceTopN: event.target.value });
-                }}
-                step={limits.confidenceTopN.step}
-                type="number"
-                value={draft.confidenceTopN}
-              />
-            </Field>
-          )}
-        </div>
-      </ui.SettingsSection>
+      <MatchmakingSettings {...props} />
     </React.Fragment>
+  );
+}
+const GROUP_ROWS: Array<{
+  name: string;
+  count: "groupTopCount" | "groupNextCount" | null;
+  deviation: "groupTopDeviation" | "groupNextDeviation" | "groupRestDeviation";
+  countHelp?: string;
+}> = [
+  { name: "Top group", count: "groupTopCount", deviation: "groupTopDeviation" },
+  { name: "Next group", count: "groupNextCount", deviation: "groupNextDeviation", countHelp: "Counts the top group." },
+  { name: "Everyone else", count: null, deviation: "groupRestDeviation" },
+];
+function verdictCount(battles: number, capped: boolean) {
+  return (capped ? "≥" : "≈") + battles.toLocaleString() + " verdicts";
+}
+/** Group sizes and deviations, a preset that fills them, and the verdicts each group needs. */
+function MatchmakingSettings(props: RankSettingsSectionProps) {
+  const draft = props.draft;
+  const changed = props.changed!;
+  const estimate = props.presetEstimate;
+  const preset = confidencePresetFor(draft);
+  const invalid = confidenceGroupError(draft);
+  const pending = props.estimateError ? "Verdict estimate unavailable" : "Loading verdict estimate…";
+  const numberInput = (key: ConfidenceGroupKey, label: string, help?: string) => {
+    const id = "dirty-rank-" + key;
+    return (
+      <Field id={id} label={label} help={help} error={invalid && invalid.key === key ? invalid.message : ""}>
+        <input
+          className="form-control"
+          id={id}
+          max={limits[key].max}
+          min={limits[key].min}
+          onChange={event => {
+            changed({ [key]: event.target.value });
+          }}
+          step={limits[key].step}
+          type="number"
+          value={draft[key]}
+        />
+      </Field>
+    );
+  };
+  return (
+    <ui.SettingsSection
+      title="Matchmaking"
+      description="Battles bring each group of performers to its rating deviation (RD): a lower RD needs more verdicts. A performer counts in the highest group their rating could still reach, so performers near a group's edge get the verdicts that rule them in or out. The initial deviation only places a group. Each battle is the pair whose verdict adds the most information toward these targets."
+    >
+      <div className="dirty-rank-settings-grid dirty-rank-settings-grid-compact">
+        <Field id="dirty-rank-confidence-preset" label="Preset">
+          <select
+            className="form-control"
+            id="dirty-rank-confidence-preset"
+            onChange={event => {
+              const chosen = CONFIDENCE_PRESETS.find(item => item.id === event.target.value);
+              if (!chosen) return;
+              const update: Partial<RankSettingsDraft> = {};
+              CONFIDENCE_GROUP_KEYS.forEach(key => Object.assign(update, { [key]: chosen[key] }));
+              changed(update);
+            }}
+            value={preset ? preset.id : "custom"}
+          >
+            {CONFIDENCE_PRESETS.map(item => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+            <option value="custom">Custom</option>
+          </select>
+        </Field>
+      </div>
+      <div className="dirty-rank-confidence-groups">
+        {GROUP_ROWS.map((row, index) => {
+          const group = estimate ? estimate.groups[index] : null;
+          return (
+            <div className="dirty-rank-confidence-group" key={row.deviation}>
+              <div className="dirty-rank-confidence-group-name">
+                <strong>{row.name}</strong>
+                <span>
+                  {group
+                    ? group.performers.toLocaleString() +
+                      " performers · " +
+                      verdictCount(group.battles, Boolean(estimate && estimate.capped))
+                    : pending}
+                </span>
+              </div>
+              {row.count ? (
+                numberInput(row.count, "Performers", row.countHelp)
+              ) : (
+                <p className="dirty-rank-confidence-group-rest">Everyone outside the next group.</p>
+              )}
+              {numberInput(row.deviation, "RD")}
+            </div>
+          );
+        })}
+      </div>
+      <p
+        className="dirty-rank-confidence-total"
+        role="status"
+        aria-live="polite"
+        title="Fresh category for the gender box selected under Categories, with ratings spread like the initial deviation. Assumes informative close matchups; each verdict updates two performers. Actual totals depend on your verdicts."
+      >
+        {estimate
+          ? verdictCount(estimate.battles, estimate.capped) +
+            " to rank 1 category for " +
+            estimate.performers.toLocaleString() +
+            " performers"
+          : pending}
+      </p>
+    </ui.SettingsSection>
   );
 }
 export function LeaderboardSettings(props: RankSettingsSectionProps) {

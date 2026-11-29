@@ -19,6 +19,7 @@ const React = {
       [
         "GenderBoxEditor",
         "BattleSettings",
+        "MatchmakingSettings",
         "LeaderboardSettings",
         "OverallScoringSettings",
         "CategoryEditor",
@@ -632,21 +633,38 @@ async function verifySettingsFieldValidation() {
   }
   try {
     let tree = render();
-    find(tree, node => node.props.id === "dirty-rank-confidence-goal" && node.type === "select").props.onChange({
-      target: { value: "top" },
-    });
+    const preset = () => find(tree, node => node.props.id === "dirty-rank-confidence-preset" && node.type === "select");
+    const input = key => find(tree, node => node.props.id === "dirty-rank-" + key && node.type === "input");
+    assert.strictEqual(preset().props.value, "every", "the default groups are the Every performer preset");
+    preset().props.onChange({ target: { value: "top50-rough" } });
     tree = render();
-    const topInput = find(tree, node => node.props.id === "dirty-rank-confidence-top-n" && node.type === "input");
-    topInput.props.onChange({ target: { value: "" } });
+    assert.strictEqual(preset().props.value, "top50-rough");
+    assert.deepStrictEqual(
+      ["groupTopCount", "groupTopDeviation", "groupNextCount", "groupNextDeviation", "groupRestDeviation"].map(
+        key => input(key).props.value,
+      ),
+      [20, 85, 50, 85, 150],
+      "a preset fills all five group values",
+    );
+    input("groupNextDeviation").props.onChange({ target: { value: "100" } });
+    tree = render();
+    assert.strictEqual(preset().props.value, "custom", "an edited group shows Custom");
+    input("groupTopCount").props.onChange({ target: { value: "" } });
     tree = render();
     assert.strictEqual(
-      find(tree, node => node.props.id === "dirty-rank-confidence-top-n" && node.type === "input").props.value,
+      input("groupTopCount").props.value,
       "",
-      "clearing top N must leave the invalid draft visible",
+      "clearing a group size leaves the invalid draft visible",
     );
     assert.match(
-      find(tree, node => node.props.id === "dirty-rank-confidence-top-n" && node.props.label).props.error,
+      find(tree, node => node.props.id === "dirty-rank-groupTopCount" && node.props.label).props.error,
       /whole number/,
+    );
+    input("groupTopCount").props.onChange({ target: { value: "60" } });
+    tree = render();
+    assert.match(
+      find(tree, node => node.props.id === "dirty-rank-groupNextCount" && node.props.label).props.error,
+      /at least the top group/,
     );
     assert.strictEqual(timers.size, 0, "invalid settings must not schedule an automatic save");
 
@@ -1610,10 +1628,10 @@ async function verifyBattleScreen() {
     "battle page omits the confidence panel",
   );
   assert(
-    visibleText(byClass(tree, "dirty-rank-refinement-estimate")).includes("4 of 4 female performers need refinement"),
+    visibleText(byClass(tree, "dirty-rank-refinement-estimate")).includes("4 of 4 female performers need verdicts"),
     "estimate covers the entire selected cohort",
   );
-  assert(visibleText(byClass(tree, "dirty-rank-refinement-estimate")).includes("more verdicts for the whole category"));
+  assert(visibleText(byClass(tree, "dirty-rank-refinement-estimate")).includes("more for the whole category"));
   const currentIds = battleCards(tree).map(card => card.props.performer.id);
   const refinedStates = JSON.parse(JSON.stringify(states));
   currentIds.forEach(id => {
@@ -1622,7 +1640,7 @@ async function verifyBattleScreen() {
   plugin.algorithms.applyRatingIndex({ revision: 102, states: refinedStates });
   tree = render();
   assert(
-    visibleText(byClass(tree, "dirty-rank-refinement-estimate")).includes("2 of 4 female performers need refinement"),
+    visibleText(byClass(tree, "dirty-rank-refinement-estimate")).includes("2 of 4 female performers need verdicts"),
     "refined current opponents do not hide other performers needing refinement",
   );
   Object.values(refinedStates).forEach(state => {

@@ -439,7 +439,7 @@ class DirtyRankOperationTests(unittest.TestCase):
         dirty_rank.shared_storage.set_plugin_settings(
             dirty_rank.PLUGIN_ID,
             {"tau": 0.5, "initialVolatility": 0.06, "evidenceWeight": 2, "initialDeviation": 350,
-             "calibrationPercent": 5, "avoidRepeatWindow": 20, "confidenceTopN": 15},
+             "calibrationPercent": 5, "avoidRepeatWindow": 20, "groupTopCount": 15},
             path=database,
         )
         return database
@@ -454,7 +454,7 @@ class DirtyRankOperationTests(unittest.TestCase):
                 self.assertEqual(payload["states"], {})
                 self.assertEqual(payload["revision"], 1)
                 stored = dirty_rank.shared_storage.get_plugin_settings(dirty_rank.PLUGIN_ID, path=database)
-                self.assertEqual(stored, {"confidenceTopN": 15})
+                self.assertEqual(stored, {"groupTopCount": 15})
                 with repository.connect() as connection:
                     tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 self.assertFalse({"dirty_rank_battles", "dirty_rank_baselines"} & tables)
@@ -780,8 +780,11 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(settings["leaderboardPerformerCount"], 18)
         self.assertFalse(settings["hidePerformerImages"])
         self.assertFalse(settings["hideBattleStandings"])
-        self.assertEqual(settings["confidenceGoal"], "ranking")
-        self.assertEqual(settings["confidenceTopN"], 20)
+        self.assertEqual(
+            [settings[key] for key in ("groupTopCount", "groupTopDeviation", "groupNextCount", "groupNextDeviation",
+                                       "groupRestDeviation")],
+            [20, 85, 50, 85, 85],
+        )
         for cohort in dirty_rank.VALID_COHORTS:
             self.assertEqual(
                 [item["id"] for item in settings["categoriesByCohort"][cohort]],
@@ -807,19 +810,16 @@ class SettingsTests(unittest.TestCase):
             3.0,
         )
 
-    def test_confidence_goal_is_validated(self):
-        self.assertEqual(
-            dirty_rank.normalize_settings({"confidenceGoal": "top", "confidenceTopN": 50})[
-                "confidenceTopN"
-            ],
-            50,
-        )
-        self.assertEqual(
-            dirty_rank.normalize_settings({"confidenceGoal": "unknown"})[
-                "confidenceGoal"
-            ],
-            "ranking",
-        )
+    def test_confidence_groups_are_bounded(self):
+        settings = dirty_rank.normalize_settings({
+            "groupTopCount": 30, "groupNextCount": 10, "groupTopDeviation": 5, "groupRestDeviation": 900,
+            "initialDeviation": 400,
+        })
+        self.assertEqual(settings["groupTopCount"], 30)
+        self.assertEqual(settings["groupNextCount"], 30, "the next group counts the top group")
+        self.assertEqual(settings["groupTopDeviation"], 30, "no group is refined below the deviation floor")
+        self.assertEqual(settings["groupRestDeviation"], 400, "the initial deviation only places performers")
+        self.assertEqual(dirty_rank.normalize_settings({"groupTopCount": 0})["groupTopCount"], 1)
 
     def test_enabled_boxes_follow_box_order_and_default_is_kept_valid(self):
         settings = dirty_rank.normalize_settings(

@@ -306,9 +306,7 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
   }
 
   const refinementConfidence = React.useMemo(() => {
-    return !gauntletMode && settings && category
-      ? categoryConfidence(performers, category, cohort, Object.assign({}, settings, { confidenceGoal: "all" }))
-      : null;
+    return !gauntletMode && settings && category ? categoryConfidence(performers, category, cohort, settings) : null;
   }, [category, cohort, gauntletMode, performers, settings, getRatingIndexRevision()]);
 
   const selectModePair = React.useCallback(

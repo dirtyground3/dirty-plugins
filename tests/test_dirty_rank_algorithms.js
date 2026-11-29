@@ -263,15 +263,10 @@ function performer(id, rating, deviation, matches) {
 
 {
   const refinedClosePerformers = [performer(21, 1030, 80, 20), performer(22, 1000, 80, 20), performer(23, 970, 80, 20)];
-  const refinedRanking = algorithms.categoryConfidence(
-    refinedClosePerformers,
-    category,
-    "FEMALE",
-    Object.assign({}, baseSettings, { confidenceGoal: "ranking" }),
-  );
+  const refinedRanking = algorithms.categoryConfidence(refinedClosePerformers, category, "FEMALE", baseSettings);
 
   assert.strictEqual(refinedRanking.refined, 3);
-  assert.strictEqual(refinedRanking.established, 2, "overlapping refined ratings must establish tie boundaries");
+  assert.strictEqual(refinedRanking.established, 3, "overlapping refined ratings are at their group's RD");
   assert.strictEqual(
     refinedRanking.remainingBattles,
     0,
@@ -289,27 +284,43 @@ function performer(id, rating, deviation, matches) {
     performer(5, 900, 150, 1),
     performer(6, 900, 150, 1),
   ];
-  const topSettings = Object.assign({}, baseSettings, { confidenceGoal: "top", confidenceTopN: 2 });
-  const allSettings = Object.assign({}, baseSettings, { confidenceGoal: "all" });
-  const rankingSettings = Object.assign({}, baseSettings, { confidenceGoal: "ranking" });
-  const top = algorithms.categoryConfidence(performers, category, "FEMALE", topSettings);
-  const all = algorithms.categoryConfidence(performers, category, "FEMALE", allSettings);
-  const ranking = algorithms.categoryConfidence(performers, category, "FEMALE", rankingSettings);
+  const groups = (top, topDeviation, next, nextDeviation, restDeviation) =>
+    algorithms.settingsFromConfiguration({
+      groupTopCount: top,
+      groupTopDeviation: topDeviation,
+      groupNextCount: next,
+      groupNextDeviation: nextDeviation,
+      groupRestDeviation: restDeviation,
+    });
+  const confidence = settings => algorithms.categoryConfidence(performers, category, "FEMALE", settings);
+  const topOnly = confidence(groups(2, 85, 2, 500, 500));
+  const every = confidence(baseSettings);
+  const rough = confidence(groups(2, 85, 2, 150, 150));
 
-  assert.strictEqual(top.remainingBattles, 0, "clear top performers should not require lower-table refinement");
-  assert(all.remainingBattles > 0, "all-performer mode must refine every high-deviation rating");
-  assert(ranking.remainingBattles > 0, "ranking mode must refine unresolved lower-table ties");
-  assert.strictEqual(ranking.refined, 2, "rating precision must be reported separately from order confidence");
+  assert.strictEqual(topOnly.remainingBattles, 0, "clear top performers do not require lower-table refinement");
+  assert.strictEqual(topOnly.established, 6);
+  assert(every.remainingBattles > 0, "every performer at RD 85 refines every high-deviation rating");
+  assert.strictEqual(every.established, 2);
+  assert.strictEqual(rough.remainingBattles, 0, "everyone else at RD 150 is already placed roughly enough");
+  assert.strictEqual(every.refined, 2, "rating precision is reported separately from the group targets");
   assert.strictEqual(
-    ranking.progress,
-    (ranking.completedBattles / (ranking.completedBattles + ranking.remainingBattles)) * 100,
+    every.progress,
+    (every.completedBattles / (every.completedBattles + every.remainingBattles)) * 100,
     "confidence percentage must be completed battles divided by completed plus expected battles",
   );
+  // A performer whose rating could still reach the top group keeps its RD target.
+  const contender = [performers[0], performers[1], performer(7, 1400, 150, 3)].concat(performers.slice(2));
+  const reach = algorithms.categoryConfidence(contender, category, "FEMALE", groups(2, 85, 2, 500, 500));
+  assert(reach.remainingBattles > 0, "a performer who could still reach the top group needs verdicts");
+  assert(reach.activeWeights.get("7") > 1, "matchmaking favours the contender");
+  assert.strictEqual(reach.established, 6, "performers far below the top stay placed");
+  assert.strictEqual(reach.goalLabel, "Custom groups");
+  assert.strictEqual(every.goalLabel, "Every performer");
 }
 
 {
   const performers = [performer(1, 1000, 350, 0), performer(2, 1000, 45, 20), performer(3, 1300, 45, 20)];
-  const settings = Object.assign({}, baseSettings, { confidenceGoal: "all" });
+  const settings = baseSettings;
   const originalRandom = Math.random;
   Math.random = function () {
     return 0.5;
@@ -336,8 +347,8 @@ function performer(id, rating, deviation, matches) {
   Math.random = function () {
     return 0.5;
   };
-  ["all", "ranking", "top"].forEach(function (confidenceGoal) {
-    const settings = Object.assign({}, baseSettings, { confidenceGoal, confidenceTopN: 3 });
+  algorithms.CONFIDENCE_PRESETS.forEach(function (preset) {
+    const settings = algorithms.settingsFromConfiguration(Object.assign({}, preset, { groupTopCount: 3 }));
     [
       [performer(61, 1000, 350, 0), performer(62, 1000, 350, 0)],
       [performer(63, 1000, 253, 1), performer(64, 1000, 253, 1)],
@@ -355,7 +366,7 @@ function performer(id, rating, deviation, matches) {
         })
         .sort()
         .join(":");
-      assert.strictEqual(pair, ids, confidenceGoal + ": two newcomers meet each other first");
+      assert.strictEqual(pair, ids, preset.name + ": two newcomers meet each other first");
     });
   });
   // Gauntlet's opponents do not keep battling, so a settled opponent tells its target more.
@@ -405,7 +416,7 @@ function performer(id, rating, deviation, matches) {
 {
   // A judged pair's answer replaces its verdict, so a verdict that fits the others is not asked again.
   const performers = [performer(41, 1000, 350, 0), performer(42, 1000, 45, 20), performer(43, 1400, 45, 20)];
-  const settings = Object.assign({}, baseSettings, { confidenceGoal: "all" });
+  const settings = baseSettings;
   const originalRandom = Math.random;
   Math.random = () => 0.5;
   try {
@@ -474,7 +485,7 @@ function performer(id, rating, deviation, matches) {
   assert(open.leftGain > 0 && Math.abs(open.leftGain - open.rightGain) < 1e-12, "a new close pair informs both");
 
   const performers = [performer(31, 1700, 40, 30), performer(32, 700, 40, 30), performer(33, 1200, 40, 30)];
-  const settings = Object.assign({}, baseSettings, { confidenceGoal: "all" });
+  const settings = baseSettings;
   let verdicts = algorithms.emptyPoolVerdicts("appearance", "FEMALE");
   verdicts = algorithms.withVerdict(verdicts, "31", "33", { score: 3, confirmations: 0 });
   verdicts = algorithms.withVerdict(verdicts, "33", "32", { score: 3, confirmations: 0 });
@@ -809,16 +820,17 @@ function performer(id, rating, deviation, matches) {
     image_path: "/synthetic.svg",
     scene_count: 1,
   }));
-  const maleSettings = Object.assign({}, baseSettings, { confidenceGoal: "all", enabledCohorts: ["MALE"] });
+  const maleSettings = Object.assign({}, baseSettings, { enabledCohorts: ["MALE"] });
   const cohort = algorithms.categoryConfidence(malePerformers, category, "MALE", maleSettings);
   assert.strictEqual(cohort.eligible, 300);
   assert.strictEqual(cohort.refined, 0);
   assert(cohort.remainingBattles >= 150, "300 unrated performers cannot be refined in eight cohort-wide battles");
   const perPerformer = algorithms.estimatedMatchesToConfidence(
     pool(1000, maleSettings.initialDeviation, 0),
-    maleSettings.provisionalDeviation,
+    maleSettings.groupRestDeviation,
     pool(1000, maleSettings.initialDeviation, 1),
     maleSettings,
+    false,
   );
   assert.strictEqual(
     cohort.remainingBattles,
@@ -834,9 +846,10 @@ function performer(id, rating, deviation, matches) {
   assert.strictEqual(singleRemaining.refined, 299);
   const targetBattles = algorithms.estimatedMatchesToConfidence(
     pool(1000, 250, 1),
-    maleSettings.provisionalDeviation,
+    maleSettings.groupRestDeviation,
     pool(1000, 75, 1),
     maleSettings,
+    false,
   );
   assert.strictEqual(
     singleRemaining.remainingBattles,
@@ -858,6 +871,7 @@ function performer(id, rating, deviation, matches) {
     defaults.provisionalDeviation,
     null,
     algorithms.settingsFromConfiguration(defaults),
+    false,
   );
   assert.strictEqual(
     normal.battles,
@@ -870,8 +884,48 @@ function performer(id, rating, deviation, matches) {
   assert(estimate(300, { ...defaults, evidenceWeight: 0.5 }).battles > normal.battles);
   assert(estimate(300, { ...defaults, evidenceWeight: 3 }).battles < normal.battles);
   assert(
-    estimate(300, { ...defaults, provisionalDeviation: 70 }).battles > normal.battles,
-    "stricter refinement requires more battles",
+    estimate(300, { ...defaults, groupRestDeviation: 70 }).battles > normal.battles,
+    "a stricter group RD requires more battles",
+  );
+  assert.deepStrictEqual(
+    normal.groups.map(group => [group.label, group.performers, group.deviation]),
+    [
+      ["Top 20", 20, 85],
+      ["Top 50", 30, 85],
+      ["Everyone else", 250, 85],
+    ],
+    "each group lists its own performers and RD",
+  );
+  const presets = Object.fromEntries(
+    algorithms.CONFIDENCE_PRESETS.map(preset => [preset.id, estimate(300, { ...defaults, ...preset })]),
+  );
+  assert.strictEqual(presets.every.battles, normal.battles, "Every performer is the default");
+  assert(presets["top50-rough"].battles < presets.every.battles, "a rough rest needs fewer battles");
+  assert(presets["top20-rough"].battles < presets["top50-rough"].battles, "a smaller precise top needs fewer");
+  assert(presets.top20.battles < presets["top20-rough"].battles, "placing the rest once needs the fewest");
+  for (const value of Object.values(presets)) {
+    const sum = value.groups.reduce((total, group) => total + group.battles, 0);
+    assert(Math.abs(sum - value.battles) <= 2, "group battles add up to the total");
+  }
+  const placeOnly = Math.ceil(
+    algorithms.estimatedMatchesToConfidence(
+      { rating: defaults.initialRating, deviation: defaults.initialDeviation, matches: 0 },
+      defaults.initialDeviation,
+      null,
+      algorithms.settingsFromConfiguration(defaults),
+      false,
+    ),
+  );
+  assert(
+    presets.top20.groups[1].battles > (30 * placeOnly) / 2,
+    "performers just below the top need verdicts to rule them out",
+  );
+  assert.strictEqual(
+    estimate(5, { ...defaults, groupTopCount: 20, groupNextCount: 50 })
+      .groups.map(group => group.performers)
+      .join(),
+    "5,0,0",
+    "groups larger than the category hold everyone",
   );
   assert.strictEqual(
     estimate(300, { ...defaults, initialRating: 2000 }).battles,
@@ -879,7 +933,7 @@ function performer(id, rating, deviation, matches) {
     "a common rating offset does not invent extra uncertainty",
   );
   assert.strictEqual(
-    estimate(300, { ...defaults, evidenceWeight: 0.25, deviationFloor: 1, provisionalDeviation: 1 }).capped,
+    estimate(300, { ...defaults, evidenceWeight: 0.25, deviationFloor: 1, groupRestDeviation: 1 }).capped,
     true,
     "unreachable refinement is marked as a lower bound",
   );

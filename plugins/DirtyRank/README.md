@@ -73,14 +73,27 @@ capped integer score.
 - Provisional ratings based on rating deviation. Inactivity does not alter a
   performer's rating or uncertainty.
 - Battles come in order of the Shannon information their verdict is expected
-  to add to the ratings that matter for the selected confidence goal. New
-  performers also meet each other, since the refit places both, so battles
-  spread across the category instead of returning to a few settled
+  to add to the ratings of performers still above their matchmaking group's
+  RD. New performers also meet each other, since the refit places both, so
+  battles spread across the category instead of returning to a few settled
   performers. A judged pair competes too, but only comes back when the other
   verdicts point to a slip (see **Rating model**).
-- Selectable confidence goals for every performer rating, complete leaderboard
-  order, or a configurable top N. Leaderboard modes stop refining performers
-  once they no longer affect the requested ordering.
+- **Matchmaking groups** on the **Battles** settings tab decide how precise
+  each part of the leaderboard becomes: the top group (the top 20 by default),
+  the next group (the top 50, counting the top group) and everyone else, each
+  with its own RD. A performer counts in the highest group they are not yet
+  clearly below, so performers near a group's edge get the verdicts that rule
+  them in or out, and the others stop once they are placed as precisely as
+  their group asks. An RD equal to the **Initial deviation** only places a
+  group. **Preset** fills all five values:
+  - **Every performer**, the default: every rating to RD 85.
+  - **Top 20 only**: the top 20 to RD 85, everyone else only placed.
+  - **Top 20, everyone else roughly**: the top 20 to RD 85, everyone else to RD 150.
+  - **Top 50, everyone else roughly**: the top 50 to RD 85, everyone else to RD 150.
+
+  Changing any value shows **Custom**. Each group lists its performers in the
+  gender box selected under **Categories** and the verdicts it needs in a fresh
+  category, with the total below.
 - Each battle card can load media on demand. It prefers a curated marker from
   the performer's highest-rated scene that has markers, then falls back to the
   performer's highest-rated full Stash scene.
@@ -135,9 +148,9 @@ capped integer score.
 - **Hide standings during battles** on the Battles settings tab hides the right-hand
   standings and widens standard and Gauntlet battles. Changes save automatically.
 - Standard battles show how many eligible performers in the selected
-  category and sex still need refinement, with an estimate to refine the whole
-  cohort. The estimate assumes informative matchups and hides when all eligible
-  performers are Refined or Excellent; it is independent of the matchmaking goal.
+  category and sex are still above their matchmaking group's RD, with an
+  estimate of the verdicts that bring them there. The estimate assumes
+  informative matchups and hides once every group has reached its RD.
 - Each battle category has a bookmarkable URL: `/plugins/dirty-rank/category/<id>`.
   The category picker updates the URL; reloading or browser Back restores that
   category. Gauntlet categories use
@@ -298,7 +311,7 @@ remembers the last one you opened:
   and **Remove category** sit under the row's details. **Overall score**
   chooses the scoring strategy.
 - **Battles:** what battle cards reveal, the header button, and the
-  confidence goal that orders battles.
+  matchmaking groups that decide how precise each part of the leaderboard becomes.
 - **Leaderboards:** featured layout, page size, standings view and the header
   button.
 - **Gender boxes:** box names, their genders and the default box.
@@ -362,12 +375,21 @@ these values applies to all past verdicts immediately.
 Battles are ordered by information. For every possible pair, DirtyRank predicts
 how likely each of the seven verdicts is and how far each would move the two
 ratings; the expected divergence is the Shannon information (mutual
-information) the verdict adds. Performers that matter for the confidence goal
-weigh more, so the next battle is the pair whose verdict is expected to teach
-the most about the standings you asked for. Close, uncertain performers rank
-highest. An opponent's own uncertainty does not lower a battle's value:
+information) the verdict adds. Performers still above their matchmaking
+group's RD weigh more, so the next battle is the pair whose verdict is expected
+to teach the most about the performers that still need verdicts. Close,
+uncertain performers rank highest. An opponent's own uncertainty does not lower a battle's value:
 every verdict is refitted together, so a battle between two uncertain
 performers places both of them as the fit learns more about either.
+
+Matchmaking groups decide when a performer needs no more verdicts. The
+performers holding the last place of the top and next groups mark the groups'
+edges. A performer leaves a group once their rating is 0.84 combined
+deviations below that edge, about 80% sure, with both performers'
+uncertainty counted. Until then they count in the higher group and battle
+toward its RD, so a strong performer whose first verdicts went badly is not
+dropped, and two performers who stay level at the edge are refined to the
+group's RD.
 
 A judged pair competes too. Its answer would replace the saved verdict, and
 choosing the same verdict changes nothing, so it only gains when the saved
@@ -388,10 +410,13 @@ advanced parameters loaded when this settings page was opened. Other settings
 are kept. It stays available during automatic saves; an older save cannot
 overwrite the restored values.
 
-The estimate beside **Undo changes** updates immediately as you change
-parameters or the gender box selected on the **Categories** tab. It projects a
-fresh category until every eligible performer reaches Refined, with each
-verdict refining two performers. Existing category ratings are excluded. It
+The estimate beside **Undo changes**, like the one under the matchmaking groups
+on the **Battles** tab, updates immediately as you change parameters, groups or
+the gender box selected on the **Categories** tab. It projects a fresh category
+until every eligible performer reaches their group's RD, with each verdict
+refining two performers. Ratings are assumed to spread like the **Initial
+deviation** around the **Initial rating**, and performers near a group's edge
+need extra verdicts to rule them in or out. Existing category ratings are excluded. It
 assumes informative close matchups and the default thresholds, so actual
 verdicts can change the total. An `≥` marks the model's
 1000-verdicts-per-performer limit. Loading failures show an unavailable
@@ -407,8 +432,7 @@ more certainty than inconsistent verdicts support.
 - Evidence per verdict: 1.0
 - Deviation floor: 30
 - Provisional threshold: 85
-- Confidence goal: leaderboard order
-- Top-N size: 20
+- Matchmaking groups: Every performer (top 20, top 50 and everyone else at RD 85)
 - Hide performer images in battles: disabled
 - Enabled gender boxes: Female by default; existing per-sex selections are retained
 - Show Leaderboards in the navigation menu: enabled

@@ -100,7 +100,7 @@ export function RatingSettings(props: RankSettingsSectionProps) {
             className="dirty-rank-preset-estimate"
             role="status"
             aria-live="polite"
-            title="Fresh category for the gender box selected under Categories. Assumes informative close matchups until every performer reaches Refined; each verdict updates two performers. Actual totals depend on your verdicts and matchmaking."
+            title="Fresh category for the gender box selected under Categories, until every performer reaches their matchmaking group's RD (Battles tab). Assumes informative close matchups; each verdict updates two performers. Actual totals depend on your verdicts."
           >
             {presetEstimate
               ? (presetEstimate.capped ? "≥" : "") +

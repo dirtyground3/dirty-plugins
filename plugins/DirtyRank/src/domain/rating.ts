@@ -82,19 +82,21 @@ function opponentShrink(opponent: RatingPool) {
   return 1 / Math.sqrt(1 + (3 * phi * phi) / (Math.PI * Math.PI));
 }
 /**
- * The deviation one more verdict against `opponent` is expected to leave. An uncertain
- * opponent counts for less (Glicko's g factor), which keeps battle estimates on the safe
- * side while ratings settle.
+ * The deviation one more verdict against `opponent` is expected to leave. By default an
+ * uncertain opponent counts for less (Glicko's g factor), as it does for Gauntlet, where only
+ * the target keeps battling. Category estimates count it in full, like the joint refit.
  */
 export function expectedDeviationAfterBattle(
   pool: RatingPool,
   opponent: RatingPool,
   settings: RatingSettings,
   thresholds: Thresholds = DEFAULT_THRESHOLDS,
+  discountUncertainOpponent = true,
 ): number {
   const phi = pool.deviation / RATING_SCALE;
   const lead = (pool.rating - opponent.rating) / RATING_SCALE;
-  const information = expectedVerdictInformation(lead, thresholds, opponentShrink(opponent)) * settings.evidenceWeight;
+  const shrink = discountUncertainOpponent ? opponentShrink(opponent) : 1;
+  const information = expectedVerdictInformation(lead, thresholds, shrink) * settings.evidenceWeight;
   const nextPhi = 1 / Math.sqrt(1 / (phi * phi) + information);
   return Math.max(settings.deviationFloor, nextPhi * RATING_SCALE);
 }

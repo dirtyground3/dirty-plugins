@@ -34,7 +34,7 @@ const pool = (rating, deviation = 300, matches = 1) => ({
 test("confidence summaries reuse entries and simulation work until their pool or inputs change", () => {
   const { algorithms: a, calls } = domain();
   const people = [performer("one"), performer("two"), performer("other", "MALE")];
-  const settings = a.settingsFromConfiguration({ confidenceGoal: "all" });
+  const settings = a.settingsFromConfiguration({});
   const state = (revision, deviation = 300) => ({
     revision,
     pools: {
@@ -72,7 +72,7 @@ test("confidence summaries reuse entries and simulation work until their pool or
   assert.notEqual(refined, initial, "deviation-only changes invalidate confidence");
   assert.equal(refined.entries[0].pool.deviation, 250);
   assert.ok(calls() > warmed);
-  const changedGoal = a.categoryConfidence(people, category, "FEMALE", { ...settings, confidenceGoal: "ranking" });
+  const changedGoal = a.categoryConfidence(people, category, "FEMALE", { ...settings, groupRestDeviation: 150 });
   assert.notEqual(changedGoal, refined);
   const subset = a.categoryConfidence([people[0]], category, "FEMALE", settings);
   assert.equal(subset.eligible, 1, "different populations do not share confidence");

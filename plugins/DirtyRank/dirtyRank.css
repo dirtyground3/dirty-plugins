@@ -1703,6 +1703,45 @@
   }
 }
 
+.dirty-rank-confidence-groups {
+  display: grid;
+  gap: 0.65rem;
+  max-width: 44rem;
+}
+
+.dirty-rank-confidence-group {
+  align-items: start;
+  border-top: 1px solid var(--dirty-ui-border-soft);
+  display: grid;
+  gap: 0.8rem;
+  grid-template-columns: minmax(10rem, 1.2fr) minmax(0, 1fr) minmax(0, 1fr);
+  padding-top: 0.65rem;
+}
+
+.dirty-rank-confidence-group-name {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.dirty-rank-confidence-group-name span,
+.dirty-rank-confidence-group-rest,
+.dirty-rank-confidence-total {
+  color: var(--dirty-ui-muted);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+}
+
+.dirty-rank-confidence-group-rest {
+  padding-top: 0.35rem;
+}
+
+@media (max-width: 48rem) {
+  .dirty-rank-confidence-group {
+    grid-template-columns: 1fr;
+  }
+}
+
 .dirty-rank-category-editor {
   background: rgba(0, 0, 0, 0.15);
   border: 1px solid var(--dirty-ui-border-soft);

@@ -1,6 +1,7 @@
 import { categoryEligible, confidenceRevisionFor, pairToken, poolFor, precisionTier, rankPerformers } from "./rank";
 import { DEFAULT_THRESHOLDS, expectedDeviationAfterBattle, verdictInformation } from "./rating";
-import { settingsFromConfiguration } from "./settings";
+import { confidenceGroups, confidencePresetName, settingsFromConfiguration } from "./settings";
+import { normalQuantile } from "./numbers";
 import { verdictFor } from "./verdicts";
 import type { PoolVerdicts } from "./verdicts";
 import type {
@@ -40,18 +41,35 @@ function categorySummary(performers: RankPerformer[], category: RankCategory, co
 export function representativeOpponent(pool: RankPool, opponentDeviation: number, settings: RankSettings) {
   return { rating: pool.rating, deviation: opponentDeviation, matches: 1 };
 }
+/**
+ * Verdicts until `pool` reaches `targetDeviation` against a similar opponent who keeps
+ * battling too. `discountUncertainOpponents` suits Gauntlet, where only the target does.
+ */
 export function estimatedMatchesToConfidence(
   pool: RankPool,
   targetDeviation: number,
-  opponent: RankPool,
+  opponent: RankPool | null,
   settings: RankSettings,
+  discountUncertainOpponents = true,
 ) {
   if (pool.matches > 0 && pool.deviation <= targetDeviation) return 0;
   let subject = Object.assign({}, pool);
   let counterpart = Object.assign({}, opponent || representativeOpponent(pool, settings.initialDeviation, settings));
   for (let matches = 1; matches <= 1000; matches += 1) {
-    const nextSubjectDeviation = expectedDeviationAfterBattle(subject, counterpart, settings);
-    const nextOpponentDeviation = expectedDeviationAfterBattle(counterpart, subject, settings);
+    const nextSubjectDeviation = expectedDeviationAfterBattle(
+      subject,
+      counterpart,
+      settings,
+      DEFAULT_THRESHOLDS,
+      discountUncertainOpponents,
+    );
+    const nextOpponentDeviation = expectedDeviationAfterBattle(
+      counterpart,
+      subject,
+      settings,
+      DEFAULT_THRESHOLDS,
+      discountUncertainOpponents,
+    );
     subject = Object.assign({}, subject, { deviation: nextSubjectDeviation, matches: subject.matches + 1 });
     counterpart = Object.assign({}, counterpart, {
       deviation: nextOpponentDeviation,
@@ -61,24 +79,90 @@ export function estimatedMatchesToConfidence(
   }
   return 1000;
 }
-export function freshCategoryBattleEstimate(performerCount: number, settings: unknown) {
-  // Compare presets on a fresh pool, not on ratings already earned in one
-  // category. Informative, similarly rated opponents refine both participants.
+type RatingPoint = Pick<RankPool, "rating" | "deviation">;
+/**
+ * The group a performer counts in: the highest one they are not yet clearly below. A
+ * performer leaves a group once their rating is ORDER_CONFIDENCE_Z combined deviations below
+ * the performer holding its last place, so both ratings' uncertainty must settle first.
+ */
+function groupIndex(point: RatingPoint, cutoffs: readonly RatingPoint[]) {
+  const index = cutoffs.findIndex(
+    cutoff =>
+      cutoff.rating - point.rating <
+      ORDER_CONFIDENCE_Z * Math.sqrt(point.deviation * point.deviation + cutoff.deviation * cutoff.deviation),
+  );
+  return index === -1 ? cutoffs.length : index;
+}
+/** The performers holding the last place of the top and next groups, for points in descending rating order. */
+function groupCutoffs(points: readonly RatingPoint[], settings: RankSettings) {
+  const groups = confidenceGroups(settings);
+  return [groups[0].count, groups[1].count].map(count => points[Math.min(count, points.length) - 1]);
+}
+export interface GroupEstimate {
+  label: string;
+  performers: number;
+  deviation: number;
+  battles: number;
+}
+export interface BattleEstimate {
+  battles: number;
+  performers: number;
+  capped: boolean;
+  groups: GroupEstimate[];
+}
+/**
+ * Verdicts a fresh category needs until every performer reaches their group's deviation.
+ * Ratings are assumed to spread like the prior, so each place holds that quantile of a normal
+ * around the initial rating; a performer near a group's edge needs extra verdicts to rule them
+ * in or out. Informative, similarly rated opponents refine both participants.
+ */
+export function freshCategoryBattleEstimate(performerCount: number, settings: unknown): BattleEstimate {
   const effective = settingsFromConfiguration(settings);
   const count = Math.max(0, Math.floor(performerCount));
-  if (count < 2) return { battles: 0, performers: count, capped: false };
-  const initial = {
-    rating: effective.initialRating,
-    deviation: effective.initialDeviation,
-    matches: 0,
+  const groups = confidenceGroups(effective);
+  const members = [Math.min(groups[0].count, count), Math.min(groups[1].count, count), count];
+  const estimate: BattleEstimate = {
+    battles: 0,
+    performers: count,
+    capped: false,
+    groups: groups.map((group, index) => ({
+      label: group.label,
+      performers: members[index] - (index ? members[index - 1] : 0),
+      deviation: group.deviation,
+      battles: 0,
+    })),
   };
-  const matches = estimatedMatchesToConfidence(initial, effective.provisionalDeviation, initial, effective);
-  return { battles: Math.ceil((count * matches) / 2), performers: count, capped: matches === 1000 };
-}
-function confidenceGoalLabel(settings: RankSettings) {
-  if (settings.confidenceGoal === "all") return "Every performer";
-  if (settings.confidenceGoal === "top") return "Top " + settings.confidenceTopN;
-  return "Leaderboard order";
+  if (count < 2) return estimate;
+  const initial = { rating: effective.initialRating, deviation: effective.initialDeviation, matches: 0 };
+  const ratings = Array.from(
+    { length: count },
+    (_value, place) => effective.initialRating + effective.initialDeviation * normalQuantile(1 - (place + 0.5) / count),
+  );
+  // The performers at each group's last place settle at that group's deviation.
+  const cutoffs = groupCutoffs(
+    ratings.map(rating => ({ rating, deviation: 0 })),
+    effective,
+  ).map((cutoff, index) => ({ rating: cutoff.rating, deviation: groups[index].deviation }));
+  const matchesTo = new Map<number, number>();
+  const participations = [0, 0, 0];
+  ratings.forEach((rating, place) => {
+    let deviation = effective.initialDeviation;
+    while (
+      deviation > effective.deviationFloor &&
+      deviation > groups[groupIndex({ rating, deviation }, cutoffs)].deviation
+    )
+      deviation -= 1;
+    if (!matchesTo.has(deviation))
+      matchesTo.set(deviation, estimatedMatchesToConfidence(initial, deviation, initial, effective, false));
+    const matches = matchesTo.get(deviation)!;
+    if (matches === 1000) estimate.capped = true;
+    participations[place < members[0] ? 0 : place < members[1] ? 1 : 2] += matches;
+  });
+  estimate.groups.forEach((group, index) => {
+    group.battles = Math.ceil(participations[index] / 2);
+  });
+  estimate.battles = Math.ceil((participations[0] + participations[1] + participations[2]) / 2);
+  return estimate;
 }
 export function confidenceProgress(completedBattles: number, remainingBattles: number) {
   const total = completedBattles + remainingBattles;
@@ -110,52 +194,6 @@ function buildCategoryEntries(
       });
     });
 }
-function orderBoundary(left: RankEntry, right: RankEntry, settings: RankSettings, kind: string) {
-  const bothRated = left.pool.matches > 0 && right.pool.matches > 0;
-  const gap = Math.max(0, left.pool.rating - right.pool.rating);
-  const combinedDeviation = Math.sqrt(
-    left.pool.deviation * left.pool.deviation + right.pool.deviation * right.pool.deviation,
-  );
-  const separation = combinedDeviation > 0 ? gap / combinedDeviation : ORDER_CONFIDENCE_Z;
-  const probabilityProgress = bothRated ? Math.min(1, separation / ORDER_CONFIDENCE_Z) : 0;
-  const refinedTie =
-    bothRated &&
-    separation < ORDER_CONFIDENCE_Z &&
-    left.pool.deviation <= settings.provisionalDeviation &&
-    right.pool.deviation <= settings.provisionalDeviation;
-  const tieProgress =
-    bothRated && separation < ORDER_CONFIDENCE_Z
-      ? Math.min(1, settings.provisionalDeviation / Math.max(left.pool.deviation, right.pool.deviation))
-      : 0;
-  return {
-    confident: bothRated && (separation >= ORDER_CONFIDENCE_Z || refinedTie),
-    kind,
-    left,
-    progress: Math.max(probabilityProgress, tieProgress),
-    right,
-  };
-}
-function confidenceBoundaries(entries: RankEntry[], settings: RankSettings) {
-  const boundaries: ReturnType<typeof orderBoundary>[] = [];
-  if (settings.confidenceGoal === "all" || entries.length < 2) return boundaries;
-  if (settings.confidenceGoal === "ranking") {
-    for (let index = 0; index < entries.length - 1; index += 1) {
-      boundaries.push(orderBoundary(entries[index], entries[index + 1], settings, "order"));
-    }
-    return boundaries;
-  }
-  const topCount = Math.min(settings.confidenceTopN, entries.length);
-  for (let topIndex = 0; topIndex < topCount - 1; topIndex += 1) {
-    boundaries.push(orderBoundary(entries[topIndex], entries[topIndex + 1], settings, "top-order"));
-  }
-  if (topCount < entries.length) {
-    const cutoff = entries[topCount - 1];
-    for (let outsideIndex = topCount; outsideIndex < entries.length; outsideIndex += 1) {
-      boundaries.push(orderBoundary(cutoff, entries[outsideIndex], settings, "top-membership"));
-    }
-  }
-  return boundaries;
-}
 export function categoryConfidence(
   performers: RankPerformer[],
   category: RankCategory,
@@ -177,7 +215,7 @@ function buildCategoryConfidence(entries: RankEntry[], settings: RankSettings): 
     activeWeights,
     entries,
     eligible: entries.length,
-    goalLabel: confidenceGoalLabel(settings),
+    goalLabel: confidencePresetName(settings),
     rated: pools.filter(pool => pool.matches > 0).length,
     refined: pools.filter(pool => precisionTier(pool, settings).id !== "provisional").length,
     excellent: pools.filter(pool => precisionTier(pool, settings).id === "excellent").length,
@@ -195,74 +233,38 @@ function buildCategoryConfidence(entries: RankEntry[], settings: RankSettings): 
   const deviations = pools.map(pool => pool.deviation).sort((left, right) => left - right);
   const opponentDeviation = deviations[Math.floor(deviations.length / 2)] || settings.initialDeviation;
   const completedBattles = Math.floor(pools.reduce((sum, pool) => sum + pool.matches, 0) / 2);
-  if (settings.confidenceGoal === "all") {
-    let established = 0;
-    let remainingParticipations = 0;
-    let maximumIndividualBattles = 0;
-    entries.forEach(entry => {
-      const pool = entry.pool;
-      const stable = pool.matches > 0 && pool.deviation <= settings.provisionalDeviation;
-      if (stable) established += 1;
-      else {
-        const uncertainty = Math.max(1, pool.deviation / settings.provisionalDeviation);
-        activeWeights.set(
-          String(entry.performer.id),
-          pool.matches > 0 ? Math.min(12, 1 + uncertainty * uncertainty) : 8,
-        );
-      }
-      const requiredBattles = estimatedMatchesToConfidence(
-        pool,
-        settings.provisionalDeviation,
-        representativeOpponent(pool, opponentDeviation, settings),
-        settings,
-      );
-      remainingParticipations += requiredBattles;
-      maximumIndividualBattles = Math.max(maximumIndividualBattles, requiredBattles);
-    });
-    return summary({
-      completedBattles,
-      established,
-      goalTotal: entries.length,
-      goalUnit: "performers",
-      remainingBattles: Math.max(Math.ceil(remainingParticipations / 2), maximumIndividualBattles),
-    });
-  }
-  const boundaries = confidenceBoundaries(entries, settings);
-  const needs = new Map<string, number>();
-  function addWeight(entry: RankEntry, amount: number) {
-    const id = String(entry.performer.id);
-    activeWeights.set(id, Math.min(12, (activeWeights.get(id) || 0) + amount));
-  }
-  function requireMatches(entry: RankEntry, opponent: RankEntry | null) {
-    const id = String(entry.performer.id);
-    const required = estimatedMatchesToConfidence(
-      entry.pool,
-      settings.provisionalDeviation,
-      opponent ? opponent.pool : representativeOpponent(entry.pool, opponentDeviation, settings),
-      settings,
-    );
-    needs.set(id, Math.max(needs.get(id) || 0, Math.max(1, required)));
-  }
+  const groups = confidenceGroups(settings);
+  const cutoffs = groupCutoffs(
+    entries.map(entry => entry.pool),
+    settings,
+  );
+  let established = 0;
+  let remainingParticipations = 0;
+  let maximumIndividualBattles = 0;
   entries.forEach(entry => {
-    if (entry.pool.matches === 0) {
-      addWeight(entry, 8);
-      requireMatches(entry, null);
+    const pool = entry.pool;
+    const target = groups[groupIndex(pool, cutoffs)].deviation;
+    if (pool.matches > 0 && pool.deviation <= target) established += 1;
+    else {
+      const uncertainty = Math.max(1, pool.deviation / target);
+      activeWeights.set(String(entry.performer.id), pool.matches > 0 ? Math.min(12, 1 + uncertainty * uncertainty) : 8);
     }
-  });
-  boundaries.forEach(boundary => {
-    if (boundary.confident) return;
-    const priority = 1 + (1 - boundary.progress) * 4;
-    addWeight(boundary.left, priority);
-    addWeight(boundary.right, priority);
-    requireMatches(boundary.left, boundary.right);
-    requireMatches(boundary.right, boundary.left);
+    const requiredBattles = estimatedMatchesToConfidence(
+      pool,
+      target,
+      representativeOpponent(pool, opponentDeviation, settings),
+      settings,
+      false,
+    );
+    remainingParticipations += requiredBattles;
+    maximumIndividualBattles = Math.max(maximumIndividualBattles, requiredBattles);
   });
   return summary({
     completedBattles,
-    established: boundaries.filter(boundary => boundary.confident).length,
-    goalTotal: boundaries.length,
-    goalUnit: settings.confidenceGoal === "top" ? "top-list boundaries" : "order/tie boundaries",
-    remainingBattles: Math.ceil(Array.from(needs.values()).reduce((sum, value) => sum + value, 0) / 2),
+    established,
+    goalTotal: entries.length,
+    goalUnit: "performers",
+    remainingBattles: Math.max(Math.ceil(remainingParticipations / 2), maximumIndividualBattles),
   });
 }
 /** Leaderboard positions (1-based) by performer ID. */
@@ -278,8 +280,8 @@ function jittered(score: number) {
   return score * (0.995 + Math.random() * 0.01);
 }
 /**
- * The pair whose verdict adds the most expected information to the standings the
- * confidence goal cares about. Judged pairs compete too: their answer replaces the saved
+ * The pair whose verdict adds the most expected information toward the performers still
+ * above their matchmaking group's RD. Judged pairs compete too: their answer replaces the saved
  * verdict, so they only win when the saved verdict looks like a slip.
  */
 export function selectPair(

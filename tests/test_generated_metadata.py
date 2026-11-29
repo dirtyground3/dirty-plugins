@@ -45,7 +45,7 @@ class GeneratedMetadataTests(unittest.TestCase):
         rank = load(runtime_path("DirtyRank", "dirty_rank_metadata.py"))
         self.assertEqual(repr(rank.DEFAULTS["initialRating"]), "1000.0")
         self.assertEqual(repr(rank.LIMITS["initialDeviation"]), "{'min': 30.0, 'max': 1000.0, 'step': 1.0}")
-        self.assertEqual(repr(rank.DEFAULTS["confidenceTopN"]), "20")
+        self.assertEqual(repr(rank.DEFAULTS["groupTopCount"]), "20")
 
 
 if __name__ == "__main__":

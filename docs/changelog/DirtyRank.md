@@ -2,6 +2,18 @@
 
 Newest first. Each GitHub Release of DirtyRank uses the entry that names its version.
 
+- **DirtyRank 1.1.5:** matchmaking groups decide how precise each part of the leaderboard becomes.
+  - **Battles** settings, **Matchmaking**: a top group, a next group and everyone else, each with its own RD.
+    The two groups also have a size.
+  - **Preset** fills all five values: **Every performer** (the default), **Top 20 only**, **Top 20, everyone
+    else roughly** and **Top 50, everyone else roughly**. Changing a value shows **Custom**.
+  - Each group shows its performers in the selected gender box and the verdicts it needs in a fresh category.
+  - A performer counts in the higher group until their rating is clearly below its edge, so a strong performer
+    whose first verdicts went badly is not dropped.
+  - The battle header, the leaderboard confidence popover and the Advanced estimate count performers still
+    above their group's RD.
+  - The groups replace **Optimize battles for**.
+
 - **DirtyRank 1.1.4:** each pair keeps one editable verdict on a seven-step scale.
   - Ratings and rating deviations are fitted to all saved verdicts for each category and gender box.
   - Standard battles prioritize the verdicts expected to add the most information. When nobody in a category is rated yet, each performer gets a first battle before anyone gets a second.

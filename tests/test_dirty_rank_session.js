@@ -60,7 +60,7 @@ function createSession(options = {}) {
     { id: "right", name: "Right" },
   ];
   const category = { id: "appearance", name: "Appearance" };
-  const settings = { defaultCohort: "FEMALE", confidenceTopN: 10 };
+  const settings = { defaultCohort: "FEMALE", groupTopCount: 10 };
   const location = { pathname: "/battle/appearance", search: "" },
     history = {
       replace() {},
@@ -356,17 +356,17 @@ const result = (rating, verdict) => ({
   late.render();
   late.window.emit("configuration", { detail: { pluginId: "dirtyRank" } });
   assert.equal(loads.length, 2);
-  loads[1]({ defaultCohort: "FEMALE", confidenceTopN: 11 });
+  loads[1]({ defaultCohort: "FEMALE", groupTopCount: 11 });
   await flush();
   late.render();
-  assert.equal(late.render().settings.confidenceTopN, 11);
-  loads[0]({ defaultCohort: "FEMALE", confidenceTopN: 99 });
+  assert.equal(late.render().settings.groupTopCount, 11);
+  loads[0]({ defaultCohort: "FEMALE", groupTopCount: 99 });
   await flush();
-  assert.equal(late.render().settings.confidenceTopN, 11, "older settings load cannot replace a newer refresh");
+  assert.equal(late.render().settings.groupTopCount, 11, "older settings load cannot replace a newer refresh");
   late.window.emit("configuration", { detail: { pluginId: "dirtyRank" } });
   late.unmount();
   const before = JSON.stringify(late.owner.slots);
-  loads[2]({ defaultCohort: "FEMALE", confidenceTopN: 55 });
+  loads[2]({ defaultCohort: "FEMALE", groupTopCount: 55 });
   await flush();
   assert.equal(JSON.stringify(late.owner.slots), before, "unmounted session ignores late settings and media loads");
   console.log(

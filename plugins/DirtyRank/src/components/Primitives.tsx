@@ -16,7 +16,7 @@ import {
 } from "../domain/rank";
 import { VERDICT_SCORES } from "../domain/rating";
 import type { SavedVerdict } from "../domain/rating";
-import { boxFor, boxGendersLabel, categoriesFor } from "../domain/settings";
+import { boxFor, boxGendersLabel, categoriesFor, confidenceGroups } from "../domain/settings";
 import { verdictLabel } from "../domain/verdicts";
 import { PluginApi, React, ui } from "../runtime";
 import type * as R from "react";
@@ -78,21 +78,17 @@ export function Leaderboard(props: ConfidenceProps): R.JSX.Element | null {
 
 export function ConfidenceIndicator(props: ConfidenceProps): R.JSX.Element | null {
   const confidence = categoryConfidence(props.performers, props.category, props.cohort, props.settings);
-  const target = props.settings.provisionalDeviation;
-  const battlePurpose =
-    props.settings.confidenceGoal === "all"
-      ? "rating-refinement"
-      : props.settings.confidenceGoal === "top"
-        ? "top-list"
-        : "order-separating";
+  const targets = confidenceGroups(props.settings)
+    .map(group => group.label + " RD ≤ " + group.deviation.toLocaleString())
+    .join(", ");
   const remaining =
     confidence.remainingBattles > 0
-      ? "≈" + confidence.remainingBattles.toLocaleString() + " more " + battlePurpose + " battles estimated"
-      : "Selected confidence goal is statistically established";
+      ? "≈" + confidence.remainingBattles.toLocaleString() + " more battles estimated"
+      : "Every matchmaking group has reached its RD";
   return (
     <section
       className="dirty-rank-confidence"
-      title="Estimate based on current rating deviations, expected information gain, and the selected confidence goal. Future results can change it."
+      title="Estimate based on current rating deviations, expected information gain, and the matchmaking groups. Future results can change it."
     >
       <div className="dirty-rank-confidence-copy">
         <div className="dirty-rank-confidence-heading">
@@ -103,7 +99,7 @@ export function ConfidenceIndicator(props: ConfidenceProps): R.JSX.Element | nul
               confidence.goalTotal.toLocaleString() +
               " " +
               confidence.goalUnit +
-              " established"}
+              " at their RD"}
           </span>
         </div>
         <div className="dirty-rank-confidence-detail">
@@ -114,8 +110,8 @@ export function ConfidenceIndicator(props: ConfidenceProps): R.JSX.Element | nul
             confidence.eligible.toLocaleString() +
             " refined · " +
             confidence.excellent.toLocaleString() +
-            " excellent · target RD ≤ " +
-            Number(target).toLocaleString() +
+            " excellent · " +
+            targets +
             " · " +
             confidence.completedBattles.toLocaleString() +
             " completed"}

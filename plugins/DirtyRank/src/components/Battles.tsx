@@ -224,19 +224,19 @@ export function DirtyRankBattlePage(props: BattleProps): R.JSX.Element | null {
               </div>
             )}
             <DecisionIndicator decision={decision} />
-            {refinementConfidence && refinementConfidence.refined < refinementConfidence.eligible && (
+            {refinementConfidence && refinementConfidence.established < refinementConfidence.goalTotal && (
               <div
                 className="dirty-rank-refinement-estimate"
-                title="Cohort-wide estimate for every eligible performer in this category, assuming informative matchups. Actual battles depend on opponents, future results, and the selected matchmaking goal."
+                title="Performers above their matchmaking group's RD in this category, and the verdicts to bring them there, assuming informative matchups. Actual battles depend on opponents and future results."
               >
-                {(refinementConfidence.eligible - refinementConfidence.refined).toLocaleString() +
+                {(refinementConfidence.goalTotal - refinementConfidence.established).toLocaleString() +
                   " of " +
                   refinementConfidence.eligible.toLocaleString() +
                   " " +
                   boxGendersLabel(settings, cohort).toLowerCase() +
-                  " performers need refinement · ≈" +
+                  " performers need verdicts · ≈" +
                   refinementConfidence.remainingBattles.toLocaleString() +
-                  " more verdicts for the whole category"}
+                  " more for the whole category"}
               </div>
             )}
             {gauntletMode && gauntletTarget && (

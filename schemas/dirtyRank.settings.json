@@ -102,18 +102,49 @@
       "description": "Allow performers without a profile image to appear in battles.",
       "default": false
     },
-    "confidenceGoal": {
-      "type": "STRING",
-      "displayName": "Confidence goal",
-      "description": "Order battles by the information they add to every rating, the leaderboard order, or a top-N leaderboard. Defaults to leaderboard order.",
-      "default": "ranking"
-    },
-    "confidenceTopN": {
+    "groupTopCount": {
       "type": "NUMBER",
-      "displayName": "Confidence top N",
-      "description": "Number of top performers to stabilize when the top-N confidence goal is selected. Defaults to 20.",
+      "displayName": "Top group size",
+      "description": "How many leading performers form the top confidence group. Defaults to 20.",
       "default": 20,
       "integer": true,
+      "min": 1,
+      "max": 1000,
+      "step": 1
+    },
+    "groupTopDeviation": {
+      "type": "NUMBER",
+      "displayName": "Top group RD",
+      "description": "Rating deviation that battles bring the top group to. Defaults to 85.",
+      "default": 85,
+      "min": 1,
+      "max": 1000,
+      "step": 1
+    },
+    "groupNextCount": {
+      "type": "NUMBER",
+      "displayName": "Next group size",
+      "description": "How many leading performers, counting the top group, form the next confidence group. Defaults to 50.",
+      "default": 50,
+      "integer": true,
+      "min": 1,
+      "max": 1000,
+      "step": 1
+    },
+    "groupNextDeviation": {
+      "type": "NUMBER",
+      "displayName": "Next group RD",
+      "description": "Rating deviation that battles bring the next group to. Defaults to 85.",
+      "default": 85,
+      "min": 1,
+      "max": 1000,
+      "step": 1
+    },
+    "groupRestDeviation": {
+      "type": "NUMBER",
+      "displayName": "Everyone else RD",
+      "description": "Rating deviation that battles bring everyone outside both groups to; the initial deviation only places them. Defaults to 85.",
+      "default": 85,
       "min": 1,
       "max": 1000,
       "step": 1
@@ -185,6 +216,44 @@
       0.6,
       1.8,
       3.2
+    ],
+    "confidencePresets": [
+      {
+        "id": "every",
+        "name": "Every performer",
+        "groupTopCount": 20,
+        "groupTopDeviation": 85,
+        "groupNextCount": 50,
+        "groupNextDeviation": 85,
+        "groupRestDeviation": 85
+      },
+      {
+        "id": "top20",
+        "name": "Top 20 only",
+        "groupTopCount": 20,
+        "groupTopDeviation": 85,
+        "groupNextCount": 50,
+        "groupNextDeviation": 500,
+        "groupRestDeviation": 500
+      },
+      {
+        "id": "top20-rough",
+        "name": "Top 20, everyone else roughly",
+        "groupTopCount": 20,
+        "groupTopDeviation": 85,
+        "groupNextCount": 50,
+        "groupNextDeviation": 150,
+        "groupRestDeviation": 150
+      },
+      {
+        "id": "top50-rough",
+        "name": "Top 50, everyone else roughly",
+        "groupTopCount": 20,
+        "groupTopDeviation": 85,
+        "groupNextCount": 50,
+        "groupNextDeviation": 85,
+        "groupRestDeviation": 150
+      }
     ]
   }
 }
