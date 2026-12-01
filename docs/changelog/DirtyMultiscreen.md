@@ -2,6 +2,12 @@
 
 Newest first. Each GitHub Release of DirtyMultiscreen uses the entry that names its version.
 
+- **DirtyMultiscreen 1.1.4:** the right-click screen menu adds a screen beside the one you clicked, and Fill works on single screens under Fit videos.
+  - **Add screen**, above **Close screen**, opens the screen **Add a screen** would open, always to the right of the clicked screen, which it splits in half. The grid becomes Custom.
+  - TV mode left the right-click menu. It stays in the Playback menu and settings.
+  - Fill can be turned off on one screen while Fit videos is on, so that screen shows its whole picture.
+  - Like Loop scenes, Fit videos shows a dash while only some screens fill. Choosing it when off or mixed makes every screen fill, and choosing it when on stops every screen filling.
+
 - **DirtyMultiscreen 1.1.3:** in TV mode each video plays up to 10% shorter or longer than the TV mode duration, so the screens do not all change together.
 
 - **DirtyMultiscreen 1.1.2:** TV mode advances each screen after a set amount of playback time.
