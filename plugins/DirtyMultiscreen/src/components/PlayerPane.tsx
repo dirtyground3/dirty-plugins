@@ -4,6 +4,7 @@ import { React } from "../runtime";
 import { panCrop, zoomCrop } from "../domain/layout";
 import type { Crop, Rectangle } from "../domain/layout";
 import { locatePlaylistItem, nextFreeIndex, nextItemAfter } from "../domain/playlists";
+import { clearChoices } from "../domain/session";
 import type {
   AbLoop,
   AudioState,
@@ -28,12 +29,11 @@ interface PaneProps
     GridProps,
     | "nativePlayer"
     | "playback"
-    | "loopReset"
+    | "resets"
     | "useFindScene"
     | "continuation"
     | "editing"
     | "onFinishEditing"
-    | "onToggleTvMode"
     | "moveWithoutEditing"
     | "rightClickOptions"
     | "fitVideos"
@@ -51,6 +51,8 @@ interface PaneProps
   rectangle?: Rectangle;
   /** Closes the screen in edit mode; absent for the last open screen. */
   onClose?(): void;
+  /** Opens another screen to the right of this one; absent while the grid is full. */
+  onAdd?(): void;
   swap: SwapControls;
   swapSource: number | null;
   onAudioChange(index: number, audio: AudioState): void;
@@ -82,15 +84,15 @@ export function NativePlayerPane({
   moveWithoutEditing,
   rightClickOptions,
   onAbLoopChange,
+  onAdd,
   onAudioChange,
   onClose,
   onFinishEditing,
-  onToggleTvMode,
   onPositionChange,
   onSceneChange,
   onViewChange,
   playback: defaultPlayback,
-  loopReset,
+  resets,
   playingElsewhere,
   position,
   columnSpan,
@@ -125,13 +127,13 @@ export function NativePlayerPane({
     setView(next);
     onViewChange(screenIndex, next);
   };
-  // The screen's own loop choice overrides the Loop scenes setting, until the menu's Loop scenes sets every screen.
-  const seenLoopReset = React.useRef(loopReset);
+  // The screen's own loop and fill override Loop scenes and Fit videos, until the menu's option sets every screen.
+  const seenResets = React.useRef(resets);
   React.useEffect(() => {
-    if (seenLoopReset.current === loopReset) return;
-    seenLoopReset.current = loopReset;
-    setView(current => (current.loop === undefined ? current : { ...current, loop: undefined }));
-  }, [loopReset]);
+    const seen = seenResets.current;
+    seenResets.current = resets;
+    setView(current => clearChoices(current, seen, resets));
+  }, [resets]);
   const loop = view.loop ?? defaultPlayback.loop;
   const tvMode = defaultPlayback.tvMode && !state.busy && !state.error;
   const playback = React.useMemo(() => ({ ...defaultPlayback, loop, tvMode }), [defaultPlayback, loop, tvMode]);
@@ -386,9 +388,11 @@ export function NativePlayerPane({
   }, [sharedPlaylist, sharedContinuation]);
   // A flip mirrors one video: it leaves with that item and returns with it.
   const flip = item && view.flip?.itemId === item.id ? view.flip : undefined;
+  // Fit videos fills every screen that has no Fill choice of its own.
+  const fill = view.fill ?? fitVideos;
   const cellClass =
     "ms-cell" +
-    (view.fill ? " ms-fill" : "") +
+    (fill ? " ms-fill" : "") +
     (flip?.x ? " ms-flip-x" : "") +
     (flip?.y ? " ms-flip-y" : "") +
     (rotation ? ` ms-rotate-${rotation * 90}` : "") +
@@ -400,7 +404,7 @@ export function NativePlayerPane({
   const pan = useCropPan({
     view,
     item,
-    cropped: fitVideos || !!view.fill,
+    cropped: fill,
     flip: { x: !!flip?.x, y: !!flip?.y },
     rotation,
     onDraft: setView,
@@ -408,8 +412,7 @@ export function NativePlayerPane({
   });
   const picture: PictureControls | null = item
     ? {
-        fill: !!view.fill,
-        fitVideos,
+        fill,
         flipX: !!flip?.x,
         flipY: !!flip?.y,
         loop,
@@ -419,7 +422,8 @@ export function NativePlayerPane({
             ...view,
             rotation: rotation === 3 ? undefined : { itemId: item.id, turns: (rotation + 1) as 1 | 2 | 3 },
           }),
-        onFill: fill => changeView({ ...view, fill }),
+        // A choice that matches Fit videos is no choice of its own, so the screen follows Fit videos again.
+        onFill: next => changeView({ ...view, fill: next === fitVideos ? undefined : next }),
         onFlip: (x, y) => changeView({ ...view, flip: x || y ? { itemId: item.id, x, y } : undefined }),
         onLoop: value => changeView({ ...view, loop: value }),
         onClose,
@@ -501,8 +505,7 @@ export function NativePlayerPane({
           {...picture}
           at={options.at}
           position={position}
-          tvMode={defaultPlayback.tvMode}
-          onToggleTvMode={onToggleTvMode}
+          onAdd={onAdd}
           onDone={options.hide}
         />
       )}

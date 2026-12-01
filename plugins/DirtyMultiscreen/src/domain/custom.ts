@@ -450,9 +450,21 @@ export function dockScreen(
     return tidy({ size: root.size, axis, children: leading ? [leaf, rest] : [rest, leaf] })!;
   }
 
+  return placeBeside(root, leaf, target, side) ?? layout;
+}
+
+/** Opens a screen to the right of another one, wherever it was before, and gives it half of that one's width. */
+export function openBeside(layout: CustomLayout, pane: number, target: number): CustomLayout {
+  const root = without(layout, [pane]);
+  return (pane !== target && root && placeBeside(copy(root), { size: 1, pane }, target, "right")) || layout;
+}
+
+/** Puts a screen on one side of another, which shares its part with it; null when the other is not in the tree. */
+function placeBeside(root: CustomNode, leaf: CustomLeaf, target: number, side: Edge): CustomNode | null {
   const path = pathTo(root, target);
-  if (!path) return layout;
-  const ordered = (part: CustomNode) => (leading ? [leaf, part] : [part, leaf]);
+  if (!path) return null;
+  const axis: Axis = side === "left" || side === "right" ? "row" : "column";
+  const ordered = (part: CustomNode) => (side === "left" || side === "top" ? [leaf, part] : [part, leaf]);
   if (!path.length) return { size: root.size, axis, children: ordered({ ...root, size: 1 }) };
   const { node: parent, index: at } = path[path.length - 1];
   const part = parent.children[at];

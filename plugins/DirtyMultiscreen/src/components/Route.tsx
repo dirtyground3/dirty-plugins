@@ -37,11 +37,13 @@ import type {
   GridSize,
   GridSnapshot,
   LaunchContext,
-  LoopState,
+  PlaceScreen,
   SavedGrid,
   SavedGridSummary,
   SavedSession,
   SceneOrder,
+  ScreenResets,
+  ScreensState,
   SessionSearch,
 } from "../types";
 const PLUGIN_ID = "multiscreen";
@@ -147,9 +149,13 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
   const grownRef = React.useRef(grown);
   grownRef.current = grown;
   const playbackSettings = React.useMemo(() => normalizePlayback(rawSettings), [rawSettings]);
-  // Whether the open screens loop, which the grid reports while it plays; the menu's Loop scenes raises loopReset.
-  const [screensLoop, setScreensLoop] = React.useState<LoopState | null>(null);
-  const [loopReset, setLoopReset] = React.useState(0);
+  // Whether the open screens loop and fill, which the grid reports while it plays. The menu's Loop scenes and Fit
+  // videos raise their reset, which puts every screen back on the setting.
+  const [screensLoop, setScreensLoop] = React.useState<ScreensState | null>(null);
+  const [screensFill, setScreensFill] = React.useState<ScreensState | null>(null);
+  const [resets, setResets] = React.useState<ScreenResets>({ loop: 0, fill: 0 });
+  const resetScreens = (option: keyof ScreenResets) =>
+    setResets(current => ({ ...current, [option]: current[option] + 1 }));
   const nativePlayerQuery = useNativePlayerComponent();
   const scenesQuery = useSceneQuery(queue, launchContext, !settingsQuery.loading && !markerMode, resume);
   const markersQuery = useMarkerQuery(queue, launchContext, !settingsQuery.loading && markerMode, resume);
@@ -310,7 +316,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
   const togglePlayback = (option: PlaybackOption) => {
     if (option === "loop") {
       saveSettings({ loopScenes: playbackLoop !== true }, "the playback settings");
-      setLoopReset(value => value + 1);
+      resetScreens("loop");
     } else saveSettings({ [option]: !playbackSettings[option] }, "the playback settings");
   };
   /** Another grid becomes the saved grid and deals a new queue for every screen. */
@@ -324,23 +330,31 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
   };
   /**
    * + brings back the screen closed last. With none closed it grows the grid by a row or a column and opens one
-   * new screen; the queue is not dealt again, so every playing screen goes on.
+   * new screen; the queue is not dealt again, so every playing screen goes on. `place` moves the opened screen.
    */
   const addable = closedScreens(closed, settings.totalScreens);
   const grownGrid = addable.length ? null : growGrid(settings);
-  const addScreen = () => {
+  const addScreen = (place?: PlaceScreen) => {
+    let pane: number, next: number[];
     if (addable.length) {
-      const last = addable[addable.length - 1];
-      setClosed(addable.filter(index => index !== last));
-      return;
-    }
-    if (!grownGrid) return;
-    const size = grownGrid.rows * grownGrid.columns;
-    setDealtGrid(deal ?? { rows: settings.rows, columns: settings.columns });
-    setClosed(Array.from({ length: size - settings.totalScreens - 1 }, (_, index) => size - 1 - index));
-    saveSettings({ ...grownGrid }, "the grid");
+      pane = addable[addable.length - 1];
+      next = addable.slice(0, -1);
+    } else if (grownGrid) {
+      const size = grownGrid.rows * grownGrid.columns;
+      pane = settings.totalScreens;
+      next = Array.from({ length: size - pane - 1 }, (_, index) => size - 1 - index);
+      setDealtGrid(deal ?? { rows: settings.rows, columns: settings.columns });
+      saveSettings({ ...grownGrid }, "the grid");
+    } else return;
+    setClosed(next);
+    if (place) setLayout(place(pane));
   };
-  const changeFitVideos = () => saveSettings({ fitVideos: !fitVideos }, "the layout");
+  const fillState = screensFill ?? fitVideos;
+  /** Like Loop scenes, Fit videos when off or mixed makes every screen fill and, when on, stops them all. */
+  const changeFitVideos = () => {
+    saveSettings({ fitVideos: fillState !== true }, "the layout");
+    resetScreens("fill");
+  };
   /** The current screens as a saved grid: this session, and the stored settings its queue was dealt under. */
   const snapshot = (): SavedGrid | null => {
     const current = snapshotRef.current?.();
@@ -450,11 +464,12 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
           playback={playbackSettings}
           nativePlayer={nativePlayerQuery.component}
           onCloseScreen={index => setClosed(current => [...current, index])}
+          onAddScreen={addable.length || grownGrid ? addScreen : undefined}
           onSessionChange={saveSession}
           onVisibleSceneIdsChange={setVisibleNativeSceneIds}
           onLoopChange={setScreensLoop}
-          onToggleTvMode={() => togglePlayback("tvMode")}
-          loopReset={loopReset}
+          onFillChange={setScreensFill}
+          resets={resets}
           savedPanes={resume.current?.panes}
           savedOrder={resume.current?.order}
           snapshotRef={snapshotRef}
@@ -480,7 +495,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
                   columns: settings.columns,
                   rows: settings.rows,
                   custom: !!layout,
-                  fitVideos,
+                  fill: fillState,
                   onToggleFit: changeFitVideos,
                   onPick: size => {
                     // The same grid returns from custom rows without dealing again.
@@ -491,7 +506,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
               : null
           }
           canAdd={addable.length > 0 || !!grownGrid}
-          onAdd={addScreen}
+          onAdd={() => addScreen()}
           order={!error && items.length > 0 ? settings.sceneOrder : null}
           onShuffle={reshuffle}
           savedGrids={

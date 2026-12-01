@@ -26,6 +26,7 @@ const menuItem = (h, key) => mainMenu(h)?.items.find(item => item && item.key ==
 const gridOption = (h, key) => menuItem(h, "grid").items.find(item => item.key === key);
 const toggleFit = h => gridOption(h, "fit").onSelect();
 const fitOn = h => /\(on\)/.test(JSON.stringify(gridOption(h, "fit").label));
+const fitMixed = h => /\(mixed\)/.test(JSON.stringify(gridOption(h, "fit").label));
 /** The scene orders in Reshuffle's submenu. */
 const orderItems = h => menuItem(h, "reshuffle").items;
 const shuffleWith = (h, key) =>
@@ -136,7 +137,7 @@ async function playbackAndCleanup() {
       .filter(([, pair]) => pair.video.isConnected)
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([, pair]) => pair);
-  assert.equal(h.nodes(node => node.props.className === "ms-cell").length, 2);
+  assert.equal(h.nodes(node => /^ms-cell\b/.test(node.props.className ?? "")).length, 2);
   assert.equal(h.nodes(node => node.type === "native-player").length, 2);
   for (const pair of active()) {
     assert.equal(pair.player.muted(), true);
@@ -3014,17 +3015,20 @@ async function rightClickOptions() {
   assert.deepEqual(controls(h), [], "the menu replaces the edit-mode controls");
   assert.equal(menuChecked(h, "edit"), false);
   assert.deepEqual(
-    h.nodes(node => node.props.className === "ms-screen-menu-label").map(node => text(node)),
+    h
+      .nodes(node => node.props.role === "separator" || node.props.className === "ms-screen-menu-label")
+      .map(node => (node.props.role === "separator" ? "—" : text(node))),
     [
       "Flip horizontally",
       "Flip vertically",
       "Rotate clockwise",
       "Loop scene",
-      "TV mode",
       "Fill screen",
+      "—",
+      "Add screen",
       "Close screen",
     ],
-    "the screen menu includes the TV mode toggle",
+    "a line sets the screen's own actions apart",
   );
   assert.equal(option(h, "Flip horizontally").props.role, "menuitemcheckbox");
   assert.equal(option(h, "Flip horizontally").props["aria-checked"], false);
@@ -3035,13 +3039,6 @@ async function rightClickOptions() {
   h.document.emit("pointerdown", pointer(inMenu(0)));
   await h.flush();
   assert.deepEqual(shown(h), ["Options for screen 1"], "a press inside the menu keeps it open");
-  assert.equal(option(h, "TV mode").props["aria-checked"], false);
-  await choose(h, "TV mode");
-  assert.equal(h.saved.at(-1).settings.tvMode, true);
-  await rightClick(h, 1);
-  assert.equal(option(h, "TV mode").props["aria-checked"], true, "the toggle applies to all screens");
-  await choose(h, "TV mode");
-  await rightClick(h, 0);
   await choose(h, "Flip horizontally");
   assert.match(cell(h, 0).props.className, /ms-flip-x/);
   assert.doesNotMatch(cell(h, 1).props.className, /ms-flip-x/);
@@ -3136,17 +3133,81 @@ async function rightClickOptions() {
     assert.equal(h.document.handlers.get(name)?.size ?? 0, 0, `${name} listeners are removed`);
   }
 
-  // Close screen closes the screen; the last open one keeps the option but cannot use it, and Fit videos owns Fill.
+  // Fit videos fills every screen that has no Fill choice of its own.
   const closing = await start({ settings: { ...enabled, fitVideos: true } });
+  const filled = h => [0, 1].map(index => / ms-fill\b/.test(cell(h, index).props.className));
+  const fillChoice = h => {
+    h.window.emit("pagehide");
+    return JSON.parse(h.localStorage.get("multiscreen.session")).panes[1].view?.fill;
+  };
+  assert.deepEqual(filled(closing), [true, true]);
   await rightClick(closing, 1);
-  assert.equal(option(closing, "Fill screen").props.disabled, true);
+  assert.equal(option(closing, "Fill screen").props.disabled, undefined);
   assert.equal(option(closing, "Fill screen").props["aria-checked"], true);
+  await choose(closing, "Fill screen");
+  assert.deepEqual(filled(closing), [true, false], "one screen shows its whole picture while the others fill");
+  assert.equal(fillChoice(closing), false);
+  assert.equal(fitMixed(closing), true);
+  await rightClick(closing, 1);
+  assert.equal(option(closing, "Fill screen").props["aria-checked"], false);
+  await choose(closing, "Fill screen");
+  assert.deepEqual(filled(closing), [true, true]);
+  assert.equal(fillChoice(closing), undefined, "filling again follows Fit videos");
+
+  // Close screen closes the screen; the last open one keeps the option but cannot use it.
+  await rightClick(closing, 1);
   await choose(closing, "Close screen");
   assert.deepEqual(shown(closing), []);
   assert.equal(closing.nodes(node => node.props["data-ms-screen"] !== undefined).length, 1);
   await rightClick(closing, 0);
   assert.equal(option(closing, "Close screen").props.disabled, true);
   await closing.unmount();
+
+  // Add screen opens what + would open, always to the right of the clicked screen and taking half its width.
+  const scenes = ["a", "b", "c", "d"].map(id => ({ id, title: id, paths: { stream: "/" + id } }));
+  const row = h =>
+    h
+      .nodes(node => node.props["data-ms-screen"] !== undefined)
+      .map(node => ({ index: node.props["data-ms-screen"], ...node.props.style }))
+      .sort((first, second) => first.left - second.left)
+      .map(({ index, top, width }) => [index, top, width]);
+  const adding = await start({ scenes, settings: enabled });
+  await rightClick(adding, 0);
+  assert.equal(option(adding, "Add screen").props.disabled, false);
+  await choose(adding, "Add screen");
+  assert.deepEqual(shown(adding), []);
+  assert.deepEqual(JSON.parse(JSON.stringify(adding.saved.at(-1).settings)), { ...enabled, rows: 2, columns: 2 });
+  assert.deepEqual(
+    row(adding),
+    [
+      [0, 0, 400],
+      [2, 0, 400],
+      [1, 0, 800],
+    ],
+    "a full grid grows and the new screen splits the clicked one",
+  );
+  await rightClick(adding, 1);
+  await choose(adding, "Add screen");
+  assert.deepEqual(
+    row(adding),
+    [0, 2, 1, 3].map(index => [index, 0, 400]),
+    "the rest of the new row opens beside the screen clicked",
+  );
+  await rightClick(adding, 0);
+  await choose(adding, "Close screen");
+  await rightClick(adding, 3);
+  await choose(adding, "Add screen");
+  assert.deepEqual(
+    row(adding).map(([index]) => index),
+    [2, 1, 3, 0],
+    "a closed screen returns to the right of the clicked one, not to its old place",
+  );
+  await adding.unmount();
+  const full = await start({ scenes, settings: { ...enabled, rows: 6, columns: 6 } });
+  await rightClick(full, 0);
+  assert.equal(option(full, "Add screen").props.disabled, true);
+  assert.equal(option(full, "Add screen").props.title, "The grid is full");
+  await full.unmount();
 
   const empty = await start({
     scenes: [{ id: "a", title: "A", paths: { stream: "/a" } }],
@@ -3577,6 +3638,7 @@ async function fitVideos() {
   assert.equal(fitOn(h), false, "Fit videos sits in the Grid submenu, outside edit mode too");
   await press(h, "Edit screens");
   await press(h, "Fill screen 1 with the picture");
+  assert.equal(fitMixed(h), true, "Fit videos is mixed while some screens fill on their own");
   const original = alive();
   original.forEach((pair, index) => {
     pair.video.currentTime = 20 + index;
@@ -3592,7 +3654,17 @@ async function fitVideos() {
     [20, 21, 22, 23],
     "no seeking",
   );
-  assert.equal(h.button("Fill screen 1 is controlled by Fit videos").props.disabled, true);
+  assert.deepEqual(
+    [1, 2].map(screen => h.button(`Fill screen ${screen} with the picture`).props.pressed),
+    [true, true],
+    "Fit videos fills every screen",
+  );
+  await press(h, "Fill screen 2 with the picture");
+  assert.equal(fitMixed(h), true, "a screen showing its whole picture makes Fit videos mixed");
+  await toggle(h);
+  assert.equal(h.saved.at(-1).settings.fitVideos, true, "choosing a mixed Fit videos fills every screen");
+  assert.equal(fitOn(h), true);
+  assert.equal(h.button("Fill screen 2 with the picture").props.pressed, true);
   verify();
   const beforeNext = rectangles(h);
   players(h)[0].props.onNext();
@@ -3626,8 +3698,11 @@ async function fitVideos() {
   await toggle(h);
   assert.equal(h.saved.at(-1).settings.fitVideos, false);
   assert.deepEqual(rectangles(h), [{ order: 1 }, { order: 0 }, { order: 2 }, { order: 3 }]);
-  assert.equal(h.button("Fill screen 2 with the picture").props.pressed, true, "saved fill returns after fit");
-  assert.equal(h.button("Fill screen 1 with the picture").props.pressed, false);
+  assert.deepEqual(
+    [1, 2, 3, 4].map(screen => h.button(`Fill screen ${screen} with the picture`).props.pressed),
+    [false, false, false, false],
+    "choosing Fit videos when on stops every screen filling",
+  );
   assert.equal(h.calls.length, queries);
   assert.deepEqual(alive(), beforeSwap);
   await toggle(h);

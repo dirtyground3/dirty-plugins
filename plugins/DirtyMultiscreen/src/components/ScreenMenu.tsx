@@ -19,6 +19,8 @@ interface MenuItem {
   disabled?: boolean;
   /** Why a disabled option is unavailable. */
   reason?: string;
+  /** A line above it starts the group of actions on the screen itself. */
+  separated?: boolean;
   danger?: boolean;
   run(): void;
 }
@@ -55,24 +57,22 @@ export function ScreenMenu({
   position,
   onDone,
   fill,
-  fitVideos,
   flipX,
   flipY,
   loop,
-  tvMode,
   rotation,
+  onAdd,
   onClose,
   onFill,
   onFlip,
   onLoop,
-  onToggleTvMode,
   onRotate,
 }: PictureControls & {
   at: MenuPoint;
   /** Where the screen sits in the grid, for its label. */
   position: number;
-  tvMode: boolean;
-  onToggleTvMode(): void;
+  /** Opens another screen to the right of this one; absent while the grid is full. */
+  onAdd?(): void;
   /** Closes the menu. */
   onDone(): void;
 }) {
@@ -110,15 +110,15 @@ export function ScreenMenu({
       run: onRotate,
     },
     { label: "Loop scene", glyph: icon("loop"), fallback: "↻", checked: loop, run: () => onLoop(!loop) },
-    { label: "TV mode", glyph: icon("tv"), fallback: "▣", checked: tvMode, run: onToggleTvMode },
+    { label: "Fill screen", glyph: icon("fill"), fallback: "⛶", checked: fill, run: () => onFill(!fill) },
     {
-      label: "Fill screen",
-      glyph: icon("fill"),
-      fallback: "⛶",
-      checked: fitVideos || fill,
-      disabled: fitVideos,
-      reason: "Fit videos fills every screen",
-      run: () => onFill(!fill),
+      label: "Add screen",
+      glyph: icon("add"),
+      fallback: "+",
+      separated: true,
+      disabled: !onAdd,
+      reason: "The grid is full",
+      run: () => onAdd?.(),
     },
     {
       label: "Close screen",
@@ -142,7 +142,7 @@ export function ScreenMenu({
     >
       {items.map(item => (
         <React.Fragment key={item.label}>
-          {item.danger && <div className="ms-screen-menu-separator" role="separator" />}
+          {item.separated && <div className="ms-screen-menu-separator" role="separator" />}
           <button
             type="button"
             className={"ms-screen-menu-item" + (item.danger ? " ms-screen-menu-danger" : "")}

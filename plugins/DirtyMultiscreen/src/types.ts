@@ -25,8 +25,10 @@ export interface PlaybackSettings {
   tvMode: boolean;
   tvModeDuration: number;
 }
-/** Whether the open screens loop: all of them, none, or "mixed" when some follow a loop of their own. */
-export type LoopState = boolean | "mixed";
+/** Whether the open screens loop or fill: all of them, none, or "mixed" when some have a choice of their own. */
+export type ScreensState = boolean | "mixed";
+/** Raised by the menu's Loop scenes and Fit videos: every screen drops its own choice of that option. */
+export type ScreenResets = Record<"loop" | "fill", number>;
 export interface Performer {
   id: string;
   name?: string | null;
@@ -201,6 +203,7 @@ export interface AudioState {
 }
 /** Fill and loop stay with the screen; flips, rotation and crop belong to the item they name. */
 export interface PaneView {
+  /** Absent follows Fit videos, which fills every screen. */
   fill?: boolean;
   /** Absent follows the Loop scenes setting. */
   loop?: boolean;
@@ -287,7 +290,6 @@ export interface SwapControls {
 /** One screen's picture choices, shown by edit mode's controls and by the right-click menu. */
 export interface PictureControls {
   fill: boolean;
-  fitVideos: boolean;
   flipX: boolean;
   flipY: boolean;
   loop: boolean;
@@ -344,6 +346,8 @@ export interface TileProps {
   resumeAbLoop?: AbLoop;
   useFindScene: UseFindScene;
 }
+/** The custom layout with `pane` moved to where an added screen goes. */
+export type PlaceScreen = (pane: number) => CustomLayout;
 export interface GridProps {
   avoidDuplicates: boolean;
   /** Panes closed in edit mode. They keep their place, queue and saved state while closed. */
@@ -370,14 +374,17 @@ export interface GridProps {
   nativePlayer: NativePlayer;
   /** Closes a pane in edit mode; the grid never closes its last open one. */
   onCloseScreen(index: number): void;
+  /** Opens the screen + would open, in the layout `place` gives it; absent while the grid is full. */
+  onAddScreen?(place: PlaceScreen): void;
   onSessionChange(snapshot: GridSnapshot): void;
   onVisibleSceneIdsChange(ids: string[]): void;
   /** Reports whether the open screens loop, and null when the grid leaves. */
-  onLoopChange(loop: LoopState | null): void;
-  onToggleTvMode(): void;
+  onLoopChange(loop: ScreensState | null): void;
+  /** Reports whether the open screens fill, and null when the grid leaves. */
+  onFillChange(fill: ScreensState | null): void;
   playback: PlaybackSettings;
-  /** Raised by the menu's Loop scenes: every screen drops its own loop and follows the setting again. */
-  loopReset: number;
+  /** Every screen drops its own loop or fill and follows Loop scenes or Fit videos again. */
+  resets: ScreenResets;
   playlists: Item[][];
   /** Pane positions of a resumed session, read when the grid mounts. */
   savedPanes?: Array<SavedPane | null>;

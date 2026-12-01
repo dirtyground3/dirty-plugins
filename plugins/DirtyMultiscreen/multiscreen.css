@@ -48,10 +48,9 @@
   }
 }
 
-/* Fill and Fit videos cover the pane without stretching the picture, showing the part chosen by a middle-button drag.
-   Override themes such as Refract that set object-fit. */
-#root .ms-fill .ms-native-tile .video-js video,
-#root .ms-fit .ms-native-tile .video-js video {
+/* A filled screen, which Fit videos makes the default, covers the pane without stretching the picture, showing the
+   part chosen by a middle-button drag. Override themes such as Refract that set object-fit. */
+#root .ms-fill .ms-native-tile .video-js video {
   object-fit: cover !important;
   object-position: var(--ms-crop, 50% 50%) !important;
 }

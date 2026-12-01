@@ -109,7 +109,6 @@ export function useScreenDrag(paneIndex: number, swap: SwapControls) {
 /** One screen's picture and move controls, shown in edit mode while the video keeps playing. */
 export function ScreenControls({
   fill,
-  fitVideos,
   flipX,
   flipY,
   loop,
@@ -188,11 +187,10 @@ export function ScreenControls({
         onClick={() => onLoop(!loop)}
       />
       <PluginIconButton
-        ariaLabel={fitVideos ? `Fill ${screen} is controlled by Fit videos` : `Fill ${screen} with the picture`}
+        ariaLabel={`Fill ${screen} with the picture`}
         fallback="⛶"
         icon={icon("fill")}
-        pressed={fitVideos || fill}
-        disabled={fitVideos}
+        pressed={fill}
         onClick={() => onFill(!fill)}
       />
       <PluginIconButton

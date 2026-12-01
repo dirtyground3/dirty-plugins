@@ -1,6 +1,6 @@
 import { options } from "@generated/multiscreen.settings";
 import { DirtyPlugins, React } from "../runtime";
-import type { GridSize, LoopState, PlaybackSettings, SavedGrid, SavedGridSummary, SceneOrder } from "../types";
+import type { GridSize, PlaybackSettings, SavedGrid, SavedGridSummary, SceneOrder, ScreensState } from "../types";
 import { icon } from "./Controls";
 import { GridPicker, sizeLabel } from "./GridPicker";
 import { SavedGridsDialog } from "./SavedGrids";
@@ -88,7 +88,8 @@ export function MainMenu({
     | (GridSize & {
         /** Resizing or docking has replaced the preset grid. */
         custom: boolean;
-        fitVideos: boolean;
+        /** Whether the screens fill. Fit videos is mixed while some screens have a Fill choice of their own. */
+        fill: ScreensState;
         onToggleFit(): void;
         onPick(size: GridSize): void;
       })
@@ -112,7 +113,7 @@ export function MainMenu({
    */
   playback:
     | (Pick<PlaybackSettings, Exclude<PlaybackOption, "loop">> & {
-        loop: LoopState;
+        loop: ScreensState;
         onToggle(option: PlaybackOption): void;
       })
     | null;
@@ -155,7 +156,7 @@ export function MainMenu({
         },
         {
           key: "fit",
-          label: row({ label: "Fit videos", checked: grid.fitVideos }),
+          label: row({ label: "Fit videos", checked: grid.fill === true, mixed: grid.fill === "mixed" }),
           onSelect: grid.onToggleFit,
         },
       ],

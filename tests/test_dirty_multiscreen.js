@@ -45,6 +45,7 @@ function customRows() {
     moveDivider,
     dividerSnap,
     dockScreen,
+    openBeside,
   } = custom;
   // R(...) is a row, C(...) a column, a number a screen's pane; "*n" is a size other than 1.
   const shape = node => {
@@ -225,6 +226,14 @@ function customRows() {
   assert.equal(dockScreen(hidden, 0, 1, "left", [2]), hidden);
   assert.equal(shape(dockScreen(hidden, 1, 3, "right", [2])), "C(R(0 2) R(3 1))");
   assert.equal(shape(hidden), "C(R(0 1 2) 3)", "docking does not mutate the saved layout");
+  // Add screen opens a screen to the right of the clicked one, wherever it was, with half that one's width.
+  assert.equal(shape(openBeside(hidden, 2, 0)), "C(R(0 2 1*2) 3)");
+  assert.equal(shape(openBeside(hidden, 2, 1)), "C(R(0*2 1 2) 3)", "even beside the screen it already followed");
+  assert.equal(shape(openBeside(hidden, 0, 3)), "C(R(1 2) R(3 0))");
+  assert.equal(shape(openBeside(hidden, 4, 3)), "C(R(0 1 2) R(3 4))", "a new screen joins the tree");
+  assert.equal(openBeside(hidden, 2, 2), hidden);
+  assert.equal(openBeside(hidden, 2, 9), hidden);
+  assert.equal(shape(hidden), "C(R(0 1 2) 3)", "opening does not mutate the saved layout");
   const hiddenLane = split("column", pane(4), split("row", pane(0, 3), pane(1), pane(2), pane(3)));
   assert.deepEqual(
     plain(customRectangles(dockScreen(hiddenLane, 2, "grid", "left", [4]), [4], 1200, 900))[2],

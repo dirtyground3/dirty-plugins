@@ -1,4 +1,4 @@
-import { closedScreens, screenOrder } from "../domain/session";
+import { clearChoices, closedScreens, screenOrder } from "../domain/session";
 import { DEFAULT_ASPECT, fitLayout, fitPlan, placeFitPlan, videoAspect } from "../domain/layout";
 import {
   customRectangles,
@@ -7,6 +7,7 @@ import {
   layoutFromLanes,
   leaves,
   normalizeLayout,
+  openBeside,
   readingOrder,
   sameArrangement,
   swapCells,
@@ -17,12 +18,13 @@ import type { DropPointer, DropTarget } from "../domain/dropGuide";
 import type { Rectangle } from "../domain/layout";
 import { useSessionSaver } from "../hooks";
 import { React } from "../runtime";
-import type { AbLoop, AudioState, GridProps, Item, LoopState, PaneView, SavedPane, SwapControls } from "../types";
+import type { AbLoop, AudioState, GridProps, Item, PaneView, SavedPane, ScreensState, SwapControls } from "../types";
 import { Dividers } from "./Dividers";
 import { DockingGuide } from "./DockingGuide";
 import type { DockingGuideState } from "./DockingGuide";
 import { NativePlayerPane } from "./PlayerPane";
 
+type ScreenChoices = Pick<PaneView, "loop" | "fill">;
 interface GuideCache {
   pointer: DropPointer;
   base: CustomLayout;
@@ -43,14 +45,15 @@ export function NativeMultiscreenGrid({
   rightClickOptions,
   snapDividers,
   nativePlayer,
+  onAddScreen,
   onCloseScreen,
   onFinishEditing,
+  onFillChange,
   onLayoutChange,
   onLoopChange,
-  onToggleTvMode,
   onSessionChange,
   onVisibleSceneIdsChange,
-  loopReset,
+  resets,
   playback,
   playlists,
   savedOrder,
@@ -67,9 +70,9 @@ export function NativeMultiscreenGrid({
   const [visibleByPane, setVisibleByPane] = React.useState<Array<string | null>>([]);
   const [aspects, setAspects] = React.useState<number[]>([]);
   const [rotations, setRotations] = React.useState<number[]>([]);
-  // Each screen's own loop, which overrides the Loop scenes setting; undefined follows the setting.
-  const [loops, setLoops] = React.useState<Array<boolean | undefined>>(
-    () => savedPanes?.map(pane => pane?.view?.loop) ?? [],
+  // Each screen's own loop and fill, which override Loop scenes and Fit videos; undefined follows the setting.
+  const [choices, setChoices] = React.useState<Array<ScreenChoices | undefined>>(
+    () => savedPanes?.map(pane => pane?.view && { loop: pane.view.loop, fill: pane.view.fill }) ?? [],
   );
   const updateAspect = React.useCallback((index: number, aspect: number) => {
     setAspects(current => {
@@ -398,31 +401,37 @@ export function NativeMultiscreenGrid({
   );
   const onViewChange = React.useCallback(
     (index: number, view: PaneView) => {
-      setLoops(current => {
-        if (current[index] === view.loop) return current;
+      setChoices(current => {
+        if (current[index]?.loop === view.loop && current[index]?.fill === view.fill) return current;
         const next = current.slice();
-        next[index] = view.loop;
+        next[index] = { loop: view.loop, fill: view.fill };
         return next;
       });
       updatePane(index, { view });
     },
     [updatePane],
   );
-  // The menu's Loop scenes puts every screen, closed ones too, back on the setting; each open pane clears its own.
-  const seenLoopReset = React.useRef(loopReset);
+  // The menu's Loop scenes and Fit videos put every screen, closed ones too, back on the setting; each open pane
+  // clears its own.
+  const seenResets = React.useRef(resets);
   React.useEffect(() => {
-    if (seenLoopReset.current === loopReset) return;
-    seenLoopReset.current = loopReset;
+    const seen = seenResets.current;
+    if (seen === resets) return;
+    seenResets.current = resets;
     panes.current.forEach((pane, index) => {
-      if (pane?.view?.loop !== undefined) panes.current[index] = { ...pane, view: { ...pane.view, loop: undefined } };
+      if (pane?.view) panes.current[index] = { ...pane, view: clearChoices(pane.view, seen, resets) };
     });
-    setLoops([]);
+    setChoices(current => current.map(choice => choice && clearChoices(choice, seen, resets)));
     scheduleSave();
-  }, [loopReset, scheduleSave]);
-  const looping = open.map(index => loops[index] ?? playback.loop);
-  const loopState: LoopState = looping.every(Boolean) ? true : looping.some(Boolean) ? "mixed" : false;
+  }, [resets, scheduleSave]);
+  const stateOf = (values: boolean[]): ScreensState =>
+    values.every(Boolean) ? true : values.some(Boolean) ? "mixed" : false;
+  const loopState = stateOf(open.map(index => choices[index]?.loop ?? playback.loop));
+  const fillState = stateOf(open.map(index => choices[index]?.fill ?? fitVideos));
   React.useEffect(() => onLoopChange(loopState), [onLoopChange, loopState]);
   React.useEffect(() => () => onLoopChange(null), [onLoopChange]);
+  React.useEffect(() => onFillChange(fillState), [onFillChange, fillState]);
+  React.useEffect(() => () => onFillChange(null), [onFillChange]);
   /** A closed pane stops playing and counts as no scene, but keeps its saved state and item for reopening. */
   const closeScreen = (index: number) => {
     if (closedRef.current.includes(index) || closedRef.current.length + 1 >= totalScreens) return;
@@ -437,6 +446,11 @@ export function NativeMultiscreenGrid({
     });
     onCloseScreen(index);
   };
+  /**
+   * The right-click menu's Add screen puts the screen + opens to the right of the clicked one, which gives it half
+   * its width. The rows become custom, so the new screen stays there whatever its video's shape.
+   */
+  const addBeside = (target: number) => onAddScreen?.(pane => openBeside(structure, pane, target));
   const playingElsewhere = React.useMemo(
     () =>
       avoidDuplicates
@@ -518,19 +532,19 @@ export function NativeMultiscreenGrid({
             columnSpan={last ? (shown[screenIndex] < full ? tracks : columns) : undefined}
             fitVideos={fitVideos}
             onClose={open.length > 1 ? () => closeScreen(screenIndex) : undefined}
+            onAdd={onAddScreen ? () => addBeside(screenIndex) : undefined}
             swap={swap}
             swapSource={swapping?.source ?? null}
             playlist={playlists[screenIndex] ?? []}
             continuation={continuation}
             editing={editing}
             onFinishEditing={onFinishEditing}
-            onToggleTvMode={onToggleTvMode}
             moveWithoutEditing={moveWithoutEditing}
             rightClickOptions={rightClickOptions}
             findPerformerItems={findPerformerItems}
             nativePlayer={nativePlayer}
             playback={playback}
-            loopReset={loopReset}
+            resets={resets}
             useFindScene={useFindScene}
             onAbLoopChange={onAbLoopChange}
             onAudioChange={onAudioChange}

@@ -9,6 +9,7 @@ import type {
   PaneView,
   SavedPane,
   SavedSession,
+  ScreenResets,
   Settings,
 } from "../types";
 
@@ -38,6 +39,17 @@ const isView = (value: unknown): value is PaneView =>
       isPercent(value.crop.y) &&
       (value.crop.zoom === undefined ||
         (isFiniteNumber(value.crop.zoom) && value.crop.zoom > 1 && value.crop.zoom <= MAX_ZOOM))));
+/** A screen's view without its own loop or fill once the menu has reset that option since `seen`. */
+export function clearChoices<View extends Pick<PaneView, "loop" | "fill">>(
+  view: View,
+  seen: ScreenResets,
+  resets: ScreenResets,
+): View {
+  let next = view;
+  for (const option of ["loop", "fill"] as const)
+    if (seen[option] !== resets[option] && next[option] !== undefined) next = { ...next, [option]: undefined };
+  return next;
+}
 const isAbLoop = (value: unknown): value is AbLoop =>
   isRecord(value) &&
   isFiniteNumber(value.start) &&

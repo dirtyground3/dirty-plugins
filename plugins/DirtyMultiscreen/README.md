@@ -58,8 +58,7 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   loop, and choosing it when on stops every screen looping.
 - **TV mode** advances each screen through its own queue after 30 seconds of playback by default. Each video plays up
   to 10% shorter or longer, so the screens do not all change together. Pausing or buffering stops the countdown until
-  playback resumes. The right-click screen menu can toggle TV mode for the whole grid.
-  Adjust the interval in Playback settings.
+  playback resumes. Adjust the interval in Playback settings.
 - **Edit screens** in the menu turns edit mode on and off, with a check while it is on. Videos
   keep playing, and every screen shows buttons to move, flip horizontally,
   flip vertically, rotate, loop, fill, remove the screen (a red minus), and
@@ -69,6 +68,8 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   screen. Loop starts from the **Loop scenes** setting and overrides it for that
   screen. Fill crops the picture to cover the screen instead of fitting inside
   it, including under themes that force the player to fit, such as Refract.
+  Fill likewise starts from **Fit videos**, which fills every screen: turn it
+  off on one screen to show that screen's whole picture while the others fill.
 - When Fill or **Fit videos** crops a picture, drag it with the middle mouse
   button to choose the part on show, and scroll over it to zoom in toward the
   pointer, up to 8×, and back out. A middle click shows the whole centre again.
@@ -103,8 +104,11 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   the screen's top buttons never start a drag. Dividers show no line or grip:
   only the pointer changes over them.
 - With **Right-click a screen for its edit options** on, right-clicking a
-  screen opens a menu at the pointer with its flip, rotate, loop, fill and
-  close options, without opening edit mode. Ticks mark the options that are
+  screen opens a menu at the pointer with its flip, rotate, loop and fill
+  options, **Add screen** and **Close screen**, without opening edit mode.
+  Add screen opens the same screen as **Add a screen** but always to the right
+  of the screen you clicked, which gives it half its width and makes the grid
+  **Custom**. Ticks mark the options that are
   on, and Rotate shows the current angle. Choosing an option closes the menu,
   like the browser's own; click elsewhere or press Escape to close it without
   choosing, and that click never reaches the player. Move stays in edit mode.
@@ -138,9 +142,12 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   columns whose shapes match the window best, and each picture is cropped to
   cover its screen. In a custom
   grid, Fit videos keeps your pane positions and sizes and fills each pane,
-  cropping when needed without stretching. Your per-screen Fill choice
-  returns when you switch it off. The toggle is on by default and also
-  updates the **Fit screens to videos** setting.
+  cropping when needed without stretching. A screen whose Fill you turned off
+  keeps its whole picture. Like **Loop scenes**, Fit videos shows a check
+  while every screen fills, a dash while only some do, and nothing while none
+  do. Choosing it when off or mixed makes every screen fill, and choosing it
+  when on stops every screen filling. It is on by default and also updates the
+  **Fit screens to videos** setting.
 - **Saved grids** in the menu opens a compact
   list with one line per grid: its name, size and date. It is see-through, so
   the screens show behind it, blurred. Only the saved grids scroll; with more
@@ -282,7 +289,7 @@ Rows and columns are chosen in the player's edit mode, not on the settings
 page. The DirtyMultiscreen tab of the Dirty Plugins settings has six groups:
 
 - **Grid:** **Fit screens to videos** (enabled by default), the same choice as
-  the Fit videos button in edit mode, **Move and resize screens without
+  **Fit videos** in the player's Grid menu, **Move and resize screens without
   edit mode** (disabled by default), **Right-click a screen for its edit
   options** (disabled by default) and **Snap edges when resizing** (enabled
   by default).
