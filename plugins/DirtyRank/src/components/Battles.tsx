@@ -65,10 +65,12 @@ export function DirtyRankBattlePage(props: BattleProps): R.JSX.Element | null {
     gauntletTarget,
     load,
     submit,
+    confirm,
     undo,
   } = session;
   const ready = !loading && settings && category;
   const pair = ready ? pairInfo?.pair : null;
+  const savedVerdict = pairInfo?.saved;
   const arenaLeft = pair ? pair[0] : null;
   const arenaRight = pair ? pair[1] : null;
   // Keep the Gauntlet target's mounted card and player across verdicts.
@@ -227,7 +229,7 @@ export function DirtyRankBattlePage(props: BattleProps): R.JSX.Element | null {
             {refinementConfidence && refinementConfidence.established < refinementConfidence.goalTotal && (
               <div
                 className="dirty-rank-refinement-estimate"
-                title="Performers above their matchmaking group's RD in this category, and the verdicts to bring them there, assuming informative matchups. Actual battles depend on opponents and future results."
+                title="Performers above their matchmaking group's RD in this category, and the verdicts still needed. Like the settings estimate, it assumes informative matchups and that performers without verdicts spread like a fresh category. Actual battles depend on opponents and future results."
               >
                 {(refinementConfidence.goalTotal - refinementConfidence.established).toLocaleString() +
                   " of " +
@@ -287,15 +289,21 @@ export function DirtyRankBattlePage(props: BattleProps): R.JSX.Element | null {
                     leftName={pair[0].name}
                     onChoose={submit}
                     rightName={pair[1].name}
-                    saved={pairInfo!.saved}
+                    saved={savedVerdict}
                   />
+                  {savedVerdict && (
+                    <RankButton className="dirty-rank-confirm" onClick={confirm} title="Confirm saved verdict (Space)">
+                      Confirm
+                    </RankButton>
+                  )}
                   <div className="dirty-rank-hint">
                     {session.keyLabels.slice(0, 3).join(" ") +
                       " · " +
                       session.keyLabels[3] +
                       " · " +
                       session.keyLabels.slice(4).join(" ") +
-                      " or keypad 1 2 3 · 0 · 4 5 6 choose · ↓ or U undo"}
+                      " or keypad 1 2 3 · 0 · 4 5 6 choose · ↓ or U undo" +
+                      (savedVerdict ? " · Space confirm" : "")}
                   </div>
                 </div>
                 <div className="dirty-rank-arena">

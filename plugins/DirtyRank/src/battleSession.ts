@@ -579,6 +579,11 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
     setFeedback({ text: "Verdict queued" });
   }
 
+  function confirm() {
+    const saved = pairInfo?.saved;
+    if (saved) submit(saved.score);
+  }
+
   function undo() {
     const lastVerdict = undoHistoryRef.current[undoHistoryRef.current.length - 1];
     if (!lastVerdict) return;
@@ -633,7 +638,8 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
     function onKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
       if (!pairInfo || !pairInfo!.pair!) return;
-      const tagName = document.activeElement && document.activeElement.tagName;
+      const focused = document.activeElement as HTMLElement | null;
+      const tagName = focused?.tagName;
       if (tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT") return;
       const score = scoreForCode(event.code);
       if (score !== null) {
@@ -643,6 +649,11 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
         // U goes by the letter it types, so it is U on every layout; a scale key never undoes as well.
         event.preventDefault();
         undo();
+      } else if (event.code === "Space" || event.key === " ") {
+        if (loading || !verdictsReady || !pairInfo.saved) return;
+        if (focused?.isContentEditable || focused?.closest("button, [role='button'], video, audio")) return;
+        event.preventDefault();
+        if (!event.repeat) confirm();
       }
     }
     document.addEventListener("keydown", onKeyDown);
@@ -686,6 +697,7 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
     gauntletTarget,
     load,
     submit,
+    confirm,
     undo,
   };
 }

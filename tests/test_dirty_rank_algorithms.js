@@ -940,6 +940,41 @@ function performer(id, rating, deviation, matches) {
 }
 
 {
+  // The battle header and the settings page estimate a fresh category the same way.
+  const settings = Object.assign({}, baseSettings, {
+    enabledCohorts: ["MALE"],
+    groupTopCount: 20,
+    groupTopDeviation: 70,
+    groupNextCount: 60,
+    groupNextDeviation: 95,
+    groupRestDeviation: 120,
+  });
+  const performers = Array.from({ length: 317 }, (_, index) => ({
+    id: "fresh-header-" + index,
+    name: "Fresh " + index,
+    gender: "MALE",
+    image_path: "/synthetic.svg",
+    scene_count: 1,
+  }));
+  const header = algorithms.categoryConfidence(performers, category, "MALE", settings);
+  const fresh = algorithms.freshCategoryBattleEstimate(317, settings);
+  assert.strictEqual(header.established, 0);
+  assert.strictEqual(header.remainingBattles, fresh.battles, "a fresh category's header matches the settings estimate");
+  const toTop = algorithms.estimatedMatchesToConfidence(
+    pool(1000, settings.initialDeviation, 0),
+    settings.groupTopDeviation,
+    pool(1000, settings.initialDeviation, 1),
+    settings,
+    false,
+  );
+  assert(
+    header.remainingBattles < (317 * toTop) / 4,
+    "unrated performers are not all counted toward the top group's RD",
+  );
+  assert(header.activeWeights.get("fresh-header-300") > 1, "matchmaking still treats every unrated performer as open");
+}
+
+{
   const near = (actual, expected, message) => assert(Math.abs(actual - expected) < 1e-9, message);
   const definitions = {
     FEMALE: [

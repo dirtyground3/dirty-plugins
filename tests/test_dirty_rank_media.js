@@ -1525,13 +1525,14 @@ async function verifyBattleScreen() {
   );
   const recorded = [];
   const verdictLoads = [];
+  let loadedVerdicts = [];
   let battleConfiguration = {};
   runtime.getPluginSettings = () => Promise.resolve(battleConfiguration);
   runtime.runPluginOperation = (_pluginId, args) => {
     if (args.mode === "loadAll") return Promise.resolve({ revision: 101, states });
     if (args.mode === "loadVerdicts") {
       verdictLoads.push(args);
-      return Promise.resolve({ thresholds: [0.6, 1.8, 3.2], verdicts: [] });
+      return Promise.resolve({ thresholds: [0.6, 1.8, 3.2], verdicts: loadedVerdicts });
     }
     if (args.mode === "record" || args.mode === "undo") {
       recorded.push(args);
@@ -1722,6 +1723,7 @@ async function verifyBattleScreen() {
   );
   const before = recorded.length;
   for (const ignored of ["ArrowLeft", "ArrowRight", "ArrowUp", "KeyF", "KeyH", "Digit1", "Digit4"]) key(ignored);
+  key("Space", " ");
   await flush();
   assert.strictEqual(recorded.length, before, "only the numbers 1 to 7 give a verdict");
   pair = battleCards(render()).map(card => card.props.performer);
@@ -1768,7 +1770,7 @@ async function verifyBattleScreen() {
   );
   assert.strictEqual(
     visibleText(byClass(savedScale, "dirty-rank-verdict-saved-note")),
-    "Saved verdict: Bea is slightly better than Ann. Choose it again to keep it, or another number to change it.",
+    "Saved verdict: Bea is slightly better than Ann. Confirm it or choose a different number to change it.",
   );
   savedSteps[4].props.onClick();
   savedSteps[6].props.onClick();
@@ -1807,6 +1809,21 @@ async function verifyBattleScreen() {
     "direct category links override the remembered category",
   );
   assert.strictEqual(battleCards(tree).length, 2);
+  loadedVerdicts = performers.flatMap((person, index) =>
+    performers.slice(index + 1).map(other => [person.id, other.id, 0, 0]),
+  );
+  tree = await remount();
+  assert.deepStrictEqual(actions(tree), ["Undo", "Confirm"], "a returning pair has both actions");
+  assert(visibleText(byClass(tree, "dirty-rank-hint")).endsWith(" · Space confirm"));
+  const savedPair = battleCards(tree).map(card => card.props.performer.id);
+  byClass(tree, "dirty-rank-confirm").props.onClick();
+  await flush();
+  assert.deepStrictEqual(
+    [recorded.at(-1).mode, recorded.at(-1).leftId, recorded.at(-1).rightId, recorded.at(-1).score],
+    ["record", ...savedPair, 0],
+    "Confirm resubmits the saved equal verdict for the displayed pair",
+  );
+  loadedVerdicts = [];
   const encodedCategory = "face / body";
   const encodedPath = plugin.algorithms.battleCategoryPath(encodedCategory);
   assert.strictEqual(encodedPath, "/plugins/dirty-rank/category/face%20%2F%20body");

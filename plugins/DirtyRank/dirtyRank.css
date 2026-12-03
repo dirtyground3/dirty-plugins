@@ -565,25 +565,33 @@
   font-style: italic;
 }
 
-/* Undo at the far left; the scale stays centred between equal side columns. */
+/* Undo and Confirm flank the scale in equal side columns. */
 .dirty-rank-actions {
   align-items: start;
   border-bottom: 1px solid var(--dirty-ui-border-soft);
   border-top: 1px solid var(--dirty-ui-border-soft);
   display: grid;
   gap: 0.55rem 0.9rem;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 30rem) minmax(0, 1fr);
+  grid-template-columns: minmax(7rem, 1fr) minmax(0, 30rem) minmax(7rem, 1fr);
   padding: 0.85rem 1.25rem 0.95rem;
 }
 
-/* Undo lines up with the numbers, not with the scale and its labels together. */
 .dirty-rank-actions > .dirty-rank-undo {
   grid-column: 1;
   justify-self: start;
-  min-width: 7rem;
 }
 
-.dirty-rank-actions > .dirty-rank-undo,
+.dirty-rank-actions > .dirty-rank-confirm {
+  grid-column: 3;
+  justify-self: end;
+}
+
+.dirty-rank-actions > :is(.dirty-rank-undo, .dirty-rank-confirm) {
+  grid-row: 1;
+  width: 7rem;
+}
+
+.dirty-rank-actions > :is(.dirty-rank-undo, .dirty-rank-confirm),
 .dirty-rank-actions .dirty-rank-verdict-step {
   align-items: center;
   display: inline-flex;
@@ -595,6 +603,7 @@
 
 .dirty-rank-actions > .dirty-rank-verdict-scale {
   grid-column: 2;
+  grid-row: 1;
 }
 
 .dirty-rank-hint {
@@ -2047,14 +2056,18 @@
     padding-left: 0;
   }
 
-  /* Narrow screens give the scale the whole row, with Undo still at the left above it. */
+  /* On narrow screens, the scale takes a full row below Undo and Confirm. */
   .dirty-rank-actions {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .dirty-rank-actions > .dirty-rank-undo,
+  .dirty-rank-actions > .dirty-rank-confirm {
+    grid-column: 2;
+  }
+
   .dirty-rank-actions > .dirty-rank-verdict-scale {
-    grid-column: 1;
+    grid-column: 1 / -1;
+    grid-row: 2;
   }
 }
 

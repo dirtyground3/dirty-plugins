@@ -328,10 +328,32 @@ const result = (rating, verdict) => ({
   const confirming = createSession({ verdicts: [["left", "right", 1, 0]] });
   session = await confirming.ready();
   assert.deepEqual(session.pairInfo.saved, { score: 1, confirmations: 0 }, "a loaded verdict is shown");
-  session.submit(1);
+  const pressSpace = overrides => {
+    let prevented = false;
+    confirming.document.emit("keydown", {
+      code: "Space",
+      key: " ",
+      defaultPrevented: false,
+      preventDefault() {
+        prevented = true;
+      },
+      ...overrides,
+    });
+    return prevented;
+  };
+  confirming.document.activeElement = { tagName: "INPUT" };
+  assert.equal(pressSpace(), false, "Space remains available for typing");
+  confirming.document.activeElement = { tagName: "BUTTON", closest: () => true };
+  assert.equal(pressSpace(), false, "Space keeps native button activation");
+  confirming.document.activeElement = null;
+  assert.equal(pressSpace({ repeat: true }), true, "holding Space does not scroll the battle");
+  assert.equal(confirming.render().undoHistory.length, 0, "holding Space does not confirm another pair");
+  assert.equal(pressSpace(), true, "Space activates confirmation for a saved verdict");
   session = confirming.render();
-  assert.deepEqual(confirming.selections.at(-1), { score: 1, confirmations: 1 }, "choosing it again confirms it");
+  assert.deepEqual(confirming.selections.at(-1), { score: 1, confirmations: 1 }, "Space confirms the saved score");
   await flush();
+  assert.equal(confirming.calls.length, 1);
+  assert.equal(confirming.calls[0].args.score, 1);
   confirming.calls[0].resolve(result(1000, ["left", "right", 1, 1]));
   await flush();
   assert.equal(confirming.render().feedback.text, "Verdict confirmed");

@@ -64,8 +64,8 @@ capped integer score.
   performer who stays for the next battle keeps their side. There is no tie or
   skip button: when you cannot tell them apart, 0 is the verdict.
 - A pair keeps one verdict. When a judged pair comes back, its saved verdict is
-  highlighted: choose the same number to keep it (a confirmation), or another
-  number to replace it.
+  highlighted. Click **Confirm** on the right, press **Space**, or choose the
+  same number to confirm it. Choose a different number to replace it.
 - Ratings are refitted to every verdict after each choice, so a verdict over a
   newcomer gains value once that newcomer proves strong, and undo restores the
   pair's earlier verdict exactly. The fit counts each verdict once by default
@@ -149,8 +149,11 @@ capped integer score.
   standings and widens standard and Gauntlet battles. Changes save automatically.
 - Standard battles show how many eligible performers in the selected
   category and sex are still above their matchmaking group's RD, with an
-  estimate of the verdicts that bring them there. The estimate assumes
-  informative matchups and hides once every group has reached its RD.
+  estimate of the verdicts still needed. Like the estimate on the Battles
+  settings tab, it assumes informative matchups and a finished leaderboard:
+  rated performers end near their ratings and performers without verdicts
+  spread like a fresh category, so most of them only need the verdicts that
+  rule them out of the top. It hides once every group has reached its RD.
 - Each battle category has a bookmarkable URL: `/plugins/dirty-rank/category/<id>`.
   The category picker updates the URL; reloading or browser Back restores that
   category. Gauntlet categories use

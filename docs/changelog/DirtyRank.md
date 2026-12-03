@@ -2,6 +2,12 @@
 
 Newest first. Each GitHub Release of DirtyRank uses the entry that names its version.
 
+- **DirtyRank 1.1.6:** a realistic estimate of the remaining verdicts and a **Confirm** button.
+  - The battle header and the leaderboard confidence popover estimate the remaining verdicts like the settings
+    estimate: performers without verdicts are expected to spread like a fresh category instead of nearly all
+    needing the top group's RD. Matchmaking is unchanged.
+  - When a judged pair returns, use **Confirm** opposite **Undo** or press **Space** to keep its saved verdict.
+
 - **DirtyRank 1.1.5:** matchmaking groups decide how precise each part of the leaderboard becomes.
   - **Battles** settings, **Matchmaking**: a top group, a next group and everyone else, each with its own RD.
     The two groups also have a size.

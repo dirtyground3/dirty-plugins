@@ -98,6 +98,35 @@ function groupCutoffs(points: readonly RatingPoint[], settings: RankSettings) {
   const groups = confidenceGroups(settings);
   return [groups[0].count, groups[1].count].map(count => points[Math.min(count, points.length) - 1]);
 }
+/** Ratings for `count` unrated performers: each place holds that quantile of a normal around the initial rating. */
+function priorRatings(count: number, settings: RankSettings) {
+  return Array.from(
+    { length: count },
+    (_value, place) => settings.initialRating + settings.initialDeviation * normalQuantile(1 - (place + 0.5) / count),
+  );
+}
+/** Group edges of a finished leaderboard: the performers at each group's last place settle at its deviation. */
+function settledCutoffs(ratings: readonly number[], settings: RankSettings) {
+  const groups = confidenceGroups(settings);
+  return groupCutoffs(
+    ratings.map(rating => ({ rating, deviation: 0 })),
+    settings,
+  ).map((cutoff, index) => ({ rating: cutoff.rating, deviation: groups[index].deviation }));
+}
+/**
+ * The deviation at which a performer who ends at `rating` is placed as precisely as their group
+ * asks. Near a group's edge that is the deviation that rules them in or out.
+ */
+function settledDeviation(rating: number, deviation: number, cutoffs: readonly RatingPoint[], settings: RankSettings) {
+  const groups = confidenceGroups(settings);
+  let settled = deviation;
+  while (
+    settled > settings.deviationFloor &&
+    settled > groups[groupIndex({ rating, deviation: settled }, cutoffs)].deviation
+  )
+    settled = Math.ceil(settled) - 1;
+  return settled;
+}
 export interface GroupEstimate {
   label: string;
   performers: number;
@@ -134,24 +163,12 @@ export function freshCategoryBattleEstimate(performerCount: number, settings: un
   };
   if (count < 2) return estimate;
   const initial = { rating: effective.initialRating, deviation: effective.initialDeviation, matches: 0 };
-  const ratings = Array.from(
-    { length: count },
-    (_value, place) => effective.initialRating + effective.initialDeviation * normalQuantile(1 - (place + 0.5) / count),
-  );
-  // The performers at each group's last place settle at that group's deviation.
-  const cutoffs = groupCutoffs(
-    ratings.map(rating => ({ rating, deviation: 0 })),
-    effective,
-  ).map((cutoff, index) => ({ rating: cutoff.rating, deviation: groups[index].deviation }));
+  const ratings = priorRatings(count, effective);
+  const cutoffs = settledCutoffs(ratings, effective);
   const matchesTo = new Map<number, number>();
   const participations = [0, 0, 0];
   ratings.forEach((rating, place) => {
-    let deviation = effective.initialDeviation;
-    while (
-      deviation > effective.deviationFloor &&
-      deviation > groups[groupIndex({ rating, deviation }, cutoffs)].deviation
-    )
-      deviation -= 1;
+    const deviation = settledDeviation(rating, effective.initialDeviation, cutoffs, effective);
     if (!matchesTo.has(deviation))
       matchesTo.set(deviation, estimatedMatchesToConfidence(initial, deviation, initial, effective, false));
     const matches = matchesTo.get(deviation)!;
@@ -238,23 +255,37 @@ function buildCategoryConfidence(entries: RankEntry[], settings: RankSettings): 
     entries.map(entry => entry.pool),
     settings,
   );
+  // Matchmaking counts a performer in the highest group they could still reach. The estimate,
+  // like the settings one, assumes the finished leaderboard: rated performers end near their
+  // ratings and the unrated spread like the prior, so most of them only need to leave the top.
+  const unrated = priorRatings(pools.filter(pool => !pool.matches).length, settings);
+  let unratedPlace = 0;
+  const finalRatings = pools.map(pool => (pool.matches ? pool.rating : unrated[unratedPlace++]));
+  const finalCutoffs = settledCutoffs(
+    finalRatings.slice().sort((left, right) => right - left),
+    settings,
+  );
   let established = 0;
   let remainingParticipations = 0;
   let maximumIndividualBattles = 0;
-  entries.forEach(entry => {
+  entries.forEach((entry, index) => {
     const pool = entry.pool;
     const target = groups[groupIndex(pool, cutoffs)].deviation;
-    if (pool.matches > 0 && pool.deviation <= target) established += 1;
-    else {
-      const uncertainty = Math.max(1, pool.deviation / target);
-      activeWeights.set(String(entry.performer.id), pool.matches > 0 ? Math.min(12, 1 + uncertainty * uncertainty) : 8);
+    if (pool.matches > 0 && pool.deviation <= target) {
+      established += 1;
+      return;
     }
-    const requiredBattles = estimatedMatchesToConfidence(
-      pool,
-      target,
-      representativeOpponent(pool, opponentDeviation, settings),
-      settings,
-      false,
+    const uncertainty = Math.max(1, pool.deviation / target);
+    activeWeights.set(String(entry.performer.id), pool.matches > 0 ? Math.min(12, 1 + uncertainty * uncertainty) : 8);
+    const requiredBattles = Math.max(
+      1,
+      estimatedMatchesToConfidence(
+        pool,
+        settledDeviation(finalRatings[index], pool.deviation, finalCutoffs, settings),
+        representativeOpponent(pool, opponentDeviation, settings),
+        settings,
+        false,
+      ),
     );
     remainingParticipations += requiredBattles;
     maximumIndividualBattles = Math.max(maximumIndividualBattles, requiredBattles);

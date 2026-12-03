@@ -414,7 +414,7 @@ export function VerdictScale(props: {
         <div className="dirty-rank-verdict-saved-note" role="note">
           {"Saved verdict: " +
             verdictLabel(saved.score, leftName, rightName) +
-            ". Choose it again to keep it, or another number to change it."}
+            ". Confirm it or choose a different number to change it."}
         </div>
       )}
     </div>
