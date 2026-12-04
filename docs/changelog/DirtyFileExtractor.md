@@ -2,6 +2,11 @@
 
 Newest first. Each GitHub Release of DirtyFileExtractor uses the entry that names its version.
 
+- **DirtyFileExtractor 1.0.10:** markers without an end time are extracted.
+  - **Default marker clip length (seconds)** sets how long their clips are, 20 seconds unless you change it. A clip
+    stops at the end of the video if that comes first. Markers with an end time are extracted as before.
+  - A marker at or past the end of its video is named in the Stash log instead of producing an unplayable file.
+
 - **DirtyFileExtractor 1.0.9:** the package supplies the settings form and extraction defaults from its own schema.
 
 - **DirtyFileExtractor 1.0.8:** a run that writes no file says why.

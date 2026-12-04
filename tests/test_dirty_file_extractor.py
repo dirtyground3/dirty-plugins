@@ -164,7 +164,7 @@ class DirtyFileExtractorTests(unittest.TestCase):
             source = root / "scene.mp4"
             source.write_bytes(b"source")
             scene = {"id": "1", "title": "Scene", "files": [{"path": str(source), "basename": source.name}]}
-            client = FakeClient(markers=[{"id": "7", "scene": scene, "seconds": 5, "end_seconds": None},
+            client = FakeClient(markers=[{"id": "7", "scene": scene, "seconds": 5, "end_seconds": 5},
                                          {"id": "8", "scene": scene, "seconds": 1, "end_seconds": 2}])
             def fail(*_args):
                 raise extractor.PluginError("synthetic FFmpeg failure")
@@ -174,10 +174,30 @@ class DirtyFileExtractorTests(unittest.TestCase):
                 {"destinationFolder": str(root / "output" / "nested"), "createSceneFolders": True}, logs)
             self.assertEqual((result["files_missing"], result["files_failed"], result["files_copied"]), (2, 1, 0))
             self.assertIn(("error", "Missing marker 9: marker not found"), logs.lines)
-            self.assertIn(("error", "Missing marker 7: marker has no end time; set one in Stash to extract a clip"), logs.lines)
+            self.assertIn(("error", "Missing marker 7: marker end time is not after its start time"), logs.lines)
             self.assertTrue(any(level == "error" and "synthetic FFmpeg failure" in text for level, text in logs.lines))
             self.assertFalse((root / "output").exists(), "A run that wrote nothing must not leave folders")
 
+    def test_markers_without_an_end_time_use_the_default_clip_length(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "scene.mp4"
+            source.write_bytes(b"source")
+            def marker(marker_id, seconds, end_seconds=None, duration=60):
+                return {"id": marker_id, "seconds": seconds, "end_seconds": end_seconds,
+                        "scene": {"id": "1", "files": [{"path": str(source), "basename": source.name, "duration": duration}]}}
+            markers = [marker("1", 5), marker("2", 5, 8), marker("3", 52.5), marker("4", 60), marker("5", 0, duration=0)]
+            def extract(**settings):
+                client = FakeClient(markers=markers)
+                result = extractor.copy_selected(client, {"marker": [item["id"] for item in markers]},
+                                                 {"destinationFolder": str(root / "output"), **settings})
+                self.assertEqual(result["missing"], [{"marker_id": "4", "reason": "marker starts at or after the end of the video"}])
+                return [(start, end) for _source, start, end in client.extractions]
+            self.assertEqual(extract(), [(5, 25), (5, 8), (52.5, 60), (0, 20)])
+            self.assertEqual(extract(defaultMarkerSeconds=3), [(5, 8), (5, 8), (52.5, 55.5), (0, 3)])
+            for value, message in ((0, "must be at least 1$"), ("long", "must be a number")):
+                with self.assertRaisesRegex(extractor.PluginError, "Default marker clip length .*" + message):
+                    extract(defaultMarkerSeconds=value)
 
     def test_parses_and_deduplicates_all_selection_types(self):
         self.assertEqual(

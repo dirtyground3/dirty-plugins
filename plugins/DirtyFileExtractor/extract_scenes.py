@@ -87,7 +87,7 @@ class StashClient(BaseClient):
                 title
                 seconds
                 end_seconds
-                scene { id title files { id path basename } }
+                scene { id title files { id path basename duration } }
               }
             }
           }
@@ -151,18 +151,19 @@ def as_bool(value: Any, default: bool = False) -> bool:
     return bool(value)
 
 
-def copy_speed(value: Any) -> float:
+def number_setting(settings: dict[str, Any], key: str, label: str) -> float:
+    value = settings.get(key)
     if value is None or value == "":
-        return DEFAULTS["maxCopySpeedMBps"]
-    bounds = LIMITS.get("maxCopySpeedMBps", {})
+        return DEFAULTS[key]
+    bounds = LIMITS.get(key, {})
     try:
         result = float(value)
     except (TypeError, ValueError) as exc:
-        raise PluginError(f"Maximum copy speed must be a number (received {value!r})") from exc
+        raise PluginError(f"{label} must be a number (received {value!r})") from exc
     if "min" in bounds and result < bounds["min"]:
-        raise PluginError(f"Maximum copy speed must be at least {bounds['min']:g} MiB/s")
+        raise PluginError(f"{label} must be at least {bounds['min']:g}")
     if "max" in bounds and result > bounds["max"]:
-        raise PluginError(f"Maximum copy speed must be at most {bounds['max']:g} MiB/s")
+        raise PluginError(f"{label} must be at most {bounds['max']:g}")
     return result
 
 
@@ -383,7 +384,8 @@ def _normalize_extraction_settings(settings: dict[str, Any]) -> ExtractionOption
     return ExtractionOptions(destination_root, policy,
                              as_bool(settings.get("createSceneFolders"), DEFAULTS["createSceneFolders"]),
                              as_bool(settings.get("dryRun"), DEFAULTS["dryRun"]),
-                             copy_speed(settings.get("maxCopySpeedMBps")))
+                             number_setting(settings, "maxCopySpeedMBps", "Maximum copy speed (MiB/s)"),
+                             number_setting(settings, "defaultMarkerSeconds", "Default marker clip length (seconds)"))
 
 
 SKIP_REASONS = {
@@ -454,16 +456,21 @@ def _plan_extraction_item(item, options: ExtractionOptions, plan: ExtractionPlan
         return
 
     if kind == "marker":
-        try:
-            start_seconds = float(item.get("seconds"))
-            end_seconds = float(item.get("end_seconds"))
-        except (TypeError, ValueError):
-            missing.append({"marker_id": item_id, "reason": "marker has no end time; set one in Stash to extract a clip"})
+        source_info = files[0]
+        start_seconds = float(item["seconds"])
+        video_seconds = float(source_info.get("duration") or 0)
+        if 0 < video_seconds <= start_seconds:
+            missing.append({"marker_id": item_id, "reason": "marker starts at or after the end of the video"})
             return
+        if item.get("end_seconds") is not None:
+            end_seconds = float(item["end_seconds"])
+        else:
+            end_seconds = start_seconds + options.default_marker_seconds
+            if video_seconds > 0:
+                end_seconds = min(end_seconds, video_seconds)
         if start_seconds < 0 or end_seconds <= start_seconds:
             missing.append({"marker_id": item_id, "reason": "marker end time is not after its start time"})
             return
-        source_info = files[0]
         source = Path(str(source_info.get("path") or ""))
         if not source.is_file():
             missing.append({"marker_id": item_id, "source": str(source), "reason": "source file not found"})

@@ -33,6 +33,15 @@
       "description": "Put scenes and marker clips in scene-title folders, and images in image-title folders.",
       "default": false
     },
+    "defaultMarkerSeconds": {
+      "type": "NUMBER",
+      "displayName": "Default marker clip length (seconds)",
+      "description": "Clip length for markers without an end time.",
+      "default": 20,
+      "integer": true,
+      "min": 1,
+      "step": 1
+    },
     "dryRun": {
       "type": "BOOLEAN",
       "displayName": "Dry run",

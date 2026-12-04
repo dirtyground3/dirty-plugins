@@ -74,6 +74,8 @@ def exercise(fixture):
     tag = fixture.gql('mutation{tagCreate(input:{name:"Synthetic interval"}){id}}')["tagCreate"]["id"]
     marker = fixture.gql('mutation($input:SceneMarkerCreateInput!){sceneMarkerCreate(input:$input){id}}',
                          {"input": {"title": "Synthetic clip", "seconds": .7, "end_seconds": 2.3, "scene_id": scene["id"], "primary_tag_id": tag}})["sceneMarkerCreate"]
+    open_marker = fixture.gql('mutation($input:SceneMarkerCreateInput!){sceneMarkerCreate(input:$input){id}}',
+                              {"input": {"title": "Open clip", "seconds": 1, "scene_id": scene["id"], "primary_tag_id": tag}})["sceneMarkerCreate"]
     performer = fixture.gql('mutation{performerCreate(input:{name:"Synthetic performer"}){id}}')["performerCreate"]["id"]
     fixture.gql('mutation($input:SceneUpdateInput!){sceneUpdate(input:$input){id}}', {"input": {"id": scene["id"], "performer_ids": [performer]}})
     selection = {"scene_ids": [scene["id"]], "marker_ids": [marker["id"]], "image_ids": [image["id"]]}
@@ -93,6 +95,15 @@ def exercise(fixture):
     duration = float(subprocess.check_output([shutil.which("ffprobe"), "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(clips[0])]))
     assert abs(duration - 1.6) < .12, duration
     print("PASS: real scene/image byte copies, accurately bounded 1.6s marker clip, completed Tasks progress", flush=True)
+    for length, expected in ((2, 2), (20, 5)):
+        open_output = fixture.root / f"open-output-{length}"
+        set_settings(fixture, **{**settings, "destinationFolder": str(open_output), "defaultMarkerSeconds": length})
+        finish(fixture, queue(fixture, {"marker_ids": [open_marker["id"]]}))
+        clip, = open_output.iterdir()
+        duration = float(subprocess.check_output([shutil.which("ffprobe"), "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(clip)]))
+        assert abs(duration - expected) < .12, duration
+    print("PASS: a marker without an end time uses the default clip length and stops at the end of the video", flush=True)
+    set_settings(fixture, **settings)
     scene_selection = {"scene_ids": [scene["id"]]}
     finish(fixture, queue(fixture, scene_selection)); assert (output / "synthetic (2).mp4").read_bytes() == scene_file.read_bytes()
     settings["collisionPolicy"] = "skip"; set_settings(fixture, **settings)

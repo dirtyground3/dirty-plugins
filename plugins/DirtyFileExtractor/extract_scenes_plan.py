@@ -13,6 +13,7 @@ class ExtractionOptions:
     create_item_folders: bool
     dry_run: bool
     max_copy_speed_mib: float
+    default_marker_seconds: float
 
     @property
     def max_copy_speed_bytes(self) -> float:

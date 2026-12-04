@@ -15,6 +15,8 @@ the originals.
 - Markers extract only their `seconds` to `end_seconds` range from the parent
   scene. Each selected marker produces its own accurately bounded MP4 clip
   through FFmpeg, including when several markers belong to the same scene.
+- Markers without an end time use **Default marker clip length**, 20 seconds
+  unless you change it. The clip stops at the end of the video if that comes first.
 - Images copy their original visual files.
 - Optional title-based subfolders for scenes and images. Marker files use the
   parent scene's title.
@@ -70,12 +72,13 @@ under **Tasks** and in the Stash log.
 
 If a run produces fewer files than expected, open **Settings → Logs**. The log
 names each selected item that produced no file and why, for example a marker
-without an end time or a source file the server cannot read. Folders are
+past the end of its video or a source file the server cannot read. Folders are
 created only for files that are written, so a run that writes nothing leaves
 no empty folders behind.
 
 For scenes, the plugin copies every attached media file. For markers, it writes
-one MP4 containing only the selected marker interval. For images, it copies the
+one MP4 containing only the selected marker interval, or the default clip
+length when the marker has no end time. For images, it copies the
 original visual files. It does not copy generated previews, screenshots,
 sprites, or unrelated sidecars.
 
