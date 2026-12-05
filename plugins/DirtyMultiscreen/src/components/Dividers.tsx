@@ -1,9 +1,12 @@
 import type * as R from "react";
-import { customDividers, dividerSnap, moveDivider } from "../domain/custom";
+import { cornerSnap, customDividers, dividerCorners, dividerSnap, moveDivider } from "../domain/custom";
 import type { CustomLayout, Divider } from "../domain/custom";
 import { React } from "../runtime";
 
-/** A grid-wide overlay: each split owns its line, regardless of how many screens touch it. */
+/**
+ * A grid-wide overlay: each split owns its line, regardless of how many screens touch it. A screen's corner drags the
+ * two lines that meet there.
+ */
 export function Dividers({
   base,
   shown,
@@ -29,22 +32,34 @@ export function Dividers({
     () => customDividers(shown, closed, size.width, size.height, size.ratio),
     [shown, closed, size],
   );
+  const corners = React.useMemo(() => dividerCorners(dividers), [dividers]);
   const press = React.useRef<{
     id: number;
-    origin: number;
-    divider: Divider;
+    x: number;
+    y: number;
     base: CustomLayout;
-    /** The eighth the line sticks to, which takes a longer pull to leave. */
-    held: number | null;
+    /**
+     * The dragged line, or a corner's two. `mark` is the eighth a single line sticks to, which takes a longer pull to
+     * leave, or the one a corner's line set out from, which does not catch it.
+     */
+    lines: Array<{ divider: Divider; mark: number | null }>;
   } | null>(null);
   const deltaLayout = (event: R.PointerEvent<HTMLSpanElement>) => {
     const start = press.current;
     if (!start || start.base !== base) return base;
-    const { axis, path, at, extent, share } = start.divider;
-    const fraction = ((axis === "row" ? event.clientX : event.clientY) - start.origin) / extent;
     const snap = snapping && !event.shiftKey;
-    start.held = snap ? dividerSnap(share + fraction, extent, start.held) : null;
-    return moveDivider(base, closed, path, at, fraction, extent, snap, start.held);
+    // Moving one line changes neither the place of the other in the tree nor the length it moves along.
+    return start.lines.reduce((layout, line) => {
+      const { axis, path, at, extent, share } = line.divider;
+      const fraction = (axis === "row" ? event.clientX - start.x : event.clientY - start.y) / extent;
+      if (start.lines.length > 1) {
+        const { aim, origin } = cornerSnap(share + fraction, extent, line.mark);
+        line.mark = origin;
+        return moveDivider(layout, closed, path, at, snap ? aim - share : fraction, extent, false);
+      }
+      line.mark = snap ? dividerSnap(share + fraction, extent, line.mark) : null;
+      return moveDivider(layout, closed, path, at, fraction, extent, snap, line.mark);
+    }, base);
   };
   const stop = (event: R.PointerEvent<HTMLSpanElement>, commit = false) => {
     if (press.current?.id !== event.pointerId) return;
@@ -53,43 +68,56 @@ export function Dividers({
     onDraft(null);
     if (result !== base) onCommit(result);
   };
+  const dragging = (...lines: Divider[]) => ({
+    title: quiet ? undefined : snapping ? "Drag to resize. Hold Shift to move without snapping." : "Drag to resize.",
+    onPointerDown(event: R.PointerEvent<HTMLSpanElement>) {
+      if (event.button !== 0 || event.isPrimary === false || press.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      press.current = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        base,
+        lines: lines.map(divider => ({
+          divider,
+          mark: lines.length > 1 ? cornerSnap(divider.share, divider.extent, null).aim : null,
+        })),
+      };
+    },
+    onPointerMove(event: R.PointerEvent<HTMLSpanElement>) {
+      if (press.current?.id !== event.pointerId) return;
+      const result = deltaLayout(event);
+      onDraft(result === base ? null : result);
+    },
+    onPointerUp: (event: R.PointerEvent<HTMLSpanElement>) => stop(event, true),
+    onLostPointerCapture: (event: R.PointerEvent<HTMLSpanElement>) => stop(event),
+    onPointerCancel: (event: R.PointerEvent<HTMLSpanElement>) => stop(event),
+  });
+  const keyOf = ({ path, at }: Divider) => `${path.join(".")}:${at}`;
   return (
     <div className={quiet ? "ms-dividers ms-dividers-quiet" : "ms-dividers"} aria-hidden="true">
       {dividers.map(divider => {
-        const { path, at, axis, x, y, length } = divider;
+        const { axis, x, y, length } = divider;
         const vertical = axis === "row";
         return (
           <span
-            key={`${path.join(".")}:${at}`}
+            key={keyOf(divider)}
             className={`ms-divider ms-divider-${vertical ? "vertical" : "horizontal"}`}
             style={vertical ? { left: x, top: y, height: length } : { left: x, top: y, width: length }}
-            title={
-              quiet ? undefined : snapping ? "Drag to resize. Hold Shift to move without snapping." : "Drag to resize."
-            }
-            onPointerDown={event => {
-              if (event.button !== 0 || event.isPrimary === false || press.current) return;
-              event.preventDefault();
-              event.stopPropagation();
-              event.currentTarget.setPointerCapture(event.pointerId);
-              press.current = {
-                id: event.pointerId,
-                origin: vertical ? event.clientX : event.clientY,
-                divider,
-                base,
-                held: null,
-              };
-            }}
-            onPointerMove={event => {
-              if (press.current?.id !== event.pointerId) return;
-              const result = deltaLayout(event);
-              onDraft(result === base ? null : result);
-            }}
-            onPointerUp={event => stop(event, true)}
-            onLostPointerCapture={event => stop(event)}
-            onPointerCancel={event => stop(event)}
+            {...dragging(divider)}
           />
         );
       })}
+      {corners.map(({ at, x, y, lines }) => (
+        <span
+          key={`${lines.map(keyOf).join("|")}:${at}`}
+          className={`ms-corner ms-corner-${at}`}
+          style={{ left: x, top: y }}
+          {...dragging(...lines)}
+        />
+      ))}
     </div>
   );
 }

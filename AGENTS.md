@@ -131,7 +131,7 @@ ui:
   demand and replace an import where a fake is required
   (`tests/plugin_paths.js`).
 - Selected settings metadata (keys, labels, descriptions, defaults, bounds,
-  options, headed `sections`, `disabledWhen` rules, placeholders for numbers
+  options and their optional descriptions, headed `sections`, `disabledWhen` rules, placeholders for numbers
   that may stay empty and `hidden` for a setting its plugin edits in its own
   interface, which stays out of the manifest and the settings page) and constants shared by
   TS and Python live only in

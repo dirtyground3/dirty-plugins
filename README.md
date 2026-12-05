@@ -17,11 +17,11 @@ a shared SQLite database, and is installed automatically as a dependency.
 | --- | --- | ---: |
 | [DirtyStats](plugins/DirtyStats/) | A customizable dashboard plus full views for origins, growth, ages, ratings, viewing concentration, efficiency, studios, tags, birthdays and cast connections, with native filters and PNG export. | 1.0.16 |
 | [DirtyRank](plugins/DirtyRank/) | Ranks performers in gender boxes through category battles: one editable verdict from -3 to 3 per pair, ratings fitted to every verdict, battles ordered by the information they add, Gauntlet mode and leaderboards. | 1.1.6 |
-| [DirtyMultiscreen](plugins/DirtyMultiscreen/) | Plays scenes or markers in a configurable, immersive multi-pane grid. | 1.1.4 |
-| [DirtyFileExtractor](plugins/DirtyFileExtractor/) | Copies selected scene or image files and extracts selected markers as precisely bounded MP4 clips without changing the originals. | 1.0.10 |
-| [DirtyTasks](plugins/DirtyTasks/) | Organizes files, creates additional encoded versions on the same scene, updates tags with independent action triggers, and backs up library data. | 1.0.14 |
+| [DirtyMultiscreen](plugins/DirtyMultiscreen/) | Plays scenes or markers in a configurable, immersive multi-pane grid. | 1.1.5 |
+| [DirtyFileExtractor](plugins/DirtyFileExtractor/) | Copies selected scene or image files and extracts selected markers as precisely bounded MP4 clips without changing the originals. | 1.0.11 |
+| [DirtyTasks](plugins/DirtyTasks/) | Organizes files, creates additional encoded versions on the same scene, updates tags with independent action triggers, and backs up library data. | 1.0.15 |
 | [DirtyCaptions](plugins/DirtyCaptions/) | Displays embedded text subtitles and filters scenes by embedded caption tracks without separate subtitle files or video re-encoding. | 1.0.12 |
-| [DirtyPlugins](plugins/DirtyPlugins/) | Required shared runtime, settings hub, suite theme, and database owner. Installed automatically. | 1.0.24 |
+| [DirtyPlugins](plugins/DirtyPlugins/) | Required shared runtime, settings hub, suite theme, and database owner. Installed automatically. | 1.0.25 |
 
 ## Shared look and settings
 
@@ -179,11 +179,10 @@ performer buttons stay sharp.
 
 ![DirtyMultiscreen playback and grid settings](docs/images/dirty-multiscreen-settings.png)
 
-Settings are grouped into Grid, Scenes, Playback, Navigation and Advanced: set
+Settings are grouped into Grid, Scenes, Playback, Navigation and Saved grids: set
 the grid geometry, choose the scene order and how scenes are shared between
-panes, how they start, loop, mute and pause, whether screens show performer
-next-scene buttons and the grid button appears in the Stash header, and which
-other plugins' lists the button plays.
+panes, how they start, loop, mute and pause, which buttons every screen shows,
+whether the grid button appears in the Stash header, and how many autosaves to keep.
 
 ### DirtyFileExtractor
 
@@ -516,9 +515,8 @@ announce(null);                          // when the page or its tab goes away
 - Events are not stored. DirtyMultiscreen listens from its plugin setup, before
   Stash shows any page, so announce once your list is ready and again whenever
   it changes.
-- **Lists from other plugins** accepts Off, Known plugins only (the default,
-  which includes Cherry Pick and DirtyRank), or Any plugin. Lists for Stash's
-  own scene, marker, performer, studio and tag pages are ignored.
+- Any plugin's list is accepted. Lists for Stash's own scene, marker,
+  performer, studio and tag pages are ignored.
 - When two plugins announce a list for one page, the most recent one plays;
   withdrawing it restores the other. A running session keeps the list it
   started with.

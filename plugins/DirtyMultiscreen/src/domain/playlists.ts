@@ -1,4 +1,4 @@
-import type { Item, Scene } from "../types";
+import type { Item, Scene, SeenHistory } from "../types";
 import { orderMultiscreenItems, seededRandom, type Ordering } from "./order";
 
 /** Keep a restored item from another split lane between this lane's neighbors. */
@@ -33,20 +33,71 @@ export function distinctStarts<T extends { id: string }>(playlists: T[][]): T[][
   });
 }
 
-/** The first item at or after `from` that is not playing elsewhere, or -1. */
-export function nextFreeIndex<T extends { id: string }>(items: T[], from: number, playing: Set<string>) {
-  for (let index = from; index < items.length; index++) if (!playing.has(items[index].id)) return index;
+/** The first item from `from` on, forward or back, that is not skipped, or -1. */
+export function nextFreeIndex<T extends { id: string }>(
+  items: T[],
+  from: number,
+  skip: ReadonlySet<string>,
+  direction: 1 | -1 = 1,
+) {
+  for (let index = from; index >= 0 && index < items.length; index += direction)
+    if (!skip.has(items[index].id)) return index;
   return -1;
 }
 
-/** The item after the playing one in a list that may not hold it, wrapping and skipping the playing scene. */
-export function nextItemAfter(items: Item[], playing?: Item) {
-  const position = items.findIndex(item => item.id === playing?.id);
-  for (let step = 1; step <= items.length; step++) {
-    const candidate = items[(position + step) % items.length];
-    if (candidate.scene.id !== playing?.scene.id) return candidate;
-  }
-  return null;
+/**
+ * What the screens of a session have played. A screen skips what the others played since it last started its own list
+ * over, so a list shorter than the session never runs out.
+ */
+export function trackSeen(saved: SeenHistory = { seen: [] }) {
+  const last = new Map<string, { screen: number; turn: number }>();
+  const starts: number[] = [];
+  let turn = 0;
+  const add = (id: string, screen: number) => {
+    // Deleting first keeps the items in the order they last played.
+    last.delete(id);
+    last.set(id, { screen, turn: ++turn });
+  };
+  saved.seen.forEach(([id, screen]) => add(id, screen));
+  // Restored items take turns 1, 2, ... in the order they played, so a restart is the count of items played before it.
+  saved.restarts?.forEach((count, screen) => {
+    if (count > 0) starts[screen] = Math.min(count, turn);
+  });
+  return {
+    add,
+    startOver(screen: number) {
+      starts[screen] = turn;
+    },
+    /** The items another screen was the last to play. */
+    elsewhere: (screen: number) =>
+      Array.from(last)
+        .filter(([, played]) => played.screen !== screen && played.turn > (starts[screen] ?? 0))
+        .map(([id]) => id),
+    save(): SeenHistory {
+      const turns = Array.from(last.values(), played => played.turn);
+      const restarts = Array.from(starts, start => (start ? turns.filter(played => played <= start).length : 0));
+      return {
+        seen: Array.from(last, ([id, { screen }]) => [id, screen]),
+        ...(restarts.some(Boolean) ? { restarts } : {}),
+      };
+    },
+  };
+}
+
+/** The queue's pages that hold any of `ids`, in order. */
+export function pagesHolding(queue: string[], ids: string[], size: number) {
+  const wanted = new Set(ids);
+  return Array.from(new Set(queue.flatMap((id, index) => (wanted.has(id) ? Math.floor(index / size) + 1 : []))));
+}
+
+/** A whole page in the order of a screen's own list, or as it was dealt across the screens when they split it. */
+export function pageOrder<T extends { id: string }>(lanes: T[][], screen: number) {
+  const own = lanes[screen] ?? [];
+  const dealt = new Map<string, T>();
+  const longest = lanes.reduce((most, lane) => Math.max(most, lane.length), 0);
+  for (let index = 0; index < longest; index++)
+    for (const lane of lanes) if (lane[index]) dealt.set(lane[index].id, lane[index]);
+  return own.length === dealt.size ? own : Array.from(dealt.values());
 }
 
 export function createMultiscreenPlaylists<T extends { id: string; scene?: Scene }>(

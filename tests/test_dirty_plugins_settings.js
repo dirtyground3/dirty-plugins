@@ -38,6 +38,89 @@ test("custom panels own dirty state even when their generic numeric fields have 
   h.unmount();
 });
 
+test("a plugin's control draws several settings in place of their fields and saves them like fields", async () => {
+  const names = ["showSceneLink", "showPerformerNavigation", "showSceneSearch", "showOCounter"];
+  const h = createHubHarness({
+    plugins: [
+      {
+        id: "multiscreen",
+        name: "DirtyMultiscreen",
+        settings: [...names, "showInMenu"].map(name => ({ name, type: "BOOLEAN" })),
+      },
+    ],
+    settings: { multiscreen: { showSceneSearch: false } },
+  });
+  h.load();
+  await h.settle();
+  let props;
+  function ScreenButtons(value) {
+    props = value;
+    return { type: "screen-buttons", props: {}, children: [] };
+  }
+  const covered = ["showPerformerNavigation", "showSceneLink", "missing", "showSceneSearch"];
+  h.window.DirtyPlugins.registerSettingControl("multiscreen", covered, ScreenButtons);
+  h.window.DirtyPlugins.registerSettingControl("multiscreen", covered, ScreenButtons);
+  await h.settle();
+  const order = () =>
+    h
+      .nodes(node => node.type === "screen-buttons" || /^dirty-plugin-multiscreen-/.test(node.props?.id ?? ""))
+      .map(node =>
+        node.type === "screen-buttons" ? "control" : node.props.id.replace("dirty-plugin-multiscreen-", ""),
+      );
+  assert.deepEqual(
+    order(),
+    ["control", "showOCounter", "showInMenu"],
+    "the control replaces the fields it covers once",
+  );
+  assert.deepEqual(
+    Array.from(props.settings, setting => setting.name),
+    ["showPerformerNavigation", "showSceneLink", "showSceneSearch"],
+    "in its own order, without settings the tab lacks",
+  );
+  assert.equal(props.values.showSceneSearch, false);
+  assert.equal(props.values.showSceneLink, true, "defaults fill unsaved settings");
+  props.onChange("showSceneLink", false);
+  await h.tick();
+  assert.equal(props.values.showSceneLink, false, "an edit shows at once");
+  assert.equal(h.settings.multiscreen.showSceneLink, false, "and saves like a field's");
+  assert.equal(h.settings.multiscreen.showSceneSearch, false);
+  assert.equal(writes(h).length, 1);
+  props.onChange("showInMenu", false);
+  await h.tick();
+  assert.equal(writes(h).length, 1, "a control changes only the settings it covers");
+  h.unmount();
+});
+
+test("a choice with a description of its own describes the setting while it is selected", async () => {
+  const h = createHubHarness({
+    plugins: [
+      {
+        id: "multiscreen",
+        name: "DirtyMultiscreen",
+        settings: [{ name: "sceneOrder", type: "STRING", description: "How each pane orders its scenes." }],
+      },
+    ],
+    settings: { multiscreen: {} },
+  });
+  const sceneOrder = h.settingsDefinitions.multiscreen.settings.sceneOrder;
+  const described = value => sceneOrder.options.find(option => option.value === value).description;
+  delete sceneOrder.options.find(option => option.value === "fresh").description;
+  h.load();
+  await h.settle();
+  const help = () =>
+    require("./ui_harness").text(h.nodes(node => node.props?.id === "dirty-plugin-multiscreen-sceneOrder-help")[0]);
+  assert.match(described("random"), /shuffles/i);
+  assert.equal(help(), described("random"), "the default choice describes itself");
+  edit(h, "list", "sceneOrder");
+  await h.tick();
+  assert.equal(h.settings.multiscreen.sceneOrder, "list");
+  assert.equal(help(), described("list"), "another choice replaces the description");
+  edit(h, "fresh", "sceneOrder");
+  await h.tick();
+  assert.equal(help(), "How each pane orders its scenes.", "a choice without one keeps the setting's description");
+  h.unmount();
+});
+
 test("numeric metadata rejects blank, non-finite, fractional integer and out-of-range edits without writes", async () => {
   const h = createHubHarness();
   h.load();

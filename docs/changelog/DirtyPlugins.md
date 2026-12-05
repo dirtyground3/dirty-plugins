@@ -2,6 +2,10 @@
 
 Newest first. Each GitHub Release of DirtyPlugins uses the entry that names its version.
 
+- **DirtyPlugins 1.0.25:** the settings hub shows DirtyMultiscreen's screen buttons as clickable buttons and describes the chosen scene order.
+  - A plugin can draw several of its settings as one control of its own, which saves like ordinary settings. DirtyMultiscreen uses it for **Buttons on every screen**.
+  - Each choice of a list setting can have a description of its own, shown in place of the setting's description while that choice is selected.
+
 - **DirtyPlugins 1.0.24:** the settings hub shows DirtyMultiscreen's TV mode under Playback.
   - The duration uses the same numeric control and autosave as marker length.
   - Shared action menus support submenus and controls such as the DirtyMultiscreen grid picker.

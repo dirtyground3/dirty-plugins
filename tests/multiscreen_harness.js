@@ -317,8 +317,10 @@ function createMultiscreenHarness(options = {}) {
     if (args.mode === "gridDelete") return { deleted: grids.delete(args.id) };
     throw new Error("Unsupported DirtyMultiscreen operation");
   }
+  const settingControls = [];
   const hub = {
     react: { ...controls, usePageTitle() {} },
+    registerSettingControl: (id, settings, component) => settingControls.push({ id, settings, component }),
     ui: { notify: (message, tone) => notices.push({ message, tone }) },
     configurePlugin: async (id, settings) => {
       saved.push({ id, settings });
@@ -342,6 +344,7 @@ function createMultiscreenHarness(options = {}) {
             columns: 2,
             sceneOrder: "list",
             avoidDuplicates: false,
+            skipSeen: false,
             randomStart: false,
             loopScenes: false,
           },
@@ -355,7 +358,7 @@ function createMultiscreenHarness(options = {}) {
         const { page, per_page: size } = variables.filter;
         const rows = (marker ? options.markers || [] : scenes)
           .filter(row => !q || [row.title, row.scene?.title].some(title => title?.toLowerCase().includes(q)))
-          .slice((page - 1) * size, page * size);
+          .slice((page - 1) * size, size < 0 ? undefined : page * size);
         return marker
           ? { findSceneMarkers: { scene_markers: rows.map(row => ({ id: row.id, scene: { id: row.scene.id } })) } }
           : { findScenes: { scenes: rows.map(row => ({ id: row.id })) } };
@@ -516,6 +519,7 @@ function createMultiscreenHarness(options = {}) {
     routes,
     patches,
     patchNames,
+    settingControls,
     calls,
     saved,
     heldSaves,

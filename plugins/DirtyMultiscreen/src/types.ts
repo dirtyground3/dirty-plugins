@@ -14,13 +14,21 @@ export interface Settings {
   avoidDuplicates: boolean;
   splitScenes: boolean;
   markerDuration: number;
-  showPerformerNavigation: boolean;
   moveWithoutEditing: boolean;
+}
+/** Which buttons every screen shows at its top left. */
+export interface ScreenButtons {
+  sceneLink: boolean;
+  performers: boolean;
+  search: boolean;
+  oCounter: boolean;
 }
 export interface PlaybackSettings {
   startMuted: boolean;
   randomStart: boolean;
   loop: boolean;
+  /** Next skips what the other screens have played in this session. */
+  skipSeen: boolean;
   pauseWhenHidden: boolean;
   tvMode: boolean;
   tvModeDuration: number;
@@ -87,16 +95,11 @@ export type SessionSearch = (
   signal: AbortSignal,
 ) => Promise<SessionSearchResult>;
 /** The session's items featuring a performer; an ID list returns only the one after `playing`. */
-export type FindPerformerItems = (
-  performerId: string,
-  playing: Item | undefined,
-  signal: AbortSignal,
-) => Promise<Item[]>;
+/** The queue pages that hold a performer's items, in order, and the performer's items the queue does not hold. */
+export type FindPerformer = (performerId: string, signal: AbortSignal) => Promise<{ pages: number[]; outside: Item[] }>;
+/** The queue page that holds an item. */
+export type FindPage = (item: Item, signal: AbortSignal) => Promise<number | undefined>;
 export type ListKind = "scenes" | "markers";
-export type OtherPluginLists = "off" | "known" | "any";
-export interface ListSettings {
-  allow: OtherPluginLists;
-}
 /** One `stash-scenes:context` event after validation; `ids: null` withdraws the plugin's list for the path. */
 export interface Announcement {
   source: string;
@@ -225,6 +228,14 @@ export interface SavedPane {
   audio?: AudioState;
   view?: PaneView;
 }
+/** Every item played in a session with the screen that played it last, in that order. */
+export type SeenItems = Array<[itemId: string, screen: number]>;
+/** What the screens of a session have played, and where each of them last started its list over. */
+export interface SeenHistory {
+  seen: SeenItems;
+  /** By screen, how many of the seen items had played when it last started over; absent while none has. */
+  restarts?: number[];
+}
 /** Enough to deal the same queue again: playlists are rebuilt from these seeds, never stored. */
 export interface SavedSession {
   context: LaunchContext | null;
@@ -241,6 +252,10 @@ export interface SavedSession {
   layout?: CustomLayout;
   /** The grid the queue was dealt for, when + has grown the grid since; absent when it is the current grid. */
   deal?: GridSize;
+  /** What the screens have played; absent in saved grids, which open with nothing seen. */
+  seen?: SeenItems;
+  /** Where each screen last started its list over, as in SeenHistory. */
+  restarts?: number[];
   /** The autosave this session keeps up to date, once it has one. */
   recent?: number;
 }
@@ -355,7 +370,13 @@ export interface GridProps {
   /** The custom rows once an edge has been dragged; null while the grid is on show. */
   layout: CustomLayout | null;
   onLayoutChange(layout: CustomLayout): void;
-  continuation?: { initialPage: number; pageCount: number; loadPage(page: number): Promise<Item[][]> };
+  continuation?: {
+    initialPage: number;
+    pageCount: number;
+    /** The screens split each page, so a screen's own list holds only its part. */
+    split: boolean;
+    loadPage(page: number): Promise<Item[][]>;
+  };
   /** Edit mode shows every screen's own picture controls. */
   editing: boolean;
   /** Leaves edit mode for every screen. */
@@ -367,7 +388,8 @@ export interface GridProps {
   /** Dragged dividers stick at eighths of their split; Shift resizes freely. */
   snapDividers: boolean;
   fitVideos: boolean;
-  findPerformerItems: FindPerformerItems;
+  findPerformer: FindPerformer;
+  findPage: FindPage;
   columns: number;
   rows: number;
   totalScreens: number;
@@ -376,7 +398,7 @@ export interface GridProps {
   onCloseScreen(index: number): void;
   /** Opens the screen + would open, in the layout `place` gives it; absent while the grid is full. */
   onAddScreen?(place: PlaceScreen): void;
-  onSessionChange(snapshot: GridSnapshot): void;
+  onSessionChange(snapshot: GridSnapshot & SeenHistory): void;
   onVisibleSceneIdsChange(ids: string[]): void;
   /** Reports whether the open screens loop, and null when the grid leaves. */
   onLoopChange(loop: ScreensState | null): void;
@@ -390,10 +412,12 @@ export interface GridProps {
   savedPanes?: Array<SavedPane | null>;
   /** Grid places of a resumed session, read when the grid mounts. */
   savedOrder?: number[];
+  /** What a resumed session has played, read when the grid mounts. */
+  savedSeen?: SeenHistory;
   /** Filled by the grid while it is mounted: the screens as they are now. */
   snapshotRef: R.MutableRefObject<(() => GridSnapshot) | null>;
   searchSession: SessionSearch;
-  showPerformerNavigation: boolean;
+  screenButtons: ScreenButtons;
   useFindScene: UseFindScene;
 }
 export interface CounterAction {

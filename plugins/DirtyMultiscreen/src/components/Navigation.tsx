@@ -1,26 +1,19 @@
 import { coerceBoolean } from "../../../DirtyPlugins/src/shared/values";
 import { isMarkerLaunchContext } from "../domain/context";
-import { DEFAULT_SETTINGS, normalizeListSettings } from "../domain/settings";
+import { DEFAULT_SETTINGS } from "../domain/settings";
 import { contexts, counts, DirtyPlugins, PLUGIN_ID, PluginApi, queries, React } from "../runtime";
-import type { ListSettings } from "../types";
 const ROUTE_PATH = "/plugins/multiscreen",
   SCENE_COUNT_DEBOUNCE_MS = 300;
 
-/**
- * Header button; hidden until settings load and while `showInMenu` is off, so hidden buttons count nothing.
- * Lists other plugins announced before the settings loaded wait until then.
- */
+/** Header button; hidden until settings load and while `showInMenu` is off, so hidden buttons count nothing. */
 export function MultiscreenNavLink() {
-  const [lists, setLists] = React.useState<ListSettings | null>(null);
+  const [shown, setShown] = React.useState(false);
   React.useEffect(() => {
     let active = true;
     function refresh() {
       DirtyPlugins.getPluginSettings(PLUGIN_ID)
         .then(stored => {
-          if (active)
-            setLists(
-              coerceBoolean(stored.showInMenu, DEFAULT_SETTINGS.showInMenu) ? normalizeListSettings(stored) : null,
-            );
+          if (active) setShown(coerceBoolean(stored.showInMenu, DEFAULT_SETTINGS.showInMenu));
         })
         .catch(error => console.error("DirtyMultiscreen could not refresh navigation settings", error));
     }
@@ -35,18 +28,18 @@ export function MultiscreenNavLink() {
       window.removeEventListener("dirty-plugins:configuration-changed", configurationChanged);
     };
   }, []);
-  return lists ? <ContextualMultiscreenNavLink lists={lists} /> : null;
+  return shown ? <ContextualMultiscreenNavLink /> : null;
 }
 
-/** The badge counts exactly what a click launches. */
-export function ContextualMultiscreenNavLink({ lists }: { lists: ListSettings }) {
+/** The badge counts exactly what a click launches, including a list another plugin announced for the page. */
+export function ContextualMultiscreenNavLink() {
   const location = PluginApi.libraries.ReactRouterDOM.useLocation();
   const [contextRevision, setContextRevision] = React.useState(0);
   const [sceneCount, setSceneCount] = React.useState<number | null>(null);
   const [countLoading, setCountLoading] = React.useState(false);
   const launchContext = React.useMemo(
-    () => contexts.getLaunchContextForPath(location.pathname, lists),
-    [contextRevision, location.pathname, lists],
+    () => contexts.getLaunchContextForPath(location.pathname),
+    [contextRevision, location.pathname],
   );
   const launchContextKey = React.useMemo(() => (launchContext ? JSON.stringify(launchContext) : ""), [launchContext]);
   React.useEffect(() => {

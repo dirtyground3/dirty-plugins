@@ -17,6 +17,7 @@ const ICON_NAMES = {
   next: ["faForwardStep", "faStepForward"],
   oCounter: ["faDroplet", "faTint"],
   overwrite: ["faFloppyDisk", "faSave"],
+  performer: ["faUser", "faUser"],
   playback: ["faCirclePlay", "faPlayCircle"],
   previous: ["faBackwardStep", "faStepBackward"],
   reload: ["faRotateRight", "faRedo"],

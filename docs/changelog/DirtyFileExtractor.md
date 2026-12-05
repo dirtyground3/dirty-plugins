@@ -2,6 +2,12 @@
 
 Newest first. Each GitHub Release of DirtyFileExtractor uses the entry that names its version.
 
+- **DirtyFileExtractor 1.0.11:** a marker with an unreadable time no longer stops the whole extraction.
+  - A marker whose start or end time is not a number is named in the Stash log, and the other selected files and
+    markers are still extracted.
+  - **Default marker clip length (seconds)** and **Maximum copy speed (MiB/s)** refuse values such as `NaN` that are
+    not a number.
+
 - **DirtyFileExtractor 1.0.10:** markers without an end time are extracted.
   - **Default marker clip length (seconds)** sets how long their clips are, 20 seconds unless you change it. A clip
     stops at the end of the video if that comes first. Markers with an end time are extracted as before.

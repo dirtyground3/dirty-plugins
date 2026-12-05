@@ -1,32 +1,13 @@
 import { defaults as DEFAULT_SETTINGS, limits as LIMITS, options as OPTIONS } from "@generated/multiscreen.settings";
 import { clampInteger, coerceBoolean } from "../../../DirtyPlugins/src/shared/values";
-import type {
-  GridSize,
-  ListSettings,
-  OtherPluginLists,
-  Settings,
-  PlaybackSettings,
-  SavedGridSettings,
-  SceneOrder,
-} from "../types";
+import type { GridSize, Settings, PlaybackSettings, SavedGridSettings, SceneOrder, ScreenButtons } from "../types";
 
 const MAX_SCENE_PAGE_SIZE = 240;
 export const NON_RANDOM_SCENE_SORT = "title";
 const SCENE_ORDERS = new Set<string>(OPTIONS.sceneOrder.map(option => option.value));
-const LIST_PERMISSIONS = new Set<string>(OPTIONS.otherPluginLists.map(option => option.value));
 export { DEFAULT_SETTINGS };
 /** The largest grid the edit-mode picker offers. */
 export const GRID_LIMITS = { rows: LIMITS.rows.max, columns: LIMITS.columns.max };
-
-/** Which other plugins' lists the header button uses. */
-export function normalizeListSettings(rawSettings: Record<string, unknown>): ListSettings {
-  const allow = rawSettings.otherPluginLists;
-  return {
-    allow: (typeof allow === "string" && LIST_PERMISSIONS.has(allow)
-      ? allow
-      : DEFAULT_SETTINGS.otherPluginLists) as OtherPluginLists,
-  };
-}
 
 /** How many recent grids Saved grids keeps; 0 saves none. */
 export const normalizeRecentGrids = (rawSettings: Record<string, unknown>) =>
@@ -38,9 +19,27 @@ export const normalizeFitVideos = (rawSettings: Record<string, unknown>) =>
 /** Whether dragged dividers stick at eighths, chosen in the grid picker. */
 export const normalizeSnapDividers = (rawSettings: Record<string, unknown>) =>
   coerceBoolean(rawSettings.snapDividers, DEFAULT_SETTINGS.snapDividers);
+/** Whether the top-right button that adds an O to every visible scene shows. */
+export const normalizeShowVisibleOCounter = (rawSettings: Record<string, unknown>) =>
+  coerceBoolean(rawSettings.showVisibleOCounter, DEFAULT_SETTINGS.showVisibleOCounter);
 /** Whether a right-click shows a screen's edit controls outside edit mode. */
 export const normalizeRightClickOptions = (rawSettings: Record<string, unknown>) =>
   coerceBoolean(rawSettings.rightClickOptions, DEFAULT_SETTINGS.rightClickOptions);
+
+/** The setting that shows each of a screen's buttons, in the order the screen shows them. */
+export const SCREEN_BUTTON_SETTINGS = {
+  sceneLink: "showSceneLink",
+  performers: "showPerformerNavigation",
+  search: "showSceneSearch",
+  oCounter: "showOCounter",
+} as const satisfies Record<keyof ScreenButtons, keyof typeof DEFAULT_SETTINGS>;
+/** Like Fit videos, the buttons stay out of the query settings, so showing one never reloads the queues. */
+export const normalizeScreenButtons = (rawSettings: Record<string, unknown>): ScreenButtons => ({
+  sceneLink: coerceBoolean(rawSettings.showSceneLink, DEFAULT_SETTINGS.showSceneLink),
+  performers: coerceBoolean(rawSettings.showPerformerNavigation, DEFAULT_SETTINGS.showPerformerNavigation),
+  search: coerceBoolean(rawSettings.showSceneSearch, DEFAULT_SETTINGS.showSceneSearch),
+  oCounter: coerceBoolean(rawSettings.showOCounter, DEFAULT_SETTINGS.showOCounter),
+});
 
 export function normalizeSettings(rawSettings: Record<string, unknown>): Settings {
   const rows = clampInteger(rawSettings.rows, DEFAULT_SETTINGS.rows, LIMITS.rows.min, LIMITS.rows.max);
@@ -61,10 +60,6 @@ export function normalizeSettings(rawSettings: Record<string, unknown>): Setting
       DEFAULT_SETTINGS.markerDuration,
       LIMITS.markerDuration.min,
       LIMITS.markerDuration.max,
-    ),
-    showPerformerNavigation: coerceBoolean(
-      rawSettings.showPerformerNavigation,
-      DEFAULT_SETTINGS.showPerformerNavigation,
     ),
     moveWithoutEditing: coerceBoolean(rawSettings.moveWithoutEditing, DEFAULT_SETTINGS.moveWithoutEditing),
   };
@@ -100,6 +95,7 @@ export function normalizePlayback(rawSettings: Record<string, unknown>): Playbac
     startMuted: coerceBoolean(rawSettings.startMuted, DEFAULT_SETTINGS.startMuted),
     randomStart: coerceBoolean(rawSettings.randomStart, DEFAULT_SETTINGS.randomStart),
     loop: coerceBoolean(rawSettings.loopScenes, DEFAULT_SETTINGS.loopScenes),
+    skipSeen: coerceBoolean(rawSettings.skipSeen, DEFAULT_SETTINGS.skipSeen),
     pauseWhenHidden: coerceBoolean(rawSettings.pauseWhenHidden, DEFAULT_SETTINGS.pauseWhenHidden),
     tvMode: coerceBoolean(rawSettings.tvMode, DEFAULT_SETTINGS.tvMode),
     tvModeDuration: clampInteger(

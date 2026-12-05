@@ -1,13 +1,14 @@
 import { isRecord } from "./domain/context";
 import { playbackSort, seededRandom, shuffleMultiscreenItems } from "./domain/order";
+import { pagesHolding } from "./domain/playlists";
 import { getSceneLimit, NON_RANDOM_SCENE_SORT, normalizeSettings } from "./domain/settings";
 import type {
   Hub,
-  Item,
   LaunchContext,
   MarkerContext,
   QueryResult,
   QueryVariables,
+  Scene,
   SearchCondition,
   Settings,
 } from "./types";
@@ -33,7 +34,6 @@ const MARKER_COUNT =
   "query MultiscreenMarkerCount($filter:FindFilterType,$scene_marker_filter:SceneMarkerFilterType,$ids:[ID!]){findSceneMarkers(filter:$filter,scene_marker_filter:$scene_marker_filter,ids:$ids){count}}";
 const MARKER_SEARCH = MARKERS.replace("MultiscreenMarkers", "MultiscreenMarkerSearch");
 const SCENES_WITH_PERFORMER = SCENES.replace("MultiscreenScenes", "MultiscreenPerformerScenes");
-const MARKERS_WITH_PERFORMER = MARKERS.replace("MultiscreenMarkers", "MultiscreenPerformerMarkers");
 const SCENE_IDS =
   "query MultiscreenSceneIds($filter:FindFilterType,$scene_filter:SceneFilterType){findScenes(filter:$filter,scene_filter:$scene_filter){scenes{id}}}";
 const MARKER_IDS =
@@ -118,6 +118,8 @@ const withCount = (data: QueryResult, marker: boolean, count: number): QueryResu
   marker
     ? { ...data, findSceneMarkers: { ...data.findSceneMarkers, count } }
     : { ...data, findScenes: { ...data.findScenes, count } };
+const idsOf = (data: QueryResult, marker: boolean) =>
+  (marker ? data.findSceneMarkers.scene_markers : data.findScenes.scenes).map(row => row.id);
 type Listed = { id: string; sceneId: string };
 
 export function createQueries(DirtyPlugins: Pick<Hub, "graphql">) {
@@ -198,28 +200,6 @@ export function createQueries(DirtyPlugins: Pick<Hub, "graphql">) {
     const ordered = shuffleSeed === undefined ? matches : shuffleMultiscreenItems(matches, seededRandom(shuffleSeed));
     const shown = ordered.slice((page - 1) * SEARCH_PAGE_SIZE, page * SEARCH_PAGE_SIZE);
     return withCount(await findListed(marker, shown, signal), marker, matches.length);
-  }
-  /** Only the performer's next item after `playing` in list order, skipping the playing scene's other markers. */
-  async function nextListed(
-    list: string[],
-    marker: boolean,
-    performerId: string,
-    playing: Item | undefined,
-    signal: AbortSignal,
-  ) {
-    const matches = await matchListed(
-      list,
-      marker,
-      { performers: { value: [performerId], modifier: "INCLUDES" } },
-      signal,
-    );
-    const playingId = marker ? playing?.id.replace(/^marker-/, "") : playing?.id;
-    const at = matches.findIndex(row => row.id === playingId);
-    for (let step = 1; step <= matches.length; step++) {
-      const row = matches[(at + step) % matches.length];
-      if (row.sceneId !== playing?.scene.id) return findListed(marker, [row.id], signal);
-    }
-    return EMPTY;
   }
   /** Keep the list's own sort and direction only for the list order. */
   function filtered(
@@ -318,6 +298,17 @@ export function createQueries(DirtyPlugins: Pick<Hub, "graphql">) {
       ? { scene_marker_filter: { ...scope.scene_marker_filter, scene_filter: sceneFilter } }
       : { scene_filter: sceneFilter };
   };
+  /** The IDs of a whole queue in its order. */
+  const queueIds = async (scope: QueryVariables, marker: boolean, signal: AbortSignal) =>
+    scope.list ??
+    idsOf(
+      await graphqlRequest<QueryResult>(
+        marker ? MARKER_IDS : SCENE_IDS,
+        { ...scope, filter: { ...scope.filter, page: 1, per_page: -1 } },
+        { signal },
+      ),
+      marker,
+    );
   return {
     getSceneQueryVariables,
     getMarkerQueryVariables,
@@ -357,19 +348,32 @@ export function createQueries(DirtyPlugins: Pick<Hub, "graphql">) {
         { signal },
       );
     },
-    /** Find the clicked performer in the scope's sort, retaining its other filters. */
-    findPerformerItems: (
+    /**
+     * The queue pages that hold a performer's items, and the performer's scenes outside the queue: following another
+     * portrait replaces the positive performer criterion of a scene list and keeps its other filters.
+     */
+    findPerformer: async (
       scope: QueryVariables,
       marker: boolean,
       performerId: string,
       signal: AbortSignal,
-      playing?: Item,
       preservePerformerFilter = false,
-    ) => {
+    ): Promise<{ pages: number[]; outside: Scene[] }> => {
       if (scope.ids) throw new Error("Selected session items must be searched locally.");
-      if (scope.list) return nextListed(scope.list, marker, performerId, playing, signal);
+      const size = Number(scope.filter.per_page);
+      const includes = { value: [performerId], modifier: "INCLUDES" };
+      if (scope.list) {
+        const matches = await matchListed(scope.list, marker, { performers: includes }, signal);
+        return {
+          pages: pagesHolding(
+            scope.list,
+            matches.map(row => row.id),
+            size,
+          ),
+          outside: [],
+        };
+      }
       const { performers: original, ...otherFilters } = scope.scene_filter ?? {};
-      // Following another portrait replaces the positive performer criterion on a scene list.
       const replacePerformer =
         !marker &&
         !preservePerformerFilter &&
@@ -378,17 +382,33 @@ export function createQueries(DirtyPlugins: Pick<Hub, "graphql">) {
       const lookup = replacePerformer
         ? { ...scope, scene_filter: Object.keys(otherFilters).length ? otherFilters : undefined }
         : scope;
-      const performers = { ...(replacePerformer ? original : {}), value: [performerId], modifier: "INCLUDES" };
-      return graphqlRequest<QueryResult>(
-        marker ? MARKERS_WITH_PERFORMER : SCENES_WITH_PERFORMER,
-        {
-          ...lookup,
-          filter: { ...scope.filter, page: 1, per_page: -1 },
-          ...narrowed(lookup, marker, { performers }),
-        },
-        { signal },
-      );
+      const performers = { ...(replacePerformer ? original : {}), ...includes };
+      const [found, queue] = await Promise.all([
+        graphqlRequest<QueryResult>(
+          replacePerformer ? SCENES_WITH_PERFORMER : marker ? MARKER_IDS : SCENE_IDS,
+          {
+            ...lookup,
+            filter: { ...scope.filter, page: 1, per_page: -1 },
+            ...narrowed(lookup, marker, { performers }),
+          },
+          { signal },
+        ),
+        queueIds(scope, marker, signal),
+      ]);
+      const queued = new Set(queue);
+      return {
+        pages: pagesHolding(queue, idsOf(found, marker), size),
+        outside: replacePerformer ? found.findScenes.scenes.filter(scene => !queued.has(scene.id)) : [],
+      };
     },
+    /** The queue page that holds an item. */
+    findPage: async (
+      scope: QueryVariables,
+      marker: boolean,
+      id: string,
+      signal: AbortSignal,
+    ): Promise<number | undefined> =>
+      pagesHolding(await queueIds(scope, marker, signal), [id], Number(scope.filter.per_page))[0],
     findSceneMarkersQuery: MARKERS,
     incrementSceneOQuery: INCREMENT_O,
   };

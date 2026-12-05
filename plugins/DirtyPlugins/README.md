@@ -146,6 +146,9 @@ bypass the map and retry all files.
 `registerSettingsAddon(pluginId, component)` adds controls below standard
 settings without replacing the hub's debounced saving or validation. DirtyCaptions
 uses it for index progress and refresh/stop actions.
+`registerSettingControl(pluginId, settingNames, component)` draws several standard
+settings as one control where the first of them would be; its changes save like
+the fields they replace. DirtyMultiscreen uses it to show the buttons on its screens.
 See the [DirtyCaptions guide](../DirtyCaptions/README.md) for filtering, playback and format
 support.
 

@@ -1,9 +1,11 @@
 import type * as R from "react";
-import { catalogPageCount, findCatalogPerformerItems, searchCatalog } from "../catalog";
+import { catalogPageCount, findCatalogPage, findCatalogPerformer, searchCatalog } from "../catalog";
 import { React } from "../runtime";
+import { nearestEdge } from "../domain/custom";
+import type { Edge } from "../domain/custom";
 import { panCrop, zoomCrop } from "../domain/layout";
 import type { Crop, Rectangle } from "../domain/layout";
-import { locatePlaylistItem, nextFreeIndex, nextItemAfter } from "../domain/playlists";
+import { locatePlaylistItem, nextFreeIndex, pageOrder } from "../domain/playlists";
 import { clearChoices } from "../domain/session";
 import type {
   AbLoop,
@@ -38,8 +40,9 @@ interface PaneProps
     | "rightClickOptions"
     | "fitVideos"
     | "searchSession"
-    | "findPerformerItems"
-    | "showPerformerNavigation"
+    | "findPage"
+    | "findPerformer"
+    | "screenButtons"
   > {
   playlist: Item[];
   /** The pane's own index: its queue, saved state and player follow it. */
@@ -51,8 +54,8 @@ interface PaneProps
   rectangle?: Rectangle;
   /** Closes the screen in edit mode; absent for the last open screen. */
   onClose?(): void;
-  /** Opens another screen to the right of this one; absent while the grid is full. */
-  onAdd?(): void;
+  /** Opens another screen on one side of this one; absent while the grid is full. */
+  onAdd?(side: Edge): void;
   swap: SwapControls;
   swapSource: number | null;
   onAudioChange(index: number, audio: AudioState): void;
@@ -60,8 +63,10 @@ interface PaneProps
   onAbLoopChange(index: number, abLoop: AbLoop | undefined): void;
   onSceneChange(index: number, item: Item | null, page: number, rotation: number, catalog?: CatalogQueue): void;
   onViewChange(index: number, view: PaneView): void;
-  /** Items the other panes are playing; absent when duplicates are allowed. */
-  playingElsewhere?(screen: number): Set<string>;
+  /** The items Next skips: those the other screens are playing or have played, as the settings ask. */
+  takenElsewhere(screen: number): Set<string>;
+  /** Next has reached the end of this screen's list, so what the others have played can play here again. */
+  onStartOver(screen: number): void;
   /** Where this pane was in a resumed session. */
   saved?: SavedPane | null;
 }
@@ -80,7 +85,8 @@ export function NativePlayerPane({
   continuation,
   editing,
   fitVideos,
-  findPerformerItems,
+  findPage,
+  findPerformer,
   moveWithoutEditing,
   rightClickOptions,
   onAbLoopChange,
@@ -90,32 +96,42 @@ export function NativePlayerPane({
   onFinishEditing,
   onPositionChange,
   onSceneChange,
+  onStartOver,
   onViewChange,
   playback: defaultPlayback,
   resets,
-  playingElsewhere,
   position,
   columnSpan,
   rectangle,
   saved,
   searchSession,
-  showPerformerNavigation,
+  screenButtons,
   swap,
   swapSource,
+  takenElsewhere,
   ...player
 }: PaneProps) {
   // A restoring pane shows no scene until its page is back, so the queue's first scene never starts.
   const restoring = React.useRef(saved && (saved.catalog || continuation) ? saved : null);
   // The saved time applies until the pane leaves the restored item.
   const resumeAt = React.useRef(restoring.current);
-  const [state, setState] = React.useState(() => ({
-    items: restoring.current ? [] : playlist,
-    cursor: 0,
-    page: saved?.catalog ? saved.page : continuation?.initialPage || 1,
-    catalog: saved?.catalog,
-    busy: !!restoring.current,
-    error: "",
-  }));
+  // What Next has skipped here. With Skip seen videos Previous passes over it too, so it returns to the videos this
+  // screen played. A screen that joins a session under way starts with all the others have taken.
+  const [skipped] = React.useState(() => takenElsewhere(screenIndex));
+  const [state, setState] = React.useState(() => {
+    const items = restoring.current ? [] : playlist;
+    const free = nextFreeIndex(items, 0, skipped);
+    return {
+      items,
+      // With nothing free on its page, the screen goes on to the next one.
+      cursor: free < 0 ? items.length : free,
+      page: saved?.catalog ? saved.page : continuation?.initialPage || 1,
+      catalog: saved?.catalog,
+      busy: !!restoring.current,
+      error: "",
+    };
+  });
+  const start = React.useRef(state.cursor);
   const current = React.useRef(state),
     request = React.useRef(0),
     inserted = React.useRef<{ page: number; item: Item } | null>(null),
@@ -161,12 +177,13 @@ export function NativePlayerPane({
     if (!restoring.current && sharedPlaylist) {
       const next = {
         items: sharedPlaylist,
-        cursor: 0,
+        cursor: start.current,
         page: sharedContinuation?.initialPage || 1,
         catalog: undefined,
         busy: false,
         error: "",
       };
+      start.current = 0;
       current.current = next;
       setState(next);
     }
@@ -179,6 +196,7 @@ export function NativePlayerPane({
   const rotation = item && view.rotation?.itemId === item.id ? view.rotation.turns : 0;
   React.useEffect(() => {
     if (item && item.id !== resumeAt.current?.itemId) resumeAt.current = null;
+    if (item) skipped.delete(item.id);
     onSceneChange(screenIndex, item || null, state.page, rotation, state.catalog);
   }, [onSceneChange, screenIndex, item, state.page, rotation, state.catalog]);
   const navigate = async (direction: 1 | -1) => {
@@ -193,13 +211,22 @@ export function NativePlayerPane({
       current.current = next;
       setState(next);
     };
-    // Going forward skips items another pane is playing; going back never skips.
-    const playing = direction === 1 ? playingElsewhere?.(screenIndex) : undefined;
-    const firstFree = (items: Item[], from: number) =>
-      playing ? nextFreeIndex(items, from, playing) : from >= 0 && from < items.length ? from : -1;
-    const startOf = (items: Item[]) => (direction === 1 ? Math.max(0, firstFree(items, 0)) : items.length - 1);
-    const cursor = firstFree(previous.items, previous.cursor + direction);
-    if (cursor >= 0 && cursor < previous.items.length) {
+    const leaving = previous.items[previous.cursor]?.id;
+    /** The item Next or Previous moves to in a list, from its near end unless told otherwise, or -1. */
+    const seek = (items: Item[], from = direction === 1 ? 0 : items.length - 1) => {
+      const skip = new Set(
+        direction === 1 ? takenElsewhere(screenIndex) : defaultPlayback.skipSeen ? skipped : undefined,
+      );
+      if (leaving) skip.add(leaving);
+      const found = nextFreeIndex(items, from, skip, direction);
+      if (direction === 1)
+        items.slice(from, found < 0 ? undefined : found).forEach(({ id }) => {
+          if (id !== leaving) skipped.add(id);
+        });
+      return found;
+    };
+    const cursor = seek(previous.items, previous.cursor + direction);
+    if (cursor >= 0) {
       publish({ ...previous, cursor, busy: false, error: "" });
       return;
     }
@@ -208,9 +235,10 @@ export function NativePlayerPane({
     if (pageCount <= 1) {
       const count = previous.items.length;
       if (!count) return;
+      if (direction === 1) onStartOver(screenIndex);
+      const wrapped = seek(previous.items);
       // When every other item is on another screen, Next still moves on and repeats one.
-      const free = direction === 1 ? firstFree(previous.items, 0) : -1;
-      const next = free >= 0 && free !== previous.cursor ? free : (previous.cursor + direction + count) % count;
+      const next = wrapped >= 0 ? wrapped : (previous.cursor + direction + count) % count;
       publish({ ...previous, cursor: next, busy: false, error: "" });
       return;
     }
@@ -218,7 +246,7 @@ export function NativePlayerPane({
     try {
       const controller = catalog ? (lookup.current = new AbortController()) : undefined;
       let page = previous.page;
-      for (let attempts = 0; attempts < pageCount; attempts++) {
+      for (let attempt = 1; attempt <= pageCount; attempt++) {
         page = ((page - 1 + direction + pageCount) % pageCount) + 1;
         let items: Item[];
         if (catalog && controller) items = (await searchCatalog(catalog.condition, page, controller.signal)).items;
@@ -231,8 +259,11 @@ export function NativePlayerPane({
             [];
         }
         if (revision !== request.current) return;
-        if (items.length) {
-          publish({ ...previous, items, page, cursor: startOf(items), busy: false, error: "" });
+        if (direction === 1 && page === 1) onStartOver(screenIndex);
+        const cursor = seek(items);
+        // A page with nothing but skipped items is passed over, unless every page was.
+        if (cursor >= 0 || (items.length && attempt === pageCount)) {
+          publish({ ...previous, items, page, cursor: Math.max(0, cursor), busy: false, error: "" });
           return;
         }
       }
@@ -241,9 +272,18 @@ export function NativePlayerPane({
       publish({ ...previous, busy: false, error: error instanceof Error ? error.message : String(error) });
     }
   };
-  /** One query finds the performer's next scene in this screen's scope. Like search, it may be playing elsewhere. */
+  /** A queue page as the lists of the screens, and which of them is this screen's. */
+  const loadLanes = async (page: number, catalog: CatalogQueue | undefined, signal: AbortSignal) =>
+    catalog
+      ? { lanes: [(await searchCatalog(catalog.condition, page, signal)).items], screen: 0 }
+      : { lanes: (await continuation?.loadPage(page)) ?? [], screen: screenIndex };
+  /**
+   * Moves to the performer's next item in this screen's queue, wherever that is, so Next and Previous go on from there.
+   * Like search, it may be playing elsewhere.
+   */
   const nextFeaturing = async (performerId: string) => {
     const previous = current.current;
+    const { catalog, items, page: here } = previous;
     const revision = ++request.current;
     retry.current = { performerId };
     setNotice("");
@@ -253,36 +293,59 @@ export function NativePlayerPane({
       setState(next);
     };
     lookup.current?.abort();
-    const controller = (lookup.current = new AbortController());
+    const playing = items[previous.cursor];
+    const features = (item: Item) =>
+      item.scene.id !== playing?.scene.id && !!item.scene.performers?.some(performer => performer.id === performerId);
+    // Unless the screens split each page, this screen's list holds all of it and needs no lookup.
+    const whole = !!catalog || !continuation?.split;
+    const ahead = whole ? items.findIndex((item, index) => index > previous.cursor && features(item)) : -1;
+    if (ahead >= 0) {
+      publish({ ...previous, cursor: ahead, busy: false, error: "" });
+      return;
+    }
+    const { signal } = (lookup.current = new AbortController());
     publish({ ...previous, busy: true, error: "" });
     try {
-      const playing = previous.items[previous.cursor];
-      const matches = previous.catalog
-        ? await findCatalogPerformerItems(previous.catalog.condition, performerId, controller.signal)
-        : await findPerformerItems(performerId, playing, controller.signal);
+      const { pages, outside } = catalog
+        ? await findCatalogPerformer(catalog.condition, performerId, signal)
+        : await findPerformer(performerId, signal);
       if (revision !== request.current) return;
-      const next = nextItemAfter(matches, playing);
-      if (!next) {
-        publish({ ...previous, busy: false, error: "" });
-        const performer = playing?.scene.performers?.find(performer => performer.id === performerId);
-        const name = performer?.name?.trim() || `Performer ${performerId}`;
-        setNotice(`No other matching scenes featuring ${name}.`);
+      // On to the queue's end, then the scenes it does not hold, then around from its start.
+      const away = outside.findIndex(item => item.id === playing?.id);
+      const stops: (number | Item)[] =
+        away < 0
+          ? [
+              ...pages.filter(page => (whole ? page > here : page >= here)),
+              ...outside,
+              ...pages.filter(page => page <= here),
+            ]
+          : [...outside.slice(away + 1), ...pages, ...outside.slice(0, away)];
+      for (const [index, stop] of stops.entries()) {
+        if (typeof stop !== "number") {
+          // A scene without a place in the queue plays right after the current one.
+          const found = items.findIndex(item => item.id === stop.id);
+          const at = found < 0 ? previous.cursor + 1 : found;
+          const joined = [...items.slice(0, at), { ...stop, outsidePage: true }, ...items.slice(at)];
+          publish({ ...previous, items: found < 0 ? joined : items, cursor: at, busy: false, error: "" });
+          return;
+        }
+        const { lanes, screen } =
+          whole && stop === here ? { lanes: [items], screen: 0 } : await loadLanes(stop, catalog, signal);
+        if (revision !== request.current) return;
+        const order = pageOrder(lanes, screen);
+        // A split page is first searched from the playing item on.
+        const from = index === 0 && stop === here && !whole ? order.findIndex(item => item.id === playing?.id) + 1 : 0;
+        const next = order.find((item, position) => position >= from && features(item));
+        const place = next && locatePlaylistItem(lanes, screen, next);
+        if (!place) continue;
+        inserted.current = { page: stop, item: next };
+        publish({ ...previous, ...place, page: stop, busy: false, error: "" });
         return;
       }
-      const cursor = previous.items.findIndex(item => item.id === next.id);
-      if (cursor >= 0) {
-        publish({ ...previous, cursor, busy: false, error: "" });
-        return;
-      }
-      // Next and Previous keep following this page around the chosen scene.
-      const at = previous.cursor + 1;
-      publish({
-        ...previous,
-        items: [...previous.items.slice(0, at), { ...next, outsidePage: true }, ...previous.items.slice(at)],
-        cursor: at,
-        busy: false,
-        error: "",
-      });
+      publish({ ...previous, busy: false, error: "" });
+      const performer = playing?.scene.performers?.find(performer => performer.id === performerId);
+      const name = performer?.name?.trim() || `Performer ${performerId}`;
+      setNotice(`No other matching scenes featuring ${name}.`);
     } catch (error) {
       publish({ ...previous, busy: false, error: error instanceof Error ? error.message : String(error) });
     }
@@ -345,8 +408,32 @@ export function NativePlayerPane({
     }
   };
   /**
-   * A search result plays at once. A new catalog starts on its result page; an ordinary result joins the current queue.
+   * Moves the screen to a playing search result's own place in the queue. It started right after the previous video,
+   * and stays there if its place cannot be found.
    */
+  const moveToPlace = async (selected: Item) => {
+    const { catalog } = current.current;
+    const revision = request.current;
+    const { signal } = (lookup.current = new AbortController());
+    try {
+      const page = await (catalog
+        ? findCatalogPage(catalog.condition, selected.id, signal)
+        : findPage(selected, signal));
+      if (page === undefined || revision !== request.current) return;
+      const { lanes, screen } = await loadLanes(page, catalog, signal);
+      const place = locatePlaylistItem(lanes, screen, selected);
+      if (!place || revision !== request.current) return;
+      inserted.current = { page, item: selected };
+      // A marker's player starts over with another range object, so the playing item stays the one that was chosen.
+      const items = place.items.map(item => (item.id === selected.id ? selected : item));
+      const next = { ...current.current, items, cursor: place.cursor, page };
+      current.current = next;
+      setState(next);
+    } catch {
+      // The choice goes on playing.
+    }
+  };
+  /** A search result plays at once, from its place in the queue. A new catalog starts on its result page. */
   const select = (selected: Item, choice?: CatalogChoice) => {
     restoring.current = null;
     // A newer choice wins over any page, performer or restore lookup still in flight.
@@ -381,10 +468,11 @@ export function NativePlayerPane({
           };
     current.current = next;
     setState(next);
+    if (found < 0) void moveToPlace(selected);
   };
   React.useEffect(() => {
     if (restoring.current) void restore(restoring.current);
-    else if (sharedPlaylist && !sharedPlaylist.length) void navigate(1);
+    else if (sharedPlaylist && !current.current.items[current.current.cursor]) void navigate(1);
   }, [sharedPlaylist, sharedContinuation]);
   // A flip mirrors one video: it leaves with that item and returns with it.
   const flip = item && view.flip?.itemId === item.id ? view.flip : undefined;
@@ -458,7 +546,7 @@ export function NativePlayerPane({
         searchSession={searchScreen}
         onSelect={select}
         busy={state.busy}
-        showPerformerNavigation={showPerformerNavigation}
+        buttons={screenButtons}
         onNavigatePerformer={performerId => {
           const active = current.current;
           if (
@@ -504,6 +592,7 @@ export function NativePlayerPane({
           key={`${options.at.x},${options.at.y}`}
           {...picture}
           at={options.at}
+          side={options.at.side}
           position={position}
           onAdd={onAdd}
           onDone={options.hide}
@@ -549,7 +638,7 @@ export function NativePlayerPane({
  * keeps the browser's menu away.
  */
 function useRightClickOptions(screenIndex: number, enabled: boolean, editing: boolean) {
-  const [at, setAt] = React.useState<MenuPoint | null>(null);
+  const [at, setAt] = React.useState<(MenuPoint & { side: Edge }) | null>(null);
   const cancelClick = React.useRef<() => void>();
   React.useEffect(() => () => cancelClick.current?.(), []);
   React.useEffect(() => setAt(null), [enabled, editing]);
@@ -594,7 +683,9 @@ function useRightClickOptions(screenIndex: number, enabled: boolean, editing: bo
       // A right-click on the open menu leaves it where it is.
       if (editing || target.closest?.(".ms-screen-menu")) return;
       const screen = event.currentTarget.getBoundingClientRect();
-      setAt({ x: event.clientX - screen.left, y: event.clientY - screen.top });
+      const x = event.clientX - screen.left;
+      const y = event.clientY - screen.top;
+      setAt({ x, y, side: nearestEdge(x, y, screen.width, screen.height) });
     },
   };
 }

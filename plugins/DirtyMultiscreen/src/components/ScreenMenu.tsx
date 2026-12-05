@@ -1,4 +1,5 @@
 import type * as R from "react";
+import type { Edge } from "../domain/custom";
 import { DirtyPlugins, React } from "../runtime";
 import type { PictureControls } from "../types";
 import { icon } from "./Controls";
@@ -14,7 +15,7 @@ interface MenuItem {
   fallback: string;
   /** Present for an option that is on or off. */
   checked?: boolean;
-  /** Shown at the right, like a browser menu's shortcut column: the current rotation. */
+  /** Shown at the right, like a browser menu's shortcut column: the current rotation or a new screen's side. */
   hint?: string;
   disabled?: boolean;
   /** Why a disabled option is unavailable. */
@@ -24,6 +25,8 @@ interface MenuItem {
   danger?: boolean;
   run(): void;
 }
+
+const SIDE_ARROWS: Record<Edge, string> = { left: "←", right: "→", top: "↑", bottom: "↓" };
 
 /** Opens toward the lower right of the pointer, flips where that leaves no room, and always stays in the screen. */
 const fit = (pointer: number, size: number, room: number) =>
@@ -54,6 +57,7 @@ function moveFocus(event: R.KeyboardEvent<HTMLDivElement>) {
  */
 export function ScreenMenu({
   at,
+  side,
   position,
   onDone,
   fill,
@@ -69,10 +73,12 @@ export function ScreenMenu({
   onRotate,
 }: PictureControls & {
   at: MenuPoint;
+  /** The side of the screen that was clicked, where Add screen opens the new one. */
+  side: Edge;
   /** Where the screen sits in the grid, for its label. */
   position: number;
-  /** Opens another screen to the right of this one; absent while the grid is full. */
-  onAdd?(): void;
+  /** Opens another screen on one side of this one; absent while the grid is full. */
+  onAdd?(side: Edge): void;
   /** Closes the menu. */
   onDone(): void;
 }) {
@@ -115,10 +121,11 @@ export function ScreenMenu({
       label: "Add screen",
       glyph: icon("add"),
       fallback: "+",
+      hint: onAdd && SIDE_ARROWS[side],
       separated: true,
       disabled: !onAdd,
       reason: "The grid is full",
-      run: () => onAdd?.(),
+      run: () => onAdd?.(side),
     },
     {
       label: "Close screen",

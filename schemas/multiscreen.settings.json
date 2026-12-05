@@ -54,31 +54,38 @@
       "options": [
         {
           "value": "random",
-          "label": "Random"
+          "label": "Random",
+          "description": "Shuffles the scenes, each as likely as any other to come next. This is the default."
         },
         {
           "value": "fresh",
-          "label": "Fewer repeats"
+          "label": "Fewer repeats",
+          "description": "Shuffles the scenes, then moves the ones you watched recently toward the end."
         },
         {
           "value": "unwatched",
-          "label": "Unwatched"
+          "label": "Unwatched",
+          "description": "Shuffles with a bias toward scenes you have not watched: the more often a scene was played, the later it tends to come."
         },
         {
           "value": "favorites",
-          "label": "Favourites"
+          "label": "Favourites",
+          "description": "Shuffles with a bias toward high ratings and O counts, so your favourites tend to come first."
         },
         {
           "value": "newest",
-          "label": "Recently added"
+          "label": "Recently added",
+          "description": "Shuffles with a bias toward recently added scenes: a scene's chance to come early halves for every 30 days since it was added."
         },
         {
           "value": "mix",
-          "label": "Smart mix"
+          "label": "Smart mix",
+          "description": "Alternates two favourites (high ratings and O counts) with one unwatched scene, never repeating a scene."
         },
         {
           "value": "list",
-          "label": "List order"
+          "label": "List order",
+          "description": "Plays the scenes in the order of the list you started from, without shuffling."
         }
       ]
     },
@@ -126,6 +133,12 @@
       "description": "Repeat a scene instead of advancing to the next one.",
       "default": true
     },
+    "skipSeen": {
+      "type": "BOOLEAN",
+      "displayName": "Skip videos already seen on another screen",
+      "description": "When a screen moves to its next video, skip those the other screens have played in this session. A screen that reaches the end of its list starts over, and they can play again.",
+      "default": true
+    },
     "pauseWhenHidden": {
       "type": "BOOLEAN",
       "displayName": "Pause when hidden",
@@ -158,10 +171,34 @@
       "max": 600,
       "step": 1
     },
+    "showSceneLink": {
+      "type": "BOOLEAN",
+      "displayName": "Show the scene page button",
+      "description": "Show a button on every screen that opens its scene's page in a new tab.",
+      "default": true
+    },
     "showPerformerNavigation": {
       "type": "BOOLEAN",
       "displayName": "Show performer next-scene buttons",
       "description": "Show a portrait button for each performer on every screen, which moves that screen to the performer's next scene.",
+      "default": true
+    },
+    "showSceneSearch": {
+      "type": "BOOLEAN",
+      "displayName": "Show the search button",
+      "description": "Show a button on every screen that searches for a scene to play there.",
+      "default": true
+    },
+    "showOCounter": {
+      "type": "BOOLEAN",
+      "displayName": "Show the O counter button",
+      "description": "Show a button on every screen that adds an O to the scene it plays.",
+      "default": true
+    },
+    "showVisibleOCounter": {
+      "type": "BOOLEAN",
+      "displayName": "Show the O button for every screen",
+      "description": "Show the drops button at the top right, which adds one O to every scene on screen at once.",
       "default": true
     },
     "showInMenu": {
@@ -179,26 +216,6 @@
       "min": 0,
       "max": 10,
       "step": 1
-    },
-    "otherPluginLists": {
-      "type": "STRING",
-      "displayName": "Lists from other plugins",
-      "description": "Let another plugin tell the header button which scenes or markers it shows, such as Cherry Pick's For you or DirtyRank's open battle previews. Defaults to known plugins only.",
-      "default": "known",
-      "options": [
-        {
-          "value": "off",
-          "label": "Off"
-        },
-        {
-          "value": "known",
-          "label": "Known plugins only (Cherry Pick and DirtyRank)"
-        },
-        {
-          "value": "any",
-          "label": "Any plugin"
-        }
-      ]
     }
   },
   "sections": [
@@ -230,6 +247,7 @@
         "startMuted",
         "randomStart",
         "loopScenes",
+        "skipSeen",
         "pauseWhenHidden",
         "tvMode",
         "tvModeDuration",
@@ -239,7 +257,11 @@
     {
       "title": "Navigation",
       "settings": [
+        "showSceneLink",
         "showPerformerNavigation",
+        "showSceneSearch",
+        "showOCounter",
+        "showVisibleOCounter",
         "showInMenu"
       ]
     },
@@ -247,12 +269,6 @@
       "title": "Saved grids",
       "settings": [
         "recentGrids"
-      ]
-    },
-    {
-      "title": "Advanced",
-      "settings": [
-        "otherPluginLists"
       ]
     }
   ]

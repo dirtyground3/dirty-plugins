@@ -5,7 +5,7 @@ import { CONTROLS_IDLE_MS, useIdle } from "../hooks";
 import { DirtyPlugins, PluginApi, React } from "../runtime";
 import { SEARCH_PAGE_SIZE } from "../queries";
 import type { SceneCondition } from "../../../DirtyPlugins/src/types";
-import type { CatalogChoice, Item, SearchCondition, SessionSearch, SessionSearchResult } from "../types";
+import type { CatalogChoice, Item, ScreenButtons, SearchCondition, SessionSearch, SessionSearchResult } from "../types";
 import { icon, PluginIconButton } from "./Controls";
 import { SceneOCounterButton } from "./Counter";
 import { PerformerNavigation } from "./PerformerNavigation";
@@ -253,21 +253,22 @@ function SceneSearchDialog({
 
 export function PaneHeader({
   busy,
+  buttons,
   editing,
   item,
   screenIndex,
   onSelect,
   searchSession,
-  showPerformerNavigation,
   onNavigatePerformer,
 }: {
   busy: boolean;
+  /** The buttons the settings show. */
+  buttons: ScreenButtons;
   editing: boolean;
   item?: Item;
   screenIndex: number;
   onSelect(item: Item, catalog?: CatalogChoice): void;
   searchSession: SessionSearch;
-  showPerformerNavigation: boolean;
   onNavigatePerformer(performerId: string): void;
 }) {
   const [open, setOpen] = React.useState(false);
@@ -280,12 +281,15 @@ export function PaneHeader({
   React.useEffect(() => {
     if (!open && openedWithoutFocusRing.current) openerRef.current?.blur();
   }, [open]);
+  const performers = item?.scene.performers ?? [];
+  // The separator only divides the O button from buttons before it.
+  const beforeO = buttons.sceneLink || (buttons.performers && performers.length > 0) || buttons.search;
   // One group at the screen's top left: the scene link, the performers, search, then the scene's O button.
   return (
     <>
       <div className="ms-pane-header">
         <div className={"ms-pane-navigation" + (idle ? " ms-idle" : "")} ref={groupRef}>
-          {item && (
+          {item && buttons.sceneLink && (
             <PluginApi.libraries.ReactRouterDOM.NavLink
               aria-label={`Open scene page for ${item.title}`}
               className="dirty-ui-icon-button ms-button ms-scene-link"
@@ -297,27 +301,29 @@ export function PaneHeader({
               <DirtyPlugins.react.Glyph icon={icon("scene")} fallback="↗" />
             </PluginApi.libraries.ReactRouterDOM.NavLink>
           )}
-          {showPerformerNavigation && (
+          {buttons.performers && (
             <PerformerNavigation
-              performers={item?.scene.performers ?? []}
+              performers={performers}
               screenIndex={screenIndex}
               busy={busy}
               onNext={onNavigatePerformer}
             />
           )}
-          <PluginIconButton
-            ariaLabel={`Search scenes for screen ${screenIndex + 1}`}
-            fallback="⌕"
-            icon={icon("search")}
-            buttonRef={openerRef}
-            onClick={() => {
-              openedWithoutFocusRing.current = !openerRef.current?.matches(":focus-visible");
-              setOpen(true);
-            }}
-          />
-          {item && (
+          {buttons.search && (
+            <PluginIconButton
+              ariaLabel={`Search scenes for screen ${screenIndex + 1}`}
+              fallback="⌕"
+              icon={icon("search")}
+              buttonRef={openerRef}
+              onClick={() => {
+                openedWithoutFocusRing.current = !openerRef.current?.matches(":focus-visible");
+                setOpen(true);
+              }}
+            />
+          )}
+          {item && buttons.oCounter && (
             <>
-              <span className="ms-pane-separator" aria-hidden="true" />
+              {beforeO && <span className="ms-pane-separator" aria-hidden="true" />}
               <SceneOCounterButton key={item.scene.id} sceneId={item.scene.id} screenIndex={screenIndex} />
             </>
           )}

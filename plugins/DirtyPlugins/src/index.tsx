@@ -19,6 +19,7 @@ import { createSaveController } from "./save";
 import {
   notifyConfigurationChanged,
   registerFieldAction,
+  registerSettingControl,
   registerSettingsAddon,
   registerSettingsPanel,
 } from "./settings";
@@ -45,6 +46,7 @@ if (api && !window.DirtyPlugins) {
       notifyConfigurationChanged,
       registerSettingsPanel,
       registerSettingsAddon,
+      registerSettingControl,
       graphql: loggedGraphql,
       runPluginOperation,
       getPluginSettings,

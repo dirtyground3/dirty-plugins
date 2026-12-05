@@ -13,9 +13,13 @@ export function SettingInput({ disabled, pluginId, setting, value, onChange, act
       {action.label}
     </button>
   );
+  const definition = fieldDefinition(pluginId, setting);
+  // The selected choice describes itself.
+  const chosen = definition.options?.find(option => String(option.value) === String(value));
+  if (chosen?.description) definition.help = chosen.description;
   return (
     <SettingsField
-      definition={fieldDefinition(pluginId, setting)}
+      definition={definition}
       className="dirty-plugins-setting"
       value={maskedValue ?? value}
       disabled={maskedValue !== undefined || disabled}

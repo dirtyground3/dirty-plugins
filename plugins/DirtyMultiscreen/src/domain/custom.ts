@@ -32,6 +32,13 @@ export interface Divider {
   /** Where the line sits, as a share of its split. */
   share: number;
 }
+/** A corner of a screen with a line on both of its sides, so dragging it changes the screen's width and height. */
+export interface Corner {
+  at: "top-left" | "top-right" | "bottom-left" | "bottom-right";
+  x: number;
+  y: number;
+  lines: [Divider, Divider];
+}
 
 const isSplit = (node: CustomNode): node is CustomSplit => "children" in node;
 const isSize = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
@@ -349,6 +356,43 @@ export function customDividers(
 }
 
 /**
+ * Every screen corner that can be dragged. Two lines meet only where one of them ends on the other, and that end is a
+ * corner of the screens on both of its sides. At the window's edge a line ends on nothing.
+ */
+export function dividerCorners(dividers: readonly Divider[]): Corner[] {
+  return dividers.flatMap(line =>
+    [false, true].flatMap(far => {
+      const across = lineAtEnd(dividers, line, far);
+      if (!across) return [];
+      const vertical = line.axis === "row";
+      const { x } = vertical ? line : across;
+      const { y } = vertical ? across : line;
+      return [false, true].map((after): Corner => {
+        // A vertical line's far end is at its bottom, with a screen's right side before the line and a left side after.
+        const bottom = vertical ? far : !after;
+        const right = vertical ? !after : far;
+        return { at: `${bottom ? "bottom" : "top"}-${right ? "right" : "left"}`, x, y, lines: [line, across] };
+      });
+    }),
+  );
+}
+
+/** The line that another one ends on: the nearest split around it that has a neighbour on that side. */
+function lineAtEnd(dividers: readonly Divider[], { axis, path }: Divider, far: boolean): Divider | undefined {
+  for (let depth = path.length - 1; depth >= 0; depth--) {
+    const found = dividers.find(
+      other =>
+        other.axis !== axis &&
+        other.at === path[depth] - (far ? 0 : 1) &&
+        other.path.length === depth &&
+        other.path.every((step, index) => step === path[index]),
+    );
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/**
  * The eighth of its split that a line aimed at `aim` (a share of the split) sticks to, if any. A line reaches an
  * eighth within a short distance, but leaves the eighth it holds only after a much longer pull.
  */
@@ -356,6 +400,19 @@ export function dividerSnap(aim: number, extent: number, held: number | null = n
   if (held !== null && Math.abs(held - aim) * extent <= Math.min(36, extent / 20)) return held;
   const eighth = Math.round(aim * 8) / 8;
   return Math.abs(eighth - aim) * extent <= Math.min(12, extent / 32) ? eighth : null;
+}
+
+/**
+ * Where a line dragged by a corner goes. A corner moves two lines whose eighths lie apart, so with a divider's hold one
+ * of them would be stuck much of the time: here an eighth only catches a line close to it and never holds it. `origin`
+ * is the eighth the line set out from, which does not catch it until it has left.
+ */
+export function cornerSnap(aim: number, extent: number, origin: number | null) {
+  const reach = Math.min(8, extent / 48);
+  const near = (eighth: number) => Math.abs(eighth - aim) * extent <= reach;
+  if (origin !== null && !near(origin)) origin = null;
+  const eighth = Math.round(aim * 8) / 8;
+  return { aim: eighth !== origin && near(eighth) ? eighth : aim, origin };
 }
 
 /**
@@ -453,10 +510,18 @@ export function dockScreen(
   return placeBeside(root, leaf, target, side) ?? layout;
 }
 
-/** Opens a screen to the right of another one, wherever it was before, and gives it half of that one's width. */
-export function openBeside(layout: CustomLayout, pane: number, target: number): CustomLayout {
+/** Opens a screen on one side of another, wherever it was before, and gives it half of that one's room. */
+export function openBeside(layout: CustomLayout, pane: number, target: number, side: Edge): CustomLayout {
   const root = without(layout, [pane]);
-  return (pane !== target && root && placeBeside(copy(root), { size: 1, pane }, target, "right")) || layout;
+  return (pane !== target && root && placeBeside(copy(root), { size: 1, pane }, target, side)) || layout;
+}
+
+/** The edge nearest a point in a box. Its diagonals part the edges, so each has a quarter of any shape. */
+export function nearestEdge(x: number, y: number, width: number, height: number): Edge {
+  const across = x / width - 0.5;
+  const down = y / height - 0.5;
+  if (Math.abs(down) > Math.abs(across)) return down < 0 ? "top" : "bottom";
+  return across < 0 ? "left" : "right";
 }
 
 /** Puts a screen on one side of another, which shares its part with it; null when the other is not in the tree. */

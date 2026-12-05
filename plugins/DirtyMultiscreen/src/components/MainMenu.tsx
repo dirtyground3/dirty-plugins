@@ -6,9 +6,9 @@ import { GridPicker, sizeLabel } from "./GridPicker";
 import { SavedGridsDialog } from "./SavedGrids";
 
 /**
- * The label and an icon column. A main option shows its icon there, and a check while it is on, a short note on why
- * it is unavailable, or a value such as the current grid size beside the label. A submenu's option has no icon, so
- * the column shows its state instead: a check while it is on and a dash while it is mixed.
+ * The label and an icon column. A main option shows its icon there, and a check while it is on, a dash while it is
+ * mixed, a short note on why it is unavailable, or a value such as the current grid size beside the label. A submenu's
+ * option has no icon, so the column shows its state instead: a check while it is on and a dash while it is mixed.
  */
 function row({
   label,
@@ -32,10 +32,11 @@ function row({
   value?: string;
 }) {
   const hasIcon = !!(glyph || fallback);
-  const hint = hasIcon && checked ? "✓" : note;
+  const hint = hasIcon && checked ? "✓" : hasIcon && mixed ? "–" : note;
+  const mixedTitle = mixed ? "On for some screens" : undefined;
   return (
     <span className="ms-menu-row">
-      <span className="ms-menu-icon" aria-hidden="true" title={mixed ? "On for some screens" : undefined}>
+      <span className="ms-menu-icon" aria-hidden="true" title={mixedTitle}>
         {hasIcon ? <DirtyPlugins.react.Glyph icon={glyph} fallback={fallback} /> : checked ? "✓" : mixed ? "–" : null}
       </span>
       <span className="ms-menu-label">
@@ -45,7 +46,7 @@ function row({
         {note && <span className="sr-only">{`: ${note}`}</span>}
       </span>
       {hint && (
-        <span className="ms-menu-hint" aria-hidden="true">
+        <span className="ms-menu-hint" aria-hidden="true" title={mixedTitle}>
           {hint}
         </span>
       )}
@@ -59,6 +60,7 @@ const PLAYBACK_OPTIONS = [
   { key: "startMuted", label: "Start muted" },
   { key: "randomStart", label: "Random start" },
   { key: "loop", label: "Loop scenes" },
+  { key: "skipSeen", label: "Skip seen videos" },
   { key: "pauseWhenHidden", label: "Pause when hidden" },
   { key: "tvMode", label: "TV mode" },
 ] as const;
@@ -66,7 +68,7 @@ export type PlaybackOption = (typeof PLAYBACK_OPTIONS)[number]["key"];
 
 /**
  * The burger between the O counter and Close holds the other main actions: edit mode, the Grid submenu with the grid
- * sizes and Fit videos, +, saved grids, Reshuffle, whose submenu lists the scene orders, and the Playback settings. A
+ * sizes, Fit videos, +, saved grids, Reshuffle, whose submenu lists the scene orders, and the Playback settings. A
  * part whose action is unavailable leaves the menu.
  */
 export function MainMenu({
@@ -128,7 +130,7 @@ export function MainMenu({
       label: row({ label: "Edit screens", glyph: icon("edit"), fallback: "✎", checked: editing }),
       onSelect: onToggleEditing,
     },
-    // The squares and Fit videos open beneath Grid, which names the current size.
+    // The squares open beneath Grid, which names the current size.
     grid && {
       key: "grid",
       // A preset names its size beside Grid; resized or docked screens make it the Custom grid.
@@ -154,12 +156,19 @@ export function MainMenu({
             />
           ),
         },
-        {
-          key: "fit",
-          label: row({ label: "Fit videos", checked: grid.fill === true, mixed: grid.fill === "mixed" }),
-          onSelect: grid.onToggleFit,
-        },
       ],
+    },
+    // Fit videos applies to preset and custom grids alike, so it is an option of its own beside Grid.
+    grid && {
+      key: "fit",
+      label: row({
+        label: "Fit videos",
+        glyph: icon("fill"),
+        fallback: "⛶",
+        checked: grid.fill === true,
+        mixed: grid.fill === "mixed",
+      }),
+      onSelect: grid.onToggleFit,
     },
     editing !== null && {
       key: "add",

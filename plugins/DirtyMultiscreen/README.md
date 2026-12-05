@@ -15,8 +15,7 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   `stash-scenes:context` event (see [For plugin authors](../../README.md#for-plugin-authors)).
   The header button then counts that list and plays it, in the plugin's own
   order when it asks for one; scenes load 240 at a time, and search and the
-  performer buttons stay inside the list. **Lists from other plugins** accepts
-  known plugins only (Cherry Pick and DirtyRank) by default.
+  performer buttons stay inside the list. Any plugin's list is accepted.
 - Random starting positions, looping, and start-muted behavior.
   Each native player has its own identity, keeping durations and streaming
   controls independent between screens.
@@ -52,10 +51,12 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   an order reshuffles every screen: the current order loads a new random sample, and another order
   reshuffles with that order and saves it as the **Scene order** setting. A list launched in its plugin's own order
   shows **List order** checked until you choose another.
-- **Playback** in the menu switches **Start muted**, **Random start**, **Loop scenes**, **Pause when hidden** and **TV mode**,
-  checked while on. Each saves its setting and applies to the playing screens without reshuffling them. Loop
+- **Playback** in the menu switches **Start muted**, **Random start**, **Loop scenes**, **Skip seen videos**,
+  **Pause when hidden** and **TV mode**, checked while on. Each saves its setting and applies to the playing screens without reshuffling them. Loop
   scenes shows a dash while some screens loop on their own; choosing it when off or mixed makes every screen
   loop, and choosing it when on stops every screen looping.
+- **Skip seen videos** makes each screen skip what the other screens have already played in the session when it moves
+  to its next video. It is on by default; see [Skipping seen videos](#skipping-seen-videos).
 - **TV mode** advances each screen through its own queue after 30 seconds of playback by default. Each video plays up
   to 10% shorter or longer, so the screens do not all change together. Pausing or buffering stops the countdown until
   playback resumes. Adjust the interval in Playback settings.
@@ -94,21 +95,26 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   quarter and halfway points. A snapped divider takes a longer pull to leave
   its mark. Hold **Shift** to resize freely, or turn **Snap edges when
   resizing** off in the Grid settings.
+- Drag a screen's corner to change its width and height together. Every corner
+  where two dividers meet can be dragged, and moves both. They snap at the same
+  eighths, but only when close to one, and let go at once. In a 2 x 2 grid, a
+  top screen's inner corner leaves the widths of the bottom screens alone.
 - Resizing or docking makes the grid **Custom**. Each screen keeps playing
   with its scene, queue, position, audio and picture. Custom layouts stay
   through reloads and saved grids. Click the current grid's square to
   restore its preset with the same screens playing.
-- With **Move and resize screens without edit mode** on, dividers and screens
+- With **Move and resize screens without edit mode** on, dividers, corners and screens
   drag outside edit mode too. Drag a screen's picture to show the same docking
   guide; a plain click still reaches the player, and the player's controls and
-  the screen's top buttons never start a drag. Dividers show no line or grip:
-  only the pointer changes over them.
+  the screen's top buttons never start a drag. Dividers and corners show no line
+  or grip: only the pointer changes over them.
 - With **Right-click a screen for its edit options** on, right-clicking a
   screen opens a menu at the pointer with its flip, rotate, loop and fill
   options, **Add screen** and **Close screen**, without opening edit mode.
-  Add screen opens the same screen as **Add a screen** but always to the right
-  of the screen you clicked, which gives it half its width and makes the grid
-  **Custom**. Ticks mark the options that are
+  Add screen opens the same screen as **Add a screen**, but on the side of the
+  screen you clicked: left, right, above or below, whichever edge is nearest
+  the pointer. An arrow in the menu shows the side. The clicked screen gives it
+  half its room, and the grid becomes **Custom**. Ticks mark the options that are
   on, and Rotate shows the current angle. Choosing an option closes the menu,
   like the browser's own; click elsewhere or press Escape to close it without
   choosing, and that click never reaches the player. Move stays in edit mode.
@@ -129,14 +135,14 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   later sessions. At 6 x 6 with every screen open, **Add a screen** is unavailable.
 - In edit mode, a click on a video or on empty space finishes editing, so edit
   mode opened by mistake takes one click to leave. Clicks on the edit buttons,
-  the dividers, the menu or a player's controls keep editing.
+  the dividers and corners, the menu or a player's controls keep editing.
 - **Grid** in the menu shows the current size, or reads **Custom grid** after
-  resizing or docking, and opens a square for every grid size with **Fit videos** below.
+  resizing or docking, and opens a square for every grid size.
   Click a square, or press and drag to it, to choose that many columns and rows;
   the current grid's square returns a custom grid to it without restarting.
   Another grid deals a new queue, so every screen restarts: a dialog asks first.
   The chosen grid is saved as the default for later sessions.
-- **Fit videos**, in the Grid submenu, packs a preset into rows or columns
+- **Fit videos**, the menu option after Grid, packs a preset into rows or columns
   based on the videos' shapes. It uses 16:9 until a video's size is known.
   The screens always fill the window without margins: it picks the rows or
   columns whose shapes match the window best, and each picture is cropped to
@@ -199,27 +205,30 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   Like the main buttons, the group shows while the mouse is near it and hides
   three seconds after it moves away, leaves the window, or after the player
   opens. Keyboard focus keeps them, a touch shows them for three seconds, and
-  edit mode keeps them visible.
+  edit mode keeps them visible. **Buttons on every screen** in the Navigation
+  settings draws these four buttons: click one to hide it on every screen, and
+  again to show it.
 - Each performer has a small round portrait button with a Next badge on its
   corner. Click a portrait to move to another scene featuring that
   performer anywhere in its cast. When the scene list was filtered by performer,
   the portrait switches the performer for that lookup and keeps the other
   filters. Selections of specific scenes or markers and lists from other plugins
   stay within their items. Missing or broken photos use initials.
-  Repeated clicks step through that performer's scenes in the session's sort
-  and wrap at the end without changing other screens, and Next then continues
-  the screen's own queue. Other markers from the current scene are skipped,
-  and marker choices retain their original ranges. These
+  The screen moves to the performer's next scene in its queue, however far ahead,
+  and wraps at the end. The queue and the other screens stay as they are: Previous
+  and Next then play the videos before and after that scene in the queue. A
+  co-performer's scenes that a performer filter keeps out of the queue have no
+  place in it, so they play right after the current video. Other markers from the
+  current scene are skipped, and marker choices retain their original ranges. These
   explicit choices can play a scene already on another screen, like search
   results. Scenes without performers show no portrait buttons; no-match results
   preserve playback with a message that clears after a second. Documentation capture loads no portraits.
-  Turn these buttons off with **Show performer next-scene buttons** in the
-  Navigation settings.
 - A screen's O button adds one O to the scene it is playing, and only that
   scene; each press adds another and briefly shows the new count.
 - The O-counter button at the top right, drawn as several drops, adds one O to
   every visible scene and fades away after one click per playback session.
   Failed saves can be retried without incrementing scenes that already succeeded.
+  Hide it with **Show the O button for every screen** in the Navigation settings.
 - The main buttons stand in a row in the top-right corner: the O counter, the
   menu, and Close in the corner, so the O counter leaving moves nothing. They show while
   the mouse is near them, and hide three seconds after it moves away, leaves
@@ -245,10 +254,10 @@ performer buttons stay sharp.
 
 ![DirtyMultiscreen playback and grid settings](../../docs/images/dirty-multiscreen-settings.png)
 
-Settings are grouped into Grid, Scenes, Playback, Navigation and Advanced: grid
+Settings are grouped into Grid, Scenes, Playback, Navigation and Saved grids: grid
 geometry, scene order and sharing between panes, starting, looping, muting,
-marker length and hidden-tab pausing, performer next-scene buttons and the Stash
-header button, and lists from other plugins.
+marker length and hidden-tab pausing, the buttons on every screen and the Stash
+header button, and how many autosaves to keep.
 
 ## Installation
 
@@ -264,8 +273,8 @@ sort you choose and are limited to the session's playable videos. Only the
 results scroll, so the filter and the page buttons always stay in view. When the session
 was itself launched with a search term, the text you type matches titles, since
 Stash keeps one search term per query. During marker playback, results keep the
-original marker ranges. The chosen result plays at once, after the scene the
-screen was playing, and Next and Previous then continue the screen's own queue.
+original marker ranges. The chosen result plays at once, and the screen moves to its
+place in the queue: Previous and Next then play the videos before and after it there.
 
 **Start a new queue** is off each time you open search. Turn it on to search
 all scenes, even from a grid launched with a filter, selection or marker list.
@@ -289,24 +298,28 @@ Rows and columns are chosen in the player's edit mode, not on the settings
 page. The DirtyMultiscreen tab of the Dirty Plugins settings has six groups:
 
 - **Grid:** **Fit screens to videos** (enabled by default), the same choice as
-  **Fit videos** in the player's Grid menu, **Move and resize screens without
+  **Fit videos** in the player's menu, **Move and resize screens without
   edit mode** (disabled by default), **Right-click a screen for its edit
   options** (disabled by default) and **Snap edges when resizing** (enabled
   by default).
-- **Scenes:** scene order, **Spread performers and studios**, **Split scenes
-  between panes** and **Avoid the same scene on several screens**.
-- **Playback:** **Start muted**, **Random start**, **Loop scenes**, **Pause when
-  hidden** and **TV mode** (also in the player's Playback menu). Set **TV mode
-  duration** in seconds, from 10 to 600. This group also sets **Marker length
-  without an end time (seconds)**.
-- **Navigation:** whether screens show performer next-scene buttons, and whether
-  the grid button appears in the Stash header.
+- **Scenes:** scene order, described beneath it as you choose one, **Spread
+  performers and studios**, **Split scenes between panes** and **Avoid the same
+  scene on several screens**.
+- **Playback:** **Start muted**, **Random start**, **Loop scenes**, **Skip videos
+  already seen on another screen**, **Pause when hidden** and **TV mode** (also
+  in the player's Playback menu). Set **TV mode duration** in seconds, from 10
+  to 600. This group also sets **Marker length without an end time (seconds)**.
+- **Navigation:** **Buttons on every screen** shows the scene page, performer,
+  search and O buttons as they look on a screen; click one to hide or show it.
+  All four show by default. **Show the O button for every screen** shows the
+  drops button at the top right (on by default), and **Show in the Stash
+  header** shows the grid button in Stash's top bar.
 - **Saved grids:** **Autosaves to keep**, from 0 to 10 (5 by default).
-- **Advanced:** **Lists from other plugins** (Off, Known plugins only, the
-  default, or Any plugin). Up to 10,000 items are taken from one plugin's list.
 
-Spreading, avoiding duplicates, muting, random starts, looping and pausing are
-enabled by default.
+Up to 10,000 items are taken from another plugin's list.
+
+Spreading, avoiding duplicates, muting, random starts, looping, skipping seen
+videos and pausing are enabled by default.
 
 **Avoid the same scene on several screens** applies when scenes are not split
 between panes, since split panes never share a scene. Every screen starts on a
@@ -316,6 +329,25 @@ always plays, so you can still put the same scene on several screens. With
 fewer playable scenes than screens, screens repeat a scene rather than stay
 empty, and when every other scene is already on a screen, Next moves to the
 next scene in the list anyway.
+
+### Skipping seen videos
+
+**Skip videos already seen on another screen**, **Skip seen videos** in the
+player's Playback menu, goes further than avoiding duplicates: Next, the end of
+a video and TV mode skip every video another screen has played in this session,
+not only those playing now. A screen you add also starts on a video no other
+screen has played. A video counts as seen as soon as it starts.
+
+- Previous returns to the videos the screen itself played, passing over those it
+  skipped. With the option off, Previous steps through the whole list.
+- A screen that reaches the end of its list starts over. From then on it skips
+  only what the other screens are playing or play next, so a short list never
+  runs out.
+- Search results and performer buttons always play the video you choose, seen or
+  not.
+- Reloading the page keeps what has been seen. A new launch, reshuffling,
+  choosing another grid size or opening a saved grid starts with nothing seen.
+- Switching the option on counts everything played since the session began.
 
 ### Scene order
 

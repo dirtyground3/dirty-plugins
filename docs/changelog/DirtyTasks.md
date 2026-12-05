@@ -2,6 +2,10 @@
 
 Newest first. Each GitHub Release of DirtyTasks uses the entry that names its version.
 
+- **DirtyTasks 1.0.15:** backups leave out earlier backups.
+  - When the backup folder is inside the blobs or scrapers folder, a new backup no longer includes the earlier
+    backups, unfinished backups or temporary database copies kept there.
+
 - **DirtyCaptions 1.0.11, DirtyFileExtractor 1.0.8, DirtyPlugins 1.0.23 and
   DirtyTasks 1.0.14:** when Stash's FFmpeg and FFprobe paths are empty, the
   plugins find the same programs Stash uses: in its configuration folder, on

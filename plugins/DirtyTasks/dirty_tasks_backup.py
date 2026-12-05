@@ -24,6 +24,9 @@ CUSTOM_FILES = ("custom.css", "custom.js", "custom-locales.json")
 STATUS_NAMESPACE = "dirtyTasks.backup"
 AUTOMATION_NAMESPACE = "dirtyTasks.backupAutomation"
 BACKUP_NAME = re.compile(r"dirty-backup-\d{8}_\d{6}\.zip")
+# What a backup writes to its folder: finished and unfinished zips, and the temporary folder of database copies.
+PARTIAL_NAME = re.compile(r"dirty-backup-\d{8}_\d{6}\.zip\.partial")
+TEMPORARY_PREFIX = ".dirty-backup-"
 DESCRIPTION = "DirtyTasks: backup: "
 
 
@@ -34,14 +37,20 @@ def snapshot(source: Path, target: Path) -> None:
         live.backup(copy)
 
 
-def folder_files(folder: Path, prefix: str, skip: Path):
-    """Every file below folder as (path, archive name), without Python caches or the backup itself."""
+def folder_files(folder: Path, prefix: str, destination: Path):
+    """Every file below folder as (path, archive name), without Python caches or what backups wrote to destination."""
+    try:
+        backups = os.path.normcase(os.path.normpath(folder / destination.resolve().relative_to(folder.resolve())))
+    except ValueError:
+        backups = None
     for root, directories, files in os.walk(folder):
-        directories[:] = sorted(name for name in directories if name != "__pycache__")
+        generated = os.path.normcase(os.path.normpath(root)) == backups
+        directories[:] = sorted(name for name in directories if name != "__pycache__"
+                                and not (generated and name.startswith(TEMPORARY_PREFIX)))
         for name in sorted(files):
-            path = Path(root, name)
-            if name.endswith(".pyc") or path.resolve() == skip:
+            if name.endswith(".pyc") or generated and (BACKUP_NAME.fullmatch(name) or PARTIAL_NAME.fullmatch(name)):
                 continue
+            path = Path(root, name)
             yield path, prefix + "/" + path.relative_to(folder).as_posix()
 
 
@@ -124,13 +133,12 @@ def create(client, reporter, options):
     if options["configuration"] and config and config.is_file():
         entries.append((config, config.name, True))
         entries += [(config.parent / item, item, True) for item in CUSTOM_FILES if (config.parent / item).is_file()]
-    skip = partial.resolve()
     blobs = Path(general["blobsPath"]) if general.get("blobsPath") else None
     if options["blobs"] and general.get("blobsStorage") == "FILESYSTEM" and blobs and blobs.is_dir():
-        entries += [(path, archive, False) for path, archive in folder_files(blobs, "blobs", skip)]
+        entries += [(path, archive, False) for path, archive in folder_files(blobs, "blobs", destination)]
     scrapers = Path(general["scrapersPath"]) if general.get("scrapersPath") else None
     if options["scrapers"] and scrapers and scrapers.is_dir():
-        entries += [(path, archive, True) for path, archive in folder_files(scrapers, "scrapers", skip)]
+        entries += [(path, archive, True) for path, archive in folder_files(scrapers, "scrapers", destination)]
     dirty = storage.database_path()
     if not options["dirtyPlugins"] or not dirty.is_file():
         dirty = None
@@ -154,7 +162,7 @@ def create(client, reporter, options):
             reporter.progress(value)
 
     try:
-        with tempfile.TemporaryDirectory(dir=destination, prefix=".dirty-backup-") as temporary, \
+        with tempfile.TemporaryDirectory(dir=destination, prefix=TEMPORARY_PREFIX) as temporary, \
                 partial.open("xb") as stream, zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
             # Databases first: the blobs they reference are copied afterwards.
             copy = Path(temporary, database.name)

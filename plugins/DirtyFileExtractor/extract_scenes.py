@@ -8,6 +8,7 @@ marker, or image IDs; source paths are always resolved from Stash's GraphQL API.
 
 from __future__ import annotations
 
+import math
 import os
 import shutil
 import subprocess
@@ -160,11 +161,24 @@ def number_setting(settings: dict[str, Any], key: str, label: str) -> float:
         result = float(value)
     except (TypeError, ValueError) as exc:
         raise PluginError(f"{label} must be a number (received {value!r})") from exc
+    if not math.isfinite(result):
+        raise PluginError(f"{label} must be a number (received {value!r})")
     if "min" in bounds and result < bounds["min"]:
         raise PluginError(f"{label} must be at least {bounds['min']:g}")
     if "max" in bounds and result > bounds["max"]:
         raise PluginError(f"{label} must be at most {bounds['max']:g}")
     return result
+
+
+def finite_seconds(value: Any) -> float | None:
+    """A time in seconds, or None when it is missing or not a finite number."""
+    if isinstance(value, bool):
+        return None
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        return None
+    return result if math.isfinite(result) else None
 
 
 def _unique_ids(raw_ids: Any) -> list[str]:
@@ -238,7 +252,7 @@ def _parse_ffmpeg_time(value: str) -> float:
 def extract_marker_clip(ffmpeg_path: str, source: Path, destination: Path, start_seconds: float, end_seconds: float, on_progress: Any, *, timeout: float | None = None) -> None:
     """Create an accurate MP4 clip for one marker through FFmpeg."""
     duration = float(end_seconds) - float(start_seconds)
-    if start_seconds < 0 or duration <= 0:
+    if not math.isfinite(duration) or not math.isfinite(start_seconds) or start_seconds < 0 or duration <= 0:
         raise PluginError(f"Invalid marker interval: {start_seconds!r} to {end_seconds!r}")
     temporary = destination.with_name(f".{destination.stem}.extract-scenes-{uuid.uuid4().hex}.part.mp4")
     command = [
@@ -457,13 +471,22 @@ def _plan_extraction_item(item, options: ExtractionOptions, plan: ExtractionPlan
 
     if kind == "marker":
         source_info = files[0]
-        start_seconds = float(item["seconds"])
-        video_seconds = float(source_info.get("duration") or 0)
+        # Each bad record is reported on its own, so the rest of the selection still extracts.
+        start_seconds = finite_seconds(item.get("seconds"))
+        if start_seconds is None:
+            missing.append({"marker_id": item_id, "reason": f"marker start time is not a number ({item.get('seconds')!r})"})
+            return
+        # A duration Stash does not know counts as unknown, like 0.
+        video_seconds = finite_seconds(source_info.get("duration")) or 0.0
         if 0 < video_seconds <= start_seconds:
             missing.append({"marker_id": item_id, "reason": "marker starts at or after the end of the video"})
             return
         if item.get("end_seconds") is not None:
-            end_seconds = float(item["end_seconds"])
+            end_seconds = finite_seconds(item["end_seconds"])
+            if end_seconds is None:
+                missing.append({"marker_id": item_id,
+                                "reason": f"marker end time is not a number ({item['end_seconds']!r})"})
+                return
         else:
             end_seconds = start_seconds + options.default_marker_seconds
             if video_seconds > 0:

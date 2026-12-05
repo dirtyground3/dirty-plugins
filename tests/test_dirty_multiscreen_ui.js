@@ -22,11 +22,10 @@ async function start(options) {
  */
 const mainMenu = h => h.nodes(node => node.type === "ActionMenu" && node.props.ariaLabel === "Menu")[0]?.props;
 const menuItem = (h, key) => mainMenu(h)?.items.find(item => item && item.key === key);
-/** The Grid submenu: the squares, then Fit videos. */
-const gridOption = (h, key) => menuItem(h, "grid").items.find(item => item.key === key);
-const toggleFit = h => gridOption(h, "fit").onSelect();
-const fitOn = h => /\(on\)/.test(JSON.stringify(gridOption(h, "fit").label));
-const fitMixed = h => /\(mixed\)/.test(JSON.stringify(gridOption(h, "fit").label));
+/** Fit videos, the option after Grid. */
+const toggleFit = h => menuItem(h, "fit").onSelect();
+const fitOn = h => /\(on\)/.test(JSON.stringify(menuItem(h, "fit").label));
+const fitMixed = h => /\(mixed\)/.test(JSON.stringify(menuItem(h, "fit").label));
 /** The scene orders in Reshuffle's submenu. */
 const orderItems = h => menuItem(h, "reshuffle").items;
 const shuffleWith = (h, key) =>
@@ -499,6 +498,20 @@ async function sceneHeaderActions() {
   assert.equal(h.timers.size, 0);
 }
 
+async function visibleCounterSetting() {
+  const scenes = [{ id: "a", title: "A", paths: { stream: "/a" } }];
+  const counter = h =>
+    h.nodes(node => node.type === "IconButton" && node.props.ariaLabel?.startsWith("Increase O")).length;
+  const settings = { rows: 1, columns: 1 };
+  const shown = await start({ scenes, settings });
+  assert.equal(counter(shown), 1, "the O button for every screen shows by default");
+  await shown.unmount();
+  const hidden = await start({ scenes, settings: { ...settings, showVisibleOCounter: false } });
+  assert.equal(counter(hidden), 0, "the setting hides it");
+  assert(hidden.button("Add an O to the scene on screen 1"), "each screen's own O button stays");
+  assert(mainMenu(hidden), "the menu stays");
+  await hidden.unmount();
+}
 async function counters() {
   const pending = [],
     h = await start({
@@ -1070,13 +1083,13 @@ async function fixedSessionSearch() {
   const players = () => h.nodes(node => node.type === "native-player");
   players()[0].props.onPrevious();
   await h.flush();
-  assert.equal(players()[0].props.scene.id, "1", "previous returns to the scene the screen played before");
+  assert.equal(players()[0].props.scene.id, "43", "previous is the scene before it in the screen's own split lane");
   players()[0].props.onNext();
   await h.flush();
   assert.equal(players()[0].props.scene.id, "45");
   players()[0].props.onNext();
   await h.flush();
-  assert.equal(players()[0].props.scene.id, "3", "next continues the screen's own split lane");
+  assert.equal(players()[0].props.scene.id, "1", "after the last page the lane wraps to the first");
   players()[1].props.onPrevious();
   await h.flush();
   assert.equal(players()[1].props.scene.id, "44", "the other screen retains its independent position");
@@ -1088,13 +1101,13 @@ async function fixedSessionSearch() {
   assert.equal(players()[1].props.scene.id, "33", "a scene from another split lane plays at once");
   players()[1].props.onPrevious();
   await h.flush();
-  assert.equal(players()[1].props.scene.id, "44");
+  assert.equal(players()[1].props.scene.id, "32", "between this lane's neighbors");
   players()[1].props.onNext();
   await h.flush();
   assert.equal(players()[1].props.scene.id, "33");
   players()[1].props.onNext();
   await h.flush();
-  assert.equal(players()[1].props.scene.id, "2", "after the last page the screen's own lane wraps to the first");
+  assert.equal(players()[1].props.scene.id, "34");
   await h.unmount();
 
   const library = await start({
@@ -1321,8 +1334,8 @@ async function independentCatalogs() {
   )[0].props.onClick();
   await h.flush();
   assert.deepEqual(ids(h), ["a10", "b0"]);
-  const portrait = h.calls.at(-1);
-  assert.match(portrait.query, /MultiscreenPerformerScenes/);
+  const portrait = h.calls.at(-3);
+  assert.match(portrait.query, /MultiscreenSceneIds/);
   assert.equal(portrait.variables.filter.q, "alpha");
   assert.deepEqual(JSON.parse(JSON.stringify(portrait.variables.scene_filter.AND)), { tags });
   await h.unmount();
@@ -1432,7 +1445,7 @@ async function searchedQueueNavigation() {
     title: `Video (${index})`,
     paths: { stream: `/${index}` },
   }));
-  let pageRequests = 0;
+  let hold, fail;
   const options = {
     scenes,
     graphql: async (query, variables) => {
@@ -1442,8 +1455,12 @@ async function searchedQueueNavigation() {
         return { findScenes: { count: matches.length, scenes: matches } };
       }
       const { page, per_page: size } = variables.filter;
-      if (page > 1) pageRequests++;
-      return { findScenes: { count: scenes.length, scenes: scenes.slice((page - 1) * size, page * size) } };
+      if (size < 0) {
+        if (hold) await hold.promise;
+        if (fail) throw Error("Queue unavailable");
+      }
+      const rows = size < 0 ? scenes : scenes.slice((page - 1) * size, page * size);
+      return { findScenes: { count: scenes.length, scenes: rows } };
     },
   };
   const h = await start({ ...options, launch: { source: "filter", filter: { sort: "title" }, sceneFilter: {} } });
@@ -1464,21 +1481,35 @@ async function searchedQueueNavigation() {
   };
   const other = players()[1].props.scene.id;
   // Two screens load 24 scenes a page, so Video (24) is on the second page.
+  hold = deferred();
   await choose(24);
   assert.equal(players()[0].props.scene.id, "24", "a result beyond the loaded page plays at once");
-  assert.equal(pageRequests, 0, "choosing a result loads no queue page to find it");
-  assert.doesNotMatch(h.text(), /Loading next page|Finding/);
-  assert.equal(await step(-1), "0", "previous returns to the scene the screen was playing");
+  assert.doesNotMatch(h.text(), /Loading next page|Finding/, "while its place in the queue is still looked up");
+  hold.resolve();
+  hold = null;
+  await h.flush();
+  assert.equal(players()[0].props.scene.id, "24", "and goes on playing once the place is known");
+  assert.equal(await step(-1), "23", "previous is the scene before it in the queue");
   assert.equal(await step(1), "24");
-  assert.equal(await step(1), "1", "next continues the screen's own queue after the chosen scene");
+  assert.equal(await step(1), "25", "next is the scene after it");
   await choose(4);
-  assert.equal(players()[0].props.scene.id, "4", "a result already in the queue plays where it stands");
+  assert.equal(players()[0].props.scene.id, "4", "an earlier page's result plays at its place too");
   assert.equal(await step(-1), "3");
+  await choose(9);
+  assert.equal(await step(-1), "8", "a result in the loaded page plays where it stands");
+  hold = deferred();
   await choose(31);
   await choose(7);
+  hold.resolve();
+  hold = null;
+  await h.flush();
   assert.equal(players()[0].props.scene.id, "7", "the newest choice plays");
-  assert.equal(await step(-1), "6");
-  assert.equal(pageRequests, 0);
+  assert.equal(await step(-1), "6", "and a late lookup cannot move the screen away from it");
+  fail = true;
+  await choose(35);
+  assert.equal(players()[0].props.scene.id, "35", "a result whose place cannot be found still plays");
+  assert.equal(await step(-1), "6", "beside the scene the screen was playing");
+  fail = false;
   assert.equal(players()[1].props.scene.id, other, "choosing and navigation leave other panes alone");
   await choose(30);
   await h.unmount();
@@ -1494,7 +1525,7 @@ async function searchedQueueNavigation() {
     scenes: scenes.slice(0, 20),
     launch: { source: "selection", selectedIds: scenes.slice(0, 20).map(scene => scene.id) },
     // Otherwise the next scene is skipped whenever the shuffle already put it on another screen.
-    settings: { sceneOrder: "random", splitScenes: false, avoidDuplicates: false },
+    settings: { sceneOrder: "random", splitScenes: false, avoidDuplicates: false, skipSeen: false },
   });
   const queues = [...random.owners.values()]
     .flatMap(owner => owner.slots)
@@ -1521,6 +1552,90 @@ async function searchedQueueNavigation() {
   await random.flush();
   assert.equal(first().props.scene.id, order[4], "previous starts from the searched random position");
   await random.unmount();
+}
+
+/** Finding a choice's place in the queue never interrupts it, and a screen's own search queue has places as well. */
+async function searchedPlaces() {
+  const scenes = Array.from({ length: 30 }, (_, index) => ({
+    id: String(index),
+    title: `Video (${index})`,
+    paths: { stream: `/${index}` },
+  }));
+  const markers = scenes.map((scene, index) => ({
+    id: String(index),
+    title: `Range ${index}`,
+    seconds: 5,
+    end_seconds: 50,
+    primary_tag: { name: "Test" },
+    scene,
+  }));
+  let hold;
+  const answer = async (rows, { page, per_page: size, q }, criteria) => {
+    if (size < 0 && hold) await hold.promise;
+    // A search inside a searched queue matches titles by pattern.
+    const pattern = new RegExp(criteria?.title?.value.replace("(?i)", "") ?? "");
+    const matches = rows.filter(row => {
+      const { title } = row.scene ?? row;
+      return (!q || title.includes(q)) && pattern.test(title);
+    });
+    return { count: matches.length, rows: size < 0 ? matches : matches.slice((page - 1) * size, page * size) };
+  };
+  const open = async launch => {
+    const h = await start({
+      scenes,
+      launch,
+      settings: { rows: 1, columns: 1, sceneOrder: "list", randomStart: false },
+      graphql: async (query, variables) => {
+        const marker = query.includes("Marker");
+        const { count, rows } = await answer(marker ? markers : scenes, variables.filter, variables.scene_filter);
+        return marker ? { findSceneMarkers: { count, scene_markers: rows } } : { findScenes: { count, scenes: rows } };
+      },
+    });
+    const player = () => h.nodes(node => node.type === "native-player")[0].props;
+    const choose = async (q, ownQueue) => {
+      h.button("Search scenes for screen 1").props.onClick();
+      await h.flush();
+      if (ownQueue)
+        h.nodes(node => node.type === "SettingsToggle" && node.props.label === "Start a new queue")[0].props.onChange(
+          true,
+        );
+      h.nodes(node => node.type === "NativeSceneFilter")[0].props.onChange({ find: { q, sort: "title" }, scene: {} });
+      await h.flush();
+      await h.tick(300);
+      h.nodes(node => node.type === "Button" && node.props.className === "ms-scene-search-result")[0].props.onClick();
+      await h.flush();
+      return player().scene.id;
+    };
+    const step = async direction => {
+      player()[direction]();
+      await h.flush();
+      return player().scene.id;
+    };
+    return { h, choose, step };
+  };
+
+  const ranges = await open({ source: "marker-filter", filter: { sort: "title" }, markerFilter: {} });
+  hold = deferred();
+  assert.equal(await ranges.choose("Video (20)"), "20");
+  const video = () => [...ranges.h.media.values()].find(pair => pair.video.isConnected).video;
+  const playing = video();
+  assert.equal(playing.currentTime, 5);
+  playing.currentTime = 31;
+  hold.resolve();
+  hold = null;
+  await ranges.h.flush();
+  assert.equal(video(), playing);
+  assert.equal(playing.currentTime, 31, "a marker keeps playing where it is when its place is found");
+  assert.equal(await ranges.step("onPrevious"), "19");
+  await ranges.h.unmount();
+
+  const own = await open({ source: "filter", filter: { sort: "title" }, sceneFilter: {} });
+  assert.equal(await own.choose("Video", true), "0");
+  assert.equal(await own.choose("Video (25)"), "25");
+  assert.equal(await own.step("onPrevious"), "24", "a screen's own queue keeps its order as well");
+  assert.equal(await own.step("onNext"), "25");
+  assert.equal(await own.step("onNext"), "26");
+  await own.h.unmount();
 }
 
 async function performerNavigation() {
@@ -1689,26 +1804,150 @@ async function performerNavigationFromPerformer() {
   players()[0].props.onPrevious();
   await h.flush();
   await follow("Blair");
-  assert.deepEqual(playing(), ["c", "b"], "following a co-performer can play a scene without the launch performer");
+  assert.deepEqual(playing(), ["d", "b"], "following a co-performer first finds the scenes in the queue");
   await follow("Blair");
-  assert.deepEqual(playing(), ["d", "b"], "following a co-performer also finds another shared scene");
+  assert.deepEqual(playing(), ["c", "b"], "and then plays the scenes without the launch performer");
   await follow("Blair");
   assert.deepEqual(playing(), ["a", "b"], "the co-performer button still wraps through their scenes");
   await h.unmount();
+}
+
+/** A performer button goes to the scene's place in the queue, which stays as it is: Previous is the scene before it. */
+async function performerNavigationKeepsTheQueue() {
+  const alex = { id: "p1", name: "Alex" };
+  const run = async (count, featured, options = {}) => {
+    const scenes = Array.from({ length: count }, (_, index) => ({
+      id: String(index),
+      title: String(index),
+      performers: featured.includes(index) ? [alex] : [],
+      paths: { stream: "/" + index },
+    }));
+    const h = await start({
+      scenes,
+      launch: { source: "filter", filter: { sort: "title" }, sceneFilter: {} },
+      graphql: async (_query, variables) => {
+        const { page, per_page: size } = variables.filter;
+        const matches = variables.scene_filter?.performers ? scenes.filter(scene => scene.performers.length) : scenes;
+        return {
+          findScenes: {
+            count: matches.length,
+            scenes: size < 0 ? matches : matches.slice((page - 1) * size, page * size),
+          },
+        };
+      },
+      ...options,
+      settings: { rows: 1, columns: 1, sceneOrder: "list", randomStart: false, ...options.settings },
+    });
+    const player = () => h.nodes(node => node.type === "native-player")[0].props;
+    const played = async (...steps) => {
+      const ids = [];
+      for (const step of steps) {
+        if (step === "Alex")
+          h.nodes(
+            node => node.type === "Button" && node.props.ariaLabel === "Next scene featuring Alex for screen 1",
+          )[0].props.onClick();
+        else player()[step]();
+        await h.flush();
+        ids.push(player().scene.id);
+      }
+      return ids.join(" ");
+    };
+    return { h, played };
+  };
+  // One screen loads 12 scenes a page, so the queue's pages start at 0, 12, 24 and 36.
+  const { h, played } = await run(40, [0, 5, 30]);
+  const calls = h.calls.length;
+  assert.equal(await played("Alex"), "5");
+  assert.equal(h.calls.length, calls, "a scene ahead in the loaded page needs no request");
+  assert.equal(await played("onPrevious", "onNext", "onNext"), "4 5 6", "Previous is the scene before it in the queue");
+  assert.equal(await played("onPrevious", "Alex"), "5 30", "a scene beyond the loaded page plays at its own place too");
+  assert.equal(await played("onPrevious", "onNext", "onNext"), "29 30 31", "between its neighbors there");
+  assert.equal(await played("onPrevious", "Alex"), "30 0", "after the last one it wraps to the first");
+  assert.equal(await played("onPrevious", "onNext", "onNext"), "39 0 1", "and the queue is still whole");
+  await h.unmount();
+
+  // In a shuffled queue the next scene is the next one in the order this screen plays.
+  const shuffled = await run(12, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], { settings: { sceneOrder: "random" } });
+  const order = (await shuffled.played(...Array(12).fill("onNext"))).split(" ");
+  assert.equal(new Set(order).size, 12);
+  assert.equal(await shuffled.played(...Array(12).fill("Alex")), order.join(" "));
+  await shuffled.h.unmount();
 }
 
 async function performerNavigationSetting() {
   const scenes = [{ id: "a", title: "A", paths: { stream: "/a" }, performers: [{ id: "p1", name: "Alex" }] }];
   const portraits = h =>
     h.nodes(node => node.type === "Button" && /^Next scene featuring/.test(node.props.ariaLabel ?? "")).length;
+  const header = h => ({
+    link: h.nodes(node => /^Open scene page for/.test(node.props?.["aria-label"] ?? "")).length,
+    portraits: portraits(h),
+    search: h.nodes(node => node.props?.ariaLabel === "Search scenes for screen 1").length,
+    o: h.nodes(node => /^Add an O to the scene on screen 1/.test(node.props?.ariaLabel ?? "")).length,
+    separator: h.nodes(node => node.props?.className === "ms-pane-separator").length,
+  });
   const settings = { rows: 1, columns: 1 };
   const shown = await start({ scenes, settings });
-  assert.equal(portraits(shown), 1, "portraits show by default");
+  assert.deepEqual(header(shown), { link: 1, portraits: 1, search: 1, o: 1, separator: 1 }, "every button by default");
   await shown.unmount();
   const hidden = await start({ scenes, settings: { ...settings, showPerformerNavigation: false } });
-  assert.equal(portraits(hidden), 0, "the setting removes the portraits");
-  assert(hidden.button("Search scenes for screen 1"), "the rest of the header stays");
+  assert.deepEqual(header(hidden), { link: 1, portraits: 0, search: 1, o: 1, separator: 1 }, "only the portraits go");
   await hidden.unmount();
+  const each = await start({ scenes, settings: { ...settings, showSceneLink: false, showSceneSearch: false } });
+  assert.deepEqual(header(each), { link: 0, portraits: 1, search: 0, o: 1, separator: 1 }, "each button has its own");
+  await each.unmount();
+  const onlyO = await start({
+    scenes,
+    settings: { ...settings, showSceneLink: false, showPerformerNavigation: false, showSceneSearch: false },
+  });
+  assert.deepEqual(
+    header(onlyO),
+    { link: 0, portraits: 0, search: 0, o: 1, separator: 0 },
+    "no separator before O alone",
+  );
+  await onlyO.unmount();
+  const noO = await start({ scenes, settings: { ...settings, showOCounter: false } });
+  assert.deepEqual(header(noO), { link: 1, portraits: 1, search: 1, o: 0, separator: 0 }, "nor after the last button");
+  await noO.unmount();
+}
+
+async function screenButtonsControl() {
+  const h = await start();
+  assert.equal(h.settingControls.length, 1, "the settings tab draws the screens' buttons as one control");
+  const [{ id, settings: names, component }] = h.settingControls;
+  assert.equal(id, "multiscreen");
+  assert.deepEqual(Array.from(names), ["showSceneLink", "showPerformerNavigation", "showSceneSearch", "showOCounter"]);
+  const changes = [];
+  const render = (values, shown = names) =>
+    component({
+      plugin: { id: "multiscreen" },
+      settings: shown.map(name => ({ name, type: "BOOLEAN", description: name + " help" })),
+      values,
+      onChange: (name, value) => changes.push([name, value]),
+    });
+  const buttons = tree => findAll(tree, node => node.type === "button");
+  const choices = tree => buttons(tree).map(node => [text(node), node.props["aria-pressed"]]);
+  const tree = render({ showSceneLink: true, showPerformerNavigation: false, showOCounter: "false" });
+  assert.deepEqual(
+    choices(tree),
+    [
+      ["Scene page", true],
+      ["Performers", false],
+      ["Search", true],
+      ["O counter", false],
+    ],
+    "each button shows whether screens show it, unsaved values and defaults included",
+  );
+  for (const button of buttons(tree)) button.props.onClick();
+  assert.deepEqual(changes, [
+    ["showSceneLink", false],
+    ["showPerformerNavigation", true],
+    ["showSceneSearch", false],
+    ["showOCounter", true],
+  ]);
+  assert.deepEqual(choices(render({}, ["showSceneSearch"])), [["Search", true]], "only the settings the tab shows");
+  h.load();
+  assert.equal(h.settingControls.length, 1, "a reloaded bundle registers it once");
+  await h.unmount();
 }
 
 async function pagedPerformerNavigation() {
@@ -1724,19 +1963,21 @@ async function pagedPerformerNavigation() {
   const h = await start({
     scenes,
     launch: { source: "filter", filter: { sort: "title", q: "session" }, sceneFilter: { organized: true } },
-    graphql: async (query, variables, options) => {
-      if (query.includes("MultiscreenPerformerScenes")) {
+    graphql: async (_query, variables, options) => {
+      const matching = variables.scene_filter.performers;
+      if (matching) {
         if (hold) {
           signals.push(options.signal);
           await hold.promise;
         }
         if (fail) throw Error("Performer queue unavailable");
-        const [performer] = variables.scene_filter.performers.value;
+        const [performer] = matching.value;
         const matches = scenes.filter(scene => scene.performers.some(({ id }) => id === performer));
         return { findScenes: { count: matches.length, scenes: matches } };
       }
       const { page, per_page: size } = variables.filter;
-      return { findScenes: { count: scenes.length, scenes: scenes.slice((page - 1) * size, page * size) } };
+      const rows = size < 0 ? scenes : scenes.slice((page - 1) * size, page * size);
+      return { findScenes: { count: scenes.length, scenes: rows } };
     },
   });
   const players = () => h.nodes(node => node.type === "native-player");
@@ -1751,14 +1992,22 @@ async function pagedPerformerNavigation() {
   };
   const loaded = h.calls.length;
   assert.equal(await step(), "3");
-  assert.equal(h.calls.length, loaded + 1, "one query finds the next scene");
-  assert.equal(h.calls.at(-1).variables.filter.per_page, -1);
-  assert.deepEqual(JSON.parse(JSON.stringify(h.calls.at(-1).variables.scene_filter.performers)), {
+  assert.equal(h.calls.length, loaded, "a scene ahead in the loaded page needs no request");
+  fail = true;
+  assert.equal(await step(), "3", "a failed lookup keeps the playing scene and queue position");
+  const lookup = h.calls.slice(loaded);
+  assert.deepEqual(
+    lookup.map(call => [call.query.includes("MultiscreenSceneIds"), call.variables.filter.per_page]),
+    [
+      [true, -1],
+      [true, -1],
+    ],
+    "one lookup asks for the performer's IDs and the queue's",
+  );
+  assert.deepEqual(JSON.parse(JSON.stringify(lookup[0].variables.scene_filter.performers)), {
     value: ["p1"],
     modifier: "INCLUDES",
   });
-  fail = true;
-  assert.equal(await step(), "3", "a failed lookup keeps the playing scene and queue position");
   assert.match(h.text(), /Performer queue unavailable/);
   fail = false;
   h.nodes(node => node.type === "button" && node.props.className?.includes("dirty-ui-button"))[0].props.onClick();
@@ -1766,9 +2015,14 @@ async function pagedPerformerNavigation() {
   assert.equal(players()[0].props.scene.id, "50", "retry retains the chosen performer navigation request");
   assert.equal(await step(), "74");
   assert.equal(await step(), "0", "performer navigation wraps across the whole session");
-  assert(
-    h.calls.slice(loaded).every(call => call.query.includes("MultiscreenPerformerScenes")),
-    "performer navigation never loads a queue page",
+  assert.deepEqual(
+    h.calls
+      .slice(loaded)
+      .map(call => call.variables.filter)
+      .filter(filter => filter.per_page > 0)
+      .map(filter => filter.page),
+    [3, 4],
+    "only the pages that hold a scene of the performer load, and the first one is at hand",
   );
   assert.equal(await step(), "3");
   assert.equal(players()[1].props.scene.id, "0");
@@ -1825,14 +2079,15 @@ async function performerNavigationAcrossPagesAndReopen() {
       randomStart: false,
       loopScenes: false,
     },
-    graphql: async (query, variables) => {
-      if (query.includes("MultiscreenPerformerScenes")) {
+    graphql: async (_query, variables) => {
+      if (variables.scene_filter?.performers) {
         const [performer] = variables.scene_filter.performers.value;
         const matches = scenes.filter(scene => scene.performers.some(({ id }) => id === performer));
         return { findScenes: { count: matches.length, scenes: matches } };
       }
       const { page, per_page: size } = variables.filter;
-      return { findScenes: { count: scenes.length, scenes: scenes.slice((page - 1) * size, page * size) } };
+      const rows = size < 0 ? scenes : scenes.slice((page - 1) * size, page * size);
+      return { findScenes: { count: scenes.length, scenes: rows } };
     },
   };
   const playing = h => h.nodes(node => node.type === "native-player")[0].props.scene.id;
@@ -1845,15 +2100,18 @@ async function performerNavigationAcrossPagesAndReopen() {
   await first.flush();
   assert.equal(playing(first), "50");
   await first.tick(5000);
-  assert.equal(JSON.parse(first.localStorage.get(SESSION)).panes[0].page, 1, "the queue stays on its page");
+  // One screen loads 12 scenes a page.
+  const pane = JSON.parse(first.localStorage.get(SESSION)).panes[0];
+  assert.equal(pane.page, 5, "the screen is at the scene's place in the queue");
+  assert.equal(pane.item, undefined, "so the session needs no copy of it");
   await first.unmount();
 
   const reopened = await start({ ...options, localStorage: new Map(first.localStorage) });
-  assert.equal(playing(reopened), "50", "reopening returns to a scene chosen from outside the saved page");
+  assert.equal(playing(reopened), "50", "reopening returns to the performer's scene");
   const calls = reopened.calls.length;
   reopened.nodes(node => node.type === "native-player")[0].props.onNext();
   await reopened.flush();
-  assert.equal(playing(reopened), "0", "Next continues the saved page's queue");
+  assert.equal(playing(reopened), "51", "Next continues the queue from there");
   assert.equal(reopened.calls.length, calls);
   await reopened.unmount();
 
@@ -1921,7 +2179,7 @@ async function avoidsDuplicateScenes() {
   const scenes = ["a", "b", "c", "d"].map(id => ({ id, title: id, paths: { stream: "/" + id } }));
   const h = await start({
     scenes,
-    settings: { rows: 1, columns: 2, sceneOrder: "list", randomStart: false },
+    settings: { rows: 1, columns: 2, sceneOrder: "list", randomStart: false, skipSeen: false },
   });
   const playing = () => h.nodes(node => node.type === "native-player").map(node => node.props.scene.id);
   const pane = index => h.nodes(node => node.type === "native-player")[index].props;
@@ -1968,6 +2226,117 @@ async function avoidsDuplicateScenes() {
   await crowded.unmount();
 }
 
+async function skipsSeenVideos() {
+  const SESSION = "multiscreen.session";
+  const videos = count =>
+    Array.from({ length: count }, (_, index) => ({ id: String(index), title: "", paths: { stream: "/" + index } }));
+  const settings = { rows: 1, columns: 2, sceneOrder: "list", randomStart: false, loopScenes: false };
+  const players = h => h.nodes(node => node.type === "native-player");
+  const playing = h => players(h).map(node => node.props.scene.id);
+  const step = async (h, index, action = "onNext") => {
+    players(h)[index].props[action]();
+    await h.flush();
+    return playing(h)[index];
+  };
+  const toggle = async h => {
+    menuItem(h, "playback")
+      .items.find(item => item.key === "skipSeen")
+      .onSelect();
+    await h.flush();
+  };
+
+  const h = await start({ scenes: videos(7), settings });
+  assert.deepEqual(playing(h), ["0", "1"]);
+  assert.equal(await step(h, 1), "2");
+  assert.equal(await step(h, 1), "3");
+  assert.equal(await step(h, 0), "4", "a screen skips what the other one has played, not only what it is playing");
+  assert.equal(await step(h, 0, "onPrevious"), "0", "Previous returns to the video this screen played");
+  assert.equal(await step(h, 0), "4", "and Next to the one it came back from");
+
+  // Reloading keeps the session, and what it has seen with it.
+  h.window.emit("pagehide");
+  const reloaded = await start({ scenes: videos(7), settings, localStorage: new Map(h.localStorage) });
+  assert.deepEqual(playing(reloaded), ["4", "3"]);
+  assert.equal(await step(reloaded, 0, "onPrevious"), "0");
+  assert.equal(await step(reloaded, 1), "5", "the other screen had played 4 before the reload");
+  assert.equal(await step(reloaded, 0), "4");
+  await reloaded.unmount();
+
+  // A screen at the end of its list starts over with all of it, except what is on the other screen.
+  assert.equal(await step(h, 0, "onComplete"), "5", "a video that ends moves on the same way");
+  assert.equal(await step(h, 0), "6");
+  for (const expected of ["0", "1", "2", "4"]) assert.equal(await step(h, 0), expected);
+  assert.equal(await step(h, 0, "onPrevious"), "2", "the skipped 3 is passed over");
+
+  // Off, Next takes the list as it comes; what played meanwhile still counts once the option is on again.
+  await toggle(h);
+  assert.equal(h.saved.at(-1).settings.skipSeen, false);
+  assert.equal(await step(h, 1), "4");
+  assert.equal(await step(h, 1), "5", "the other screen has played it");
+  assert.equal(await step(h, 0, "onPrevious"), "1");
+  await toggle(h);
+  assert.equal(h.saved.at(-1).settings.skipSeen, true);
+
+  // Reloading keeps where each screen started over: the other screen played 3 before this one did.
+  h.window.emit("pagehide");
+  const restarted = await start({ scenes: videos(7), settings, localStorage: new Map(h.localStorage) });
+  assert.deepEqual(playing(restarted), ["1", "5"]);
+  for (const expected of ["2", "3", "6"]) assert.equal(await step(restarted, 0), expected);
+  await restarted.unmount();
+
+  assert.equal(await step(h, 0), "2");
+  assert.equal(await step(h, 0), "3");
+  assert.equal(await step(h, 0), "6", "the other screen has played 4 and 5 since this one started over");
+
+  // Reshuffling starts a new session, with nothing seen.
+  shuffleWith(h, "list");
+  await h.flush();
+  h.window.emit("pagehide");
+  assert.deepEqual(JSON.parse(h.localStorage.get(SESSION)).seen, [
+    ["0", 0],
+    ["1", 1],
+  ]);
+  await h.unmount();
+
+  // An added screen starts on a video no screen has played, on its own page or a later one.
+  const growing = await start({ scenes: videos(8), settings });
+  for (const expected of ["2", "3", "4"]) assert.equal(await step(growing, 0), expected);
+  activate(growing, "Add a screen");
+  await growing.flush();
+  assert.deepEqual(playing(growing), ["4", "1", "5"]);
+  for (const expected of ["6", "7"]) assert.equal(await step(growing, 1), expected);
+  activate(growing, "Add a screen");
+  await growing.flush();
+  assert.deepEqual(playing(growing).slice(0, 3), ["4", "7", "5"]);
+  assert.ok(!["4", "7", "5"].includes(playing(growing)[3]), "with every video seen, it repeats one not on show");
+  await growing.unmount();
+
+  const scenes = videos(60);
+  const paged = await start({
+    scenes,
+    settings,
+    launch: { source: "filter", filter: { sort: "title" }, sceneFilter: {} },
+    graphql: async (_query, variables) => {
+      const { page, per_page: size } = variables.filter;
+      return { findScenes: { count: scenes.length, scenes: scenes.slice((page - 1) * size, page * size) } };
+    },
+  });
+  const size = paged.calls[0].variables.filter.per_page;
+  assert.equal(size, 24);
+  // The first screen plays the rest of its page, all of the second one and the start of the third.
+  for (let index = 2; index <= size * 2; index++) assert.equal(await step(paged, 0), String(index));
+  activate(paged, "Add a screen");
+  await paged.flush();
+  assert.equal(playing(paged)[2], String(size * 2 + 2), "pages with nothing new are passed over");
+  assert.equal(await step(paged, 1), String(size * 2 + 1));
+  assert.equal(await step(paged, 1, "onPrevious"), "1", "Previous passes over them too");
+  // Past the last page a screen starts over.
+  for (let index = size * 2 + 3; index < scenes.length; index++) assert.equal(await step(paged, 0), String(index));
+  assert.equal(await step(paged, 0), "0");
+  assert.equal(await step(paged, 0), "2", "only the videos on show are skipped");
+  await paged.unmount();
+}
+
 async function reshuffleMenu() {
   const scenes = ["a", "b", "c", "d"].map(id => ({ id, title: id, paths: { stream: "/" + id } }));
   const h = await start({
@@ -1980,8 +2349,8 @@ async function reshuffleMenu() {
   assert.equal(menu().ariaLabel, "Menu");
   assert.deepEqual(
     [...menu().items.map(item => item.key)],
-    ["edit", "grid", "add", "saved", "reshuffle", "playback"],
-    "the menu holds edit mode, Grid, +, saved grids, Reshuffle and Playback",
+    ["edit", "grid", "fit", "add", "saved", "reshuffle", "playback"],
+    "the menu holds edit mode, Grid, Fit videos, +, saved grids, Reshuffle and Playback",
   );
   assert.equal(menuItem(h, "reshuffle").onSelect, undefined, "Reshuffle only opens its submenu");
   assert.deepEqual(
@@ -2052,11 +2421,11 @@ async function playbackMenu() {
   assert.equal(menuItem(h, "playback").onSelect, undefined, "Playback only opens its submenu");
   assert.deepEqual(
     [...menuItem(h, "playback").items.map(item => item.key)],
-    ["startMuted", "randomStart", "loop", "pauseWhenHidden", "tvMode"],
+    ["startMuted", "randomStart", "loop", "skipSeen", "pauseWhenHidden", "tvMode"],
   );
   assert.deepEqual(
-    ["startMuted", "randomStart", "loop", "pauseWhenHidden", "tvMode"].map(key => state(h, key)),
-    ["on", "off", "off", "on", "off"],
+    ["startMuted", "randomStart", "loop", "skipSeen", "pauseWhenHidden", "tvMode"].map(key => state(h, key)),
+    ["on", "off", "off", "on", "on", "off"],
     "each option shows its setting",
   );
 
@@ -2271,7 +2640,7 @@ async function pagedPlayback() {
 
   const selection = await start({
     scenes,
-    settings: { rows: 1, columns: 2, sceneOrder: "random", avoidDuplicates: false },
+    settings: { rows: 1, columns: 2, sceneOrder: "random", avoidDuplicates: false, skipSeen: false },
     launch: { source: "selection", selectedIds: scenes.map(scene => scene.id) },
   });
   assert.equal(
@@ -2734,23 +3103,18 @@ async function pluginLists() {
   assert.equal(nav.storage.has("multiscreen.launchContext"), false);
   await nav.unmount();
 
-  // A list announced before the settings load waits for them, and a changed setting applies to it.
-  let stored = { otherPluginLists: "off" };
+  // A list announced before the settings load counts once the button shows, whichever plugin sent it.
   const gate = deferred();
   const early = await start({
     mode: "nav",
-    path: "/plugins/cherrypick",
+    path: "/plugins/someplugin",
     scenes,
-    loadSettings: () => gate.promise.then(() => stored),
+    loadSettings: () => gate.promise.then(() => ({})),
   });
-  announce(early, { ...announcement, ids: ["1", "2"] });
+  announce(early, { ...announcement, source: "someplugin", path: "/plugins/someplugin", ids: ["1", "2"] });
   await settle(early);
   assert.equal(early.nodes(node => node.type === "NavAction").length, 0, "the button waits for the settings");
   gate.resolve();
-  await settle(early);
-  assert.equal(link(early).props.label, "DirtyMultiscreen", "Off shows no other plugin's list");
-  stored = { otherPluginLists: "known" };
-  early.window.emit("dirty-plugins:configuration-changed", { detail: { pluginId: "multiscreen" } });
   await settle(early);
   assert.equal(link(early).props.label, "DirtyMultiscreen (2 scenes)");
   await early.unmount();
@@ -2796,7 +3160,11 @@ async function pluginLists() {
     .props.onClick();
   await route.flush();
   assert.deepEqual(playing(route), ["200", "299"], "the performer's next scene in list order");
-  assert.deepEqual([...route.calls.at(-1).variables.ids], ["200"], "only the next match loads");
+  assert(launchIds.slice(0, size).every(id => !route.calls.at(-1).variables.ids.includes(id)));
+  assert.equal(route.calls.at(-1).variables.ids.length, size, "only the page that holds it loads");
+  route.nodes(node => node.type === "native-player")[0].props.onPrevious();
+  await route.flush();
+  assert.deepEqual(playing(route), ["201", "299"], "Previous is the scene before it in the list");
   for (let press = 0; press < size; press++) {
     route.nodes(node => node.type === "native-player")[1].props.onNext();
     await route.flush();
@@ -2963,7 +3331,7 @@ async function rightClickOptions() {
     },
   });
   const cell = (h, index) => h.nodes(node => node.props["data-ms-screen"] === index)[0];
-  // Every screen sits at (100, 50) in the window; x and y are the point inside it.
+  // Every screen sits at (100, 50) in the window and is 400 x 300; x and y are the point inside it.
   const rightClick = async (h, index, target = paneTarget(index), x = 20, y = 30) => {
     const context = event({
       ...pointer(target, 2),
@@ -2971,7 +3339,7 @@ async function rightClickOptions() {
       clientY: 50 + y,
       currentTarget: {
         contains: element => Boolean(element.closest(`[data-ms-screen="${index}"]`)),
-        getBoundingClientRect: () => ({ left: 100, top: 50 }),
+        getBoundingClientRect: () => ({ left: 100, top: 50, width: 400, height: 300 }),
       },
     });
     h.document.emit("pointerdown", context);
@@ -3163,7 +3531,18 @@ async function rightClickOptions() {
   assert.equal(option(closing, "Close screen").props.disabled, true);
   await closing.unmount();
 
-  // Add screen opens what + would open, always to the right of the clicked screen and taking half its width.
+  // Add screen opens what + would open, on the clicked side of the clicked screen and taking half its room.
+  const sides = { left: [20, 150], right: [380, 150], top: [200, 20], bottom: [200, 280] };
+  const addAt = async (h, index, side) => {
+    await rightClick(h, index, paneTarget(index), ...sides[side]);
+    const label = text(option(h, "Add screen"));
+    await choose(h, "Add screen");
+    return label;
+  };
+  const box = (h, index) => {
+    const { left, top, width, height } = cell(h, index).props.style;
+    return { left, top, width, height };
+  };
   const scenes = ["a", "b", "c", "d"].map(id => ({ id, title: id, paths: { stream: "/" + id } }));
   const row = h =>
     h
@@ -3172,9 +3551,7 @@ async function rightClickOptions() {
       .sort((first, second) => first.left - second.left)
       .map(({ index, top, width }) => [index, top, width]);
   const adding = await start({ scenes, settings: enabled });
-  await rightClick(adding, 0);
-  assert.equal(option(adding, "Add screen").props.disabled, false);
-  await choose(adding, "Add screen");
+  assert.equal(await addAt(adding, 0, "right"), "Add screen→", "an arrow shows the side");
   assert.deepEqual(shown(adding), []);
   assert.deepEqual(JSON.parse(JSON.stringify(adding.saved.at(-1).settings)), { ...enabled, rows: 2, columns: 2 });
   assert.deepEqual(
@@ -3186,27 +3563,34 @@ async function rightClickOptions() {
     ],
     "a full grid grows and the new screen splits the clicked one",
   );
-  await rightClick(adding, 1);
-  await choose(adding, "Add screen");
+  assert.equal(await addAt(adding, 1, "left"), "Add screen←");
   assert.deepEqual(
     row(adding),
-    [0, 2, 1, 3].map(index => [index, 0, 400]),
+    [0, 2, 3, 1].map(index => [index, 0, 400]),
     "the rest of the new row opens beside the screen clicked",
   );
   await rightClick(adding, 0);
   await choose(adding, "Close screen");
-  await rightClick(adding, 3);
-  await choose(adding, "Add screen");
+  const whole = box(adding, 3);
+  assert.equal(await addAt(adding, 3, "top"), "Add screen↑");
   assert.deepEqual(
-    row(adding).map(([index]) => index),
-    [2, 1, 3, 0],
-    "a closed screen returns to the right of the clicked one, not to its old place",
+    [0, 3].map(index => box(adding, index)),
+    [0, 450].map(top => ({ ...whole, top, height: 450 })),
+    "a closed screen returns above the clicked one, not to its old place",
+  );
+  const column = box(adding, 2);
+  assert.equal(await addAt(adding, 2, "bottom"), "Add screen↓");
+  assert.deepEqual(
+    [2, 4].map(index => box(adding, index)),
+    [0, 450].map(top => ({ ...column, top, height: 450 })),
+    "a new screen opens below the clicked one",
   );
   await adding.unmount();
   const full = await start({ scenes, settings: { ...enabled, rows: 6, columns: 6 } });
   await rightClick(full, 0);
   assert.equal(option(full, "Add screen").props.disabled, true);
   assert.equal(option(full, "Add screen").props.title, "The grid is full");
+  assert.equal(text(option(full, "Add screen")), "Add screen", "no side while nothing can open");
   await full.unmount();
 
   const empty = await start({
@@ -3463,11 +3847,7 @@ async function gridPickerAndSwap() {
   // The Grid submenu holds the squares outside edit mode too and names the current grid.
   assert.equal(squares(h).length, 36);
   assert.match(JSON.stringify(menuItem(h, "grid").label), /2 × 1/);
-  assert.deepEqual(
-    [...menuItem(h, "grid").items.map(item => item.key)],
-    ["sizes", "fit"],
-    "Grid opens the squares, then Fit videos",
-  );
+  assert.deepEqual([...menuItem(h, "grid").items.map(item => item.key)], ["sizes"], "Grid opens only the squares");
   await press(h, "Edit screens");
   assert.equal(lit(h), 2);
   assert.equal(square(h, 2, 1).props["aria-pressed"], true);
@@ -3613,7 +3993,7 @@ async function fitVideos() {
   const players = h => h.nodes(node => node.type === "native-player");
   const cells = h => h.nodes(node => /^ms-cell\b/.test(node.props.className ?? ""));
   const rectangles = h => JSON.parse(JSON.stringify(cells(h).map(node => node.props.style)));
-  const fit = h => gridOption(h, "fit");
+  const fit = h => menuItem(h, "fit");
   const press = async (h, label) => {
     activate(h, label);
     await h.flush();
@@ -3635,7 +4015,7 @@ async function fitVideos() {
       order.map(place => expected[place]),
     );
   };
-  assert.equal(fitOn(h), false, "Fit videos sits in the Grid submenu, outside edit mode too");
+  assert.equal(fitOn(h), false, "Fit videos sits in the menu, outside edit mode too");
   await press(h, "Edit screens");
   await press(h, "Fill screen 1 with the picture");
   assert.equal(fitMixed(h), true, "Fit videos is mixed while some screens fill on their own");
@@ -4086,6 +4466,99 @@ async function fittedDivider() {
     [606, 994],
   );
   await free.unmount();
+}
+
+/** A screen's corner changes its width and height in one drag, by moving the two dividers that meet there. */
+async function cornerResize() {
+  const scenes = ["a", "b", "c", "d"].map(id => ({
+    id,
+    title: id,
+    paths: { stream: "/" + id },
+    files: [{ duration: 100, width: 1600, height: 900 }],
+  }));
+  const settings = { rows: 2, columns: 2, sceneOrder: "list", randomStart: false, loopScenes: false, fitVideos: false };
+  const h = await start({ scenes, settings });
+  const corners = h => h.nodes(node => /^ms-corner\b/.test(node.props.className ?? ""));
+  const corner = (at, h) => () => corners(h).find(node => node.props.className.endsWith(" ms-corner-" + at));
+  const boxes = h =>
+    h
+      .nodes(node => /^ms-cell\b/.test(node.props.className ?? ""))
+      .map(({ props: { style } }) => [style.left, style.top, style.width, style.height]);
+  assert.equal(corners(h).length, 0);
+  activate(h, "Edit screens");
+  await h.flush();
+  assert.deepEqual(
+    corners(h).map(node => ({ ...node.props.style })),
+    Array(4).fill({ left: 800, top: 450 }),
+    "each screen of a 2 x 2 grid has one corner inside the window",
+  );
+
+  const video = [...h.media].find(([address]) => address.includes("ms-native-0"))[1].video;
+  let resize = dividerPointer(corner("bottom-right", h), 795, 445);
+  // Both lines start on the half, which must not hold them back, nor may the marks they pass.
+  let lag = 0;
+  for (let step = 1; step <= 260; step++) {
+    resize("onPointerMove", 795 + step, 445 + step);
+    await h.flush();
+    const [, , width, height] = boxes(h)[0];
+    if (step < 8) assert.deepEqual([width, height], [800 + step, 450 + step], "the corner follows at once");
+    lag = Math.max(lag, Math.abs(width - 800 - step), Math.abs(height - 450 - step));
+  }
+  assert.ok(lag <= 9, "a line is never far from the pointer: " + lag);
+  resize("onPointerMove", 798, 500);
+  await h.flush();
+  assert.deepEqual(boxes(h)[0], [0, 0, 800, 505], "the half catches a line that comes back to it");
+  resize("onPointerMove", 895, 505);
+  await h.flush();
+  const first = [
+    [0, 0, 900, 510],
+    [900, 0, 700, 510],
+    [0, 510, 800, 390],
+    [800, 510, 800, 390],
+  ];
+  assert.deepEqual(boxes(h), first, "the first screen grows both ways and the bottom screens keep their widths");
+  resize("onPointerCancel", 895, 505);
+  await h.flush();
+  assert.equal(
+    h.nodes(node => / ms-custom\b/.test(node.props.className ?? "")).length,
+    0,
+    "a cancelled drag is undone",
+  );
+  resize = dividerPointer(corner("bottom-right", h), 795, 445);
+  resize("onPointerMove", 895, 505);
+  resize("onPointerUp", 895, 505);
+  await h.flush();
+  assert.deepEqual(boxes(h), first);
+  assert.equal(
+    [...h.media].find(([address]) => address.includes("ms-native-0"))[1].video,
+    video,
+    "the screen keeps its player",
+  );
+
+  // Each direction snaps on its own, and Shift frees both.
+  resize = dividerPointer(corner("top-left", h), 800, 510);
+  resize("onPointerMove", 995, 570);
+  await h.flush();
+  assert.deepEqual(boxes(h)[3], [1000, 563, 600, 337], "both lines stick to five eighths");
+  resize("onPointerMove", 995, 570, true);
+  await h.flush();
+  assert.deepEqual(boxes(h)[3], [995, 570, 605, 330]);
+  // A direction at its limit stops while the other one goes on.
+  resize("onPointerMove", 700, 2000, true);
+  resize("onPointerUp", 700, 2000, true);
+  await h.flush();
+  assert.deepEqual(boxes(h)[3], [700, 810, 900, 90]);
+  await h.unmount();
+
+  const quiet = await start({ scenes, settings: { ...settings, moveWithoutEditing: true } });
+  assert.equal(corners(quiet).length, 4, "corners drag outside edit mode with the setting on");
+  assert.ok(corners(quiet).every(node => node.props.title === undefined));
+  resize = dividerPointer(corner("top-right", quiet), 795, 455);
+  resize("onPointerMove", 895, 355);
+  resize("onPointerUp", 895, 355);
+  await quiet.flush();
+  assert.deepEqual(boxes(quiet)[2], [0, 350, 900, 550], "the third screen grows up and to the right");
+  await quiet.unmount();
 }
 
 async function moveWithoutEditing() {
@@ -4543,6 +5016,7 @@ async function savedGrids() {
     kept,
   );
   assert.equal(stored.session.panes[0].time, 42);
+  assert.equal(stored.session.seen, undefined, "a saved grid opens with nothing seen");
   assert.deepEqual(stored.session.panes[1].view, { fill: true });
   for (const entry of stored.session.panes) {
     assert.equal(entry.item.id, entry.itemId, "every screen keeps its item, whatever queue comes later");
@@ -4941,6 +5415,7 @@ async function recentGrids() {
   await markerSeeking();
   await stablePaneSubscriptions();
   await counters();
+  await visibleCounterSetting();
   await sceneHeaderActions();
   await gridsAndAsync();
   await playableStartupAndTranscodeClock();
@@ -4952,14 +5427,18 @@ async function recentGrids() {
   await independentCatalogs();
   await searchDuringMarkersAndPaging();
   await searchedQueueNavigation();
+  await searchedPlaces();
   await performerNavigation();
   await performerNavigationFromPerformer();
+  await performerNavigationKeepsTheQueue();
   await performerNavigationSetting();
+  await screenButtonsControl();
   await pagedPerformerNavigation();
   await searchFocusAfterClosing();
   await performerNavigationAcrossPagesAndReopen();
   await pagedPlayback();
   await avoidsDuplicateScenes();
+  await skipsSeenVideos();
   await reshuffleMenu();
   await playbackMenu();
   await tvModePlayback();
@@ -4974,6 +5453,7 @@ async function recentGrids() {
   await closeScreens();
   await customRows();
   await fittedDivider();
+  await cornerResize();
   await moveWithoutEditing();
   await addScreens();
   await rotation();

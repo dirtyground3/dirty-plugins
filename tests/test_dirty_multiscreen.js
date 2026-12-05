@@ -42,10 +42,13 @@ function customRows() {
     readingOrder,
     customRectangles,
     customDividers,
+    dividerCorners,
     moveDivider,
     dividerSnap,
+    cornerSnap,
     dockScreen,
     openBeside,
+    nearestEdge,
   } = custom;
   // R(...) is a row, C(...) a column, a number a screen's pane; "*n" is a size other than 1.
   const shape = node => {
@@ -152,6 +155,38 @@ function customRows() {
   const [line] = customDividers(tall, [], 1173, 881, 1.25);
   assert.equal(line.y, customRectangles(tall, [], 1173, 881, 1.25)[0].top, "lines share snapped pane edges");
 
+  // The corners that drag are exactly the screens' corners inside the window.
+  const threeByThree = split(
+    "column",
+    ...[0, 3, 6].map(first => split("row", pane(first), pane(first + 1, 2), pane(first + 2))),
+  );
+  for (const [layout, closed, count] of [
+    [grid, [], 4],
+    [grid, [0], 2],
+    [nested, [], 4],
+    [nested, [1], 2],
+    [nested, [0], 2],
+    [threeByThree, [], 16],
+    [threeByThree, [4, 8], 10],
+    [split("row", pane(0), pane(1), pane(2)), [], 0],
+  ]) {
+    const expected = customRectangles(layout, closed, 1173, 881, 1.25)
+      .filter(Boolean)
+      .flatMap(({ left, top, width, height }) =>
+        [
+          ["top-left", left, top],
+          ["top-right", left + width, top],
+          ["bottom-left", left, top + height],
+          ["bottom-right", left + width, top + height],
+        ].filter(([, x, y]) => x > 1 && x < 1172 && y > 1 && y < 880),
+      );
+    const corners = dividerCorners(customDividers(layout, closed, 1173, 881, 1.25));
+    const sorted = list => list.map(([at, x, y]) => `${at} ${x.toFixed(2)} ${y.toFixed(2)}`).sort();
+    assert.deepEqual(sorted(corners.map(({ at, x, y }) => [at, x, y])), sorted(expected));
+    assert.equal(corners.length, count);
+    assert.ok(corners.every(({ lines: [first, second] }) => first.axis !== second.axis));
+  }
+
   const resized = moveDivider(nested, [], [1, 0], 0, 0.125, 450);
   const before = customRectangles(nested, [], 1200, 900);
   const after = customRectangles(resized, [], 1200, 900);
@@ -197,6 +232,16 @@ function customRows() {
   assert.equal(dividerSnap(0.53, 1200), null);
   assert.equal(dividerSnap(0.525, 1200, 0.5), 0.5);
   assert.equal(dividerSnap(0.62, 1200, 0.5), 0.625, "a pull past the hold may reach the next eighth");
+  // A corner's line is caught only close to an eighth, never by the one it starts on, and lets go at once.
+  assert.deepEqual(plain(cornerSnap(0.502, 1200, 0.5)), { aim: 0.502, origin: 0.5 }, "a small pull moves the line");
+  assert.deepEqual(plain(cornerSnap(0.51, 1200, 0.5)), { aim: 0.51, origin: null }, "the line has left its eighth");
+  assert.deepEqual(
+    plain(cornerSnap(0.502, 1200, null)),
+    { aim: 0.5, origin: null },
+    "and sticks to it on the way back",
+  );
+  assert.equal(cornerSnap(0.631, 1200, null).aim, 0.625);
+  assert.equal(cornerSnap(0.633, 1200, null).aim, 0.633);
   assert.equal(customDividers(pair, [], 1200, 900)[0].share, 0.5);
   assert.deepEqual(
     widths(moveDivider(pair, [], [], 0, -152 / 400, 400), 400),
@@ -226,13 +271,31 @@ function customRows() {
   assert.equal(dockScreen(hidden, 0, 1, "left", [2]), hidden);
   assert.equal(shape(dockScreen(hidden, 1, 3, "right", [2])), "C(R(0 2) R(3 1))");
   assert.equal(shape(hidden), "C(R(0 1 2) 3)", "docking does not mutate the saved layout");
-  // Add screen opens a screen to the right of the clicked one, wherever it was, with half that one's width.
-  assert.equal(shape(openBeside(hidden, 2, 0)), "C(R(0 2 1*2) 3)");
-  assert.equal(shape(openBeside(hidden, 2, 1)), "C(R(0*2 1 2) 3)", "even beside the screen it already followed");
-  assert.equal(shape(openBeside(hidden, 0, 3)), "C(R(1 2) R(3 0))");
-  assert.equal(shape(openBeside(hidden, 4, 3)), "C(R(0 1 2) R(3 4))", "a new screen joins the tree");
-  assert.equal(openBeside(hidden, 2, 2), hidden);
-  assert.equal(openBeside(hidden, 2, 9), hidden);
+  // Add screen opens a screen on the clicked side of the clicked one, wherever it was, with half that one's room.
+  assert.equal(shape(openBeside(hidden, 2, 0, "right")), "C(R(0 2 1*2) 3)");
+  assert.equal(
+    shape(openBeside(hidden, 2, 1, "right")),
+    "C(R(0*2 1 2) 3)",
+    "even beside the screen it already followed",
+  );
+  assert.equal(shape(openBeside(hidden, 0, 3, "right")), "C(R(1 2) R(3 0))");
+  assert.equal(shape(openBeside(hidden, 4, 3, "right")), "C(R(0 1 2) R(3 4))", "a new screen joins the tree");
+  assert.equal(shape(openBeside(hidden, 4, 1, "left")), "C(R(0*2 4 1 2*2) 3)");
+  assert.equal(shape(openBeside(hidden, 4, 1, "top")), "C(R(0 C(4 1) 2) 3)");
+  assert.equal(shape(openBeside(hidden, 4, 1, "bottom")), "C(R(0 C(1 4) 2) 3)");
+  assert.equal(shape(openBeside(pane(0), 1, 0, "top")), "C(1 0)", "a single screen splits too");
+  assert.equal(openBeside(hidden, 2, 2, "right"), hidden);
+  assert.equal(openBeside(hidden, 2, 9, "right"), hidden);
+  for (const [x, y, side] of [
+    [10, 50, "left"],
+    [390, 50, "right"],
+    [200, 5, "top"],
+    [200, 95, "bottom"],
+    [300, 10, "top"],
+    [390, 10, "right"],
+    [200, 50, "right"],
+  ])
+    assert.equal(nearestEdge(x, y, 400, 100), side, `${x}, ${y} is nearest the ${side}`);
   assert.equal(shape(hidden), "C(R(0 1 2) 3)", "opening does not mutate the saved layout");
   const hiddenLane = split("column", pane(4), split("row", pane(0, 3), pane(1), pane(2), pane(3)));
   assert.deepEqual(
@@ -432,7 +495,6 @@ async function main() {
     avoidDuplicates: true,
     splitScenes: false,
     markerDuration: 30,
-    showPerformerNavigation: true,
     moveWithoutEditing: false,
   });
   assert.deepEqual(
@@ -440,10 +502,26 @@ async function main() {
     defaults,
     "playback is absent from query settings, so switching it in the menu never reloads the queues",
   );
-  assert.equal(a.normalizeSettings({ showPerformerNavigation: false }).showPerformerNavigation, false);
+  assert.deepEqual(
+    a.normalizeSettings({ showSceneLink: false, showPerformerNavigation: false, showSceneSearch: false }),
+    defaults,
+    "the screens' buttons are absent from query settings",
+  );
+  assert.deepEqual(plain(a.normalizeScreenButtons({})), {
+    sceneLink: true,
+    performers: true,
+    search: true,
+    oCounter: true,
+  });
+  assert.deepEqual(
+    plain(a.normalizeScreenButtons({ showPerformerNavigation: false, showOCounter: "false", showSceneSearch: "bad" })),
+    { sceneLink: true, performers: false, search: true, oCounter: false },
+  );
   assert.equal(a.normalizeSettings({ moveWithoutEditing: "true" }).moveWithoutEditing, true);
   assert.equal(a.normalizeSnapDividers({}), true, "edges snap by default");
   assert.equal(a.normalizeSnapDividers({ snapDividers: "false" }), false);
+  assert.equal(a.normalizeShowVisibleOCounter({}), true, "the O button for every screen shows by default");
+  assert.equal(a.normalizeShowVisibleOCounter({ showVisibleOCounter: "false" }), false);
   assert.equal(a.normalizeRightClickOptions({}), false, "right-click controls are opt-in");
   assert.equal(a.normalizeRightClickOptions({ rightClickOptions: " true " }), true);
   assert.equal(a.normalizeRightClickOptions({ rightClickOptions: "false" }), false);
@@ -495,21 +573,56 @@ async function main() {
   );
   assert.equal(a.nextFreeIndex(items, 1, new Set(["b", "c"])), 3);
   assert.equal(a.nextFreeIndex(items, 4, new Set(["e"])), -1);
-  const featured = [
-    ["m1", "s1"],
-    ["m2", "s1"],
-    ["m3", "s2"],
-    ["m4", "s3"],
-  ].map(([id, scene]) => ({ id, scene: { id: scene } }));
-  assert.equal(a.nextItemAfter(featured, featured[0]).id, "m3", "the playing scene's other markers are skipped");
-  assert.equal(a.nextItemAfter(featured, featured[3]).id, "m1", "the list wraps");
+  assert.equal(a.nextFreeIndex(items, 3, new Set(["c", "d"]), -1), 1, "it searches back too");
+  assert.equal(a.nextFreeIndex(items, -1, new Set(), -1), -1);
+  assert.equal(a.nextFreeIndex(items, 5, new Set()), -1);
+
+  // Each screen skips what another one was the last to play, until it starts its own list over.
+  const seen = a.trackSeen();
+  seen.add("a", 0);
+  seen.add("b", 1);
+  seen.add("c", 0);
+  assert.deepEqual(plain(seen.elsewhere(0)), ["b"]);
+  assert.deepEqual(plain(seen.elsewhere(1)), ["a", "c"]);
+  assert.deepEqual(plain(seen.elsewhere(2)), ["a", "b", "c"], "a screen added later skips everything seen");
+  seen.add("a", 1);
+  assert.deepEqual(plain(seen.elsewhere(0)), ["b", "a"]);
+  assert.deepEqual(plain(seen.save()), {
+    seen: [
+      ["b", 1],
+      ["c", 0],
+      ["a", 1],
+    ],
+  });
+  assert.deepEqual(plain(a.trackSeen(seen.save()).elsewhere(0)), ["b", "a"], "a saved session goes on skipping them");
+  seen.startOver(0);
+  assert.deepEqual(plain(seen.elsewhere(0)), []);
+  assert.deepEqual(plain(seen.elsewhere(1)), ["c"], "the other screens go on with their own lists");
+  seen.add("d", 1);
+  assert.deepEqual(plain(seen.elsewhere(0)), ["d"]);
+  seen.add("b", 0);
+  assert.deepEqual(plain(seen.save()).restarts, [2], "screen 0 started over once c and a had played, b has moved on");
+  const restored = a.trackSeen(seen.save());
+  assert.deepEqual(plain(restored.elsewhere(0)), ["d"], "a saved session keeps where each screen started over");
+  assert.deepEqual(plain(restored.elsewhere(1)), ["c", "b"]);
+  assert.deepEqual(plain(restored.save()), plain(seen.save()));
+  assert.deepEqual(plain(a.pagesHolding(["a", "b", "c", "d", "e"], ["e", "b", "a", "x"], 2)), [1, 3]);
+  const lanes = [
+    ["a", "c", "e"],
+    ["b", "d"],
+  ].map(lane => lane.map(id => ({ id })));
+  const inOrder = (lists, screen) =>
+    a
+      .pageOrder(lists, screen)
+      .map(item => item.id)
+      .join("");
+  assert.equal(inOrder(lanes, 1), "abcde", "a split page goes in the order it was dealt across the screens");
   assert.equal(
-    a.nextItemAfter(featured, { id: "other", scene: { id: "s9" } }).id,
-    "m1",
-    "an absent item starts the list",
+    inOrder([lanes[0], [...lanes[0]].reverse()], 1),
+    "eca",
+    "a screen's own shuffle of the page is its order",
   );
-  assert.equal(a.nextItemAfter(featured.slice(0, 2), featured[0]), null, "only the playing scene matches");
-  assert.equal(a.nextItemAfter([], featured[0]), null);
+  assert.equal(inOrder([], 0), "");
   const split = a.createMultiscreenPlaylists(items, 2, listOrder, true);
   assert.deepEqual(plain(split.map(playlist => playlist.map(item => item.id))), [
     ["a", "c", "e"],
@@ -655,11 +768,13 @@ async function main() {
     startMuted: true,
     randomStart: true,
     loop: true,
+    skipSeen: true,
     pauseWhenHidden: true,
     tvMode: false,
     tvModeDuration: 30,
   });
   assert.equal(a.normalizePlayback({ loopScenes: "false" }).loop, false);
+  assert.equal(a.normalizePlayback({ skipSeen: "false" }).skipSeen, false);
   assert.equal(a.normalizePlayback({ tvMode: "true" }).tvMode, true);
   assert.equal(a.normalizePlayback({ tvModeDuration: 1 }).tvModeDuration, 10);
   assert.equal(a.normalizePlayback({ tvModeDuration: 900 }).tvModeDuration, 600);
@@ -857,26 +972,63 @@ async function main() {
   assert(literalSearch.test("A TITLE.*(PART)[1]+?^$|\\ suffix"));
   assert(!literalSearch.test("A title something else"), "search punctuation cannot become regex operators");
 
-  const performerRequests = searchRequests.length;
-  await sessionQueries.findPerformerItems(sceneScope, false, "p1", signal);
-  assert.match(searchRequests[performerRequests].query, /MultiscreenPerformerScenes/);
-  assert.deepEqual(plain(searchRequests[performerRequests].variables), {
-    filter: { q: "original search", page: 1, per_page: -1, sort: "random_123" },
-    scene_filter: { performers: { value: ["p1"], modifier: "INCLUDES" }, AND: sceneScope.scene_filter },
+  const performerRequests = [];
+  const performerQueries = feature("queries").createQueries({
+    graphql: async (query, variables, options) => {
+      performerRequests.push({ query, variables, options });
+      const { performers } = variables.scene_filter?.AND?.performers
+        ? variables.scene_filter
+        : (variables.scene_filter ?? variables.scene_marker_filter?.scene_filter ?? {});
+      const scenes = (performers?.value[0] === "p1" ? ["2", "5", "x"] : ["1", "2", "3", "4", "5"]).map(id => ({ id }));
+      return { findScenes: { scenes }, findSceneMarkers: { scene_markers: scenes } };
+    },
   });
-  assert.strictEqual(searchRequests[performerRequests].options.signal, signal);
-  await sessionQueries.findPerformerItems(markerScope, true, "p1", signal);
-  assert.match(searchRequests[performerRequests + 1].query, /MultiscreenPerformerMarkers/);
-  assert.deepEqual(plain(searchRequests[performerRequests + 1].variables.scene_marker_filter), {
+  const paged = scope => ({ ...scope, filter: { ...scope.filter, per_page: 2 } });
+  assert.deepEqual(
+    plain(await performerQueries.findPerformer(paged(sceneScope), false, "p1", signal)),
+    { pages: [1, 3], outside: [] },
+    "a performer's scenes are found by their pages in the queue",
+  );
+  assert.equal(performerRequests.length, 2);
+  for (const { query, options } of performerRequests) {
+    assert.match(query, /MultiscreenSceneIds/, "places need only IDs");
+    assert.strictEqual(options.signal, signal);
+  }
+  const wholeQueue = { q: "original search", page: 1, per_page: -1, sort: "random_123" };
+  assert.deepEqual(plain(performerRequests.map(request => request.variables)), [
+    {
+      filter: wholeQueue,
+      scene_filter: { performers: { value: ["p1"], modifier: "INCLUDES" }, AND: sceneScope.scene_filter },
+    },
+    { filter: wholeQueue, scene_filter: sceneScope.scene_filter },
+  ]);
+  assert.deepEqual(plain((await performerQueries.findPerformer(paged(markerScope), true, "p1", signal)).pages), [1, 3]);
+  assert.match(performerRequests[2].query, /MultiscreenMarkerIds/);
+  assert.deepEqual(plain(performerRequests[2].variables.scene_marker_filter), {
     tags: markerScope.scene_marker_filter.tags,
     scene_filter: { performers: { value: ["p1"], modifier: "INCLUDES" }, AND: { organized: true } },
   });
-  await sessionQueries.findPerformerItems({ filter: {} }, false, "p1", signal);
-  assert.deepEqual(plain(searchRequests[performerRequests + 2].variables.scene_filter), {
+  const launchedPerformer = paged({
+    filter: {},
+    scene_filter: { performers: { value: ["p2"], modifier: "INCLUDES" } },
+  });
+  assert.deepEqual(
+    plain(await performerQueries.findPerformer(launchedPerformer, false, "p1", signal)),
+    { pages: [1, 3], outside: [{ id: "x" }] },
+    "a co-performer's scenes without the launch performer have no place in the queue",
+  );
+  assert.match(performerRequests[4].query, /MultiscreenPerformerScenes/, "those scenes load to play");
+  assert.deepEqual(plain(performerRequests[4].variables.scene_filter), {
     performers: { value: ["p1"], modifier: "INCLUDES" },
   });
-  assert.throws(
-    () => sessionQueries.findPerformerItems({ filter: {}, ids: ["3"] }, false, "p1", signal),
+  assert.equal(await performerQueries.findPage(paged(sceneScope), false, "4", signal), 2);
+  assert.deepEqual(plain(performerRequests.at(-1).variables), {
+    filter: wholeQueue,
+    scene_filter: sceneScope.scene_filter,
+  });
+  assert.equal(await performerQueries.findPage(paged(sceneScope), false, "gone", signal), undefined);
+  await assert.rejects(
+    performerQueries.findPerformer({ filter: {}, ids: ["3"] }, false, "p1", signal),
     /searched locally/,
   );
 
@@ -1027,9 +1179,6 @@ async function main() {
   assert.equal(contexts.getLaunchContextForPath("/groups/new"), null);
 
   // Lists announced by other plugins.
-  assert.deepEqual(plain(a.normalizeListSettings({})), { allow: "known" });
-  assert.deepEqual(plain(a.normalizeListSettings({ otherPluginLists: "any" })), { allow: "any" });
-  assert.deepEqual(plain(a.normalizeListSettings({ otherPluginLists: "all" })), { allow: "known" });
   const announcement = {
     version: 1,
     source: "CherryPick",
@@ -1095,36 +1244,31 @@ async function main() {
     contexts.announce(detail);
     runTimers();
   };
-  const listPath = "/plugins/cherrypick",
-    known = { allow: "known" },
-    any = { allow: "any" };
-  const ids = (path, settings) => contexts.getLaunchContextForPath(path, settings)?.ids;
+  const listPath = "/plugins/cherrypick";
+  const ids = path => contexts.getLaunchContextForPath(path)?.ids;
   announce(announcement);
   assert.equal(notified, 1);
-  assert.deepEqual(plain(contexts.getLaunchContextForPath(listPath, known)), {
+  assert.deepEqual(plain(contexts.getLaunchContextForPath(listPath)), {
     source: "plugin-list",
     kind: "scenes",
     ids: ["3", "1", "2"],
     keepOrder: true,
     label: "For you",
   });
-  assert.equal(contexts.getLaunchContextForPath(listPath), null, "lists wait until the settings are known");
-  assert.equal(ids("/plugins/other", known), undefined, "a list applies only to its own path");
-  assert.equal(ids(listPath, { allow: "off" }), undefined);
+  assert.equal(ids("/plugins/other"), undefined, "a list applies only to its own path");
   announce({ ...announcement, label: "For you" });
   assert.equal(notified, 1, "an identical announcement changes nothing");
   announce({ ...announcement, source: "Other", ids: ["9"] });
   assert.equal(notified, 2);
-  assert.deepEqual(plain(ids(listPath, known)), ["3", "1", "2"], "an unknown plugin's list is kept but not shown");
-  assert.deepEqual(plain(ids(listPath, any)), ["9"], "the most recent list wins");
+  assert.deepEqual(plain(ids(listPath)), ["9"], "any plugin's list plays, and the most recent one wins");
   announce({ ...announcement, source: "Other", ids: null });
-  assert.deepEqual(plain(ids(listPath, any)), ["3", "1", "2"], "a withdrawal restores the previous list");
+  assert.deepEqual(plain(ids(listPath)), ["3", "1", "2"], "a withdrawal restores the previous list");
   announce({ ...announcement, source: "Other", ids: null });
   assert.equal(notified, 3, "withdrawing again changes nothing");
   announce({ ...announcement, ids: [] });
-  assert.deepEqual(plain(ids(listPath, known)), [], "an empty list is still a list");
+  assert.deepEqual(plain(ids(listPath)), [], "an empty list is still a list");
   announce({ ...announcement, ids: null });
-  assert.equal(contexts.getLaunchContextForPath(listPath, any), null, "the last withdrawal leaves the page as before");
+  assert.equal(contexts.getLaunchContextForPath(listPath), null, "the last withdrawal leaves the page as before");
   for (const path of ["/scenes", "/scenes/markers", "/performers", "/studios/4", "/tags/5/markers"])
     announce({ ...announcement, path });
   assert.equal(notified, 5, "pages Multiscreen reads itself ignore announcements");
@@ -1238,17 +1382,16 @@ async function main() {
   );
 
   listRequests.length = 0;
-  const playingScene = id => ({ id, scene: { id } });
-  const nextFeaturing = async id =>
-    (await listQueries.findPerformerItems(scope, false, "p", signal, playingScene(id))).findScenes.scenes.map(
-      scene => scene.id,
-    );
-  assert.deepEqual(await nextFeaturing("1001"), ["501"], "the performer's next scene in list order");
-  assert.deepEqual(await nextFeaturing("1"), ["2001"], "and it wraps");
+  const places = await listQueries.findPerformer(scope, false, "p", signal);
+  const held = scope.list.filter(id => byId.get(id)?.performers.some(performer => performer.id === "p"));
+  const pageOf = id => Math.floor(scope.list.indexOf(id) / scope.filter.per_page) + 1;
+  assert(held.length > 1);
+  assert.deepEqual(plain(places), { pages: held.map(pageOf), outside: [] }, "in list order");
+  await listQueries.findPerformer(scope, false, "p", signal);
   assert.deepEqual(
     listRequests.map(request => request.variables.ids?.join() ?? "scan"),
-    ["scan", "501", "2001"],
-    "one scan, then only the next match loads",
+    ["scan"],
+    "one scan serves every step through the performer",
   );
   const markerRequests = [];
   const markerQueries = feature("queries").createQueries({
@@ -1280,16 +1423,11 @@ async function main() {
     ["9,8,7"],
     "with nothing searched or filtered, the list is paged without a scan",
   );
-  const nextMarker = await markerQueries.findPerformerItems(markerList, true, "p", signal, {
-    id: "marker-8",
-    scene: { id: "s1" },
+  assert.deepEqual(plain(await markerQueries.findPerformer(markerList, true, "p", signal)), {
+    pages: [1],
+    outside: [],
   });
-  assert.deepEqual(
-    nextMarker.findSceneMarkers.scene_markers.map(marker => marker.id),
-    ["9"],
-    "other markers of the playing scene are skipped",
-  );
-  assert.deepEqual(plain(markerRequests.at(-2).variables.scene_marker_filter), {
+  assert.deepEqual(plain(markerRequests.at(-1).variables.scene_marker_filter), {
     scene_filter: { performers: { value: ["p"], modifier: "INCLUDES" } },
   });
 

@@ -12,10 +12,11 @@ import {
   sameArrangement,
   swapCells,
 } from "../domain/custom";
-import type { CustomLayout } from "../domain/custom";
+import type { CustomLayout, Edge } from "../domain/custom";
 import { dropTargetAt, dropTargets, sameGuideBounds } from "../domain/dropGuide";
 import type { DropPointer, DropTarget } from "../domain/dropGuide";
 import type { Rectangle } from "../domain/layout";
+import { trackSeen } from "../domain/playlists";
 import { useSessionSaver } from "../hooks";
 import { React } from "../runtime";
 import type { AbLoop, AudioState, GridProps, Item, PaneView, SavedPane, ScreensState, SwapControls } from "../types";
@@ -39,7 +40,8 @@ export function NativeMultiscreenGrid({
   continuation,
   editing,
   fitVideos,
-  findPerformerItems,
+  findPage,
+  findPerformer,
   layout,
   moveWithoutEditing,
   rightClickOptions,
@@ -58,9 +60,10 @@ export function NativeMultiscreenGrid({
   playlists,
   savedOrder,
   savedPanes,
+  savedSeen,
   searchSession,
   snapshotRef,
-  showPerformerNavigation,
+  screenButtons,
   rows,
   totalScreens,
   useFindScene,
@@ -113,6 +116,12 @@ export function NativeMultiscreenGrid({
   }, []);
   // Read when a pane advances, so it never waits for a render to see the others.
   const playingByPane = React.useRef<Array<string | null>>([]);
+  // Kept while Skip seen videos is off too, so turning it on covers the whole session.
+  const [seen] = React.useState(() => trackSeen(savedSeen));
+  // A resumed screen first reports the video it played before the reload, which the seen history already holds.
+  const resumed = React.useRef(
+    savedSeen ? (savedPanes ?? []).map((pane, index) => (closedPanes.includes(index) ? null : pane?.itemId)) : [],
+  );
   // A pane still restoring keeps its saved entry until it reports its scene.
   const panes = React.useRef<Array<SavedPane | null>>(savedPanes?.slice() ?? []);
   // The item each pane plays, which a saved grid stores so it can return to it under any later queue.
@@ -201,6 +210,7 @@ export function NativeMultiscreenGrid({
       order: places.current,
       ...(closedRef.current.length ? { closed: closedRef.current } : {}),
       ...(layoutRef.current ? { layout: layoutRef.current } : {}),
+      ...seen.save(),
     }),
   );
   const savedLayout = React.useRef(layout);
@@ -344,6 +354,9 @@ export function NativeMultiscreenGrid({
         next[index] = rotation;
         return next;
       });
+      const resumedId = resumed.current[index];
+      resumed.current[index] = null;
+      if (item && item.id !== playingByPane.current[index] && item.id !== resumedId) seen.add(item.id, index);
       playingByPane.current[index] = item?.id ?? null;
       playing.current[index] = item;
       const file = item?.scene.files?.[0];
@@ -376,7 +389,7 @@ export function NativeMultiscreenGrid({
         return next;
       });
     },
-    [scheduleSave, updateAspect],
+    [scheduleSave, seen, updateAspect],
   );
   const updatePane = React.useCallback(
     (index: number, change: Partial<SavedPane>) => {
@@ -447,21 +460,22 @@ export function NativeMultiscreenGrid({
     onCloseScreen(index);
   };
   /**
-   * The right-click menu's Add screen puts the screen + opens to the right of the clicked one, which gives it half
-   * its width. The rows become custom, so the new screen stays there whatever its video's shape.
+   * The right-click menu's Add screen puts the screen + opens on the clicked side of the clicked one, which gives it
+   * half its room. The rows become custom, so the new screen stays there whatever its video's shape.
    */
-  const addBeside = (target: number) => onAddScreen?.(pane => openBeside(structure, pane, target));
-  const playingElsewhere = React.useMemo(
-    () =>
-      avoidDuplicates
-        ? (screen: number) =>
-            new Set(
-              playingByPane.current
-                .slice(0, totalScreens)
-                .filter((id, index): id is string => index !== screen && !!id),
-            )
-        : undefined,
-    [avoidDuplicates, totalScreens],
+  const addBeside = (target: number, side: Edge) => onAddScreen?.(pane => openBeside(structure, pane, target, side));
+  // Skip seen videos covers what is playing too: starting a list over never repeats a video on show.
+  const { skipSeen } = playback;
+  const takenElsewhere = React.useCallback(
+    (screen: number) => {
+      const taken = new Set(skipSeen ? seen.elsewhere(screen) : []);
+      if (avoidDuplicates || skipSeen)
+        playingByPane.current.slice(0, totalScreens).forEach((id, index) => {
+          if (id && index !== screen) taken.add(id);
+        });
+      return taken;
+    },
+    [avoidDuplicates, seen, skipSeen, totalScreens],
   );
   const visibleSceneIds = React.useMemo(
     () => Array.from(new Set(visibleByPane.slice(0, totalScreens).filter((id): id is string => !!id))),
@@ -532,7 +546,7 @@ export function NativeMultiscreenGrid({
             columnSpan={last ? (shown[screenIndex] < full ? tracks : columns) : undefined}
             fitVideos={fitVideos}
             onClose={open.length > 1 ? () => closeScreen(screenIndex) : undefined}
-            onAdd={onAddScreen ? () => addBeside(screenIndex) : undefined}
+            onAdd={onAddScreen ? side => addBeside(screenIndex, side) : undefined}
             swap={swap}
             swapSource={swapping?.source ?? null}
             playlist={playlists[screenIndex] ?? []}
@@ -541,7 +555,8 @@ export function NativeMultiscreenGrid({
             onFinishEditing={onFinishEditing}
             moveWithoutEditing={moveWithoutEditing}
             rightClickOptions={rightClickOptions}
-            findPerformerItems={findPerformerItems}
+            findPage={findPage}
+            findPerformer={findPerformer}
             nativePlayer={nativePlayer}
             playback={playback}
             resets={resets}
@@ -551,11 +566,12 @@ export function NativeMultiscreenGrid({
             onPositionChange={onPositionChange}
             onSceneChange={onSceneChange}
             onViewChange={onViewChange}
-            playingElsewhere={playingElsewhere}
+            takenElsewhere={takenElsewhere}
+            onStartOver={seen.startOver}
             // A reopened pane returns to what it played when it closed.
             saved={panes.current[screenIndex]}
             searchSession={searchSession}
-            showPerformerNavigation={showPerformerNavigation}
+            screenButtons={screenButtons}
           />
         ),
       )}

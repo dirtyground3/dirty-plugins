@@ -195,9 +195,35 @@ class DirtyFileExtractorTests(unittest.TestCase):
                 return [(start, end) for _source, start, end in client.extractions]
             self.assertEqual(extract(), [(5, 25), (5, 8), (52.5, 60), (0, 20)])
             self.assertEqual(extract(defaultMarkerSeconds=3), [(5, 8), (5, 8), (52.5, 55.5), (0, 3)])
-            for value, message in ((0, "must be at least 1$"), ("long", "must be a number")):
+            for value, message in ((0, "must be at least 1$"), ("long", "must be a number"), ("NaN", "must be a number"),
+                                   ("inf", "must be a number")):
                 with self.assertRaisesRegex(extractor.PluginError, "Default marker clip length .*" + message):
                     extract(defaultMarkerSeconds=value)
+            with self.assertRaisesRegex(extractor.PluginError, "Maximum copy speed .*must be a number"):
+                extract(maxCopySpeedMBps="nan")
+
+    def test_a_marker_with_bad_times_is_reported_and_the_others_still_extract(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "scene.mp4"
+            source.write_bytes(b"source")
+            def marker(marker_id, seconds, end_seconds=None, duration=60):
+                return {"id": marker_id, "seconds": seconds, "end_seconds": end_seconds,
+                        "scene": {"id": "1", "files": [{"path": str(source), "basename": source.name, "duration": duration}]}}
+            markers = [marker("1", "soon"), marker("2", None), marker("3", float("nan"), 8), marker("4", 5, "later"),
+                       marker("5", 5, float("inf")), marker("6", 5, duration="long"), marker("7", 10, 12)]
+            client = FakeClient(markers=markers)
+            logs = RecordingReporter()
+            result = extractor.copy_selected(client, {"marker": [item["id"] for item in markers]},
+                                             {"destinationFolder": str(root / "output")}, logs)
+            self.assertEqual([(start, end) for _source, start, end in client.extractions], [(5, 25), (10, 12)],
+                             "a duration Stash does not know leaves the clip at the default length")
+            self.assertEqual([entry["marker_id"] for entry in result["missing"]], ["1", "2", "3", "4", "5"])
+            self.assertIn(("error", "Missing marker 1: marker start time is not a number ('soon')"), logs.lines)
+            self.assertIn(("error", "Missing marker 4: marker end time is not a number ('later')"), logs.lines)
+            self.assertIn(("error", "Missing marker 5: marker end time is not a number (inf)"), logs.lines)
+            with self.assertRaisesRegex(extractor.PluginError, "Invalid marker interval"):
+                extractor.extract_marker_clip("ffmpeg", source, root / "clip.mp4", 0, float("nan"), None)
 
     def test_parses_and_deduplicates_all_selection_types(self):
         self.assertEqual(

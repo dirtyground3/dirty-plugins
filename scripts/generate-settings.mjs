@@ -69,10 +69,12 @@ export function validateSchema(pluginId, schema) {
             !option.label.trim() ||
             !["string", "number"].includes(typeof option.value) ||
             (typeof option.value === "number" && !Number.isFinite(option.value)) ||
-            Object.keys(option).some(key => key !== "value" && key !== "label"),
+            (option.description !== undefined &&
+              (typeof option.description !== "string" || !option.description.trim())) ||
+            Object.keys(option).some(key => !["value", "label", "description"].includes(key)),
         )
       ) {
-        where("options must be a list of { value, label }");
+        where("options must be a list of { value, label, description? }");
       }
       if (new Set(values).size !== values.length) where("has duplicate option values");
     }

@@ -143,18 +143,28 @@ const settings = requireSource('DirtyMultiscreen', 'src/domain/settings.ts').nor
   assert.equal((await queries.searchSession(markerScope, true, find('Alpha Beta'), 1, new AbortController().signal)).findSceneMarkers.count, 0, 'marker sessions match the full video-title phrase');
   const titles = data => data.findScenes.scenes.map(scene => scene.title);
   const signal = new AbortController().signal;
-  const sorted = { filter: { sort: 'title', direction: 'ASC' } };
-  assert.deepEqual(titles(await queries.findPerformerItems(sorted, false, performer, signal)), ['Alpha', 'Beta'], 'a performer query keeps the session sort');
-  assert.deepEqual(titles(await queries.findPerformerItems({ ...sorted, filter: { sort: 'title', direction: 'DESC' } }, false, coPerformer, signal)), ['Gamma', 'Alpha'], 'any cast position matches');
-  assert.deepEqual(titles(await queries.findPerformerItems({ ...sorted, scene_filter: scope.scene_filter }, false, performer, signal)), ['Alpha'], 'a performer query stays inside the session filter');
+  // With one item a page, the pages are the places in the queue: Alpha, Beta, Delta, Gamma.
+  const sorted = { filter: { sort: 'title', direction: 'ASC', page: 1, per_page: 1 } };
+  const places = async (scope, marker, id) => {
+    const { pages, outside } = await queries.findPerformer(scope, marker, id, signal);
+    return [pages, outside.map(scene => scene.title)];
+  };
+  assert.deepEqual(await places(sorted, false, performer), [[1, 2], []], 'a performer has places in the session sort');
+  assert.deepEqual(await places({ ...sorted, filter: { ...sorted.filter, direction: 'DESC' } }, false, coPerformer), [[1, 4], []], 'any cast position matches');
+  assert.deepEqual(await places({ ...sorted, scene_filter: scope.scene_filter }, false, performer), [[1], []], 'a performer lookup stays inside the session filter');
+  const seeded = { ...variables, filter: { ...variables.filter, per_page: 1 } };
+  const [shuffled] = await places(seeded, false, performer);
+  const held = await Promise.all(shuffled.map(async page => titles(await graphql(queries.findScenesQuery, { ...seeded, filter: { ...seeded.filter, page } }))[0]));
+  assert.deepEqual(held.sort(), ['Alpha', 'Beta'], 'places in a seeded random order name the pages that hold the scenes');
+  assert.equal(await queries.findPage(sorted, false, alphaId, signal), 1);
+  const alphaPage = await queries.findPage(seeded, false, alphaId, signal);
+  assert.deepEqual(titles(await graphql(queries.findScenesQuery, { ...seeded, filter: { ...seeded.filter, page: alphaPage } })), ['Alpha'], 'a search choice has a place in a seeded random order');
   const performerSession = { ...sorted, scene_filter: { performers: { value: [performer], modifier: 'INCLUDES' } } };
-  assert.deepEqual(titles(await queries.findPerformerItems(performerSession, false, coPerformer, signal)), ['Alpha', 'Gamma'], 'a co-performer can take a screen beyond the launch performer');
+  assert.deepEqual(await places(performerSession, false, coPerformer), [[1], ['Gamma']], 'a co-performer can take a screen beyond the launch performer');
   const titleScope = { ...performerSession, scene_filter: { ...performerSession.scene_filter, ...scope.scene_filter } };
-  assert.deepEqual(titles(await queries.findPerformerItems(titleScope, false, coPerformer, signal)), ['Alpha'], 'switching performers preserves other scene filters');
+  assert.deepEqual(await places(titleScope, false, coPerformer), [[1], []], 'switching performers preserves other scene filters');
   assert.equal((await queries.searchSession(performerSession, false, find('Gamma'), 1, signal)).findScenes.count, 0, 'scene search still follows the launch performer');
-  const markersWithPerformer = await queries.findPerformerItems(markerScope, true, performer, signal);
-  assert.equal(markersWithPerformer.findSceneMarkers.scene_markers[0].title, 'Explicit');
-  assert.equal(markersWithPerformer.findSceneMarkers.scene_markers[0].seconds, 1);
+  assert.deepEqual(await places({ ...markerScope, filter: { ...markerScope.filter, per_page: 1 } }, true, performer), [[1], []]);
   // Another plugin's list: Stash rejects a request over a missing ID, and search stays inside the list.
   const all = (await graphql('{findScenes(filter:{sort:"title",direction:ASC,per_page:-1}){scenes{id title}}}')).findScenes.scenes;
   assert.deepEqual(titles(await queries.findListed(false, [all[3].id, '999999', all[0].id])), ['Gamma', 'Alpha']);
@@ -166,13 +176,12 @@ const settings = requireSource('DirtyMultiscreen', 'src/domain/settings.ts').nor
   const listSearch = await queries.searchSession(pluginScope, false, find('a'), 1, signal);
   assert.deepEqual(titles(listSearch), ['Delta', 'Beta', 'Alpha'], 'list search keeps the list order and leaves out the rest');
   assert.equal(listSearch.findScenes.count, 3);
-  const playingBeta = { id: all[1].id, scene: { id: all[1].id } };
-  assert.deepEqual(titles(await queries.findPerformerItems(pluginScope, false, performer, signal, playingBeta)), ['Alpha']);
+  assert.deepEqual(await places({ ...pluginScope, filter: { ...pluginScope.filter, per_page: 1 } }, false, performer), [[2, 3], []], 'a list keeps its own places');
   // Give the two performers a second shared scene, then restore the synthetic cast.
   const setDeltaCast = performer_ids => graphql('mutation($input:SceneUpdateInput!){sceneUpdate(input:$input){id}}', { input: { id: all[2].id, performer_ids } });
   await setDeltaCast([performer, coPerformer]);
   try {
-    assert.deepEqual(titles(await queries.findPerformerItems(performerSession, false, coPerformer, signal)), ['Alpha', 'Delta', 'Gamma'], 'a portrait finds other shared scenes as well as solo scenes');
+    assert.deepEqual(await places(performerSession, false, coPerformer), [[1, 3], ['Gamma']], 'a portrait finds other shared scenes as well as solo scenes');
   } finally {
     await setDeltaCast([]);
   }

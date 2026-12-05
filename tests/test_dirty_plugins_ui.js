@@ -74,6 +74,7 @@ async function main() {
     "registerPlugin",
     "registerSettingsPanel",
     "registerSettingsAddon",
+    "registerSettingControl",
   ])
     assert.equal(typeof hub[name], "function", name);
   for (const name of [

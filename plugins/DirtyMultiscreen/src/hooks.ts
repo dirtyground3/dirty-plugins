@@ -87,24 +87,26 @@ function useItems<T>(
     },
     [key],
   );
+  /** Runs a lookup in the playing queue, unless another queue has replaced it. */
+  async function inQueue<R>(lookup: (variables: QueryVariables) => Promise<R>) {
+    const current = pager.current;
+    if (!current || current.revision !== request.current) throw new Error("Playback queue was replaced.");
+    const found = await lookup(current.variables);
+    if (current.revision !== request.current) throw new Error("Playback queue was replaced.");
+    return found;
+  }
   const search = React.useCallback(
-    async (condition: SearchCondition, page: number, signal: AbortSignal): Promise<T> => {
-      const current = pager.current;
-      if (!current || current.revision !== request.current) throw new Error("Playback queue was replaced.");
-      const data = await queries.searchSession(current.variables, marker, condition, page, signal);
-      if (current.revision !== request.current) throw new Error("Playback queue was replaced.");
-      return rows(data);
-    },
+    async (condition: SearchCondition, page: number, signal: AbortSignal): Promise<T> =>
+      rows(await inQueue(variables => queries.searchSession(variables, marker, condition, page, signal))),
     [key],
   );
-  const findPerformerItems = React.useCallback(
-    async (performerId: string, playing: Item | undefined, signal: AbortSignal): Promise<T> => {
-      const current = pager.current;
-      if (!current || current.revision !== request.current) throw new Error("Playback queue was replaced.");
-      const data = await queries.findPerformerItems(current.variables, marker, performerId, signal, playing);
-      if (current.revision !== request.current) throw new Error("Playback queue was replaced.");
-      return rows(data);
-    },
+  const findPerformer = React.useCallback(
+    (performerId: string, signal: AbortSignal) =>
+      inQueue(variables => queries.findPerformer(variables, marker, performerId, signal)),
+    [key],
+  );
+  const findPage = React.useCallback(
+    (id: string, signal: AbortSignal) => inQueue(variables => queries.findPage(variables, marker, id, signal)),
     [key],
   );
   const refresh = React.useCallback(async () => {
@@ -166,7 +168,7 @@ function useItems<T>(
       pending.current.clear();
     };
   }, [refresh]);
-  return { loading, error, result, refresh, page, sort, loadPage, search, findPerformerItems };
+  return { loading, error, result, refresh, page, sort, loadPage, search, findPerformer, findPage };
 }
 export function useSceneQuery(settings: Settings, context: LaunchContext | null, enabled: boolean, resume: ResumeRef) {
   return useItems(settings, context, enabled, false, { count: 0, scenes: [] as Scene[] }, resume);
@@ -306,7 +308,7 @@ export function useNativePlayerComponent() {
  */
 const EDITING_TARGETS =
   "button, a, input, select, textarea, [role='slider'], [role='dialog'], .modal, .dirty-ui-backdrop, .dropdown-menu, " +
-  ".vjs-control-bar, .vjs-menu, .vjs-modal-dialog, .ms-screen-controls, .ms-divider, .ms-floating, .ms-pane-header, " +
+  ".vjs-control-bar, .vjs-menu, .vjs-modal-dialog, .ms-screen-controls, .ms-dividers, .ms-floating, .ms-pane-header, " +
   ".ms-screen-menu, .ms-docking-guide";
 /**
  * While editing, a click on a picture or on empty space finishes editing, so edit mode opened by mistake takes one

@@ -1,5 +1,5 @@
 import { React } from "../runtime";
-import { defaultFieldValue, fieldValuesEqual, settingsAddons } from "../settings";
+import { defaultFieldValue, fieldValuesEqual, settingControls, settingsAddons } from "../settings";
 import type { PluginCardProps } from "../types";
 import { DatabaseBackupControl } from "./DatabaseBackup";
 import { SettingInput } from "./SettingInput";
@@ -30,6 +30,24 @@ export function PluginCard({ plugin, draft = {}, status, actionRevision, onField
     </div>
   );
   const input = (setting: (typeof settings)[number]) => {
+    // A plugin's own control draws its settings where the first of them would be.
+    const control = (settingControls[plugin.id] || []).find(entry => entry.settings.includes(setting.name));
+    if (control) {
+      const covered = control.settings.flatMap(name => settings.filter(entry => entry.name === name));
+      if (covered[0] !== setting) return null;
+      const Control = control.component;
+      return (
+        <Control
+          key={setting.name}
+          plugin={plugin}
+          settings={covered}
+          values={draft}
+          onChange={(name, value) => {
+            if (covered.some(entry => entry.name === name)) onFieldChange(plugin.id, name, value);
+          }}
+        />
+      );
+    }
     const rule = setting.metadata?.disabledWhen;
     return (
       <SettingInput

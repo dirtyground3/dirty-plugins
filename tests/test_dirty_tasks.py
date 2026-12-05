@@ -936,6 +936,23 @@ class BackupTests(unittest.TestCase):
             "stash-go.sqlite.85.20260101_000000"]), "only the oldest DirtyTasks backups are removed")
         self.assertEqual(tasks.backup.status()["success"]["path"], result["path"])
 
+    def test_a_backup_folder_inside_a_backed_up_folder_leaves_out_earlier_backups(self):
+        folder = self.root / "scrapers" / "backups"
+        (folder / ".dirty-backup-left").mkdir(parents=True)
+        (folder / ".dirty-backup-left" / "stash-go.sqlite").write_bytes(b"copy left by a crash")
+        (folder / "dirty-backup-20260101_000000.zip.partial").write_bytes(b"unfinished")
+        (folder / "notes.txt").write_text("kept", encoding="utf-8")
+        self.save_backup(folder=str(folder), keep=5, blobs=False, configuration=False, dirtyPlugins=False)
+        first = tasks.backup.run(self.client(), tasks.protocol.Reporter())
+        later = tasks.backup.datetime(2030, 1, 1)
+        with patch.object(tasks.backup, "datetime") as clock:
+            clock.now.return_value = later
+            second = tasks.backup.run(self.client(), tasks.protocol.Reporter())
+        self.assertTrue(Path(first["path"]).is_file())
+        with tasks.backup.zipfile.ZipFile(second["path"]) as archive:
+            self.assertEqual(sorted(archive.namelist()), [
+                "backup.json", "scrapers/backups/notes.txt", "scrapers/custom/custom.yml", "stash-go.sqlite"])
+
     def test_invalid_backup_settings_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "full backup folder"):
             self.save_backup(folder="relative/folder")

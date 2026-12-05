@@ -16,6 +16,7 @@ import type {
   PanelProps,
   Plugin,
   Setting,
+  SettingControlProps,
   SettingMetadata,
   SettingsGroup,
   Snapshot,
@@ -46,6 +47,22 @@ export const registerSettingsPanel = (pluginId: string, component: Panel) =>
   register(settingsPanels, pluginId, component);
 export const registerSettingsAddon = (pluginId: string, component: Panel) =>
   register(settingsAddons, pluginId, component);
+
+export interface SettingControl {
+  settings: string[];
+  component: R.ComponentType<SettingControlProps>;
+}
+export const settingControls: Record<string, SettingControl[]> = Object.create(null);
+export function registerSettingControl(
+  pluginId: string,
+  settings: string[],
+  component: R.ComponentType<SettingControlProps>,
+) {
+  const controls = settingControls[pluginId] || (settingControls[pluginId] = []);
+  if (controls.some(control => control.component === component)) return;
+  controls.push({ settings: [...settings], component });
+  changed(SETTINGS_PANELS_CHANGED_EVENT);
+}
 
 export function notifyConfigurationChanged(pluginId: string, options?: { preserveSettingsPage?: boolean }) {
   window.dispatchEvent(

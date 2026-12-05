@@ -61,7 +61,8 @@ export type FieldValue = unknown;
 export interface SettingMetadata {
   type: string;
   default?: FieldValue;
-  options?: { value: string | number; label: string }[];
+  /** A choice's description, when it has one, replaces the setting's own while that choice is selected. */
+  options?: { value: string | number; label: string; description?: string }[];
   integer?: boolean;
   min?: number;
   max?: number;
@@ -108,6 +109,15 @@ export interface PanelProps {
   configuration: Record<string, unknown>;
   onDirtyChange?(id: string, dirty: boolean): void;
   onConfigurationChanged?(): void;
+}
+/** A plugin's own control for several of its standard settings, which save like their ordinary fields. */
+export interface SettingControlProps {
+  plugin: Plugin;
+  /** The settings the control edits that the tab shows, in the order they were registered. */
+  settings: Setting[];
+  /** The tab's current values, unsaved edits included. */
+  values: Record<string, FieldValue>;
+  onChange(name: string, value: FieldValue): void;
 }
 export interface SettingInputProps {
   disabled?: boolean;
@@ -295,5 +305,7 @@ export interface HubApi {
   notifyConfigurationChanged(id: string, options?: { preserveSettingsPage?: boolean }): void;
   registerSettingsPanel(id: string, component: R.ComponentType<PanelProps>): void;
   registerSettingsAddon(id: string, component: R.ComponentType<PanelProps>): void;
+  /** Draws the named settings as one control, where the first of them would be. */
+  registerSettingControl(id: string, settings: string[], component: R.ComponentType<SettingControlProps>): void;
   debugLog(scope: string, message: string, data?: unknown): DebugEntry;
 }

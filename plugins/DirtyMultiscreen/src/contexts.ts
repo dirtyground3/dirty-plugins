@@ -1,8 +1,6 @@
 import { isMultiscreenLaunchContext, parseAnnouncement } from "./domain/context";
-import type { Announcement, LaunchContext, ListContext, ListSettings } from "./types";
+import type { Announcement, LaunchContext, ListContext } from "./types";
 const LAUNCH_CONTEXT_STORAGE_KEY = "multiscreen.launchContext";
-/** The `source` of plugins whose lists Known plugins only accepts, lower case. */
-const KNOWN_LIST_SOURCES = new Set(["cherrypick", "dirtyrank"]);
 type HeldList = Announcement & { ids: string[] };
 /** Each native list route, its captured context, and the launch sources it produces. */
 const LISTS = new Map([
@@ -82,19 +80,16 @@ export function createContexts() {
     }, 0);
     timers.add(id);
   }
-  /** The most recent list the settings accept; when it is withdrawn, the previous one applies again. */
-  function announcedList(pathname: string, settings: ListSettings): LaunchContext | null {
-    if (settings.allow === "off") return null;
+  /** The most recent list any plugin announced for the page; when it is withdrawn, the previous one applies again. */
+  function announcedList(pathname: string): LaunchContext | null {
     const held = announced.get(pathname) ?? [];
-    for (let index = held.length - 1; index >= 0; index--) {
-      const { source, kind, ids, keepOrder, label } = held[index];
-      if (settings.allow === "any" || KNOWN_LIST_SOURCES.has(source.toLowerCase()))
-        return { source: "plugin-list", kind, ids, keepOrder, label };
-    }
-    return null;
+    const latest = held[held.length - 1];
+    if (!latest) return null;
+    const { kind, ids, keepOrder, label } = latest;
+    return { source: "plugin-list", kind, ids, keepOrder, label };
   }
-  /** Stash's own lists and pages first; elsewhere another plugin's list when `settings` are known. */
-  function getLaunchContextForPath(pathname: string, settings?: ListSettings): LaunchContext | null {
+  /** Stash's own lists and pages first; elsewhere the list another plugin announced. */
+  function getLaunchContextForPath(pathname: string): LaunchContext | null {
     const list = LISTS.get(pathname);
     if (list) {
       const context = lists.get(list.key);
@@ -111,7 +106,7 @@ export function createContexts() {
       const id = pathname.match(detail.pattern)?.[1];
       if (id && id !== "new" && id === details.get(detail.key)) return detail.context(id);
     }
-    return settings ? announcedList(pathname, settings) : null;
+    return announcedList(pathname);
   }
   function storeLaunchContext(context: LaunchContext | null) {
     try {

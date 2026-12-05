@@ -10,6 +10,7 @@ import type {
   SavedPane,
   SavedSession,
   ScreenResets,
+  SeenItems,
   Settings,
 } from "../types";
 
@@ -89,6 +90,11 @@ const isPane = (value: unknown): value is SavedPane =>
   (value.abLoop === undefined || isAbLoop(value.abLoop)) &&
   (value.audio === undefined || isAudio(value.audio)) &&
   (value.view === undefined || isView(value.view));
+const isSeen = (value: unknown): value is SeenItems =>
+  Array.isArray(value) &&
+  value.every(entry => Array.isArray(entry) && typeof entry[0] === "string" && isFiniteNumber(entry[1]));
+const isRestarts = (value: unknown): value is number[] =>
+  Array.isArray(value) && value.every(count => Number.isSafeInteger(count) && count >= 0);
 export const isSession = (value: unknown): value is SavedSession =>
   isRecord(value) &&
   (value.context === null || isMultiscreenLaunchContext(value.context)) &&
@@ -102,6 +108,8 @@ export const isSession = (value: unknown): value is SavedSession =>
   (value.closed === undefined || (Array.isArray(value.closed) && value.closed.every(isFiniteNumber))) &&
   (value.layout === undefined || isCustomLayout(value.layout)) &&
   (value.deal === undefined || isGridSize(value.deal)) &&
+  (value.seen === undefined || isSeen(value.seen)) &&
+  (value.restarts === undefined || isRestarts(value.restarts)) &&
   (value.recent === undefined || isFiniteNumber(value.recent));
 
 /** The closed screens that exist among `count`, once each and in the order they closed. One screen stays open. */

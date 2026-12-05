@@ -2,6 +2,17 @@
 
 Newest first. Each GitHub Release of DirtyMultiscreen uses the entry that names its version.
 
+- **DirtyMultiscreen 1.1.5:** choose which buttons every screen shows, skip videos another screen has already played, and resize from corners.
+  - **Buttons on every screen** in the Navigation settings shows the scene page, performer, search and O buttons as they look on a screen. Click one to hide or show it on every screen. It replaces **Show performer next-scene buttons**, and your choice there carries over.
+  - **Show the O button for every screen** in the Navigation settings hides or shows the drops button at the top right.
+  - **Skip videos already seen on another screen**, on by default and also **Skip seen videos** in the Playback menu: Next, the end of a video and TV mode skip every video another screen has played in this session. Previous returns to the videos the screen itself played, and a screen that reaches the end of its list starts over. A reload keeps what each screen has seen and where it started over.
+  - Drag a screen's corner to move both edges that meet there at once.
+  - **Add screen** in the right-click menu opens the new screen on the side of the clicked screen nearest the pointer, shown by an arrow, instead of always to its right.
+  - Performer buttons and search results move the screen to the chosen scene's own place in its queue, so Previous and Next play the videos around it there.
+  - **Fit videos** is its own option in the player's menu, after Grid, instead of inside the Grid submenu.
+  - The header button plays a list that any plugin announces. The **Lists from other plugins** setting and the Advanced section are gone.
+  - The **Scene order** setting describes the order you have chosen.
+
 - **DirtyMultiscreen 1.1.4:** the right-click screen menu adds a screen beside the one you clicked, and Fill works on single screens under Fit videos.
   - **Add screen**, above **Close screen**, opens the screen **Add a screen** would open, always to the right of the clicked screen, which it splits in half. The grid becomes Custom.
   - TV mode left the right-click menu. It stays in the Playback menu and settings.

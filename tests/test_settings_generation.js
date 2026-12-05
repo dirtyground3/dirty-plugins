@@ -150,6 +150,21 @@ async function main() {
     ],
   };
   assert.equal(generator.validateSchema("example", grouped), grouped);
+  const described = {
+    settings: {
+      mode: {
+        type: "STRING",
+        displayName: "Mode",
+        description: "Mode.",
+        default: "a",
+        options: [
+          { value: "a", label: "A", description: "What A does." },
+          { value: "b", label: "B" },
+        ],
+      },
+    },
+  };
+  assert.equal(generator.validateSchema("example", described), described, "an option may describe itself");
   assert.deepEqual(generator.settingsTables(grouped).disabledWhen, { extra: { setting: "mode", value: "b" } });
   assert.match(generator.typescriptModule("example", grouped), /export const sections = \[/);
   assert.throws(
@@ -172,7 +187,15 @@ async function main() {
     [{ settings: { broken: null } }, /example\.settings\.json: broken must be an object/],
     [{ settings: { broken: [] } }, /broken must be an object/],
     [{ settings: { broken: 3 } }, /broken must be an object/],
-    ...[null, [], "bad", { value: "a", label: "" }, { value: Infinity, label: "Bad" }].map(option => [
+    ...[
+      null,
+      [],
+      "bad",
+      { value: "a", label: "" },
+      { value: Infinity, label: "Bad" },
+      { value: "a", label: "A", description: " " },
+      { value: "a", label: "A", hint: "Unknown key." },
+    ].map(option => [
       { settings: { mode: { type: "STRING", displayName: "Mode", description: "Mode.", options: [option] } } },
       /example\.settings\.json: mode options must be a list/,
     ]),

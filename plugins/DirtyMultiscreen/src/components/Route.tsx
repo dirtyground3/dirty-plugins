@@ -1,6 +1,6 @@
 import { isMarkerLaunchContext } from "../domain/context";
 import { getMarkerItem, getSceneItem } from "../domain/items";
-import { growPlaylists, pagePlaylists } from "../domain/playlists";
+import { growPlaylists, pagePlaylists, pagesHolding } from "../domain/playlists";
 import {
   CONTROLS_IDLE_MS,
   useClickAwayFinish,
@@ -20,7 +20,9 @@ import {
   normalizeRightClickOptions,
   normalizeSnapDividers,
   normalizeRecentGrids,
+  normalizeScreenButtons,
   normalizeSettings,
+  normalizeShowVisibleOCounter,
   savedGridSettings,
 } from "../domain/settings";
 import { useRecentGrid } from "../savedGrids";
@@ -33,9 +35,11 @@ import { MainMenu } from "./MainMenu";
 import type { PlaybackOption } from "./MainMenu";
 import type { CustomLayout } from "../domain/custom";
 import type {
-  FindPerformerItems,
+  FindPage,
+  FindPerformer,
   GridSize,
   GridSnapshot,
+  Item,
   LaunchContext,
   PlaceScreen,
   SavedGrid,
@@ -44,6 +48,7 @@ import type {
   SceneOrder,
   ScreenResets,
   ScreensState,
+  SeenHistory,
   SessionSearch,
 } from "../types";
 const PLUGIN_ID = "multiscreen";
@@ -134,6 +139,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
   const fitVideos = normalizeFitVideos(rawSettings);
   const snapDividers = normalizeSnapDividers(rawSettings);
   const rightClickOptions = normalizeRightClickOptions(rawSettings);
+  const showVisibleOCounter = normalizeShowVisibleOCounter(rawSettings);
   // Nothing is saved before the settings say how many autosaves to keep.
   const recentGrids = settingsQuery.loading ? 0 : normalizeRecentGrids(rawSettings);
   // A launch is a new autosave; a resumed session goes on updating its own.
@@ -149,6 +155,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
   const grownRef = React.useRef(grown);
   grownRef.current = grown;
   const playbackSettings = React.useMemo(() => normalizePlayback(rawSettings), [rawSettings]);
+  const screenButtons = React.useMemo(() => normalizeScreenButtons(rawSettings), [rawSettings]);
   // Whether the open screens loop and fill, which the grid reports while it plays. The menu's Loop scenes and Fit
   // videos raise their reset, which puts every screen back on the setting.
   const [screensLoop, setScreensLoop] = React.useState<ScreensState | null>(null);
@@ -189,29 +196,32 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
     },
     [markerMode, markersQuery.search, scenesQuery.search, settings.markerDuration],
   );
-  const findPerformerItems = React.useCallback<FindPerformerItems>(
-    async (performerId, playing, signal) => {
-      if (explicitSelection)
-        return items.filter(item => item.scene.performers?.some(performer => performer.id === performerId));
-      if (markerMode) {
-        const data = await markersQuery.findPerformerItems(performerId, playing, signal);
-        return data.scene_markers
-          .map(marker => getMarkerItem(marker, settings.markerDuration))
-          .filter(item => item !== null);
-      }
-      const data = await scenesQuery.findPerformerItems(performerId, playing, signal);
-      return data.scenes.map(getSceneItem).filter(item => item !== null);
-    },
-    [
-      explicitSelection,
-      items,
-      markerMode,
-      markersQuery.findPerformerItems,
-      scenesQuery.findPerformerItems,
-      settings.markerDuration,
-    ],
-  );
   const pageSize = getSceneLimit(queue);
+  const findQueued = activeQuery.findPerformer;
+  const findPerformer = React.useCallback<FindPerformer>(
+    async (performerId, signal) => {
+      if (explicitSelection) {
+        const matches = items.filter(item => item.scene.performers?.some(performer => performer.id === performerId));
+        const ids = (list: Item[]) => list.map(item => item.id);
+        return { pages: pagesHolding(ids(items), ids(matches), pageSize), outside: [] };
+      }
+      const { pages, outside } = await findQueued(performerId, signal);
+      return { pages, outside: outside.map(getSceneItem).filter(item => item !== null) };
+    },
+    [explicitSelection, items, pageSize, findQueued],
+  );
+  const findQueuedPage = activeQuery.findPage;
+  const findPage = React.useCallback<FindPage>(
+    async (item, signal) =>
+      explicitSelection
+        ? pagesHolding(
+            items.map(({ id }) => id),
+            [item.id],
+            pageSize,
+          )[0]
+        : findQueuedPage(item.id.replace(/^marker-/, ""), signal),
+    [explicitSelection, items, pageSize, findQueuedPage],
+  );
   const [seed, now] = React.useMemo(
     () =>
       resume.current ? [resume.current.seed, resume.current.now] : [Math.floor(Math.random() * 4294967296), Date.now()],
@@ -246,6 +256,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
         ? {
             initialPage,
             pageCount,
+            split: settings.splitScenes,
             loadPage: async (page: number) => {
               let nextItems;
               if (explicitSelection) nextItems = items.slice((page - 1) * pageSize, page * pageSize);
@@ -392,7 +403,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
     contexts.storeLaunchContext(null);
     onRestart();
   };
-  const saveSession = (screens: GridSnapshot) => {
+  const saveSession = (screens: GridSnapshot & SeenHistory) => {
     if (replaced.current) return;
     const saved = writeSession({
       context: launchContext,
@@ -458,8 +469,9 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
           totalScreens={settings.totalScreens}
           playlists={playlists}
           searchSession={searchSession}
-          findPerformerItems={findPerformerItems}
-          showPerformerNavigation={settings.showPerformerNavigation}
+          findPage={findPage}
+          findPerformer={findPerformer}
+          screenButtons={screenButtons}
           continuation={continuation}
           playback={playbackSettings}
           nativePlayer={nativePlayerQuery.component}
@@ -472,6 +484,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
           resets={resets}
           savedPanes={resume.current?.panes}
           savedOrder={resume.current?.order}
+          savedSeen={resume.current?.seen && { seen: resume.current.seen, restarts: resume.current.restarts }}
           snapshotRef={snapshotRef}
           useFindScene={PluginApi.utils!.StashService!.useFindScene}
         />
@@ -485,7 +498,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
       )}
       {/* A row in the corner, always visible while editing: the O counter, the menu, then Close at the corner. */}
       <div className={"ms-floating" + (controlsIdle ? " ms-floating-idle" : "")} ref={floatingRef}>
-        <VisibleOCounterButton sceneIds={visibleNativeSceneIds} />
+        {showVisibleOCounter && <VisibleOCounterButton sceneIds={visibleNativeSceneIds} />}
         <MainMenu
           editing={playing ? editing : null}
           onToggleEditing={() => setEditing(value => !value)}

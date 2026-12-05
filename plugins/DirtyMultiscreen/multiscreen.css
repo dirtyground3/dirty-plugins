@@ -367,9 +367,76 @@
   height: 5px;
 }
 
-/* Outside edit mode a divider shows only its resize pointer. */
+/* A screen's corner drags the two lines that meet there. It lies inside its own screen, over the ends of both. */
+.ms-corner {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+}
+
+.ms-corner::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 0 solid rgba(255, 255, 255, 0.8);
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.8));
+}
+
+.ms-corner:hover::after,
+.ms-corner:active::after {
+  border-color: #fff;
+}
+
+.ms-corner-top-left {
+  cursor: nwse-resize;
+}
+
+.ms-corner-top-left::after {
+  right: 0;
+  bottom: 0;
+  border-width: 3px 0 0 3px;
+}
+
+.ms-corner-top-right {
+  cursor: nesw-resize;
+  transform: translateX(-100%);
+}
+
+.ms-corner-top-right::after {
+  bottom: 0;
+  left: 0;
+  border-width: 3px 3px 0 0;
+}
+
+.ms-corner-bottom-left {
+  cursor: nesw-resize;
+  transform: translateY(-100%);
+}
+
+.ms-corner-bottom-left::after {
+  top: 0;
+  right: 0;
+  border-width: 0 0 3px 3px;
+}
+
+.ms-corner-bottom-right {
+  cursor: nwse-resize;
+  transform: translate(-100%, -100%);
+}
+
+.ms-corner-bottom-right::after {
+  top: 0;
+  left: 0;
+  border-width: 0 3px 3px 0;
+}
+
+/* Outside edit mode dividers and corners show only their resize pointer. */
 .ms-dividers-quiet .ms-divider::before,
-.ms-dividers-quiet .ms-divider::after {
+.ms-dividers-quiet .ms-divider::after,
+.ms-dividers-quiet .ms-corner::after {
   content: none;
 }
 
@@ -625,6 +692,85 @@
 
 .ms-docs-capture .ms-performer-image {
   visibility: hidden !important;
+}
+
+/* Settings: the screens' buttons on a dark strip like a video, each named beneath and crossed out while hidden. */
+.dirty-plugins-setting.ms-screen-buttons-setting > .ms-screen-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  width: auto;
+  padding: 0.5rem 0.6rem;
+  border-radius: var(--dirty-ui-radius, 0.5rem);
+  background: #111;
+}
+
+#root .ms-screen-buttons .ms-screen-button-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 4.25rem;
+  margin: 0;
+  padding: 0.25rem;
+  border: 0;
+  border-radius: var(--dirty-ui-radius, 0.5rem);
+  color: #fff;
+  background: transparent;
+  box-shadow: none;
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+
+.ms-screen-button-icon {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--dirty-ui-border);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.62);
+}
+
+#root .ms-screen-buttons .ms-screen-button-choice:hover .ms-screen-button-icon,
+#root .ms-screen-buttons .ms-screen-button-choice:focus-visible .ms-screen-button-icon {
+  background: rgba(0, 0, 0, 0.82);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+
+#root .ms-screen-buttons .ms-screen-button-choice:focus-visible {
+  outline: none;
+}
+
+.ms-screen-button-choice[aria-pressed="false"] {
+  color: rgba(255, 255, 255, 0.55) !important;
+}
+
+.ms-screen-button-choice[aria-pressed="false"] .ms-screen-button-name {
+  text-decoration: line-through;
+}
+
+.ms-screen-button-choice[aria-pressed="false"] .ms-screen-button-icon > * {
+  opacity: 0.45;
+}
+
+.ms-screen-button-choice[aria-pressed="false"] .ms-screen-button-icon::after {
+  content: "";
+  position: absolute;
+  width: 2.4rem;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  transform: rotate(-45deg);
+}
+
+/* Level with the round icons rather than the names beneath them. */
+.ms-screen-buttons .ms-pane-separator {
+  align-self: flex-start;
+  margin-top: 0.65rem;
 }
 
 /* Reserve space for results so the dialog stays in place as the list changes. */
