@@ -38,6 +38,24 @@ const checkedOrder = h =>
     .map(item => item.key)
     .join();
 /** A checked option tells a screen reader "(on)" or "(current)" after its label. */
+/** Presses Ctrl with `letter` on the window, as from the picture unless `target` says otherwise. */
+async function pressKeys(h, letter, { shiftKey = false, target = { closest: () => null } } = {}) {
+  const event = {
+    key: shiftKey ? letter.toUpperCase() : letter,
+    ctrlKey: true,
+    shiftKey,
+    altKey: false,
+    metaKey: false,
+    target,
+    defaultPrevented: false,
+    preventDefault() {
+      event.defaultPrevented = true;
+    },
+  };
+  h.window.emit("keydown", event);
+  await h.flush();
+  return event;
+}
 const menuChecked = (h, key) => /\((on|current)\)/.test(JSON.stringify(menuItem(h, key).label));
 const MENU_KEYS = { "Edit screens": "edit", "Add a screen": "add", "Saved grids": "saved" };
 /** Presses the round button with this label, or chooses the menu option of that name. */
@@ -3763,12 +3781,156 @@ async function cropPan() {
   wheel(-3, { deltaMode: 1 });
   await h.flush();
   close(Number(zoom()), Math.exp(0.15));
+  await pressKeys(h, "z");
+  close(Number(zoom()), Math.exp(0.3), "notches of one turn of the wheel are one step for Ctrl+Z");
+  await pressKeys(h, "y");
+  close(Number(zoom()), Math.exp(0.15));
   pointer("onPointerDown", 50, 50);
   pointer("onPointerUp", 50, 50);
   await h.flush();
   assert.equal(crop(), undefined, "a middle click shows the whole centre again");
   await h.unmount();
   assert.equal(screen.handlers.get("wheel").size, 0);
+}
+/** Ctrl+Z takes back moves, resizes, closes, reopens and picture changes; Ctrl+Y or Ctrl+Shift+Z redoes them. */
+async function undoScreenChanges() {
+  const { text } = require("./ui_harness");
+  const scenes = ["a", "b", "c", "d", "e", "f", "g"].map(id => ({
+    id,
+    title: id,
+    paths: { stream: "/" + id },
+    files: [{ duration: 100 }],
+  }));
+  const settings = { rows: 2, columns: 2, sceneOrder: "list", randomStart: false, loopScenes: false, fitVideos: false };
+  const h = await start({ scenes, settings });
+  const players = () => h.nodes(node => node.type === "native-player");
+  const playing = () => players().map(node => node.props.scene.id);
+  const cells = () => h.nodes(node => /^ms-cell\b/.test(node.props.className ?? ""));
+  const boxes = () => cells().map(node => ({ ...node.props.style }));
+  const flipped = () => /ms-flip-x/.test(cells()[0].props.className);
+  const label = () => text(h.nodes(node => node.props.className === "ms-grid-size")[0]);
+  const press = async name => {
+    activate(h, name);
+    await h.flush();
+  };
+  const topDivider = () =>
+    h.nodes(
+      node =>
+        /^ms-divider\b/.test(node.props.className ?? "") &&
+        node.props.className.endsWith("vertical") &&
+        node.props.style.top === 0,
+    )[0];
+  const resize = async (from, to) => {
+    const pointer = dividerPointer(topDivider, from, 225);
+    pointer("onPointerMove", to, 225);
+    pointer("onPointerUp", to, 225);
+    await h.flush();
+  };
+  const undo = () => pressKeys(h, "z");
+  const redo = () => pressKeys(h, "y");
+  const layoutOf = () => {
+    h.window.emit("pagehide");
+    return JSON.parse(h.localStorage.get("multiscreen.session")).layout;
+  };
+
+  await press("Edit screens");
+  const preset = boxes();
+  assert.equal((await undo()).defaultPrevented, true, "with nothing to undo the grid still keeps the key");
+  assert.deepEqual(boxes(), preset);
+
+  // A swap goes back and forth.
+  await press("Move screen 1");
+  await press("Swap with screen 3");
+  const swapped = boxes();
+  assert.notDeepEqual(swapped, preset);
+  await undo();
+  assert.deepEqual(boxes(), preset, "Ctrl+Z puts the screens back");
+  await redo();
+  assert.deepEqual(boxes(), swapped, "Ctrl+Y moves them again");
+  await pressKeys(h, "z", { shiftKey: true });
+  assert.deepEqual(boxes(), swapped, "nothing is left to redo");
+  await undo();
+  assert.deepEqual(boxes(), preset);
+
+  // Each drag of a divider is a step of its own, and the session saves what Ctrl+Z gives back.
+  await resize(800, 837);
+  const first = boxes();
+  await resize(837, 1100);
+  assert.equal(label(), "Custom");
+  const resized = boxes();
+  assert.notDeepEqual(resized, first);
+  await undo();
+  assert.deepEqual(boxes(), first, "Ctrl+Z takes back the last drag only");
+  await undo();
+  assert.deepEqual(boxes(), preset);
+  assert.equal(label(), "2 × 2");
+  assert.equal(layoutOf(), undefined);
+  await redo();
+  await redo();
+  assert.deepEqual(boxes(), resized);
+  assert.ok(layoutOf());
+
+  // Returning to the preset from the grid picker is a step too.
+  h.nodes(node => /^ms-grid-square\b/.test(node.props.className ?? ""))[7].props.onClick();
+  await h.flush();
+  assert.equal(label(), "2 × 2");
+  await undo();
+  assert.deepEqual(boxes(), resized, "Ctrl+Z returns to the custom grid");
+  await undo();
+  assert.deepEqual(boxes(), first);
+  await undo();
+  assert.deepEqual(boxes(), preset);
+
+  // A closed screen opens again with its video, and one opened again closes.
+  const before = playing();
+  await press("Close screen 2");
+  assert.equal(players().length, 3);
+  await undo();
+  assert.deepEqual(playing(), before, "Ctrl+Z opens the closed screen with its video");
+  await redo();
+  assert.equal(players().length, 3);
+  await press("Add a screen");
+  assert.equal(players().length, 4);
+  await undo();
+  assert.equal(players().length, 3, "Ctrl+Z closes a screen opened again");
+  await undo();
+  assert.deepEqual(playing(), before);
+
+  // A screen's picture goes back too. Text fields keep their own undo.
+  await press("Flip screen 1 horizontally");
+  assert.equal(flipped(), true);
+  const typed = await pressKeys(h, "z", { target: { closest: selector => (selector.includes("input") ? {} : null) } });
+  assert.equal(typed.defaultPrevented, false);
+  assert.equal(flipped(), true, "a key pressed in a text field undoes nothing here");
+  await undo();
+  assert.equal(flipped(), false);
+  await pressKeys(h, "z", { shiftKey: true });
+  assert.equal(flipped(), true, "Ctrl+Shift+Z redoes too");
+  await undo();
+  await press("Move screen 1");
+  await press("Swap with screen 2");
+  await redo();
+  assert.equal(flipped(), false, "a new change drops what could be redone");
+
+  // A flip of a video the screen no longer plays changes nothing on show, so Ctrl+Z passes it.
+  const moved = boxes();
+  await press("Flip screen 1 horizontally");
+  const anyFlipped = () => cells().some(node => /ms-flip-x/.test(node.props.className));
+  players()[cells().findIndex(node => /ms-flip-x/.test(node.props.className))].props.onNext();
+  await h.flush();
+  assert.equal(anyFlipped(), false);
+  await undo();
+  assert.deepEqual(boxes(), preset, "the swap before the flip is undone at once");
+  await redo();
+  assert.deepEqual(boxes(), moved);
+
+  // A new grid size starts over.
+  await press("Add a screen");
+  assert.equal(players().length, 5);
+  await undo();
+  assert.equal(players().length, 5, "Ctrl+Z does not shrink a grown grid");
+  await h.unmount();
+  assert.equal(h.window.handlers.get("keydown")?.size ?? 0, 0);
 }
 /** In edit mode a click on a picture or on empty space finishes editing; clicks on controls and tools do not. */
 async function editingClickAway() {
@@ -5447,6 +5609,7 @@ async function recentGrids() {
   await editMode();
   await rightClickOptions();
   await cropPan();
+  await undoScreenChanges();
   await gridPickerAndSwap();
   await editingClickAway();
   await fitVideos();

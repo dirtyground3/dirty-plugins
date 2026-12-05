@@ -16,6 +16,7 @@ import type { CustomLayout, Edge } from "../domain/custom";
 import { dropTargetAt, dropTargets, sameGuideBounds } from "../domain/dropGuide";
 import type { DropPointer, DropTarget } from "../domain/dropGuide";
 import type { Rectangle } from "../domain/layout";
+import { createHistory, sameShownView } from "../domain/history";
 import { trackSeen } from "../domain/playlists";
 import { useSessionSaver } from "../hooks";
 import { React } from "../runtime";
@@ -26,6 +27,16 @@ import type { DockingGuideState } from "./DockingGuide";
 import { NativePlayerPane } from "./PlayerPane";
 
 type ScreenChoices = Pick<PaneView, "loop" | "fill">;
+/** Where the screens are: their places, the custom rows and the closed screens. */
+interface Arrangement {
+  order: number[];
+  layout: CustomLayout | null;
+  closed: number[];
+}
+/** What Ctrl+Z gives back: the arrangement, or one screen's picture. */
+type UndoStep = { arrangement: Arrangement } | { pane: number; view: PaneView };
+/** Wheel notches this close together on one picture are one zoom for Ctrl+Z. */
+const ZOOM_RUN_MS = 500;
 interface GuideCache {
   pointer: DropPointer;
   base: CustomLayout;
@@ -42,12 +53,14 @@ export function NativeMultiscreenGrid({
   fitVideos,
   findPage,
   findPerformer,
+  historyRef,
   layout,
   moveWithoutEditing,
   rightClickOptions,
   snapDividers,
   nativePlayer,
   onAddScreen,
+  onClosedChange,
   onCloseScreen,
   onFinishEditing,
   onFillChange,
@@ -190,12 +203,33 @@ export function NativeMultiscreenGrid({
   });
   const layoutRef = React.useRef(custom);
   layoutRef.current = custom;
-  // Leaving the custom rows keeps the screens in the order they had there.
+  // Ctrl+Z takes back changes to the screens one at a time. A new grid size starts over.
+  const [history] = React.useState(() => createHistory<UndoStep>());
+  const arrangement = (): Arrangement => ({
+    order: places.current,
+    layout: layoutRef.current,
+    closed: closedRef.current,
+  });
+  // It reads only refs, so the callbacks that keep it stay current.
+  const recordArrangement = React.useCallback(() => history.record({ arrangement: arrangement() }), [history]);
+  React.useEffect(() => history.clear(), [history, rows, columns, totalScreens]);
+  React.useEffect(() => {
+    historyRef.current = { record: recordArrangement };
+    return () => {
+      historyRef.current = null;
+    };
+  }, [historyRef, recordArrangement]);
+  // Leaving the custom rows keeps the screens in the order they had there, unless Ctrl+Z gives back an order.
   const previousLayout = React.useRef(custom);
+  const keepOrder = React.useRef(false);
   React.useEffect(() => {
     const previous = previousLayout.current;
     previousLayout.current = custom;
     if (!previous || custom) return;
+    if (keepOrder.current) {
+      keepOrder.current = false;
+      return;
+    }
     const next = Array<number>(totalScreens);
     leaves(previous).forEach((index, rank) => {
       next[index] = rank;
@@ -234,6 +268,7 @@ export function NativeMultiscreenGrid({
   structureRef.current = structure;
   const swap = React.useMemo<SwapControls>(() => {
     const exchange = (first: number, second: number) => {
+      recordArrangement();
       const next = places.current.slice();
       [next[first], next[second]] = [next[second], next[first]];
       places.current = next;
@@ -296,7 +331,10 @@ export function NativeMultiscreenGrid({
           if (zone.side === "center") exchange(current.from, zone.target);
           else {
             const next = dockScreen(guide.base, current.from, zone.target, zone.side, guide.closed);
-            if (next !== guide.base) onLayoutChange(next);
+            if (next !== guide.base) {
+              recordArrangement();
+              onLayoutChange(next);
+            }
           }
         }
         setSwapping(null);
@@ -310,7 +348,7 @@ export function NativeMultiscreenGrid({
         setSwapping(null);
       },
     };
-  }, [scheduleSave, onLayoutChange]);
+  }, [scheduleSave, onLayoutChange, recordArrangement]);
   // A screen picked up by a click in edit mode is put down when edit mode opens or closes.
   React.useEffect(() => swap.cancel(), [editing, arranging, swap]);
   React.useEffect(() => setDraft(null), [editing, fitVideos, structure, closed]);
@@ -412,7 +450,7 @@ export function NativeMultiscreenGrid({
     (index: number, audio: AudioState) => updatePane(index, { audio }),
     [updatePane],
   );
-  const onViewChange = React.useCallback(
+  const applyView = React.useCallback(
     (index: number, view: PaneView) => {
       setChoices(current => {
         if (current[index]?.loop === view.loop && current[index]?.fill === view.fill) return current;
@@ -424,6 +462,28 @@ export function NativeMultiscreenGrid({
     },
     [updatePane],
   );
+  // Every change is a step of its own, except the notches of one turn of the wheel, which make one zoom.
+  const lastCrop = React.useRef({ pane: -1, at: -Infinity, run: 0 });
+  const onViewChange = React.useCallback(
+    (index: number, view: PaneView) => {
+      const before = panes.current[index]?.view ?? {};
+      const cropOnly =
+        !!view.crop &&
+        view.fill === before.fill &&
+        view.loop === before.loop &&
+        view.flip === before.flip &&
+        view.rotation === before.rotation;
+      const now = performance.now();
+      const last = lastCrop.current;
+      const run = cropOnly && last.pane === index && now - last.at < ZOOM_RUN_MS ? last.run : last.run + 1;
+      lastCrop.current = { pane: cropOnly ? index : -1, at: now, run };
+      history.record({ pane: index, view: before }, cropOnly ? `crop ${index} ${run}` : undefined);
+      applyView(index, view);
+    },
+    [applyView, history],
+  );
+  // The picture Ctrl+Z gives back to each screen; a screen opened later starts from its saved view instead.
+  const [restoredViews, setRestoredViews] = React.useState<Array<PaneView | undefined>>([]);
   // The menu's Loop scenes and Fit videos put every screen, closed ones too, back on the setting; each open pane
   // clears its own.
   const seenResets = React.useRef(resets);
@@ -445,18 +505,23 @@ export function NativeMultiscreenGrid({
   React.useEffect(() => () => onLoopChange(null), [onLoopChange]);
   React.useEffect(() => onFillChange(fillState), [onFillChange, fillState]);
   React.useEffect(() => () => onFillChange(null), [onFillChange]);
-  /** A closed pane stops playing and counts as no scene, but keeps its saved state and item for reopening. */
+  /** Closed panes stop playing and count as no scene, but keep their saved state and item for reopening. */
+  const stopScreens = (indexes: number[]) => {
+    indexes.forEach(index => {
+      playingByPane.current[index] = null;
+    });
+    setVisibleByPane(current =>
+      indexes.some(index => current[index])
+        ? current.map((id, index) => (indexes.includes(index) ? null : id))
+        : current,
+    );
+  };
   const closeScreen = (index: number) => {
     if (closedRef.current.includes(index) || closedRef.current.length + 1 >= totalScreens) return;
+    recordArrangement();
     swap.cancel();
     setDraft(null);
-    playingByPane.current[index] = null;
-    setVisibleByPane(current => {
-      if (!current[index]) return current;
-      const next = current.slice();
-      next[index] = null;
-      return next;
-    });
+    stopScreens([index]);
     onCloseScreen(index);
   };
   /**
@@ -464,6 +529,63 @@ export function NativeMultiscreenGrid({
    * half its room. The rows become custom, so the new screen stays there whatever its video's shape.
    */
   const addBeside = (target: number, side: Edge) => onAddScreen?.(pane => openBeside(structure, pane, target, side));
+  /** Each drag of a divider or corner is a step of its own for Ctrl+Z. */
+  const commitResize = (next: CustomLayout) => {
+    recordArrangement();
+    onLayoutChange(next);
+  };
+  const restore = (step: UndoStep) => {
+    if ("pane" in step) {
+      const view = { ...step.view };
+      setRestoredViews(current => {
+        const next = current.slice();
+        next[step.pane] = view;
+        return next;
+      });
+      applyView(step.pane, view);
+      return;
+    }
+    const { order: placed, layout: shape, closed: shut } = step.arrangement;
+    swap.cancel();
+    setDraft(null);
+    keepOrder.current = !!layoutRef.current && !shape;
+    stopScreens(shut.filter(index => !closedRef.current.includes(index)));
+    places.current = placed;
+    setOrder(placed);
+    onLayoutChange(shape);
+    onClosedChange(shut);
+    scheduleSave();
+  };
+  // Each step is taken whole; a picture step that looks the same, because its screen plays another video now, is passed.
+  const travel = (back: boolean) => {
+    const current = (step: UndoStep): UndoStep =>
+      "pane" in step ? { pane: step.pane, view: panes.current[step.pane]?.view ?? {} } : { arrangement: arrangement() };
+    for (;;) {
+      const step = back ? history.undo(current) : history.redo(current);
+      if (!step) return;
+      const shows =
+        !("pane" in step) ||
+        !sameShownView(step.view, panes.current[step.pane]?.view ?? {}, playing.current[step.pane]?.id);
+      restore(step);
+      if (shows) return;
+    }
+  };
+  const travelRef = React.useRef(travel);
+  travelRef.current = travel;
+  React.useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.defaultPrevented) return;
+      const letter = event.key.toLowerCase();
+      if (letter !== "z" && letter !== "y") return;
+      // Text fields keep their own undo.
+      const target = event.target as HTMLElement | null;
+      if (target?.isContentEditable || target?.closest?.("input, textarea, select")) return;
+      event.preventDefault();
+      travelRef.current(letter === "z" && !event.shiftKey);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
   // Skip seen videos covers what is playing too: starting a list over never repeats a video on show.
   const { skipSeen } = playback;
   const takenElsewhere = React.useCallback(
@@ -566,6 +688,7 @@ export function NativeMultiscreenGrid({
             onPositionChange={onPositionChange}
             onSceneChange={onSceneChange}
             onViewChange={onViewChange}
+            restoredView={restoredViews[screenIndex]}
             takenElsewhere={takenElsewhere}
             onStartOver={seen.startOver}
             // A reopened pane returns to what it played when it closed.
@@ -584,7 +707,7 @@ export function NativeMultiscreenGrid({
           closed={closed}
           size={size}
           onDraft={setDraft}
-          onCommit={onLayoutChange}
+          onCommit={commitResize}
         />
       )}
       {arranging && swapping?.guide && (

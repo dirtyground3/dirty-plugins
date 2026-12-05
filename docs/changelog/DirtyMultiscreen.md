@@ -2,6 +2,12 @@
 
 Newest first. Each GitHub Release of DirtyMultiscreen uses the entry that names its version.
 
+- **DirtyMultiscreen 1.1.6:** **Ctrl+Z** takes back changes to the screens, and **Ctrl+Y** or **Ctrl+Shift+Z** makes them again.
+  - It covers swapping, moving or docking a screen, resizing, closing a screen or opening one again, returning a custom grid to its preset, and a screen's flip, rotation, loop, fill, zoom and crop.
+  - Each drag of a divider, corner or picture is a change of its own. The notches of one turn of the wheel are one zoom.
+  - A flip, rotation or crop of a video the screen no longer plays is passed over, and text fields keep their own undo.
+  - Changing or growing the grid starts over, and so does reloading or opening a saved grid.
+
 - **DirtyMultiscreen 1.1.5:** choose which buttons every screen shows, skip videos another screen has already played, and resize from corners.
   - **Buttons on every screen** in the Navigation settings shows the scene page, performer, search and O buttons as they look on a screen. Click one to hide or show it on every screen. It replaces **Show performer next-scene buttons**, and your choice there carries over.
   - **Show the O button for every screen** in the Navigation settings hides or shows the drops button at the top right.

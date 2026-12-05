@@ -136,6 +136,15 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
 - In edit mode, a click on a video or on empty space finishes editing, so edit
   mode opened by mistake takes one click to leave. Clicks on the edit buttons,
   the dividers and corners, the menu or a player's controls keep editing.
+- **Ctrl+Z** takes back the last change to the screens, and **Ctrl+Y** or
+  **Ctrl+Shift+Z** makes it again: swapping, moving or docking a screen,
+  resizing, closing a screen or opening one again, returning a custom grid to
+  its preset, and a screen's flip, rotation, loop, fill, zoom and crop. Each
+  drag of a divider, corner or picture is a change of its own; the notches of one
+  turn of the wheel are one zoom. A flip, rotation or crop of a video the screen
+  no longer plays is passed over. Text fields keep their own undo.
+  Changing or growing the grid starts over, and so does reloading or opening a
+  saved grid.
 - **Grid** in the menu shows the current size, or reads **Custom grid** after
   resizing or docking, and opens a square for every grid size.
   Click a square, or press and drag to it, to choose that many columns and rows;

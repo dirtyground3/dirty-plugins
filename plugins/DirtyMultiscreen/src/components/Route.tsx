@@ -46,6 +46,7 @@ import type {
   SavedGridSummary,
   SavedSession,
   SceneOrder,
+  ScreenHistory,
   ScreenResets,
   ScreensState,
   SeenHistory,
@@ -70,6 +71,7 @@ export function MultiscreenRoute() {
 function MultiscreenSession({ onRestart }: { onRestart(): void }) {
   DirtyPlugins.react.usePageTitle("DirtyMultiscreen");
   const snapshotRef = React.useRef<(() => GridSnapshot) | null>(null);
+  const historyRef = React.useRef<ScreenHistory | null>(null);
   // Set once a saved grid has replaced this session, whose own last save must not overwrite it.
   const replaced = React.useRef(false);
   const [visibleNativeSceneIds, setVisibleNativeSceneIds] = React.useState<string[]>([]);
@@ -347,6 +349,8 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
   const grownGrid = addable.length ? null : growGrid(settings);
   const addScreen = (place?: PlaceScreen) => {
     let pane: number, next: number[];
+    // A grown grid starts Ctrl+Z over; a screen opened in the grid can be closed again by it.
+    if (addable.length) historyRef.current?.record();
     if (addable.length) {
       pane = addable[addable.length - 1];
       next = addable.slice(0, -1);
@@ -476,6 +480,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
           playback={playbackSettings}
           nativePlayer={nativePlayerQuery.component}
           onCloseScreen={index => setClosed(current => [...current, index])}
+          onClosedChange={setClosed}
           onAddScreen={addable.length || grownGrid ? addScreen : undefined}
           onSessionChange={saveSession}
           onVisibleSceneIdsChange={setVisibleNativeSceneIds}
@@ -486,6 +491,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
           savedOrder={resume.current?.order}
           savedSeen={resume.current?.seen && { seen: resume.current.seen, restarts: resume.current.restarts }}
           snapshotRef={snapshotRef}
+          historyRef={historyRef}
           useFindScene={PluginApi.utils!.StashService!.useFindScene}
         />
       )}
@@ -513,7 +519,10 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
                   onPick: size => {
                     // The same grid returns from custom rows without dealing again.
                     if (size.columns !== settings.columns || size.rows !== settings.rows) setPendingGrid(size);
-                    else setLayout(null);
+                    else if (layout) {
+                      historyRef.current?.record();
+                      setLayout(null);
+                    }
                   },
                 }
               : null

@@ -5,6 +5,7 @@ const SOURCES = {
   context: "src/domain/context.ts",
   contexts: "src/contexts.ts",
   counts: "src/counts.ts",
+  history: "src/domain/history.ts",
   items: "src/domain/items.ts",
   layout: "src/domain/layout.ts",
   order: "src/domain/order.ts",
@@ -27,6 +28,7 @@ const a = {
   ...feature("playlists"),
   ...feature("context"),
   ...feature("items"),
+  ...feature("history"),
 };
 const seeded = seed => () => {
   seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -607,6 +609,44 @@ async function main() {
   assert.deepEqual(plain(restored.elsewhere(1)), ["c", "b"]);
   assert.deepEqual(plain(restored.save()), plain(seen.save()));
   assert.deepEqual(plain(a.pagesHolding(["a", "b", "c", "d", "e"], ["e", "b", "a", "x"], 2)), [1, 3]);
+
+  // Ctrl+Z: changes in a row with the same key are one step, and a new change drops what could be redone.
+  let state = 0;
+  const history = a.createHistory();
+  const change = (next, join) => {
+    history.record(state, join);
+    state = next;
+  };
+  const travel = back => {
+    const step = back ? history.undo(() => state) : history.redo(() => state);
+    if (step !== undefined) state = step;
+    return step;
+  };
+  change(1);
+  change(2, "resize");
+  change(3, "resize");
+  assert.equal(travel(true), 1, "two resizes in a row are one step");
+  assert.equal(travel(true), 0);
+  assert.equal(travel(true), undefined);
+  assert.equal(travel(false), 1);
+  assert.equal(travel(false), 3);
+  assert.equal(travel(false), undefined);
+  travel(true);
+  change(4, "resize");
+  assert.equal(travel(false), undefined, "a new change drops the redo");
+  assert.equal(travel(true), 1, "a resize after an undo is a step of its own");
+  const short = a.createHistory(2);
+  ["a", "b", "c"].forEach(step => short.record(step));
+  assert.deepEqual([short.undo(() => "d"), short.undo(() => "c"), short.undo(() => "b")], ["c", "b", undefined]);
+  short.clear();
+  assert.equal(
+    short.redo(() => "x"),
+    undefined,
+  );
+  const flipped = { fill: true, flip: { itemId: "x", x: true, y: false } };
+  assert.equal(a.sameShownView(flipped, { fill: true }, "y"), true, "a flip shows only on its own video");
+  assert.equal(a.sameShownView(flipped, { fill: true }, "x"), false);
+  assert.equal(a.sameShownView(flipped, { fill: false, flip: flipped.flip }, "y"), false);
   const lanes = [
     ["a", "c", "e"],
     ["b", "d"],

@@ -63,6 +63,8 @@ interface PaneProps
   onAbLoopChange(index: number, abLoop: AbLoop | undefined): void;
   onSceneChange(index: number, item: Item | null, page: number, rotation: number, catalog?: CatalogQueue): void;
   onViewChange(index: number, view: PaneView): void;
+  /** A view Ctrl+Z gives back; a new object each time. */
+  restoredView?: PaneView;
   /** The items Next skips: those the other screens are playing or have played, as the settings ask. */
   takenElsewhere(screen: number): Set<string>;
   /** Next has reached the end of this screen's list, so what the others have played can play here again. */
@@ -103,6 +105,7 @@ export function NativePlayerPane({
   position,
   columnSpan,
   rectangle,
+  restoredView,
   saved,
   searchSession,
   screenButtons,
@@ -143,6 +146,13 @@ export function NativePlayerPane({
     setView(next);
     onViewChange(screenIndex, next);
   };
+  // A pane that opens starts from its saved view, which already holds any view Ctrl+Z gave back.
+  const restoredAt = React.useRef(restoredView);
+  React.useEffect(() => {
+    if (!restoredView || restoredView === restoredAt.current) return;
+    restoredAt.current = restoredView;
+    setView(restoredView);
+  }, [restoredView]);
   // The screen's own loop and fill override Loop scenes and Fit videos, until the menu's option sets every screen.
   const seenResets = React.useRef(resets);
   React.useEffect(() => {

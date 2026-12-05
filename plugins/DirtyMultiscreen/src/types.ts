@@ -259,6 +259,10 @@ export interface SavedSession {
   /** The autosave this session keeps up to date, once it has one. */
   recent?: number;
 }
+/** Ctrl+Z takes back changes to the screens; the route records its own before making them. */
+export interface ScreenHistory {
+  record(): void;
+}
 /** What a grid's pane holds at one moment, with every pane's item so a saved grid can return to it. */
 export interface GridSnapshot {
   panes: Array<SavedPane | null>;
@@ -369,7 +373,9 @@ export interface GridProps {
   closed: number[];
   /** The custom rows once an edge has been dragged; null while the grid is on show. */
   layout: CustomLayout | null;
-  onLayoutChange(layout: CustomLayout): void;
+  onLayoutChange(layout: CustomLayout | null): void;
+  /** Ctrl+Z gives back the screens closed before a change. */
+  onClosedChange(closed: number[]): void;
   continuation?: {
     initialPage: number;
     pageCount: number;
@@ -416,6 +422,8 @@ export interface GridProps {
   savedSeen?: SeenHistory;
   /** Filled by the grid while it is mounted: the screens as they are now. */
   snapshotRef: R.MutableRefObject<(() => GridSnapshot) | null>;
+  /** Filled by the grid while it is mounted, for the changes to the screens that the route makes. */
+  historyRef: R.MutableRefObject<ScreenHistory | null>;
   searchSession: SessionSearch;
   screenButtons: ScreenButtons;
   useFindScene: UseFindScene;
