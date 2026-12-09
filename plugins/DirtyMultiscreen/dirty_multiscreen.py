@@ -1,4 +1,4 @@
-"""Saved grids for DirtyMultiscreen; standard library only."""
+"""Saved grids and layouts for DirtyMultiscreen; standard library only."""
 
 import sys
 from pathlib import Path
@@ -33,6 +33,14 @@ def run(payload, _reporter=None):
         return grids.rename_grid(args.get("id"), args.get("name"))
     if mode == "gridDelete":
         return {"deleted": grids.delete_grid(args.get("id"))}
+    if mode == "layoutList":
+        return {"layouts": grids.list_layouts()}
+    if mode == "layoutSave":
+        return grids.save_layout(args.get("name"), args.get("screens"), args.get("data"), args.get("id"))
+    if mode == "layoutRename":
+        return grids.rename_layout(args.get("id"), args.get("name"))
+    if mode == "layoutDelete":
+        return {"deleted": grids.delete_layout(args.get("id"))}
     raise ValueError("Unsupported DirtyMultiscreen operation")
 
 
@@ -42,7 +50,8 @@ def public_error(error):
 
 
 def main():
-    return protocol.serve("DirtyMultiscreen", run, public_error=public_error)
+    # The player saves its autosave every 30 seconds while it plays; only failures belong in Stash's log.
+    return protocol.serve("DirtyMultiscreen", run, public_error=public_error, quiet={"gridRecent"})
 
 
 if __name__ == "__main__":

@@ -248,6 +248,7 @@ function createMultiscreenHarness(options = {}) {
     confirms = [];
   // Stands in for the saved-grids backend; pass one harness's map to the next to keep its grids.
   const grids = options.grids || new Map();
+  const layouts = options.layouts || new Map();
   function gridOperation(args) {
     const summary = ({ data, ...row }) => row;
     const cleanName = name => String(name).split(/\s+/).filter(Boolean).join(" ");
@@ -315,6 +316,30 @@ function createMultiscreenHarness(options = {}) {
       return summary(found());
     }
     if (args.mode === "gridDelete") return { deleted: grids.delete(args.id) };
+    // Layouts come by name, each with its data, like the backend's.
+    const layout = () => {
+      const row = layouts.get(args.id);
+      if (!row) throw new Error("This saved layout no longer exists");
+      return row;
+    };
+    if (args.mode === "layoutList")
+      return {
+        layouts: [...layouts.values()]
+          .sort((first, second) => first.name.localeCompare(second.name))
+          .map(row => ({ ...row })),
+      };
+    if (args.mode === "layoutSave") {
+      if (args.id !== undefined) layout();
+      const id = args.id ?? Math.max(0, ...layouts.keys()) + 1;
+      const updatedAt = Math.max(0, ...[...layouts.values()].map(other => other.updatedAt)) + 1;
+      layouts.set(id, { id, name: cleanName(args.name), screens: args.screens, data: args.data, updatedAt });
+      return { ...layouts.get(id) };
+    }
+    if (args.mode === "layoutRename") {
+      layout().name = cleanName(args.name);
+      return { ...layout() };
+    }
+    if (args.mode === "layoutDelete") return { deleted: layouts.delete(args.id) };
     throw new Error("Unsupported DirtyMultiscreen operation");
   }
   const settingControls = [];
@@ -350,6 +375,9 @@ function createMultiscreenHarness(options = {}) {
           },
     graphql: async (query, variables, requestOptions) => {
       calls.push({ query, variables });
+      // Stash answers the connection check at once unless a test takes every connection.
+      if (query.includes("MultiscreenConnectionCheck"))
+        return options.connectionCheck ? options.connectionCheck(requestOptions) : { version: { version: "v0.32.0" } };
       if (options.graphql) return options.graphql(query, variables, requestOptions);
       // Like Stash, matching IDs page by page; the search term matches titles.
       if (query.includes("MultiscreenSceneIds") || query.includes("MultiscreenMarkerIds")) {
@@ -489,7 +517,11 @@ function createMultiscreenHarness(options = {}) {
     window,
     document,
     HTMLVideoElement: Video,
-    performance: { now: () => now },
+    performance: {
+      now: () => now,
+      // How the page reached Stash: HTTP/2 unless a test says otherwise.
+      getEntriesByType: type => (type === "navigation" ? [{ nextHopProtocol: options.protocol ?? "h2" }] : []),
+    },
     MutationObserver: Observer,
     console: { error: (...args) => errors.push(args) },
     URLSearchParams,
@@ -527,6 +559,7 @@ function createMultiscreenHarness(options = {}) {
     operations,
     confirms,
     grids,
+    layouts,
     errors,
     timers,
     observers,

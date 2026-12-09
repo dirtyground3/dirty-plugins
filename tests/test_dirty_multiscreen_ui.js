@@ -4281,6 +4281,104 @@ async function fitVideos() {
   assert.equal(failed.calls.length, count);
   await failed.unmount();
 }
+async function streamsWarning() {
+  const { text } = require("./ui_harness");
+  const { requireSource } = require("./plugin_paths");
+  const { CONNECTION_HELP } = requireSource("DirtyMultiscreen", "src/domain/connections.ts");
+  const scenes = ["a", "b", "c", "d", "e", "f", "g", "h"].map(id => ({
+    id,
+    title: id,
+    paths: { stream: "/" + id },
+    files: [{ duration: 100 }],
+  }));
+  const settings = { rows: 2, columns: 3, sceneOrder: "list", randomStart: false };
+  const warning = h => h.nodes(node => node.props.className === "ms-streams-warning")[0];
+  const checks = h => h.calls.filter(call => call.query.includes("MultiscreenConnectionCheck")).length;
+  const press = async (h, label) => {
+    activate(h, label);
+    await h.flush();
+  };
+  // The screens get five seconds to start their videos, then Stash has four to answer.
+  const check = async h => {
+    await h.tick(5000);
+    await h.tick(4000);
+    await h.flush();
+  };
+  // Every connection taken: the check waits until the player gives up on it.
+  let taken = true;
+  const connectionCheck = ({ signal }) =>
+    taken
+      ? new Promise((resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))))
+      : Promise.resolve({ version: { version: "v0.32.0" } });
+
+  // HTTP/2 carries every video over one connection, and an unknown protocol says nothing: nothing is checked.
+  for (const protocol of ["h2", ""]) {
+    const shared = await start({ scenes, settings, protocol, connectionCheck });
+    await check(shared);
+    assert.equal(checks(shared), 0, protocol || "unknown");
+    assert.equal(warning(shared), undefined);
+    await shared.unmount();
+  }
+  // Five screens fit beside Stash's own requests over plain HTTP.
+  const five = await start({
+    scenes,
+    settings: { ...settings, rows: 1, columns: 5 },
+    protocol: "http/1.1",
+    connectionCheck,
+  });
+  await check(five);
+  assert.equal(checks(five), 0);
+  await five.unmount();
+
+  // Six screens over plain HTTP are only a reason to check; Stash answering shows there is a connection left.
+  taken = false;
+  const answered = await start({ scenes, settings, protocol: "http/1.1", connectionCheck });
+  assert.equal(checks(answered), 0, "the screens start before the check");
+  await check(answered);
+  assert.equal(checks(answered), 1);
+  assert.equal(warning(answered), undefined, "no warning while Stash answers");
+  // Checked again later, since a short clip frees its connection and a long video can take it again.
+  taken = true;
+  await answered.tick(30000);
+  await answered.tick(4000);
+  await answered.flush();
+  assert.equal(checks(answered), 2);
+  assert.ok(warning(answered), "a check left unanswered warns");
+  await answered.unmount();
+
+  const h = await start({ scenes, settings, protocol: "http/1.1", connectionCheck });
+  await check(h);
+  assert.match(
+    text(warning(h)),
+    /^This browser has run out of connections to Stash\. Over plain HTTP it opens at most 6, .*only 5 screens/,
+  );
+  const link = h.nodes(node => node.type === "a" && node.props.href === CONNECTION_HELP)[0];
+  assert.equal(text(link), "Why, and how to fix it");
+  assert.deepEqual([link.props.target, link.props.rel], ["_blank", "noreferrer"]);
+  // Closing a screen brings the grid within the limit; six open screens are checked again before warning.
+  await press(h, "Edit screens");
+  await press(h, "Close screen 6");
+  assert.equal(warning(h), undefined);
+  await press(h, "Add a screen");
+  assert.equal(warning(h), undefined, "not before the check");
+  await check(h);
+  assert.ok(warning(h), "six open screens warn again once checked");
+  // Dismissed, it stays away while this player is open.
+  await press(h, "Dismiss");
+  assert.equal(warning(h), undefined);
+  await press(h, "Close screen 6");
+  await press(h, "Add a screen");
+  await check(h);
+  assert.equal(warning(h), undefined, "a dismissed warning does not come back");
+  await h.unmount();
+
+  // Screenshots for the documentation are taken over plain HTTP; nothing is checked for them.
+  const capture = await start({ scenes, settings, protocol: "http/1.1", connectionCheck, capture: true });
+  await check(capture);
+  assert.equal(checks(capture), 0);
+  assert.equal(warning(capture), undefined);
+  await capture.unmount();
+}
 async function closeScreens() {
   const { text } = require("./ui_harness");
   const { requireSource } = require("./plugin_paths");
@@ -5372,6 +5470,205 @@ async function savedGrids() {
   assert.equal(empty.button("Overwrite Kept with the current screens"), undefined);
   await empty.unmount();
 }
+async function savedLayouts() {
+  const scenes = Array.from({ length: 12 }, (_, index) => ({
+    id: String(index),
+    title: "Scene " + index,
+    paths: { stream: "/" + index },
+    files: [{ duration: 100 }],
+  }));
+  const settings = {
+    rows: 2,
+    columns: 2,
+    sceneOrder: "list",
+    randomStart: false,
+    loopScenes: false,
+    recentGrids: 0,
+    fitVideos: false,
+  };
+  const layouts = new Map();
+  let h = null;
+  // Like the real hub, settings read after a save are the saved ones.
+  const options = { scenes, layouts, loadSettings: () => h?.saved.at(-1)?.settings ?? settings };
+  h = await start(options);
+  const players = () => h.nodes(node => node.type === "native-player");
+  const playing = () => players().map(node => node.props.scene.id);
+  const cells = () => h.nodes(node => /^ms-cell\b/.test(node.props.className ?? ""));
+  const video = index =>
+    [...h.media].find(([address, media]) => address.includes("ms-native-" + index) && media.video.isConnected)[1].video;
+  const press = async label => {
+    activate(h, label);
+    await h.flush();
+  };
+  const dialog = () => h.nodes(node => node.type === "Dialog" && node.props.ariaLabel === "Saved grids")[0];
+  const tab = label => h.nodes(node => node.props?.role === "tab" && text(node) === label)[0];
+  const showTab = async label => {
+    tab(label).props.onClick();
+    await h.flush();
+  };
+  const open = async name => {
+    h.nodes(node => node.type === "Button" && node.props.ariaLabel === "Open " + name)[0].props.onClick();
+    await h.flush();
+  };
+  const submit = async (form, value, field) => {
+    h.nodes(node => node.type === "input" && field(node))[0].props.onChange({ target: { value } });
+    await h.flush();
+    h.nodes(node => node.type === "form")
+      .at(form)
+      .props.onSubmit({ preventDefault() {} });
+    await h.flush();
+  };
+  const nameField = node => node.props.placeholder === "Name for this layout";
+  const modes = () => h.operations.map(operation => operation.args.mode);
+  // R(...) is a row, C(...) a column, a number a screen's pane; "*n" is a size other than 1.
+  const shape = node => {
+    const size = node.size === 1 ? "" : `*${node.size}`;
+    return node.children
+      ? `${node.axis === "row" ? "R" : "C"}${size}(${node.children.map(shape).join(" ")})`
+      : `${node.pane}${size}`;
+  };
+  const leaf = pane => ({ size: 1, pane });
+  const keep = (id, name, layout, screens) =>
+    layouts.set(id, { id, name, screens, updatedAt: id, data: JSON.stringify({ layout }) });
+  const session = () => {
+    h.window.emit("pagehide");
+    return JSON.parse(h.localStorage.get("multiscreen.session"));
+  };
+  const [first, second, third, fourth] = playing();
+
+  // Two screens above one: screen 2 of the 2 × 2 grid is closed.
+  await press("Edit screens");
+  await press("Close screen 2");
+  await press("Finish editing screens");
+  assert.deepEqual(playing(), [first, third, fourth]);
+
+  // Layouts have a tab of their own, whose list loads the first time it shows.
+  await press("Saved grids");
+  assert.equal(tab("Grids").props["aria-selected"], true);
+  assert.deepEqual(modes(), ["gridList"]);
+  await showTab("Layouts");
+  assert.equal(tab("Layouts").props["aria-selected"], true);
+  assert.deepEqual(modes(), ["gridList", "layoutList"]);
+  assert.match(text(dialog()), /No saved layouts yet\./);
+
+  // Saving keeps where the open screens are, numbered in reading order, and nothing about their scenes.
+  await submit(0, "  Two   over one ", nameField);
+  assert.deepEqual(modes().slice(2), ["layoutSave", "layoutList"]);
+  const saved = layouts.get(1);
+  assert.deepEqual([saved.name, saved.screens], ["Two over one", 3]);
+  assert.deepEqual(Object.keys(JSON.parse(saved.data)), ["layout"], "a layout keeps no scenes");
+  assert.equal(shape(JSON.parse(saved.data).layout), "C(R(0 1) 2)");
+  assert.match(text(dialog()), /Two over one3 screens · \d/, "each layout is one line: name, screens and date");
+  assert.equal(h.nodes(nameField)[0].props.value, "", "the name clears after a save");
+
+  keep(2, "Side by side", { size: 1, axis: "row", children: [leaf(0), { size: 2, pane: 1 }] }, 2);
+  keep(3, "Six", { size: 1, axis: "row", children: [0, 1, 2, 3, 4, 5].map(leaf) }, 6);
+  layouts.set(4, { id: 4, name: "Unreadable", screens: 2, updatedAt: 4, data: "{}" });
+  await press("Close saved grids");
+  await press("Saved grids");
+  assert.equal(tab("Layouts").props["aria-selected"], true, "the dialog opens on the tab shown last");
+  assert.equal(modes().at(-1), "layoutList");
+  await open("Unreadable");
+  assert.match(text(dialog()), /This saved layout cannot be read\./);
+
+  // Fewer places ask first, then close the last screens in reading order; the others go on playing.
+  const kept = [0, 2].map(video);
+  options.confirm = false;
+  await open("Side by side");
+  assert.equal(
+    h.confirms.at(-1),
+    '"Side by side" has 2 screens, and 3 are open. Close the last screen? Add a screen brings closed screens back.',
+  );
+  assert.ok(dialog(), "a refusal changes nothing");
+  assert.deepEqual(playing(), [first, third, fourth]);
+  options.confirm = true;
+  await open("Side by side");
+  assert.equal(dialog(), undefined, "the dialog closes on the layout");
+  assert.deepEqual(playing(), [first, third]);
+  assert.deepEqual([0, 2].map(video), kept, "the screens that stay keep their players");
+  const [left, right] = cells().map(node => node.props.style);
+  assert.equal(left.left, 0);
+  assert.ok(Math.abs(right.width - 2 * left.width) <= 1, "the layout's sizes come with it");
+  assert.match(JSON.stringify(menuItem(h, "grid").label), /Custom grid/);
+  assert.deepEqual(session().closed, [1, 3]);
+  assert.equal(shape(session().layout), "R(0 2*2 3 1)", "closed screens wait after the last place");
+
+  // Ctrl+Z takes the layout back as one step, and + opens the screen it closed beside the last place.
+  await pressKeys(h, "z");
+  assert.deepEqual(playing(), [first, third, fourth]);
+  await pressKeys(h, "y");
+  assert.deepEqual(playing(), [first, third]);
+  await press("Add a screen");
+  assert.deepEqual(playing(), [first, third, fourth]);
+  assert.deepEqual(
+    cells().map(node => node.props.style.width),
+    [400, 800, 400],
+  );
+
+  // More places than the grid holds ask, open the closed screen and grow the grid without dealing again.
+  const before = [0, 2, 3].map(video);
+  await press("Saved grids");
+  await open("Six");
+  assert.equal(h.confirms.at(-1), '"Six" has 6 screens, and 3 are open. Add 3 screens? The open screens keep playing.');
+  await h.flush();
+  assert.equal(players().length, 6);
+  assert.deepEqual(playing().slice(0, 4), [first, second, third, fourth], "screen 2 returns to its scene");
+  assert.deepEqual([0, 2, 3].map(video), before);
+  const grown = h.saved.at(-1).settings;
+  assert.deepEqual([grown.rows, grown.columns], [2, 3]);
+  const lefts = cells().map(node => node.props.style.left);
+  assert.deepEqual(
+    lefts.map((_, pane) => pane).sort((a, b) => lefts[a] - lefts[b]),
+    [0, 2, 3, 1, 4, 5],
+    "the screens take the places in reading order",
+  );
+  const grownSession = session();
+  assert.equal(grownSession.closed, undefined);
+  assert.deepEqual(grownSession.deal, { rows: 2, columns: 2 });
+
+  // The same number of screens needs no question.
+  const asked = h.confirms.length;
+  await press("Saved grids");
+  await open("Six");
+  assert.equal(h.confirms.length, asked);
+  assert.equal(dialog(), undefined);
+
+  // Rename, overwrite and delete act on one layout.
+  await press("Saved grids");
+  await press("Rename Six");
+  await submit(-1, "Six wide", node => node.props["aria-label"] === "New name for Six");
+  assert.equal(layouts.get(3).name, "Six wide");
+  await press("Overwrite Two over one with the current layout");
+  assert.match(h.confirms.at(-1), /Replace "Two over one" with the current layout\?/);
+  assert.equal(layouts.get(1).screens, 6);
+  assert.equal(shape(JSON.parse(layouts.get(1).data).layout), "R(0 1 2 3 4 5)");
+  options.confirm = false;
+  await press("Delete Unreadable");
+  assert.match(h.confirms.at(-1), /Delete the saved layout "Unreadable"\?/);
+  assert.ok(layouts.has(4));
+  options.confirm = true;
+  await press("Delete Unreadable");
+  assert.equal(layouts.has(4), false);
+
+  // Back on Grids, its own list loads and the name field names a grid.
+  await showTab("Grids");
+  assert.equal(modes().at(-1), "gridList");
+  assert.equal(h.nodes(node => node.props.placeholder === "Name for this grid").length, 1);
+  await h.unmount();
+
+  // Without playing screens, layouts can be listed but not saved or opened.
+  const empty = await start({ scenes: [], layouts, settings, localStorage: new Map() });
+  activate(empty, "Saved grids");
+  await empty.flush();
+  empty.nodes(node => node.props?.role === "tab" && text(node) === "Layouts")[0].props.onClick();
+  await empty.flush();
+  assert.equal(empty.nodes(node => node.type === "form").length, 0);
+  assert.equal(
+    empty.nodes(node => node.type === "Button" && node.props.ariaLabel === "Open Six wide")[0].props.disabled,
+    true,
+  );
+  await empty.unmount();
+}
 async function recentGrids() {
   const { text } = require("./ui_harness");
   const SESSION = "multiscreen.session";
@@ -5408,10 +5705,10 @@ async function recentGrids() {
   };
   const dialog = h => h.nodes(node => node.type === "Dialog" && node.props.ariaLabel === "Saved grids")[0];
   const openButton = (h, name) => h.nodes(node => node.type === "Button" && node.props.ariaLabel === "Open " + name)[0];
-  // The screens' own saver runs every 5 seconds, the recent grid's every 10.
+  // The screens' own saver runs every 5 seconds, the recent grid's every 30.
   const settle = async h => {
     await h.tick(5000);
-    await h.tick(10000);
+    await h.tick(30000);
     await h.flush();
   };
 
@@ -5420,6 +5717,8 @@ async function recentGrids() {
   await h.tick(5000);
   assert.equal(recentSaves(h).length, 0, "a playing grid is not written on every change");
   await h.tick(10000);
+  assert.equal(recentSaves(h).length, 0, "positions reach the database at most every 30 seconds");
+  await h.tick(30000);
   await h.flush();
   assert.equal(recentSaves(h).length, 1);
   assert.equal(recentRows().length, 1);
@@ -5614,6 +5913,7 @@ async function recentGrids() {
   await editingClickAway();
   await fitVideos();
   await closeScreens();
+  await streamsWarning();
   await customRows();
   await fittedDivider();
   await cornerResize();
@@ -5621,6 +5921,7 @@ async function recentGrids() {
   await addScreens();
   await rotation();
   await savedGrids();
+  await savedLayouts();
   await recentGrids();
   console.log("DirtyMultiscreen compiled registration, navigation, players, grid, counters and cleanup passed");
 })().catch(error => {

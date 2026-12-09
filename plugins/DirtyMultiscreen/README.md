@@ -163,8 +163,9 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   do. Choosing it when off or mixed makes every screen fill, and choosing it
   when on stops every screen filling. It is on by default and also updates the
   **Fit screens to videos** setting.
-- **Saved grids** in the menu opens a compact
-  list with one line per grid: its name, size and date. It is see-through, so
+- **Saved grids** in the menu opens a compact dialog with two tabs, **Grids**
+  and **Layouts**, each a list with one line per entry: its name, its grid size
+  or number of screens, and its date. It is see-through, so
   the screens show behind it, blurred. Only the saved grids scroll; with more
   than five, a search field above them, below the autosaves, shows only those
   whose name holds every word you type, in any order. Name the
@@ -182,12 +183,24 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   Python 3.9 or newer where Stash runs; the rest of the player works without it.
 - **Saved grids** also lists your **Autosaves**, numbered newest first:
   Autosave 1 is the grid you played last. Every launch becomes one, saved at
-  most every ten seconds while it plays and at once when you hide the tab or
+  most every 30 seconds while it plays and at once when you hide the tab or
   close the player. Reloading or opening an autosave goes on updating it; a new
   launch starts another, and the oldest goes once there are more than
   **Autosaves to keep** (5 by default, 0 turns autosave off). The bookmark
   button on an autosave keeps it under a name of your own, as a saved grid that
   is never overwritten automatically.
+- The **Layouts** tab of Saved grids keeps only where the open screens are and
+  their sizes, without their scenes. Name the current layout to save it, and
+  rename, overwrite, delete and search layouts as you would grids. Click a
+  layout to put the playing screens in it: they take its places in reading
+  order and go on playing, so nothing restarts and the grid becomes **Custom**.
+  When the layout has fewer places than there are open screens, a question asks
+  first and then closes the last screens in reading order; **Add a screen**
+  brings them back beside the last place. When it has more, the question asks
+  to add screens: closed screens open first, then the grid grows as with **Add
+  a screen**, without dealing the queue again. **Ctrl+Z** takes back a layout
+  that did not grow the grid. Layouts are kept in the shared Dirty Plugins
+  database with the saved grids, and the dialog opens on the tab shown last.
 - Closing the tab keeps the session. Reloading, reopening the plugin page or
   clicking the header button on a page without a list returns every screen to
   its place, scene, position, A/B loop, audio and picture. The header button on a scene, marker, performer,
@@ -296,6 +309,16 @@ and saved grids.
 becomes the playback order when you start a new queue. **Random scene** plays
 a match from any page in the current result order and works with either queue mode.
 
+### Plain HTTP plays five screens
+
+Over plain HTTP a browser opens at most six connections to Stash, and every
+playing video keeps one, so five screens play at once and a sixth leaves Stash
+unable to answer. Stash's own HTTPS is HTTP/1.1 too. When more than five
+screens are open over plain HTTP, the player checks whether Stash still answers
+and warns if it does not. A reverse proxy that serves HTTPS with HTTP/2 lifts
+the limit; [Only five screens play over plain HTTP](../../docs/multiscreen-connection-limit.md)
+explains the problem and sets one up with Caddy or nginx.
+
 The authored source directory requires a build before installation. Back up
 replaced files, copy runtime files before the manifest, reload plugins, then
 hard-refresh the Stash browser tab (Ctrl+F5). Preserve settings, databases,
@@ -403,14 +426,14 @@ through the hub's `registerPlugin`. A reloaded bundle is ignored, including afte
 native registration failure, which is logged once. Unmounting components clear
 their timers, listeners and observers, ignore late responses and release the
 native players.
-Saved grids are the only server-side part: `dirty_multiscreen.py` answers the
-browser through the shared protocol and `dirty_multiscreen_grids.py` owns the
-`dirty_multiscreen_grids` table in the shared database, where a `recent` flag
-marks the autosaves. A grid's session is stored as the JSON
-text the browser sent. The row limits come from the generated
-`dirty_multiscreen_metadata.py`.
+Saved grids and layouts are the only server-side part: `dirty_multiscreen.py`
+answers the browser through the shared protocol and `dirty_multiscreen_grids.py`
+owns the `dirty_multiscreen_grids` and `dirty_multiscreen_layouts` tables in the
+shared database, where a `recent` flag marks the autosaves. A grid's session and
+a layout's tree are stored as the JSON text the browser sent. The row limits come
+from the generated `dirty_multiscreen_metadata.py`.
 Domain tests compile modules on demand; UI tests execute the final browser bundle;
-`tests/test_dirty_multiscreen_grids.py` covers the table and the protocol.
+`tests/test_dirty_multiscreen_grids.py` covers the tables and the protocol.
 An opt-in isolated Stash fixture uses synthetic media only:
 
 ```powershell

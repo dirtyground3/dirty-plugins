@@ -889,6 +889,35 @@ body:has(.ms-scene-search-backdrop) > div > .popover {
   font-size: 1.1rem;
 }
 
+/* Grids and Layouts, the hub's tabs in a compact row across the dialog, over a line like Stash's own tabs. */
+.ms-saved-grids .ms-saved-tabs {
+  align-self: stretch;
+  flex-wrap: nowrap;
+  margin: 0 0 var(--dirty-ui-space-2);
+  border-bottom: 1px solid var(--dirty-ui-border-soft);
+}
+
+.ms-saved-grids .ms-saved-tabs .dirty-plugins-tab {
+  padding: 0.25rem 0.75rem;
+  font-size: 0.85rem;
+}
+
+/* The tab's panel passes the window's height on, so its list is still the only part that scrolls. */
+.ms-saved-grids > .ms-saved-panel {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ms-saved-panel > * {
+  flex: none;
+}
+
+.ms-saved-panel > .ms-saved-results {
+  flex: 0 1 auto;
+}
+
 .ms-saved-form {
   display: flex;
   flex: 1;
@@ -1043,6 +1072,34 @@ body:has(.ms-scene-search-backdrop) > div > .popover {
 
 .ms-scene-search-result small {
   color: var(--dirty-ui-muted);
+}
+
+/* Over plain HTTP, more screens than the browser's connections: a note in the top-left corner, clear of the buttons. */
+.ms-streams-warning {
+  position: fixed;
+  top: 0.85rem;
+  left: 0.85rem;
+  z-index: 1060;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--dirty-ui-space-2);
+  max-width: min(32rem, calc(100vw - 12rem));
+  padding: var(--dirty-ui-space-2) var(--dirty-ui-space-3);
+  border-radius: var(--dirty-ui-radius);
+  color: var(--dirty-ui-on-warning);
+  background: var(--dirty-ui-warning-surface);
+  box-shadow: var(--dirty-ui-shadow);
+  font-size: 0.85rem;
+}
+
+.ms-streams-warning p {
+  margin: 0;
+}
+
+.ms-streams-warning a {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
 }
 
 /* The main buttons stand in a row in the top-right corner: the O counter, the menu, then Close at the corner, so the

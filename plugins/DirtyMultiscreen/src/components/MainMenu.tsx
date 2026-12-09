@@ -1,4 +1,5 @@
 import { options } from "@generated/multiscreen.settings";
+import type { CustomLayout } from "../domain/custom";
 import { DirtyPlugins, React } from "../runtime";
 import type { GridSize, PlaybackSettings, SavedGrid, SavedGridSummary, SceneOrder, ScreensState } from "../types";
 import { icon } from "./Controls";
@@ -108,6 +109,8 @@ export function MainMenu({
     keepRecent: number;
     onOpen(grid: SavedGrid, summary: SavedGridSummary): Promise<void>;
     snapshot(): SavedGrid | null;
+    layout(): CustomLayout | null;
+    onOpenLayout(layout: CustomLayout): void;
   } | null;
   /**
    * The Playback settings, or null until they load. Loop scenes is mixed while some screens loop on their own;

@@ -259,9 +259,14 @@ export interface SavedSession {
   /** The autosave this session keeps up to date, once it has one. */
   recent?: number;
 }
-/** Ctrl+Z takes back changes to the screens; the route records its own before making them. */
-export interface ScreenHistory {
+/** The grid's side of the changes the route makes to the screens. */
+export interface ScreensHandle {
+  /** Ctrl+Z takes back changes to the screens; the route records its own before making them. */
   record(): void;
+  /** The screens as they are shown, closed ones included: the custom layout, else the preset's rows. */
+  structure(): CustomLayout;
+  /** Puts the screens in this layout with these screens closed, as one step for Ctrl+Z. */
+  arrange(layout: CustomLayout, closed: number[]): void;
 }
 /** What a grid's pane holds at one moment, with every pane's item so a saved grid can return to it. */
 export interface GridSnapshot {
@@ -289,6 +294,16 @@ export interface SavedGridSummary {
   updatedAt: number;
   /** Saved automatically while it played; only the newest few stay. */
   recent: boolean;
+}
+/** Where the screens were, without their scenes: places numbered 0, 1, 2… in reading order. */
+export interface SavedLayout {
+  id: number;
+  name: string;
+  screens: number;
+  /** Seconds since the epoch. */
+  updatedAt: number;
+  /** Null when the stored layout cannot be read. */
+  layout: CustomLayout | null;
 }
 export interface GridSize {
   columns: number;
@@ -423,7 +438,7 @@ export interface GridProps {
   /** Filled by the grid while it is mounted: the screens as they are now. */
   snapshotRef: R.MutableRefObject<(() => GridSnapshot) | null>;
   /** Filled by the grid while it is mounted, for the changes to the screens that the route makes. */
-  historyRef: R.MutableRefObject<ScreenHistory | null>;
+  screensRef: R.MutableRefObject<ScreensHandle | null>;
   searchSession: SessionSearch;
   screenButtons: ScreenButtons;
   useFindScene: UseFindScene;

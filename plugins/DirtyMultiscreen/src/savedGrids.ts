@@ -1,11 +1,14 @@
 import { isRecord } from "./domain/context";
+import { isLayoutShape, leaves } from "./domain/custom";
+import type { CustomLayout } from "./domain/custom";
 import { isSession } from "./domain/session";
+import { GRID_LIMITS } from "./domain/settings";
 import { DirtyPlugins, PLUGIN_ID, React } from "./runtime";
-import type { SavedGrid, SavedGridSummary } from "./types";
+import type { SavedGrid, SavedGridSummary, SavedLayout } from "./types";
 
 const run = <T>(args: Record<string, unknown>) => DirtyPlugins.runPluginOperation<T>(PLUGIN_ID, args);
 /** A playing grid is saved at most this often; leaving the page or hiding the tab saves it at once. */
-const RECENT_SAVE_MS = 10000;
+const RECENT_SAVE_MS = 30000;
 
 /** The session travels as JSON text, so Stash passes it on without touching a number or a key. */
 function parseGrid(text: unknown): SavedGrid | null {
@@ -40,9 +43,37 @@ export const deleteGrid = (id: number) => run<{ deleted: boolean }>({ mode: "gri
 /** Keeps a recent grid under a name, replacing a saved grid of the same name. */
 export const keepGrid = (id: number, name: string) => run<SavedGridSummary>({ mode: "gridKeep", id, name });
 
+/** A layout has at most one screen for each cell of the largest grid. */
+const MOST_SCREENS = GRID_LIMITS.rows * GRID_LIMITS.columns;
+function parseLayout(text: unknown): CustomLayout | null {
+  try {
+    const data: unknown = JSON.parse(String(text));
+    return isRecord(data) && isLayoutShape(data.layout, MOST_SCREENS) ? data.layout : null;
+  } catch {
+    return null;
+  }
+}
+type StoredLayout = Omit<SavedLayout, "layout"> & { data: unknown };
+/** Saved layouts are small, so the list brings each one's places with it. */
+export const listLayouts = () =>
+  run<{ layouts: StoredLayout[] }>({ mode: "layoutList" }).then(result =>
+    result.layouts.map(({ data, ...layout }): SavedLayout => ({ ...layout, layout: parseLayout(data) })),
+  );
+/** Adds a layout, or replaces the places of the one with this ID. */
+export const saveLayout = (name: string, layout: CustomLayout, id?: number) =>
+  run<StoredLayout>({
+    mode: "layoutSave",
+    id,
+    name,
+    screens: leaves(layout).length,
+    data: JSON.stringify({ layout }),
+  });
+export const renameLayout = (id: number, name: string) => run<StoredLayout>({ mode: "layoutRename", id, name });
+export const deleteLayout = (id: number) => run<{ deleted: boolean }>({ mode: "layoutDelete", id });
+
 /**
  * Keeps this session's recent grid up to date in the shared database. `update` takes the screens as they are
- * now; they are written at most every ten seconds, at once when the tab is hidden or the player closes, one
+ * now; they are written at most every 30 seconds, at once when the tab is hidden or the player closes, one
  * request at a time. `onSaved` hears the recent grid's ID whenever a save creates one.
  */
 export function useRecentGrid(keep: number, initialId: number | undefined, onSaved: (id: number) => void) {

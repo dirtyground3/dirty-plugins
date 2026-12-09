@@ -28,6 +28,7 @@ types/                   # the only global TypeScript declarations
 build_site.sh            # packages staged plugins for GitHub Pages
 .github/workflows/       # deploy.yml publishes main and prerelease; release.yml releases prerelease
 docs/images/             # censored screenshots used by the README
+docs/*.md                # help pages the plugins link to, served from GitHub's main branch
 docs/changelog/          # release notes, one <plugin directory>.md per plugin
 ```
 
@@ -187,7 +188,8 @@ ui:
   It reads the payload, logs started/finished/failed with the mode and
   duration, applies the exit policy and writes one ASCII JSON envelope;
   `run(payload, reporter)` returns the result. Backends that the browser polls
-  (Captions, Compactor) pass `quiet=True` and log only failures. Use
+  (Captions, Compactor) pass `quiet=True` and log only failures; Multiscreen
+  quiets only its timed autosave with `quiet={"gridRecent"}`. Use
   `public_error` when an error message could expose private paths.
 - Keep shared storage logic in `dirty_plugins_storage.py`; plugins reuse the
   same SQLite database rather than creating their own. A table that only one

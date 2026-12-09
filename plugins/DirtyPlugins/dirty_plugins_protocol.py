@@ -85,7 +85,8 @@ def serve(name, run, *, default_mode=None, exit_code=None, public_error=str, qui
     """Serve one Stash request: read stdin, call run(payload, reporter), write one envelope.
 
     Failures are always logged for Stash's log; public_error chooses what the browser may
-    see. quiet omits the per-request start/finish lines for operations a page polls.
+    see. quiet omits the per-request start/finish lines for operations a page polls or
+    repeats on a timer: True for every mode, or a collection of the modes to keep quiet.
     """
     configure_standard_streams()
     reporter = reporter or StashReporter()
@@ -100,10 +101,11 @@ def serve(name, run, *, default_mode=None, exit_code=None, public_error=str, qui
         args = payload.get("args")
         if isinstance(args, dict):
             mode = str(args.get("mode") or default_mode or "unknown")
-        if not quiet:
+        silent = quiet is True or (not isinstance(quiet, bool) and mode in quiet)
+        if not silent:
             reporter.info(f"{name} backend started: mode={mode}")
         output = run(payload, reporter)
-        if not quiet:
+        if not silent:
             reporter.info(f"{name} backend finished: mode={mode} in {elapsed()}ms")
         emit_output(output)
         return exit_code(output) if exit_code else 0

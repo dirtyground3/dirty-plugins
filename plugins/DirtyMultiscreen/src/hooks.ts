@@ -236,6 +236,51 @@ export function useIdle(area: R.RefObject<HTMLElement | null>, delay: number, ke
   }, [area, delay, keepVisible]);
   return !keepVisible && idle;
 }
+/** A request Stash answers at once, unless the browser has no connection left to send it on. */
+const CONNECTION_CHECK = "query MultiscreenConnectionCheck{version{version}}";
+/** The screens start their videos first; a free connection then answers well within the wait. */
+export const CONNECTION_SETTLE_MS = 5000;
+export const CONNECTION_ANSWER_MS = 4000;
+/** A short clip frees its connection once it has downloaded, and a longer video can take it again. */
+export const CONNECTION_RECHECK_MS = 30000;
+/**
+ * Whether the browser has run out of connections to Stash. Only checked when more screens are open than `limit`, the
+ * screens the page's protocol can stream at once: a small request that gets no answer proves the limit is reached.
+ */
+export function useConnectionsFull(limit: number | null, open: number) {
+  const [full, setFull] = React.useState(false);
+  const over = limit !== null && open > limit;
+  React.useEffect(() => {
+    setFull(false);
+    if (!over) return undefined;
+    let timer = window.setTimeout(check, CONNECTION_SETTLE_MS);
+    let controller: AbortController | null = null;
+    function check() {
+      const current = (controller = new AbortController());
+      const wait = window.setTimeout(() => current.abort(), CONNECTION_ANSWER_MS);
+      DirtyPlugins.graphql(CONNECTION_CHECK, {}, { signal: current.signal }).then(
+        () => {
+          window.clearTimeout(wait);
+          if (controller === current) timer = window.setTimeout(check, CONNECTION_RECHECK_MS);
+        },
+        () => {
+          window.clearTimeout(wait);
+          if (controller !== current) return;
+          // Only the wait running out proves it; any other failure is checked again later.
+          if (current.signal.aborted) setFull(true);
+          else timer = window.setTimeout(check, CONNECTION_RECHECK_MS);
+        },
+      );
+    }
+    return () => {
+      window.clearTimeout(timer);
+      const current = controller;
+      controller = null;
+      current?.abort();
+    };
+  }, [over]);
+  return full;
+}
 /** Saves at most once per interval, and before the page goes away, when a timer would never fire. */
 export function useSessionSaver(save: () => void) {
   const latest = React.useRef(save);

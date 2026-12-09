@@ -1,9 +1,11 @@
+import { CONNECTION_HELP, streamLimit } from "../domain/connections";
 import { isMarkerLaunchContext } from "../domain/context";
 import { getMarkerItem, getSceneItem } from "../domain/items";
 import { growPlaylists, pagePlaylists, pagesHolding } from "../domain/playlists";
 import {
   CONTROLS_IDLE_MS,
   useClickAwayFinish,
+  useConnectionsFull,
   useIdle,
   useMarkerQuery,
   useNativePlayerComponent,
@@ -33,6 +35,7 @@ import { NativeMultiscreenGrid } from "./Grid";
 import { GridChangeDialog } from "./GridPicker";
 import { MainMenu } from "./MainMenu";
 import type { PlaybackOption } from "./MainMenu";
+import { fillShape, layoutShape, leaves, readingOrder } from "../domain/custom";
 import type { CustomLayout } from "../domain/custom";
 import type {
   FindPage,
@@ -46,7 +49,7 @@ import type {
   SavedGridSummary,
   SavedSession,
   SceneOrder,
-  ScreenHistory,
+  ScreensHandle,
   ScreenResets,
   ScreensState,
   SeenHistory,
@@ -71,7 +74,7 @@ export function MultiscreenRoute() {
 function MultiscreenSession({ onRestart }: { onRestart(): void }) {
   DirtyPlugins.react.usePageTitle("DirtyMultiscreen");
   const snapshotRef = React.useRef<(() => GridSnapshot) | null>(null);
-  const historyRef = React.useRef<ScreenHistory | null>(null);
+  const screensRef = React.useRef<ScreensHandle | null>(null);
   // Set once a saved grid has replaced this session, whose own last save must not overwrite it.
   const replaced = React.useRef(false);
   const [visibleNativeSceneIds, setVisibleNativeSceneIds] = React.useState<string[]>([]);
@@ -80,6 +83,13 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
   const floatingRef = React.useRef<HTMLDivElement | null>(null);
   const controlsIdle = useIdle(floatingRef, CONTROLS_IDLE_MS, editing);
   const [pendingGrid, setPendingGrid] = React.useState<GridSize | null>(null);
+  // Stash serves the page and its videos alike, so the protocol that brought the page is the videos' too.
+  const [streams] = React.useState(() =>
+    streamLimit(
+      (performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined)?.nextHopProtocol,
+    ),
+  );
+  const [streamsSeen, setStreamsSeen] = React.useState(false);
   // A launch context means the header button just chose a scope; without one the saved session continues.
   const [launch] = React.useState(() => {
     const context = contexts.readLaunchContext();
@@ -350,7 +360,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
   const addScreen = (place?: PlaceScreen) => {
     let pane: number, next: number[];
     // A grown grid starts Ctrl+Z over; a screen opened in the grid can be closed again by it.
-    if (addable.length) historyRef.current?.record();
+    if (addable.length) screensRef.current?.record();
     if (addable.length) {
       pane = addable[addable.length - 1];
       next = addable.slice(0, -1);
@@ -407,6 +417,29 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
     contexts.storeLaunchContext(null);
     onRestart();
   };
+  /** Where the open screens are and their sizes, without their scenes, as Saved grids keeps a layout. */
+  const currentLayout = () => {
+    const structure = screensRef.current?.structure();
+    return structure ? layoutShape(structure, addable) : null;
+  };
+  /**
+   * The playing screens take a saved layout's places in reading order, so nothing restarts. Screens it has no place
+   * for close; extra places open closed screens, then grow the grid as + does, without dealing the queue again.
+   */
+  const openLayout = (shape: CustomLayout) => {
+    const screens = screensRef.current;
+    if (!screens) return;
+    const places = leaves(shape).length;
+    let size: GridSize | null = { rows: settings.rows, columns: settings.columns };
+    while (size && size.rows * size.columns < places) size = growGrid(size);
+    if (!size) return;
+    if (size.rows !== settings.rows || size.columns !== settings.columns) {
+      setDealtGrid(deal ?? { rows: settings.rows, columns: settings.columns });
+      saveSettings({ ...size }, "the grid");
+    }
+    const next = fillShape(shape, readingOrder(screens.structure(), addable), addable, size.rows * size.columns);
+    screens.arrange(next.layout, next.closed);
+  };
   const saveSession = (screens: GridSnapshot & SeenHistory) => {
     if (replaced.current) return;
     const saved = writeSession({
@@ -432,6 +465,11 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
   const hasPlayableScreens = items.length > 0 || resume.current?.panes.some(pane => pane?.catalog);
   // Edit mode, the Grid submenu and + need screens that play.
   const playing = !loading && !error && hasPlayableScreens;
+  // Screenshots for the documentation are taken over plain HTTP; the check stays out of them.
+  const connectionsFull = useConnectionsFull(
+    playing && !docsCapture ? streams : null,
+    settings.totalScreens - addable.length,
+  );
   useClickAwayFinish(editing, () => setEditing(false));
   const retryAll = () => {
     void reloadSettings();
@@ -491,9 +529,27 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
           savedOrder={resume.current?.order}
           savedSeen={resume.current?.seen && { seen: resume.current.seen, restarts: resume.current.restarts }}
           snapshotRef={snapshotRef}
-          historyRef={historyRef}
+          screensRef={screensRef}
           useFindScene={PluginApi.utils!.StashService!.useFindScene}
         />
+      )}
+      {connectionsFull && !streamsSeen && streams !== null && (
+        <div className="ms-streams-warning" role="alert">
+          <p>
+            This browser has run out of connections to Stash. Over plain HTTP it opens at most {streams + 1}, and each
+            playing screen keeps one, so only {streams} screens can play at once and the rest of Stash waits too. Close
+            screens, or open Stash through a reverse proxy with HTTP/2.{" "}
+            <a href={CONNECTION_HELP} target="_blank" rel="noreferrer">
+              Why, and how to fix it
+            </a>
+          </p>
+          <PluginIconButton
+            ariaLabel="Dismiss"
+            fallback="×"
+            icon={icon("close")}
+            onClick={() => setStreamsSeen(true)}
+          />
+        </div>
       )}
       {pendingGrid && (
         <GridChangeDialog
@@ -520,7 +576,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
                     // The same grid returns from custom rows without dealing again.
                     if (size.columns !== settings.columns || size.rows !== settings.rows) setPendingGrid(size);
                     else if (layout) {
-                      historyRef.current?.record();
+                      screensRef.current?.record();
                       setLayout(null);
                     }
                   },
@@ -533,7 +589,14 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
           onShuffle={reshuffle}
           savedGrids={
             !settingsQuery.loading && !settingsQuery.error
-              ? { capture: docsCapture, keepRecent: recentGrids, snapshot, onOpen: openGrid }
+              ? {
+                  capture: docsCapture,
+                  keepRecent: recentGrids,
+                  snapshot,
+                  onOpen: openGrid,
+                  layout: currentLayout,
+                  onOpenLayout: openLayout,
+                }
               : null
           }
           playback={

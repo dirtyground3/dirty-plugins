@@ -52,6 +52,18 @@ class SharedProtocolTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("Plugin failed: mode=unknown after 125ms: broken", logs)
 
+    def test_quiet_modes_log_only_their_failures(self):
+        done = lambda payload, reporter: {"ok": True}
+        status, logs, _envelope = self.serve(done, '{"args":{"mode":"autosave"}}', quiet={"autosave"})
+        self.assertEqual((status, logs), (0, ""), "a quiet mode logs nothing when it succeeds")
+        status, logs, _envelope = self.serve(done, '{"args":{"mode":"save"}}', quiet={"autosave"})
+        self.assertEqual(logs, "\x01i\x02Plugin backend started: mode=save\n"
+                         "\x01i\x02Plugin backend finished: mode=save in 125ms\n", "other modes still log")
+        broken = Mock(side_effect=RuntimeError("broken"))
+        status, logs, _envelope = self.serve(broken, '{"args":{"mode":"autosave"}}', quiet={"autosave"})
+        self.assertEqual(status, 1)
+        self.assertEqual(logs, "\x01e\x02Plugin failed: mode=autosave after 125ms: broken\n")
+
     def test_envelopes_are_ascii_and_survive_legacy_code_pages(self):
         self.assertEqual(protocol.read_payload(io.StringIO('{"name":"été"}')), {"name": "été"})
         expected = {"scene_title": "日本語のシーン 🎬", "z": 1, "a": 2}

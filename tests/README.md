@@ -125,7 +125,7 @@ Rebuild after changing plugin source, schemas or scripts: tests read
   to all eight plugins and verifies the exact hub bundle (and its TSX maps with `--development`).
 - `test_dirty_plugins_protocol.py` covers the shared backend protocol: `serve`
   logging and timing, the single ASCII envelope, the exit policy, public error
-  messages, quiet backends and UTF-8 standard streams including stdin.
+  messages, quiet backends and quiet modes, and UTF-8 standard streams including stdin.
 - Extractor's `test_dirty_file_extractor.js` imports typed selection and queue
   modules; `test_dirty_file_extractor_ui.js` renders its
   compiled TSX through `extractor_harness.js` and exercises the real picker DOM,

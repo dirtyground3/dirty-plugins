@@ -1,7 +1,20 @@
 import type * as R from "react";
+import { leaves } from "../domain/custom";
+import type { CustomLayout } from "../domain/custom";
 import { DirtyPlugins, React } from "../runtime";
-import { deleteGrid, keepGrid, listGrids, loadGrid, renameGrid, saveGrid } from "../savedGrids";
-import type { SavedGrid, SavedGridSummary } from "../types";
+import {
+  deleteGrid,
+  deleteLayout,
+  keepGrid,
+  listGrids,
+  listLayouts,
+  loadGrid,
+  renameGrid,
+  renameLayout,
+  saveGrid,
+  saveLayout,
+} from "../savedGrids";
+import type { SavedGrid, SavedGridSummary, SavedLayout } from "../types";
 import { icon, PluginIconButton } from "./Controls";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -9,7 +22,9 @@ const sameName = (first: string, second: string) =>
   first.trim().toLocaleLowerCase() === second.trim().toLocaleLowerCase();
 const played = (seconds: number) =>
   new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
-/** The search appears once there are more saved grids than this. */
+const day = (seconds: number) => new Date(seconds * 1000).toLocaleDateString();
+const screens = (count: number) => `${count} ${count === 1 ? "screen" : "screens"}`;
+/** The search appears once there are more saved grids or layouts than this. */
 const SEARCH_AFTER = 5;
 /** Every word of the search appears somewhere in the label, in any order and case. */
 const matches = (label: string, words: readonly string[]) => {
@@ -17,30 +32,59 @@ const matches = (label: string, words: readonly string[]) => {
   return words.every(word => text.includes(word));
 };
 
-/** Save the current screens, or open, rename and delete saved grids. The main menu opens it. */
+type Tab = "grids" | "layouts";
+const TABS: ReadonlyArray<[Tab, string]> = [
+  ["grids", "Grids"],
+  ["layouts", "Layouts"],
+];
+/** The dialog opens on the tab shown last on this page. */
+let lastTab: Tab = "grids";
+
+/** What a layout's screen count asks before it opens, or null when every open screen has a place in it. */
+export function layoutQuestion(name: string, places: number, open: number) {
+  if (places === open) return null;
+  const has = `"${name}" has ${screens(places)}, and ${open} ${open === 1 ? "is" : "are"} open.`;
+  if (places > open) return `${has} Add ${screens(places - open)}? The open screens keep playing.`;
+  const closing = open - places === 1 ? "the last screen" : `the last ${open - places} screens`;
+  return `${has} Close ${closing}? Add a screen brings closed screens back.`;
+}
+
+/**
+ * Save the current screens or their layout, or open, rename and delete saved grids and layouts, one tab for each. The
+ * main menu opens it.
+ */
 export function SavedGridsDialog({
   capture,
   keepRecent,
+  layout,
   onClose,
   onOpen,
+  onOpenLayout,
   openerRef,
   snapshot,
 }: {
   capture: boolean;
   /** How many recent grids the settings keep; listing trims them to it. */
   keepRecent: number;
+  /** The current screens' layout, or null while no grid is playing. */
+  layout(): CustomLayout | null;
   onClose(): void;
   /** Replaces the current screens with a saved grid. */
   onOpen(grid: SavedGrid, summary: SavedGridSummary): Promise<void>;
+  /** Puts the playing screens in a saved layout; the dialog asks first when screens open or close. */
+  onOpenLayout(layout: CustomLayout): void;
   /** Takes focus back when the dialog closes. */
   openerRef?: R.RefObject<HTMLElement>;
   /** The current screens, or null while no grid is playing. */
   snapshot(): SavedGrid | null;
 }) {
   const closeRef = React.useRef<HTMLButtonElement>(null);
+  const [tab, setTab] = React.useState<Tab>(lastTab);
   const [grids, setGrids] = React.useState<SavedGridSummary[] | null>(null);
+  const [layouts, setLayouts] = React.useState<SavedLayout[] | null>(null);
   const [error, setError] = React.useState("");
-  const [busy, setBusy] = React.useState(false);
+  const [pending, setPending] = React.useState(0);
+  const busy = pending > 0;
   const [name, setName] = React.useState("");
   const [query, setQuery] = React.useState("");
   // Renaming a recent grid keeps it as a named one.
@@ -52,118 +96,171 @@ export function SavedGridsDialog({
     },
     [],
   );
-  /** One request at a time; the list is read again after each change. */
+  const grid = tab === "grids";
+  /** One request at a time per tab; its list is read again after each change. */
   const act = async (work: () => Promise<unknown>, reload = true) => {
-    setBusy(true);
+    const shown = tab;
+    setPending(count => count + 1);
     setError("");
     try {
       await work();
-      const next = reload ? await listGrids(keepRecent) : null;
-      if (mounted.current && next) setGrids(next);
+      if (!reload) return;
+      if (shown === "grids") {
+        const next = await listGrids(keepRecent);
+        if (mounted.current) setGrids(next);
+      } else {
+        const next = await listLayouts();
+        if (mounted.current) setLayouts(next);
+      }
     } catch (cause) {
       if (mounted.current) setError(message(cause));
     } finally {
-      if (mounted.current) setBusy(false);
+      if (mounted.current) setPending(count => count - 1);
     }
   };
+  // Each list loads the first time its tab shows.
+  const list = grid ? grids : layouts;
   React.useEffect(() => {
-    void act(async () => undefined);
-  }, []);
-  const recent = (grids ?? []).filter(grid => grid.recent);
-  const saved = (grids ?? []).filter(grid => !grid.recent);
-  // A search that hides with its field would go on hiding grids, so it applies only while shown.
+    if (!list) void act(async () => undefined);
+  }, [tab]);
+  const switchTab = (next: Tab) => {
+    if (next === tab) return;
+    lastTab = next;
+    setTab(next);
+    setName("");
+    setQuery("");
+    setRenaming(null);
+    setError("");
+  };
+  const kind = grid ? "grid" : "layout";
+  const current = grid ? "the current screens" : "the current layout";
+  const recent = grid ? (grids ?? []).filter(entry => entry.recent) : [];
+  const saved: Array<SavedGridSummary | SavedLayout> = grid
+    ? (grids ?? []).filter(entry => !entry.recent)
+    : (layouts ?? []);
+  // A search that hides with its field would go on hiding entries, so it applies only while shown.
   const searching = saved.length > SEARCH_AFTER;
   const words = searching ? query.toLocaleLowerCase().split(/\s+/).filter(Boolean) : [];
-  const shownSaved = saved.filter(grid => matches(grid.name, words));
+  const shownSaved = saved.filter(entry => matches(entry.name, words));
   // The named grids get a heading of their own only below autosaves.
   const savedHeading = recent.length > 0 && saved.length > 0 && <h3 className="ms-saved-heading">Saved</h3>;
-  const canSave = !!snapshot();
-  const existing = saved.find(grid => sameName(grid.name, name));
+  const shape = layout();
+  const canSave = grid ? !!snapshot() : !!shape;
+  /** Saves under a name, or replaces the entry with this ID; false when there is nothing to save. */
+  const store = (as: string, id?: number) => {
+    if (grid) {
+      const screens = snapshot();
+      return screens && (() => saveGrid(as, screens, id));
+    }
+    const places = layout();
+    return places && (() => saveLayout(as, places, id));
+  };
+  const existing = saved.find(entry => sameName(entry.name, name));
   const save = (event: R.FormEvent) => {
     event.preventDefault();
-    const grid = snapshot();
-    if (!grid || !name.trim() || busy) return;
-    if (existing && !window.confirm(`Replace "${existing.name}" with the current screens?`)) return;
+    const write = store(existing?.name ?? name, existing?.id);
+    if (!write || !name.trim() || busy) return;
+    if (existing && !window.confirm(`Replace "${existing.name}" with ${current}?`)) return;
     void act(async () => {
-      await saveGrid(existing?.name ?? name, grid, existing?.id);
+      await write();
       if (mounted.current) setName("");
     });
   };
-  /** A saved grid takes the current screens and keeps its name. */
-  const overwrite = (grid: SavedGridSummary) => {
-    const current = snapshot();
-    if (!current || busy || !window.confirm(`Replace "${grid.name}" with the current screens?`)) return;
-    void act(() => saveGrid(grid.name, current, grid.id));
+  /** A saved entry takes the current screens or layout and keeps its name. */
+  const overwrite = (entry: { id: number; name: string }) => {
+    const write = store(entry.name, entry.id);
+    if (!write || busy || !window.confirm(`Replace "${entry.name}" with ${current}?`)) return;
+    void act(write);
   };
   const rename = (event: R.FormEvent) => {
     event.preventDefault();
     if (!renaming || !renaming.name.trim() || busy) return;
-    const replaced = renaming.keep && saved.find(grid => sameName(grid.name, renaming.name));
+    const replaced = renaming.keep && saved.find(entry => sameName(entry.name, renaming.name));
     if (replaced && !window.confirm(`Replace "${replaced.name}" with this autosave?`)) return;
     void act(async () => {
-      await (renaming.keep ? keepGrid : renameGrid)(renaming.id, renaming.name);
+      await (grid ? (renaming.keep ? keepGrid : renameGrid) : renameLayout)(renaming.id, renaming.name);
       if (mounted.current) setRenaming(null);
     });
   };
-  /** Autosaves are numbered newest first; named grids show their name. */
-  const row = (grid: SavedGridSummary, label: string) =>
-    renaming?.id === grid.id ? (
-      <li key={grid.id}>
-        <form className="ms-saved-form" onSubmit={rename}>
-          <input
-            type="text"
-            className="form-control"
-            aria-label={renaming.keep ? `Name to keep ${label} under` : `New name for ${label}`}
-            value={renaming.name}
-            maxLength={80}
-            placeholder="Name for this grid"
-            onChange={event => setRenaming({ ...renaming, name: event.target.value })}
-          />
-          <DirtyPlugins.react.Button tone="primary" type="submit" disabled={busy || !renaming.name.trim()}>
-            {renaming.keep ? "Keep" : "Rename"}
-          </DirtyPlugins.react.Button>
-          <DirtyPlugins.react.Button onClick={() => setRenaming(null)}>Cancel</DirtyPlugins.react.Button>
-        </form>
-      </li>
-    ) : (
-      <li key={grid.id}>
+  /** The playing screens take a layout's places, after asking when screens would open or close. */
+  const openLayout = (saved: SavedLayout) => {
+    if (busy || !shape) return;
+    if (!saved.layout) {
+      setError("This saved layout cannot be read.");
+      return;
+    }
+    const question = layoutQuestion(saved.name, leaves(saved.layout).length, leaves(shape).length);
+    if (question && !window.confirm(question)) return;
+    onOpenLayout(saved.layout);
+    onClose();
+  };
+  /** Autosaves are numbered newest first; named grids and layouts show their name. */
+  const row = (entry: SavedGridSummary | SavedLayout, label: string) => {
+    const autosave = "recent" in entry && entry.recent;
+    if (renaming?.id === entry.id)
+      return (
+        <li key={entry.id}>
+          <form className="ms-saved-form" onSubmit={rename}>
+            <input
+              type="text"
+              className="form-control"
+              aria-label={renaming.keep ? `Name to keep ${label} under` : `New name for ${label}`}
+              value={renaming.name}
+              maxLength={80}
+              placeholder={`Name for this ${kind}`}
+              onChange={event => setRenaming({ ...renaming, name: event.target.value })}
+            />
+            <DirtyPlugins.react.Button tone="primary" type="submit" disabled={busy || !renaming.name.trim()}>
+              {renaming.keep ? "Keep" : "Rename"}
+            </DirtyPlugins.react.Button>
+            <DirtyPlugins.react.Button onClick={() => setRenaming(null)}>Cancel</DirtyPlugins.react.Button>
+          </form>
+        </li>
+      );
+    return (
+      <li key={entry.id}>
         <DirtyPlugins.react.Button
           className="ms-saved-open"
           ariaLabel={`Open ${label}`}
-          title={(grid.recent ? "Played " : "Saved ") + played(grid.updatedAt)}
-          disabled={busy}
-          onClick={() => void act(async () => onOpen(await loadGrid(grid.id), grid), false)}
+          title={(autosave ? "Played " : "Saved ") + played(entry.updatedAt)}
+          // A layout needs playing screens to put in its places.
+          disabled={busy || (!grid && !shape)}
+          onClick={() =>
+            "screens" in entry
+              ? openLayout(entry)
+              : void act(async () => onOpen(await loadGrid(entry.id), entry), false)
+          }
         >
           <span className="ms-saved-name">{label}</span>
           <small>
-            {grid.columns} × {grid.rows} ·{" "}
-            {grid.recent ? played(grid.updatedAt) : new Date(grid.updatedAt * 1000).toLocaleDateString()}
+            {"screens" in entry ? screens(entry.screens) : `${entry.columns} × ${entry.rows}`} ·{" "}
+            {autosave ? played(entry.updatedAt) : day(entry.updatedAt)}
           </small>
         </DirtyPlugins.react.Button>
-        {grid.recent ? (
+        {autosave ? (
           <PluginIconButton
             ariaLabel={`Keep ${label} as a saved grid`}
             fallback="★"
             icon={icon("saved")}
             disabled={busy}
-            onClick={() => setRenaming({ id: grid.id, name: "", keep: true })}
+            onClick={() => setRenaming({ id: entry.id, name: "", keep: true })}
           />
         ) : (
           <PluginIconButton
-            ariaLabel={`Rename ${grid.name}`}
+            ariaLabel={`Rename ${entry.name}`}
             fallback="✎"
             icon={icon("rename")}
             disabled={busy}
-            onClick={() => setRenaming({ id: grid.id, name: grid.name, keep: false })}
+            onClick={() => setRenaming({ id: entry.id, name: entry.name, keep: false })}
           />
         )}
-        {canSave && !grid.recent && (
+        {canSave && !autosave && (
           <PluginIconButton
-            ariaLabel={`Overwrite ${grid.name} with the current screens`}
+            ariaLabel={`Overwrite ${entry.name} with ${current}`}
             fallback="⭳"
             icon={icon("overwrite")}
             disabled={busy}
-            onClick={() => overwrite(grid)}
+            onClick={() => overwrite(entry)}
           />
         )}
         <PluginIconButton
@@ -172,12 +269,20 @@ export function SavedGridsDialog({
           icon={icon("remove")}
           disabled={busy}
           onClick={() => {
-            const question = grid.recent ? `Delete ${label}?` : `Delete the saved grid "${label}"?`;
-            if (window.confirm(question)) void act(() => deleteGrid(grid.id));
+            const question = autosave ? `Delete ${label}?` : `Delete the saved ${kind} "${label}"?`;
+            if (window.confirm(question)) void act(() => (grid ? deleteGrid : deleteLayout)(entry.id));
           }}
         />
       </li>
     );
+  };
+  const moveTab = (event: R.KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const other = grid ? "layouts" : "grids";
+    switchTab(other);
+    document.getElementById("ms-saved-tab-" + other)?.focus();
+  };
   return (
     <DirtyPlugins.react.Dialog
       className={"dirty-ui-dialog ms-saved-grids" + (capture ? " ms-docs-capture" : "")}
@@ -197,53 +302,77 @@ export function SavedGridsDialog({
           onClick={onClose}
         />
       </div>
-      {canSave && (
-        <form className="ms-saved-form" onSubmit={save}>
-          <input
-            type="text"
-            className="form-control"
-            aria-label="Save the current screens as"
-            title="Keeps the grid and every screen's place, scene, position, sound and picture."
-            value={name}
-            maxLength={80}
-            placeholder="Name for this grid"
-            onChange={event => setName(event.target.value)}
-          />
-          <DirtyPlugins.react.Button tone="primary" type="submit" disabled={busy || !name.trim()}>
-            {existing ? "Replace" : "Save"}
-          </DirtyPlugins.react.Button>
-        </form>
-      )}
-      <div className="ms-saved-results" aria-busy={busy}>
-        {error && <p role="alert">{error}</p>}
-        {!grids && !error && <p role="status">Loading saved grids…</p>}
-        {!grids && error && (
-          <DirtyPlugins.react.Button onClick={() => void act(async () => undefined)}>Retry</DirtyPlugins.react.Button>
-        )}
-        {grids?.length === 0 && <p role="status">No saved grids yet.</p>}
-        {recent.length > 0 && (
-          <>
-            <h3 className="ms-saved-heading">Autosaves</h3>
-            <ul className="ms-saved-list">{recent.map((grid, index) => row(grid, `Autosave ${index + 1}`))}</ul>
-          </>
-        )}
-        {savedHeading}
-        {searching && (
-          // A search form of its own: themes such as Refract turn the list around a bare search field into a toolbar.
-          <form className="ms-saved-search" role="search" onSubmit={event => event.preventDefault()}>
+      <div className="nav nav-tabs dirty-plugins-tabs ms-saved-tabs" role="tablist" aria-label="Saved grids or layouts">
+        {TABS.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={"ms-saved-tab-" + id}
+            aria-controls="ms-saved-panel"
+            aria-selected={tab === id}
+            tabIndex={tab === id ? 0 : -1}
+            className={"nav-link dirty-plugins-tab" + (tab === id ? " active" : "")}
+            onClick={() => switchTab(id)}
+            onKeyDown={moveTab}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="ms-saved-panel" id="ms-saved-panel" role="tabpanel" aria-labelledby={"ms-saved-tab-" + tab}>
+        {canSave && (
+          <form className="ms-saved-form" onSubmit={save}>
             <input
-              type="search"
+              type="text"
               className="form-control"
-              aria-label="Search saved grids"
-              placeholder="Search saved grids"
-              value={query}
-              onChange={event => setQuery(event.target.value)}
+              aria-label={`Save ${current} as`}
+              title={
+                grid
+                  ? "Keeps the grid and every screen's place, scene, position, sound and picture."
+                  : "Keeps where the screens are and their sizes, without their scenes."
+              }
+              value={name}
+              maxLength={80}
+              placeholder={`Name for this ${kind}`}
+              onChange={event => setName(event.target.value)}
             />
+            <DirtyPlugins.react.Button tone="primary" type="submit" disabled={busy || !name.trim()}>
+              {existing ? "Replace" : "Save"}
+            </DirtyPlugins.react.Button>
           </form>
         )}
-        {searching && !shownSaved.length && <p role="status">No saved grids match this search.</p>}
-        {/* Only this list scrolls, so everything above it, the search included, stays in view. */}
-        <ul className="ms-saved-list ms-saved-named">{shownSaved.map(grid => row(grid, grid.name))}</ul>
+        <div className="ms-saved-results" aria-busy={busy}>
+          {error && <p role="alert">{error}</p>}
+          {!list && !error && <p role="status">Loading saved {kind}s…</p>}
+          {!list && error && (
+            <DirtyPlugins.react.Button onClick={() => void act(async () => undefined)}>Retry</DirtyPlugins.react.Button>
+          )}
+          {list?.length === 0 && <p role="status">No saved {kind}s yet.</p>}
+          {recent.length > 0 && (
+            <>
+              <h3 className="ms-saved-heading">Autosaves</h3>
+              <ul className="ms-saved-list">{recent.map((entry, index) => row(entry, `Autosave ${index + 1}`))}</ul>
+            </>
+          )}
+          {savedHeading}
+          {searching && (
+            // A search form of its own: themes such as Refract turn the list around a bare search field into a toolbar.
+            <form className="ms-saved-search" role="search" onSubmit={event => event.preventDefault()}>
+              <input
+                type="search"
+                className="form-control"
+                aria-label={`Search saved ${kind}s`}
+                placeholder={`Search saved ${kind}s`}
+                value={query}
+                onChange={event => setQuery(event.target.value)}
+              />
+            </form>
+          )}
+          {searching && !shownSaved.length && <p role="status">No saved {kind}s match this search.</p>}
+          {/* Only this list scrolls, so everything above it, the search included, stays in view. */}
+          <ul className="ms-saved-list ms-saved-named">{shownSaved.map(entry => row(entry, entry.name))}</ul>
+        </div>
       </div>
     </DirtyPlugins.react.Dialog>
   );

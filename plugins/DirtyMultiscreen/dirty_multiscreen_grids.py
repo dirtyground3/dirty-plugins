@@ -1,7 +1,7 @@
-"""DirtyMultiscreen's saved grids in the shared DirtyPlugins database.
+"""DirtyMultiscreen's saved grids and layouts in the shared DirtyPlugins database.
 
 Named grids are kept until deleted. Recent grids are saved automatically while they play; only the newest few
-stay, and naming one keeps it as a named grid.
+stay, and naming one keeps it as a named grid. A layout keeps only where the screens are, without their scenes.
 """
 
 import json
@@ -16,6 +16,10 @@ MAX_NAME_LENGTH = 80
 MAX_DATA_BYTES = 4 * 1024 * 1024
 MAX_GRIDS = 200
 MAX_RECENT = LIMITS["recentGrids"]["max"]
+# A layout is a small tree of at most one screen per cell of the largest grid.
+MAX_LAYOUT_BYTES = 64 * 1024
+MAX_LAYOUTS = 200
+MAX_SCREENS = LIMITS["rows"]["max"] * LIMITS["columns"]["max"]
 
 
 class GridError(ValueError):
@@ -43,12 +47,12 @@ def _summary(row):
             "columns": row["grid_columns"], "updatedAt": row["updated_at"], "recent": bool(row["recent"])}
 
 
-def _name(value):
+def _name(value, kind="grid"):
     name = " ".join(value.split()) if isinstance(value, str) else ""
     if not name:
-        raise GridError("Enter a name for the grid")
+        raise GridError(f"Enter a name for the {kind}")
     if len(name) > MAX_NAME_LENGTH:
-        raise GridError(f"A grid name has at most {MAX_NAME_LENGTH} characters")
+        raise GridError(f"A {kind} name has at most {MAX_NAME_LENGTH} characters")
     return name
 
 
@@ -71,24 +75,24 @@ def _keep(value):
     return int(value)
 
 
-def _data(value):
+def _data(value, kind="Grid", most=MAX_DATA_BYTES):
     """The session is stored as the JSON text the browser sent, so no number or key changes on the way."""
     if not isinstance(value, str):
-        raise GridError("Grid data must be JSON text")
-    if len(value.encode("utf-8")) > MAX_DATA_BYTES:
-        raise GridError("This grid is too large to save")
+        raise GridError(f"{kind} data must be JSON text")
+    if len(value.encode("utf-8")) > most:
+        raise GridError(f"This {kind.lower()} is too large to save")
     try:
         parsed = json.loads(value)
     except ValueError as exc:
-        raise GridError("Grid data is not valid JSON") from exc
+        raise GridError(f"{kind} data is not valid JSON") from exc
     if not isinstance(parsed, dict):
-        raise GridError("Grid data must be a JSON object")
+        raise GridError(f"{kind} data must be a JSON object")
     return value
 
 
-def _id(value):
+def _id(value, kind="grid"):
     if not _whole(value):
-        raise GridError("Unknown saved grid")
+        raise GridError(f"Unknown saved {kind}")
     return int(value)
 
 
@@ -208,3 +212,77 @@ def delete_grid(grid_id):
     with _connection() as connection:
         _ensure_table(connection)
         return connection.execute("DELETE FROM dirty_multiscreen_grids WHERE id=?", (_id(grid_id),)).rowcount > 0
+
+
+def _ensure_layouts(connection):
+    connection.execute("""CREATE TABLE IF NOT EXISTS dirty_multiscreen_layouts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        screens INTEGER NOT NULL,
+        data TEXT NOT NULL,
+        updated_at REAL NOT NULL
+    )""")
+
+
+def _layout(row):
+    """Layouts are small, so each one travels with its list entry."""
+    return {"id": row["id"], "name": row["name"], "screens": row["screens"], "updatedAt": row["updated_at"],
+            "data": row["data"]}
+
+
+def _screens(value):
+    if not _whole(value) or not 1 <= int(value) <= MAX_SCREENS:
+        raise GridError(f"A layout has between 1 and {MAX_SCREENS} screens")
+    return int(value)
+
+
+def _layout_row(connection, layout_id):
+    row = connection.execute("SELECT * FROM dirty_multiscreen_layouts WHERE id=?",
+                             (_id(layout_id, "layout"),)).fetchone()
+    if row is None:
+        raise GridError("This saved layout no longer exists")
+    return row
+
+
+def list_layouts():
+    """Saved layouts by name, each with the layout itself."""
+    with _connection(immediate=False) as connection:
+        _ensure_layouts(connection)
+        rows = connection.execute("SELECT * FROM dirty_multiscreen_layouts ORDER BY name COLLATE NOCASE, id")
+        return [_layout(row) for row in rows]
+
+
+def save_layout(name, screens, data, layout_id=None, now=None):
+    """Add a layout, or replace an existing one when its ID is given."""
+    values = (_name(name, "layout"), _screens(screens), _data(data, "Layout", MAX_LAYOUT_BYTES),
+              time.time() if now is None else now)
+    with _connection() as connection:
+        _ensure_layouts(connection)
+        if layout_id is None:
+            count = connection.execute("SELECT COUNT(*) FROM dirty_multiscreen_layouts").fetchone()[0]
+            if count >= MAX_LAYOUTS:
+                raise GridError(f"At most {MAX_LAYOUTS} layouts can be saved. Delete one first")
+            layout_id = connection.execute(
+                "INSERT INTO dirty_multiscreen_layouts(name, screens, data, updated_at) VALUES (?, ?, ?, ?)",
+                values).lastrowid
+        else:
+            _layout_row(connection, layout_id)
+            connection.execute("UPDATE dirty_multiscreen_layouts SET name=?, screens=?, data=?, updated_at=? "
+                               "WHERE id=?", (*values, _id(layout_id, "layout")))
+        return _layout(_layout_row(connection, layout_id))
+
+
+def rename_layout(layout_id, name):
+    with _connection() as connection:
+        _ensure_layouts(connection)
+        _layout_row(connection, layout_id)
+        connection.execute("UPDATE dirty_multiscreen_layouts SET name=? WHERE id=?",
+                           (_name(name, "layout"), _id(layout_id, "layout")))
+        return _layout(_layout_row(connection, layout_id))
+
+
+def delete_layout(layout_id):
+    with _connection() as connection:
+        _ensure_layouts(connection)
+        return connection.execute("DELETE FROM dirty_multiscreen_layouts WHERE id=?",
+                                  (_id(layout_id, "layout"),)).rowcount > 0

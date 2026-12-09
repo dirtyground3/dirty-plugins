@@ -53,7 +53,7 @@ export function NativeMultiscreenGrid({
   fitVideos,
   findPage,
   findPerformer,
-  historyRef,
+  screensRef,
   layout,
   moveWithoutEditing,
   rightClickOptions,
@@ -213,12 +213,6 @@ export function NativeMultiscreenGrid({
   // It reads only refs, so the callbacks that keep it stay current.
   const recordArrangement = React.useCallback(() => history.record({ arrangement: arrangement() }), [history]);
   React.useEffect(() => history.clear(), [history, rows, columns, totalScreens]);
-  React.useEffect(() => {
-    historyRef.current = { record: recordArrangement };
-    return () => {
-      historyRef.current = null;
-    };
-  }, [historyRef, recordArrangement]);
   // Leaving the custom rows keeps the screens in the order they had there, unless Ctrl+Z gives back an order.
   const previousLayout = React.useRef(custom);
   const keepOrder = React.useRef(false);
@@ -572,6 +566,21 @@ export function NativeMultiscreenGrid({
   };
   const travelRef = React.useRef(travel);
   travelRef.current = travel;
+  const restoreRef = React.useRef(restore);
+  restoreRef.current = restore;
+  React.useEffect(() => {
+    screensRef.current = {
+      record: recordArrangement,
+      structure: () => structureRef.current,
+      arrange(layout, closed) {
+        recordArrangement();
+        restoreRef.current({ arrangement: { order: places.current, layout, closed } });
+      },
+    };
+    return () => {
+      screensRef.current = null;
+    };
+  }, [screensRef, recordArrangement]);
   React.useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.defaultPrevented) return;

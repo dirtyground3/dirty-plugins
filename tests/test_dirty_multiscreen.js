@@ -2,6 +2,7 @@
 const assert = require("node:assert/strict"),
   { requireSource } = require("./plugin_paths");
 const SOURCES = {
+  connections: "src/domain/connections.ts",
   context: "src/domain/context.ts",
   contexts: "src/contexts.ts",
   counts: "src/counts.ts",
@@ -327,6 +328,40 @@ function customRows() {
   assert.equal(custom.isCustomLayout(grid), true);
   assert.equal(custom.isCustomLayout([{ height: 1, cells: [] }]), false);
 
+  // A saved layout keeps only the open screens' places, numbered in reading order.
+  const { fillShape, isLayoutShape, layoutShape } = custom;
+  assert.equal(shape(layoutShape(hidden, [1])), "C(R(0 1) 2)");
+  assert.equal(
+    shape(layoutShape(split("column", split("row", pane(2, 3), pane(0)), split("row", pane(3), pane(1))), [])),
+    "C(R(0*3 1) R(2 3))",
+  );
+  assert.equal(shape(layoutShape(split("row", pane(1, 4), pane(0, 2)), [])), "R(0*2 1)", "sizes are kept");
+  assert.equal(layoutShape(pane(0), [0]), null);
+  assert.equal(shape(hidden), "C(R(0 1 2) 3)", "saving does not change the screens' layout");
+  const twoOverOne = split("column", split("row", pane(0), pane(1)), pane(2));
+  assert.equal(isLayoutShape(twoOverOne, 36), true);
+  assert.equal(isLayoutShape(twoOverOne, 2), false, "more places than the largest grid holds");
+  assert.equal(isLayoutShape(split("row", pane(0), pane(2)), 36), false, "places run from 0 without gaps");
+  assert.equal(isLayoutShape(split("row", pane(0), pane(0)), 36), false);
+  assert.equal(isLayoutShape("C(R(0 1) 2)", 36), false);
+  // The open screens take the places in reading order, whatever their numbers; closed screens wait after the last.
+  const filled = (...args) => {
+    const result = fillShape(...args);
+    return [shape(result.layout), result.closed];
+  };
+  assert.deepEqual(filled(twoOverOne, [5, 3, 4], [0, 1, 2], 6), ["C(R(5 3) 4 2 1 0)", [0, 1, 2]]);
+  assert.deepEqual(filled(split("row", pane(1, 2), pane(0)), [4, 2], [], 5), ["R(4*2 2 0 1 3)", [3, 1, 0]]);
+  // Fewer places close the last screens in reading order; the first of them is the next one + opens.
+  assert.deepEqual(filled(split("column", pane(0), pane(1)), [2, 0, 1, 4], [3], 5), ["C(2 0 1 4 3)", [3, 4, 1]]);
+  // More places open closed screens, the one closed last first, then screens a grown grid adds.
+  assert.deepEqual(filled(split("row", pane(0), pane(1), pane(2)), [1], [0, 2, 3], 4), ["R(1 3 2 0)", [0]]);
+  assert.deepEqual(filled(split("row", pane(0), pane(1), pane(2), pane(3), pane(4)), [0, 1], [3, 2], 6), [
+    "R(0 1 2 3 4 5)",
+    [5],
+  ]);
+  assert.deepEqual(filled(pane(0), [3, 1], [0, 2], 4), ["R(3 1 2 0)", [0, 2, 1]], "a single place keeps one screen");
+  assert.equal(shape(twoOverOne), "C(R(0 1) 2)", "opening does not change the saved layout");
+
   // Starting from the automatic fit keeps every boundary in both orientations.
   const fitted = [
     { left: 0, top: 0, width: 1200, height: 300 },
@@ -357,6 +392,11 @@ function customRows() {
   ]);
 }
 async function main() {
+  // Plain HTTP/1 lets six connections reach Stash and keeps one for its own requests; HTTP/2 and HTTP/3 share one.
+  const { streamLimit } = feature("connections");
+  assert.equal(streamLimit("http/1.1"), 5);
+  assert.equal(streamLimit("HTTP/1.0"), 5);
+  for (const shared of ["h2", "h3", "", undefined, "http/2"]) assert.equal(streamLimit(shared), null, String(shared));
   const { fitLayout, videoAspect, panCrop, zoomCrop, MAX_ZOOM, DEFAULT_ASPECT } = feature("layout");
   assert.deepEqual(fitLayout(Array(4).fill(16 / 9), 1600, 900), [
     { left: 0, top: 0, width: 800, height: 450 },

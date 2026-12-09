@@ -553,6 +553,68 @@ export function sameArrangement(first: CustomLayout, second: CustomLayout, close
   return !!a && !!b && arrangement(a) === arrangement(b);
 }
 
+/** The same tree with every screen replaced by `pane(screen)`. */
+const renumber = (node: CustomNode, pane: (screen: number) => number): CustomNode =>
+  isSplit(node)
+    ? { size: node.size, axis: node.axis, children: node.children.map(child => renumber(child, pane)) }
+    : { size: node.size, pane: pane(node.pane) };
+
+/**
+ * The open screens' layout as a saved layout keeps it: no scenes, only the places, numbered 0, 1, 2… in reading
+ * order. Null when no screen is open.
+ */
+export function layoutShape(layout: CustomLayout, closed: readonly number[]): CustomLayout | null {
+  const open = without(layout, closed);
+  if (!open) return null;
+  const order = leaves(open);
+  return renumber({ ...open, size: 1 }, pane => order.indexOf(pane));
+}
+
+/** Whether a value is a saved layout: places 0 to n - 1, each once, and at most `most` of them. */
+export function isLayoutShape(value: unknown, most: number): value is CustomLayout {
+  if (!isCustomLayout(value)) return false;
+  const places = leaves(value);
+  return (
+    places.length <= most &&
+    places
+      .slice()
+      .sort((a, b) => a - b)
+      .every((place, index) => place === index)
+  );
+}
+
+/**
+ * What opening a saved layout does to the screens. The open screens fill its places in reading order. Screens it has
+ * no place for close; places left over take closed screens back, the one closed last first, then the screens up to
+ * `count` that have never opened. `count` is every screen of the grid, which must have grown to hold every place.
+ * Closed screens wait after the last place, so + opens them there, the next one first.
+ */
+export function fillShape(
+  shape: CustomLayout,
+  open: readonly number[],
+  closed: readonly number[],
+  count: number,
+): { layout: CustomLayout; closed: number[] } {
+  const order = leaves(shape);
+  const unused = Array.from({ length: count }, (_, pane) => pane).filter(
+    pane => !open.includes(pane) && !closed.includes(pane),
+  );
+  const spare = [...closed.slice().reverse(), ...unused];
+  const panes = [...open.slice(0, order.length), ...spare.slice(0, Math.max(0, order.length - open.length))];
+  // Like +, the next screen to open is the last one closed: the nearest of the screens closed here comes back first.
+  const shut = [
+    ...closed.filter(pane => !panes.includes(pane)),
+    ...unused.filter(pane => !panes.includes(pane)).reverse(),
+    ...open.slice(order.length).reverse(),
+  ];
+  let layout = renumber(shape, place => panes[order.indexOf(place)]);
+  const last = panes[panes.length - 1];
+  const path = pathTo(layout, last);
+  const axis = path?.length ? path[path.length - 1].node.axis : "row";
+  for (const pane of shut) layout = insertBeside(layout, last, { size: 1, pane }, axis);
+  return { layout, closed: shut };
+}
+
 /** Two screens trade places. */
 export function swapCells(layout: CustomLayout, first: number, second: number): CustomLayout {
   if (!isSplit(layout))
