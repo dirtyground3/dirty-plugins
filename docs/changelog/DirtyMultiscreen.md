@@ -2,11 +2,15 @@
 
 Newest first. Each GitHub Release of DirtyMultiscreen uses the entry that names its version.
 
-- **DirtyMultiscreen 1.1.6:** **Ctrl+Z** takes back changes to the screens, and **Ctrl+Y** or **Ctrl+Shift+Z** makes them again.
+- **DirtyMultiscreen 1.1.6:** save and reuse screen layouts, undo screen changes and get a warning when Stash stops responding with many screens open.
+  - **Saved grids → Layouts** saves screen positions and sizes separately from the videos. Apply a layout while your videos keep playing. The player asks before adding or closing screens. You can search, rename, overwrite and delete layouts.
+  - **Ctrl+Z** undoes a screen change. **Ctrl+Y** or **Ctrl+Shift+Z** redoes it. You can undo applying a layout if it did not grow the grid.
   - It covers swapping, moving or docking a screen, resizing, closing a screen or opening one again, returning a custom grid to its preset, and a screen's flip, rotation, loop, fill, zoom and crop.
   - Each drag of a divider, corner or picture is a change of its own. The notches of one turn of the wheel are one zoom.
   - A flip, rotation or crop of a video the screen no longer plays is passed over, and text fields keep their own undo.
-  - Changing or growing the grid starts over, and so does reloading or opening a saved grid.
+  - Changing or growing the grid clears the undo history, as does reloading or opening a saved grid.
+  - With more than five screens open over HTTP/1.x, the player checks whether Stash responds. If the check times out, a dismissible warning links to the [HTTP/2 setup guide](../multiscreen-connection-limit.md).
+  - The player autosaves at most once every 30 seconds during playback and immediately when you hide the tab or close the player. With DirtyPlugins 1.0.26, only failed autosaves appear in the Stash log.
 
 - **DirtyMultiscreen 1.1.5:** choose which buttons every screen shows, skip videos another screen has already played, and resize from corners.
   - **Buttons on every screen** in the Navigation settings shows the scene page, performer, search and O buttons as they look on a screen. Click one to hide or show it on every screen. It replaces **Show performer next-scene buttons**, and your choice there carries over.

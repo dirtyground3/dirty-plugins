@@ -17,11 +17,11 @@ reaches Stash over HTTPS with HTTP/2:
 
    ```caddyfile
    {
-   	auto_https disable_redirects
+       auto_https disable_redirects
    }
 
    https://localhost:9443 {
-   	reverse_proxy 127.0.0.1:9999
+       reverse_proxy 127.0.0.1:9999
    }
    ```
 

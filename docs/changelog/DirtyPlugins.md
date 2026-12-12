@@ -2,6 +2,9 @@
 
 Newest first. Each GitHub Release of DirtyPlugins uses the entry that names its version.
 
+- **DirtyPlugins 1.0.26:** DirtyMultiscreen autosaves now appear in the Stash log only when they fail.
+  - The shared backend can skip routine start and finish messages for selected operations. Manual grid and layout saves still appear in the log.
+
 - **DirtyPlugins 1.0.25:** the settings hub shows DirtyMultiscreen's screen buttons as clickable buttons and describes the chosen scene order.
   - A plugin can draw several of its settings as one control of its own, which saves like ordinary settings. DirtyMultiscreen uses it for **Buttons on every screen**.
   - Each choice of a list setting can have a description of its own, shown in place of the setting's description while that choice is selected.
