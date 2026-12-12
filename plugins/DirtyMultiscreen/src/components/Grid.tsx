@@ -20,7 +20,17 @@ import { createHistory, sameShownView } from "../domain/history";
 import { trackSeen } from "../domain/playlists";
 import { useSessionSaver } from "../hooks";
 import { React } from "../runtime";
-import type { AbLoop, AudioState, GridProps, Item, PaneView, SavedPane, ScreensState, SwapControls } from "../types";
+import type {
+  AbLoop,
+  AudioState,
+  GridProps,
+  GridSize,
+  Item,
+  PaneView,
+  SavedPane,
+  ScreensState,
+  SwapControls,
+} from "../types";
 import { Dividers } from "./Dividers";
 import { DockingGuide } from "./DockingGuide";
 import type { DockingGuideState } from "./DockingGuide";
@@ -33,8 +43,8 @@ interface Arrangement {
   layout: CustomLayout | null;
   closed: number[];
 }
-/** What Ctrl+Z gives back: the arrangement, or one screen's picture. */
-type UndoStep = { arrangement: Arrangement } | { pane: number; view: PaneView };
+/** What Ctrl+Z gives back: the arrangement, with the grid size before + or a layout grew it, or one screen's picture. */
+type UndoStep = { arrangement: Arrangement; grid?: GridSize } | { pane: number; view: PaneView };
 /** Wheel notches this close together on one picture are one zoom for Ctrl+Z. */
 const ZOOM_RUN_MS = 500;
 interface GuideCache {
@@ -60,6 +70,7 @@ export function NativeMultiscreenGrid({
   snapDividers,
   nativePlayer,
   onAddScreen,
+  onResize,
   onClosedChange,
   onCloseScreen,
   onFinishEditing,
@@ -203,16 +214,31 @@ export function NativeMultiscreenGrid({
   });
   const layoutRef = React.useRef(custom);
   layoutRef.current = custom;
-  // Ctrl+Z takes back changes to the screens one at a time. A new grid size starts over.
+  // Ctrl+Z takes back changes to the screens one at a time.
   const [history] = React.useState(() => createHistory<UndoStep>());
   const arrangement = (): Arrangement => ({
     order: places.current,
     layout: layoutRef.current,
     closed: closedRef.current,
   });
-  // It reads only refs, so the callbacks that keep it stay current.
-  const recordArrangement = React.useCallback(() => history.record({ arrangement: arrangement() }), [history]);
-  React.useEffect(() => history.clear(), [history, rows, columns, totalScreens]);
+  const sizeRef = React.useRef<GridSize>({ rows, columns });
+  sizeRef.current = { rows, columns };
+  // The size + or a layout grows the grid to, or Ctrl+Z and Ctrl+Y move it to, which keeps the steps.
+  const keptSize = React.useRef<GridSize | null>(null);
+  // It reads only refs, so the callbacks that keep it stay current. With `grownTo`, Ctrl+Z also shrinks the grid back.
+  const recordArrangement = React.useCallback(
+    (grownTo?: GridSize) => {
+      if (grownTo) keptSize.current = grownTo;
+      history.record({ arrangement: arrangement(), ...(grownTo ? { grid: sizeRef.current } : {}) });
+    },
+    [history],
+  );
+  // Another grid size, chosen in the menu, starts over.
+  React.useEffect(() => {
+    const kept = keptSize.current;
+    keptSize.current = null;
+    if (kept?.rows !== rows || kept.columns !== columns) history.clear();
+  }, [history, rows, columns, totalScreens]);
   // Leaving the custom rows keeps the screens in the order they had there, unless Ctrl+Z gives back an order.
   const previousLayout = React.useRef(custom);
   const keepOrder = React.useRef(false);
@@ -540,6 +566,12 @@ export function NativeMultiscreenGrid({
       return;
     }
     const { order: placed, layout: shape, closed: shut } = step.arrangement;
+    if (step.grid && (step.grid.rows !== rows || step.grid.columns !== columns)) {
+      keptSize.current = step.grid;
+      const total = step.grid.rows * step.grid.columns;
+      stopScreens(Array.from({ length: Math.max(0, totalScreens - total) }, (_, index) => total + index));
+      onResize(step.grid);
+    }
     swap.cancel();
     setDraft(null);
     keepOrder.current = !!layoutRef.current && !shape;
@@ -553,7 +585,9 @@ export function NativeMultiscreenGrid({
   // Each step is taken whole; a picture step that looks the same, because its screen plays another video now, is passed.
   const travel = (back: boolean) => {
     const current = (step: UndoStep): UndoStep =>
-      "pane" in step ? { pane: step.pane, view: panes.current[step.pane]?.view ?? {} } : { arrangement: arrangement() };
+      "pane" in step
+        ? { pane: step.pane, view: panes.current[step.pane]?.view ?? {} }
+        : { arrangement: arrangement(), ...(step.grid ? { grid: { rows, columns } } : {}) };
     for (;;) {
       const step = back ? history.undo(current) : history.redo(current);
       if (!step) return;
@@ -572,9 +606,12 @@ export function NativeMultiscreenGrid({
     screensRef.current = {
       record: recordArrangement,
       structure: () => structureRef.current,
-      arrange(layout, closed) {
-        recordArrangement();
-        restoreRef.current({ arrangement: { order: places.current, layout, closed } });
+      arrange(layout, closed, grownTo) {
+        recordArrangement(grownTo);
+        restoreRef.current({
+          arrangement: { order: places.current, layout, closed },
+          ...(grownTo ? { grid: grownTo } : {}),
+        });
       },
     };
     return () => {

@@ -266,12 +266,15 @@ export interface SavedSession {
 }
 /** The grid's side of the changes the route makes to the screens. */
 export interface ScreensHandle {
-  /** Ctrl+Z takes back changes to the screens; the route records its own before making them. */
-  record(): void;
+  /**
+   * Ctrl+Z takes back changes to the screens; the route records its own before making them. With `grownTo`, the change
+   * also grows the grid to that size, which Ctrl+Z takes back with it.
+   */
+  record(grownTo?: GridSize): void;
   /** The screens as they are shown, closed ones included: the custom layout, else the preset's rows. */
   structure(): CustomLayout;
-  /** Puts the screens in this layout with these screens closed, as one step for Ctrl+Z. */
-  arrange(layout: CustomLayout, closed: number[]): void;
+  /** Puts the screens in this layout with these screens closed, first growing the grid to `grownTo`, as one step for Ctrl+Z. */
+  arrange(layout: CustomLayout, closed: number[], grownTo?: GridSize): void;
 }
 /** What a grid's pane holds at one moment, with every pane's item so a saved grid can return to it. */
 export interface GridSnapshot {
@@ -424,6 +427,8 @@ export interface GridProps {
   onCloseScreen(index: number): void;
   /** Opens the screen + would open, in the layout `place` gives it; absent while the grid is full. */
   onAddScreen?(place: PlaceScreen): void;
+  /** Ctrl+Z and Ctrl+Y move between a grid that + or a layout grew and its size before, without dealing the queue again. */
+  onResize(grid: GridSize): void;
   onSessionChange(snapshot: GridSnapshot & SeenHistory): void;
   onVisibleSceneIdsChange(ids: string[]): void;
   /** Reports whether the open screens loop, and null when the grid leaves. */

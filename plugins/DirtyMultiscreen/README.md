@@ -143,8 +143,10 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   drag of a divider, corner or picture is a change of its own; the notches of one
   turn of the wheel are one zoom. A flip, rotation or crop of a video the screen
   no longer plays is passed over. Text fields keep their own undo.
-  Changing or growing the grid starts over, and so does reloading or opening a
-  saved grid.
+  Growing the grid with **Add a screen** or a layout is a change too: **Ctrl+Z**
+  shrinks the grid back while the other screens play on, and **Ctrl+Y** grows it
+  again. Choosing another grid in the menu starts over, and so does reloading or
+  opening a saved grid.
 - **Grid** in the menu shows the current size, or reads **Custom grid** after
   resizing or docking, and opens a square for every grid size.
   Click a square, or press and drag to it, to choose that many columns and rows;
@@ -198,8 +200,8 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   first and then closes the last screens in reading order; **Add a screen**
   brings them back beside the last place. When it has more, the question asks
   to add screens: closed screens open first, then the grid grows as with **Add
-  a screen**, without dealing the queue again. **Ctrl+Z** takes back a layout
-  that did not grow the grid. Layouts are kept in the shared Dirty Plugins
+  a screen**, without dealing the queue again. **Ctrl+Z** takes back a layout,
+  and the grid it grew. Layouts are kept in the shared Dirty Plugins
   database with the saved grids, and the dialog opens on the tab shown last.
 - **Screenshot** in the menu downloads one JPEG of every screen's current
   frame, each where and as the screen shows it: crop, zoom, rotation and flips

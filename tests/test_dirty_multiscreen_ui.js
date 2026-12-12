@@ -3924,11 +3924,38 @@ async function undoScreenChanges() {
   await redo();
   assert.deepEqual(boxes(), moved);
 
-  // A new grid size starts over.
+  // + growing the grid is one step: Ctrl+Z shrinks it back without dealing again, and Ctrl+Y grows it again.
+  const four = playing();
   await press("Add a screen");
   assert.equal(players().length, 5);
+  assert.deepEqual(playing().slice(0, 4), four);
+  const fifth = playing()[4];
   await undo();
-  assert.equal(players().length, 5, "Ctrl+Z does not shrink a grown grid");
+  assert.equal(players().length, 4, "Ctrl+Z shrinks a grid + grew");
+  assert.deepEqual(playing(), four, "the playing screens go on");
+  assert.deepEqual(boxes(), moved);
+  const shrunk = h.saved.at(-1).settings;
+  assert.deepEqual([shrunk.rows, shrunk.columns], [2, 2], "the smaller grid is saved again");
+  await redo();
+  assert.equal(players().length, 5);
+  assert.equal(playing()[4], fifth, "Ctrl+Y opens the screen again with its video");
+  await undo();
+  await undo();
+  assert.deepEqual(boxes(), preset, "the changes before it are still there");
+  await redo();
+  await redo();
+  assert.equal(players().length, 5);
+
+  // A grid chosen in the menu starts over.
+  h.nodes(node => /^ms-grid-square\b/.test(node.props.className ?? ""))[2 * 6 + 2].props.onClick();
+  await h.flush();
+  h.nodes(node => node.type === "Button" && text(node) === "Change grid")[0].props.onClick();
+  await h.flush();
+  assert.equal(players().length, 9);
+  const chosen = boxes();
+  await undo();
+  assert.equal(players().length, 9, "Ctrl+Z does not undo a grid chosen in the menu");
+  assert.deepEqual(boxes(), chosen);
   await h.unmount();
   assert.equal(h.window.handlers.get("keydown")?.size ?? 0, 0);
 }
@@ -5625,6 +5652,15 @@ async function savedLayouts() {
   const grownSession = session();
   assert.equal(grownSession.closed, undefined);
   assert.deepEqual(grownSession.deal, { rows: 2, columns: 2 });
+  // Ctrl+Z takes the layout back with the grid it grew, and Ctrl+Y brings both again.
+  await pressKeys(h, "z");
+  assert.deepEqual(playing(), [first, third, fourth]);
+  assert.deepEqual([0, 2, 3].map(video), before, "the screens that stay keep their players");
+  const smaller = h.saved.at(-1).settings;
+  assert.deepEqual([smaller.rows, smaller.columns], [2, 2]);
+  await pressKeys(h, "y");
+  assert.equal(players().length, 6);
+  assert.deepEqual(playing().slice(0, 4), [first, second, third, fourth]);
 
   // The same number of screens needs no question.
   const asked = h.confirms.length;

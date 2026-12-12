@@ -411,9 +411,14 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
    */
   const addable = closedScreens(closed, settings.totalScreens);
   const grownGrid = addable.length ? null : growGrid(settings);
+  /** Grows or shrinks the grid as + does, without dealing the queue again. */
+  const resizeGrid = (size: GridSize) => {
+    setDealtGrid(deal ?? { rows: settings.rows, columns: settings.columns });
+    saveSettings({ ...size }, "the grid");
+  };
   const addScreen = (place?: PlaceScreen) => {
     let pane: number, next: number[];
-    // A grown grid starts Ctrl+Z over; a screen opened in the grid can be closed again by it.
+    // Ctrl+Z closes the screen again, and shrinks a grid this grew.
     if (addable.length) screensRef.current?.record();
     if (addable.length) {
       pane = addable[addable.length - 1];
@@ -422,8 +427,8 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
       const size = grownGrid.rows * grownGrid.columns;
       pane = settings.totalScreens;
       next = Array.from({ length: size - pane - 1 }, (_, index) => size - 1 - index);
-      setDealtGrid(deal ?? { rows: settings.rows, columns: settings.columns });
-      saveSettings({ ...grownGrid }, "the grid");
+      screensRef.current?.record(grownGrid);
+      resizeGrid(grownGrid);
     } else return;
     setClosed(next);
     if (place) setLayout(place(pane));
@@ -492,12 +497,10 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
     let size: GridSize | null = { rows: settings.rows, columns: settings.columns };
     while (size && size.rows * size.columns < places) size = growGrid(size);
     if (!size) return;
-    if (size.rows !== settings.rows || size.columns !== settings.columns) {
-      setDealtGrid(deal ?? { rows: settings.rows, columns: settings.columns });
-      saveSettings({ ...size }, "the grid");
-    }
+    const grows = size.rows !== settings.rows || size.columns !== settings.columns;
     const next = fillShape(shape, readingOrder(screens.structure(), addable), addable, size.rows * size.columns);
-    screens.arrange(next.layout, next.closed);
+    // One step for Ctrl+Z, which also shrinks a grid the layout grew.
+    screens.arrange(next.layout, next.closed, grows ? size : undefined);
   };
   const saveSession = (screens: GridSnapshot & SeenHistory) => {
     if (replaced.current) return;
@@ -594,6 +597,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
           onCloseScreen={index => setClosed(current => [...current, index])}
           onClosedChange={setClosed}
           onAddScreen={addable.length || grownGrid ? addScreen : undefined}
+          onResize={resizeGrid}
           onSessionChange={saveSession}
           onVisibleSceneIdsChange={setVisibleNativeSceneIds}
           onLoopChange={setScreensLoop}

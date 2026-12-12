@@ -2,6 +2,10 @@
 
 Newest first. Each GitHub Release of DirtyMultiscreen uses the entry that names its version.
 
+- **DirtyMultiscreen 1.1.7:** undo a screen that grew the grid.
+  - **Ctrl+Z** takes back **Add a screen** when it grew the grid, and a layout that grew it, as one step: the grid shrinks back while the other screens keep playing. **Ctrl+Y** grows it again, with the new screen's video.
+  - Growing the grid no longer clears the undo history. Choosing another grid size in the menu still does, as do reloading and opening a saved grid.
+
 - **DirtyMultiscreen 1.1.6:** save and reuse screen layouts, undo screen changes, take a screenshot of every screen and get a warning when Stash stops responding with many screens open.
   - **Saved grids → Layouts** saves screen positions and sizes separately from the videos. Apply a layout while your videos keep playing. The player asks before adding or closing screens. You can search, rename, overwrite and delete layouts.
   - **Ctrl+Z** undoes a screen change. **Ctrl+Y** or **Ctrl+Shift+Z** redoes it. You can undo applying a layout if it did not grow the grid.
