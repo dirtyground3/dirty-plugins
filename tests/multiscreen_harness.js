@@ -246,9 +246,16 @@ function createMultiscreenHarness(options = {}) {
     notices = [],
     operations = [],
     confirms = [];
+  // With settingsStore, harnesses share settings and, like the hub, refuse a save from one that has not read the
+  // latest: { revision, settings }.
+  const store = options.settingsStore;
+  let knownRevision = 0;
   // Stands in for the saved-grids backend; pass one harness's map to the next to keep its grids.
   const grids = options.grids || new Map();
   const layouts = options.layouts || new Map();
+  // The grid size of each address Stash is opened at; pass one map to harnesses at several addresses.
+  const gridSizes = options.gridSizes || new Map();
+  const origin = options.origin ?? "http://localhost:9999";
   function gridOperation(args) {
     const summary = ({ data, ...row }) => row;
     const cleanName = name => String(name).split(/\s+/).filter(Boolean).join(" ");
@@ -351,9 +358,21 @@ function createMultiscreenHarness(options = {}) {
       saved.push({ id, settings });
       if (options.holdSaves) await new Promise(resolve => heldSaves.push(resolve));
       if (options.saveFails) throw new Error("conflict");
+      if (store) {
+        if (knownRevision !== store.revision) throw new Error("Settings for " + id + " changed in another session");
+        store.settings = JSON.parse(JSON.stringify(settings));
+        knownRevision = ++store.revision;
+      }
       return { revision: saved.length + 1, settings };
     },
     runPluginOperation: async (id, args) => {
+      // Kept apart from the saved-grid operations that tests list; gridSizeFails names the modes that fail.
+      if (options.gridSizeFails?.includes(args.mode)) throw new Error("The database is busy");
+      if (args.mode === "gridSizeGet") return { grid: gridSizes.get(args.address) ?? null };
+      if (args.mode === "gridSizeSave") {
+        gridSizes.set(args.address, { rows: args.rows, columns: args.columns });
+        return { grid: gridSizes.get(args.address) };
+      }
       operations.push({ id, args });
       if (options.operationFails) throw new Error(options.operationFails);
       return gridOperation(args);
@@ -362,17 +381,19 @@ function createMultiscreenHarness(options = {}) {
     debugLog() {},
     native: { loadComponent: async () => NativePlayer },
     getPluginSettings: async () =>
-      options.loadSettings
-        ? options.loadSettings()
-        : options.settings || {
-            rows: 1,
-            columns: 2,
-            sceneOrder: "list",
-            avoidDuplicates: false,
-            skipSeen: false,
-            randomStart: false,
-            loopScenes: false,
-          },
+      store
+        ? ((knownRevision = store.revision), JSON.parse(JSON.stringify(store.settings)))
+        : options.loadSettings
+          ? options.loadSettings()
+          : options.settings || {
+              rows: 1,
+              columns: 2,
+              sceneOrder: "list",
+              avoidDuplicates: false,
+              skipSeen: false,
+              randomStart: false,
+              loopScenes: false,
+            },
     graphql: async (query, variables, requestOptions) => {
       calls.push({ query, variables });
       // Stash answers the connection check at once unless a test takes every connection.
@@ -440,6 +461,7 @@ function createMultiscreenHarness(options = {}) {
     innerHeight: options.height ?? 900,
     DirtyPlugins: hub,
     location: {
+      origin,
       get pathname() {
         return path;
       },
@@ -560,6 +582,7 @@ function createMultiscreenHarness(options = {}) {
     confirms,
     grids,
     layouts,
+    gridSizes,
     errors,
     timers,
     observers,

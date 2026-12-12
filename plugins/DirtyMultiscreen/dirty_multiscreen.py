@@ -1,4 +1,4 @@
-"""Saved grids and layouts for DirtyMultiscreen; standard library only."""
+"""Grid sizes, saved grids and layouts for DirtyMultiscreen; standard library only."""
 
 import sys
 from pathlib import Path
@@ -17,6 +17,10 @@ import dirty_multiscreen_grids as grids
 def run(payload, _reporter=None):
     args = payload.get("args") or {}
     mode = args.get("mode")
+    if mode == "gridSizeGet":
+        return {"grid": grids.get_grid_size(args.get("address"))}
+    if mode == "gridSizeSave":
+        return {"grid": grids.save_grid_size(args.get("address"), args.get("rows"), args.get("columns"))}
     if mode == "gridList":
         return {"grids": grids.list_grids(args.get("keepRecent"))}
     if mode == "gridGet":

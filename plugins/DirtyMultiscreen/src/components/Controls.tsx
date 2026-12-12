@@ -3,6 +3,7 @@ import { DirtyPlugins, PluginApi, React } from "../runtime";
 /** Current Font Awesome names first, then the names older Stash versions ship. */
 const ICON_NAMES = {
   add: ["faPlus", "faPlus"],
+  camera: ["faCamera", "faCamera"],
   close: ["faXmark", "faTimes"],
   edit: ["faPenToSquare", "faEdit"],
   error: ["faTriangleExclamation", "faExclamationTriangle"],

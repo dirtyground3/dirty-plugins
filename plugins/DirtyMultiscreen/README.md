@@ -45,7 +45,7 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   Turn on **Start a new queue** to search the whole catalog and use those
   results as the queue for that screen alone.
 - The menu button, between the O counter and Close in the top-right corner, holds **Edit screens**,
-  **Grid**, **Add a screen**, **Saved grids**, **Reshuffle** and **Playback**. Grid,
+  **Grid**, **Add a screen**, **Saved grids**, **Screenshot**, **Reshuffle** and **Playback**. Grid,
   Reshuffle and Playback open submenus in a shaded panel beneath them, where a check in the icon column marks what is
   on. Reshuffle's lists the scene orders, the current one checked. Choosing
   an order reshuffles every screen: the current order loads a new random sample, and another order
@@ -201,6 +201,11 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   a screen**, without dealing the queue again. **Ctrl+Z** takes back a layout
   that did not grow the grid. Layouts are kept in the shared Dirty Plugins
   database with the saved grids, and the dialog opens on the tab shown last.
+- **Screenshot** in the menu downloads one JPEG of every screen's current
+  frame, each where and as the screen shows it: crop, zoom, rotation and flips
+  included, controls and captions left out. A screen still loading stays black.
+  The picture keeps the sharpest screen's own detail, up to 7680 pixels on its
+  longest side.
 - Closing the tab keeps the session. Reloading, reopening the plugin page or
   clicking the header button on a page without a list returns every screen to
   its place, scene, position, A/B loop, audio and picture. The header button on a scene, marker, performer,
@@ -217,7 +222,13 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   in a newly opened tab leaves screens with sound paused until you press play;
   they then continue from their saved position. The browser keeps one saved
   session, in local storage, so two open grids overwrite each other's save and it
-  does not follow you to another device.
+  does not follow you to another device. Each address you open Stash at, such
+  as a reverse proxy and `localhost`, has its own session there, so it also
+  keeps its own grid size in the shared Dirty Plugins database: choosing 4 x 4
+  at one address leaves the other's grid and layout as they were. An address
+  opened for the first time starts with the grid chosen last at any address. A
+  session saved under another grid size than its address's keeps its queue but
+  not its layout or closed screens.
 - Each screen's buttons form one group at its top left: the scene link, the
   performer portraits, search (a magnifying glass), then, after a thin
   separator, the scene's O button. The window's top-right corner is left to the

@@ -64,7 +64,7 @@ export function savedAbLoop(options: AbLoopOptions): AbLoop | undefined {
   if (!start && end === undefined) return undefined;
   return { start, ...(end === undefined ? {} : { end }), enabled: !!options.enabled };
 }
-const isGridSize = (value: unknown): value is GridSize =>
+export const isGridSize = (value: unknown): value is GridSize =>
   isRecord(value) &&
   Number.isInteger(value.rows) &&
   Number.isInteger(value.columns) &&
@@ -108,6 +108,7 @@ export const isSession = (value: unknown): value is SavedSession =>
   (value.closed === undefined || (Array.isArray(value.closed) && value.closed.every(isFiniteNumber))) &&
   (value.layout === undefined || isCustomLayout(value.layout)) &&
   (value.deal === undefined || isGridSize(value.deal)) &&
+  (value.grid === undefined || isGridSize(value.grid)) &&
   (value.seen === undefined || isSeen(value.seen)) &&
   (value.restarts === undefined || isRestarts(value.restarts)) &&
   (value.recent === undefined || isFiniteNumber(value.recent));
@@ -145,6 +146,10 @@ export const queueKey = (settings: Settings) =>
     settings.splitScenes,
     settings.totalScreens,
   ]);
+
+/** Whether the session was saved under this grid, the only one its layout and closed screens belong to. */
+export const savedUnder = (session: SavedSession, grid: GridSize) =>
+  !!session.grid && session.grid.rows === grid.rows && session.grid.columns === grid.columns;
 
 export function readSession(): SavedSession | null {
   try {

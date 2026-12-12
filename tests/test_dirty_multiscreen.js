@@ -391,6 +391,87 @@ function customRows() {
     transposed[2],
   ]);
 }
+/** A screenshot draws each screen's frame where the browser shows it, from the laid-out geometry. */
+function screenshotGeometry() {
+  const { parseMatrix, parsePosition, pictureBox, placement, outputScale, fileName, MAX_SIDE } = requireSource(
+    "DirtyMultiscreen",
+    "src/screenshot.ts",
+  );
+  const apply = ([a, b, c, d, e, f], [x, y]) => [a * x + c * y + e, b * x + d * y + f].map(v => Math.round(v) + 0);
+  assert.deepEqual(parseMatrix("none"), [1, 0, 0, 1, 0, 0]);
+  assert.deepEqual(parseMatrix("matrix(0, 1, -1, 0, -270, -480)"), [0, 1, -1, 0, -270, -480]);
+  assert.deepEqual(
+    parseMatrix("matrix3d(2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1, 0, 5, 6, 0, 1)"),
+    [2, 0, 0, 3, 5, 6],
+    "a 3D matrix keeps its 2D part",
+  );
+  assert.deepEqual(parseMatrix("matrix(1, 2)"), [1, 0, 0, 1, 0, 0], "an unreadable transform draws untransformed");
+  assert.deepEqual(plain(parsePosition("30% 20%")), [
+    { px: 0, share: 0.3 },
+    { px: 0, share: 0.2 },
+  ]);
+  assert.deepEqual(plain(parsePosition("10px bottom")), [
+    { px: 10, share: 0 },
+    { px: 0, share: 1 },
+  ]);
+  assert.deepEqual(plain(parsePosition("right 10px top 20px")), plain(parsePosition("50% 50%")));
+  // A 16:9 picture covering a narrow screen, moved to 30% across by a middle-button drag.
+  const crop = parsePosition("30% 50%");
+  assert.deepEqual(pictureBox({ width: 400, height: 540 }, { width: 1920, height: 1080 }, "cover", crop), {
+    x: -168,
+    y: 0,
+    width: 960,
+    height: 540,
+  });
+  assert.deepEqual(pictureBox({ width: 960, height: 960 }, { width: 1920, height: 1080 }, "contain", crop), {
+    x: 0,
+    y: 210,
+    width: 960,
+    height: 540,
+  });
+  assert.deepEqual(pictureBox({ width: 960, height: 960 }, { width: 1920, height: 1080 }, "fill", crop), {
+    x: 0,
+    y: 0,
+    width: 960,
+    height: 960,
+  });
+  assert.deepEqual(
+    placement({ width: 960, height: 540 }, parseMatrix("none"), [480, 270], { left: 100, top: 50 }),
+    [1, 0, 0, 1, 100, 50],
+  );
+  // A quarter turn swaps the box (540 x 960, centered by translate(-50%, -50%)) and turns it into a 960 x 540 screen:
+  // the picture's top-left corner shows at the screen's top-right.
+  const turned = placement({ width: 540, height: 960 }, parseMatrix("matrix(0, 1, -1, 0, -270, -480)"), [270, 480], {
+    left: 0,
+    top: 0,
+  });
+  assert.deepEqual(
+    [
+      [0, 0],
+      [540, 0],
+      [0, 960],
+      [540, 960],
+    ].map(corner => apply(turned, corner)),
+    [
+      [960, 0],
+      [960, 540],
+      [0, 0],
+      [0, 540],
+    ],
+  );
+  const flipped = placement({ width: 960, height: 540 }, parseMatrix("matrix(-1, 0, 0, 1, 0, 0)"), [480, 270], {
+    left: 960,
+    top: 0,
+  });
+  assert.deepEqual(apply(flipped, [0, 0]), [1920, 0], "a horizontal flip shows the left edge on the right");
+  assert.deepEqual(apply(flipped, [960, 540]), [960, 540]);
+  const grid = { width: 1920, height: 1080 };
+  assert.equal(outputScale(grid, [2, 1.5], 1), 2, "the sharpest screen keeps its own detail");
+  assert.equal(outputScale(grid, [0.5], 1.25), 1.25, "never less than the display shows");
+  assert.equal(outputScale(grid, [8], 1), MAX_SIDE / 1920, "never past the largest side");
+  assert.equal(outputScale(grid, [], 0), 1);
+  assert.equal(fileName(new Date(2026, 11, 12, 9, 5, 7)), "multiscreen-2026-12-12-090507.jpg");
+}
 async function main() {
   // Plain HTTP/1 lets six connections reach Stash and keeps one for its own requests; HTTP/2 and HTTP/3 share one.
   const { streamLimit } = feature("connections");
@@ -502,6 +583,7 @@ async function main() {
   }
   assert.deepEqual(fitLayout([16 / 9], 1600, 900, 0), fitLayout([16 / 9], 1600, 900), "a missing ratio counts as 1");
   customRows();
+  screenshotGeometry();
   const mixedLayout = verifyTiling([16 / 9, 9 / 16, 4 / 3, 16 / 9], 1601, 901);
   assert.ok(new Set(mixedLayout.map(rect => rect.width)).size > 1, "mixed videos have different widths");
   const columnLayout = verifyTiling([0.5, 1, 2, 0.5], 900, 1600);

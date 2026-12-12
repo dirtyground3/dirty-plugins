@@ -1,12 +1,23 @@
 import { isRecord } from "./domain/context";
 import { isLayoutShape, leaves } from "./domain/custom";
 import type { CustomLayout } from "./domain/custom";
-import { isSession } from "./domain/session";
+import { isGridSize, isSession } from "./domain/session";
 import { GRID_LIMITS } from "./domain/settings";
 import { DirtyPlugins, PLUGIN_ID, React } from "./runtime";
-import type { SavedGrid, SavedGridSummary, SavedLayout } from "./types";
+import type { GridSize, SavedGrid, SavedGridSummary, SavedLayout } from "./types";
 
 const run = <T>(args: Record<string, unknown>) => DirtyPlugins.runPluginOperation<T>(PLUGIN_ID, args);
+
+/**
+ * Each address of Stash, such as a reverse proxy and localhost, keeps its own grid size in the shared database:
+ * its browser keeps the session played there, whose screens belong to that grid.
+ */
+export async function loadGridSize(): Promise<GridSize | null> {
+  const { grid } = await run<{ grid: unknown }>({ mode: "gridSizeGet", address: window.location.origin });
+  return isGridSize(grid) ? { rows: grid.rows, columns: grid.columns } : null;
+}
+export const storeGridSize = ({ rows, columns }: GridSize) =>
+  run({ mode: "gridSizeSave", address: window.location.origin, rows, columns });
 /** A playing grid is saved at most this often; leaving the page or hiding the tab saves it at once. */
 const RECENT_SAVE_MS = 30000;
 

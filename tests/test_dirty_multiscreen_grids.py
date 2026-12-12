@@ -186,6 +186,27 @@ class SavedGridTests(unittest.TestCase):
             # Replacing a saved layout is always allowed.
             self.assertEqual(grids.save_layout("Kept", 2, "{}", kept["id"])["screens"], 2)
 
+    def test_each_address_keeps_its_grid_size(self):
+        proxy, local = "https://stash.example.test", "http://localhost:9999"
+        self.assertEqual(self.run_mode(mode="gridSizeGet", address=proxy), {"grid": None})
+        self.run_mode(mode="gridSizeSave", address=proxy, rows=1, columns=3)
+        self.assertEqual(self.run_mode(mode="gridSizeSave", address=local, rows=4, columns=4.0),
+                         {"grid": {"rows": 4, "columns": 4}})
+        self.assertEqual(self.run_mode(mode="gridSizeGet", address=proxy), {"grid": {"rows": 1, "columns": 3}})
+        self.assertEqual(self.run_mode(mode="gridSizeGet", address=local), {"grid": {"rows": 4, "columns": 4}})
+        for args in ({"address": "", "rows": 2, "columns": 2}, {"address": None, "rows": 2, "columns": 2},
+                     {"address": proxy, "rows": 7, "columns": 2}, {"address": proxy, "rows": 2, "columns": 1.5}):
+            with self.subTest(args=args), self.assertRaises(grids.GridError):
+                self.run_mode(mode="gridSizeSave", **args)
+        self.assertEqual(self.run_mode(mode="gridSizeGet", address=proxy), {"grid": {"rows": 1, "columns": 3}},
+                         "a refused save changes nothing")
+        self.run_mode(mode="gridSizeSave", address=f" {proxy} ", rows=2, columns=2)
+        self.assertEqual(self.run_mode(mode="gridSizeGet", address=proxy), {"grid": {"rows": 2, "columns": 2}},
+                         "a new choice replaces the address's grid")
+        for address in ("", "   ", None, "a" * (grids.MAX_ADDRESS_LENGTH + 1)):
+            with self.subTest(address=str(address)[:10]), self.assertRaises(grids.GridError):
+                self.run_mode(mode="gridSizeGet", address=address)
+
     def test_protocol_and_public_errors(self):
         def serve(args):
             result = subprocess.run(

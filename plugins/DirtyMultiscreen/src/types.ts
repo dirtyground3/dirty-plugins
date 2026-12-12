@@ -252,6 +252,11 @@ export interface SavedSession {
   layout?: CustomLayout;
   /** The grid the queue was dealt for, when + has grown the grid since; absent when it is the current grid. */
   deal?: GridSize;
+  /**
+   * The grid on show when the session was saved: under another one, the layout and closed screens are dropped.
+   * Absent in saved grids, whose own settings carry it.
+   */
+  grid?: GridSize;
   /** What the screens have played; absent in saved grids, which open with nothing seen. */
   seen?: SeenItems;
   /** Where each screen last started its list over, as in SeenHistory. */

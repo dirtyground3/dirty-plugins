@@ -2367,8 +2367,8 @@ async function reshuffleMenu() {
   assert.equal(menu().ariaLabel, "Menu");
   assert.deepEqual(
     [...menu().items.map(item => item.key)],
-    ["edit", "grid", "fit", "add", "saved", "reshuffle", "playback"],
-    "the menu holds edit mode, Grid, Fit videos, +, saved grids, Reshuffle and Playback",
+    ["edit", "grid", "fit", "add", "saved", "screenshot", "reshuffle", "playback"],
+    "the menu holds edit mode, Grid, Fit videos, +, saved grids, Screenshot, Reshuffle and Playback",
   );
   assert.equal(menuItem(h, "reshuffle").onSelect, undefined, "Reshuffle only opens its submenu");
   assert.deepEqual(
@@ -5866,6 +5866,261 @@ async function recentGrids() {
   await off.unmount();
   assert.equal(recentSaves(off).length, 0);
 }
+async function gridPerAddress() {
+  // One Stash at two addresses, as through an HTTPS proxy and at localhost. Each browser keeps the session played
+  // there, and each address its own grid size in Stash's database, so neither undoes the other's screens.
+  const scenes = Array.from({ length: 20 }, (_, index) => ({
+    id: String(index + 1),
+    title: "Scene " + (index + 1),
+    paths: { stream: "/" + index },
+    files: [{ duration: 100 }],
+  }));
+  let settings = {
+    rows: 2,
+    columns: 2,
+    sceneOrder: "list",
+    randomStart: false,
+    loopScenes: false,
+    recentGrids: 0,
+    fitVideos: false,
+  };
+  const sideBySide = { size: 1, axis: "row", children: [0, 1, 2].map(pane => ({ size: 1, pane })) };
+  const layouts = new Map([
+    [1, { id: 1, name: "Three side by side", screens: 3, updatedAt: 1, data: JSON.stringify({ layout: sideBySide }) }],
+  ]);
+  const PROXY = "https://stash.example.test",
+    LOCAL = "http://localhost:9999";
+  const gridSizes = new Map(),
+    grids = new Map();
+  const browsers = { [PROXY]: new Map(), [LOCAL]: new Map() };
+  // Like the real hub, every address reads the settings saved last.
+  const open = origin =>
+    start({ scenes, layouts, grids, gridSizes, origin, localStorage: browsers[origin], loadSettings: () => settings });
+  const players = h => h.nodes(node => node.type === "native-player");
+  const playing = h => players(h).map(node => node.props.scene.id);
+  const grid = h => JSON.stringify(menuItem(h, "grid").label);
+  const click = async (h, predicate) => {
+    h.nodes(predicate)[0].props.onClick();
+    await h.flush();
+  };
+  const saved = origin => JSON.parse(browsers[origin].get("multiscreen.session"));
+  const pane = (h, index) =>
+    [...h.media].find(([address, media]) => address.includes("ms-native-" + index) && media.video.isConnected)[1];
+  const showGrids = async h => {
+    activate(h, "Saved grids");
+    await h.flush();
+    await click(h, node => node.props?.role === "tab" && text(node) === "Grids");
+  };
+
+  // Through the proxy, a saved layout puts three screens side by side and closes the fourth.
+  const proxy = await open(PROXY);
+  assert.deepEqual(gridSizes.get(PROXY), { rows: 2, columns: 2 }, "an address keeps the grid it first opens with");
+  activate(proxy, "Saved grids");
+  await proxy.flush();
+  await click(proxy, node => node.props?.role === "tab" && text(node) === "Layouts");
+  await click(proxy, node => node.type === "Button" && node.props.ariaLabel === "Open Three side by side");
+  assert.deepEqual(playing(proxy), ["1", "2", "3"]);
+  assert.match(grid(proxy), /Custom grid/);
+  proxy.window.emit("pagehide");
+  await proxy.unmount();
+  assert.deepEqual([saved(PROXY).grid, saved(PROXY).closed], [{ rows: 2, columns: 2 }, [3]]);
+
+  // At localhost, with a session of its own, a 4 × 4 grid becomes that address's grid.
+  const local = await open(LOCAL);
+  assert.equal(players(local).length, 4);
+  local.nodes(node => /^ms-grid-square\b/.test(node.props.className ?? ""))[3 * 6 + 3].props.onClick();
+  await local.flush();
+  await click(local, node => node.type === "Button" && text(node) === "Change grid");
+  await local.flush();
+  settings = local.saved.at(-1).settings;
+  assert.equal(players(local).length, 16);
+  local.window.emit("pagehide");
+  await local.unmount();
+  assert.deepEqual(gridSizes.get(LOCAL), { rows: 4, columns: 4 });
+  assert.deepEqual(gridSizes.get(PROXY), { rows: 2, columns: 2 }, "the proxy keeps its grid");
+
+  // Back through the proxy, its own grid and layout return with the same screens, which are kept as a named grid;
+  // localhost keeps its 4 × 4.
+  const back = await open(PROXY);
+  assert.deepEqual(playing(back), ["1", "2", "3"]);
+  assert.match(grid(back), /Custom grid/);
+  pane(back, 0).video.currentTime = 42;
+  pane(back, 0).player.emit("timeupdate");
+  await showGrids(back);
+  back.nodes(node => node.props.placeholder === "Name for this grid")[0].props.onChange({ target: { value: "Trio" } });
+  await back.flush();
+  back.nodes(node => node.type === "form")[0].props.onSubmit({ preventDefault() {} });
+  await back.flush();
+  assert.deepEqual(
+    [...grids.values()].map(row => row.name),
+    ["Trio"],
+  );
+  back.window.emit("pagehide");
+  await back.unmount();
+  const localAgain = await open(LOCAL);
+  assert.equal(players(localAgain).length, 16);
+  assert.match(grid(localAgain), /4 × 4/);
+  await localAgain.unmount();
+
+  // A session saved under another grid than its address's, as when the grid's save failed, drops its layout and
+  // closed screens. With as many screens, its queue goes on.
+  gridSizes.set(PROXY, { rows: 1, columns: 4 });
+  const reshaped = await open(PROXY);
+  assert.equal(players(reshaped).length, 4);
+  assert.doesNotMatch(grid(reshaped), /Custom grid/);
+  assert.deepEqual(playing(reshaped).slice(0, 3), ["1", "2", "3"]);
+  assert.equal(pane(reshaped, 0).video.currentTime, 42, "the queue resumes where it was");
+  reshaped.window.emit("pagehide");
+  await reshaped.unmount();
+  assert.deepEqual(
+    [saved(PROXY).grid, saved(PROXY).layout, saved(PROXY).closed],
+    [{ rows: 1, columns: 4 }, undefined, undefined],
+  );
+  // Under a grid of more screens every screen opens on a queue dealt again.
+  gridSizes.set(PROXY, { rows: 4, columns: 4 });
+  const stale = await open(PROXY);
+  assert.equal(players(stale).length, 16);
+  assert.doesNotMatch(grid(stale), /Custom grid/);
+
+  // Opening the named grid brings its grid, layout and closed screen back, and makes that grid the proxy's again.
+  await showGrids(stale);
+  await click(stale, node => node.type === "Button" && node.props.ariaLabel === "Open Trio");
+  await stale.flush();
+  assert.deepEqual(playing(stale), ["1", "2", "3"]);
+  assert.match(grid(stale), /Custom grid/);
+  assert.deepEqual(gridSizes.get(PROXY), { rows: 2, columns: 2 });
+  assert.deepEqual(gridSizes.get(LOCAL), { rows: 4, columns: 4 }, "localhost keeps its grid");
+  await stale.unmount();
+
+  // When this address's grid cannot be read, the grid chosen last anywhere plays, and a setting changed here
+  // leaves the address's own grid as it was.
+  const unread = await start({
+    scenes,
+    gridSizes,
+    origin: PROXY,
+    localStorage: new Map(),
+    loadSettings: () => settings,
+    gridSizeFails: ["gridSizeGet"],
+  });
+  assert.equal(players(unread).length, 16);
+  toggleFit(unread);
+  await unread.flush();
+  assert.equal(unread.saved.at(-1).settings.fitVideos, true);
+  assert.deepEqual(unread.notices, [], "the setting is saved");
+  assert.deepEqual(gridSizes.get(PROXY), { rows: 2, columns: 2 });
+  await unread.unmount();
+}
+async function twoTabsSaveInTurn() {
+  // Two tabs open at once, at two addresses of one Stash. A change saved in one leaves the other free to save its
+  // own, and neither undoes the other's.
+  const scenes = Array.from({ length: 20 }, (_, index) => ({
+    id: String(index + 1),
+    title: "Scene " + (index + 1),
+    paths: { stream: "/" + index },
+    files: [{ duration: 100 }],
+  }));
+  const store = {
+    revision: 1,
+    settings: { rows: 2, columns: 2, sceneOrder: "list", randomStart: false, loopScenes: false, fitVideos: false },
+  };
+  const PROXY = "https://stash.example.test",
+    LOCAL = "http://localhost:9999";
+  const gridSizes = new Map();
+  const open = origin => start({ scenes, gridSizes, origin, localStorage: new Map(), settingsStore: store });
+  const players = h => h.nodes(node => node.type === "native-player");
+  const stored = () => {
+    const { rows, columns, sceneOrder, fitVideos } = store.settings;
+    return { rows, columns, sceneOrder, fitVideos };
+  };
+  const proxy = await open(PROXY);
+  const local = await open(LOCAL);
+
+  // Localhost chooses 4 x 4 and the scene order; the proxy then changes the fit, and every change stays.
+  local.nodes(node => /^ms-grid-square\b/.test(node.props.className ?? ""))[3 * 6 + 3].props.onClick();
+  await local.flush();
+  local.nodes(node => node.type === "Button" && text(node) === "Change grid")[0].props.onClick();
+  await local.flush();
+  shuffleWith(local, "random");
+  await local.flush();
+  assert.deepEqual(stored(), { rows: 4, columns: 4, sceneOrder: "random", fitVideos: false });
+  toggleFit(proxy);
+  await proxy.flush();
+  assert.deepEqual(proxy.notices, [], "the proxy's change is saved");
+  assert.deepEqual(stored(), { rows: 4, columns: 4, sceneOrder: "random", fitVideos: true });
+  assert.equal(players(proxy).length, 4, "the proxy keeps its own grid and order");
+  assert.equal(fitOn(proxy), true);
+  assert.deepEqual(gridSizes.get(PROXY), { rows: 2, columns: 2 });
+
+  // Its next change, with nothing saved elsewhere meanwhile, keeps localhost's choices too.
+  toggleFit(proxy);
+  await proxy.flush();
+  assert.deepEqual(stored(), { rows: 4, columns: 4, sceneOrder: "random", fitVideos: false });
+
+  // And localhost saves after the proxy without losing the proxy's change.
+  shuffleWith(local, "list");
+  await local.flush();
+  assert.deepEqual(local.notices, []);
+  assert.deepEqual(stored(), { rows: 4, columns: 4, sceneOrder: "list", fitVideos: false });
+  assert.deepEqual(gridSizes.get(LOCAL), { rows: 4, columns: 4 });
+  await proxy.unmount();
+  await local.unmount();
+}
+async function addressGridSaves() {
+  // This address's grid is saved after the settings, and read after any save still under way.
+  const scenes = Array.from({ length: 20 }, (_, index) => ({
+    id: String(index + 1),
+    title: "Scene " + (index + 1),
+    paths: { stream: "/" + index },
+    files: [{ duration: 100 }],
+  }));
+  const settings = { rows: 2, columns: 2, sceneOrder: "list", randomStart: false, loopScenes: false, fitVideos: false };
+  const ORIGIN = "https://stash.example.test";
+  const players = h => h.nodes(node => node.type === "native-player");
+  const changeTo4x4 = async h => {
+    h.nodes(node => /^ms-grid-square\b/.test(node.props.className ?? ""))[3 * 6 + 3].props.onClick();
+    await h.flush();
+    h.nodes(node => node.type === "Button" && text(node) === "Change grid")[0].props.onClick();
+    await h.flush();
+  };
+
+  // Retry while a new grid is still saving shows that grid, not the one saved before it.
+  const gridSizes = new Map();
+  const options = { scenes, gridSizes, origin: ORIGIN, holdSaves: true, settingsStore: { revision: 1, settings } };
+  const h = await start(options);
+  assert.deepEqual(gridSizes.get(ORIGIN), { rows: 2, columns: 2 });
+  options.graphql = () => Promise.reject(new Error("Stash is restarting"));
+  await changeTo4x4(h);
+  const failed = h.nodes(node => node.type === "StateView")[0];
+  assert.equal(failed?.props.title, "Could not load DirtyMultiscreen");
+  options.graphql = undefined;
+  failed.props.actions.props.onClick();
+  await h.flush();
+  h.heldSaves.shift()();
+  await h.flush();
+  await h.flush();
+  assert.deepEqual(gridSizes.get(ORIGIN), { rows: 4, columns: 4 });
+  assert.equal(players(h).length, 16);
+  assert.deepEqual(h.notices, []);
+  await h.unmount();
+
+  // When this address's grid cannot be saved, only a grid change says so: the first open and other settings go on.
+  const unsaved = await start({
+    scenes,
+    gridSizes: new Map(),
+    origin: ORIGIN,
+    settings,
+    gridSizeFails: ["gridSizeSave"],
+  });
+  assert.equal(players(unsaved).length, 4);
+  toggleFit(unsaved);
+  await unsaved.flush();
+  assert.equal(unsaved.saved.at(-1).settings.fitVideos, true);
+  assert.deepEqual(unsaved.notices, []);
+  await changeTo4x4(unsaved);
+  assert.equal(players(unsaved).length, 16, "the grid applies to this session");
+  assert.match(unsaved.notices.at(-1)?.message ?? "", /Could not save the grid/);
+  await unsaved.unmount();
+}
 (async () => {
   await registration();
   await contextsAndCounts();
@@ -5922,6 +6177,9 @@ async function recentGrids() {
   await rotation();
   await savedGrids();
   await savedLayouts();
+  await gridPerAddress();
+  await twoTabsSaveInTurn();
+  await addressGridSaves();
   await recentGrids();
   console.log("DirtyMultiscreen compiled registration, navigation, players, grid, counters and cleanup passed");
 })().catch(error => {

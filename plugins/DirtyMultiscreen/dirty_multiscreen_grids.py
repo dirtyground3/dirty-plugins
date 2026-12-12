@@ -1,6 +1,7 @@
-"""DirtyMultiscreen's saved grids and layouts in the shared DirtyPlugins database.
+"""DirtyMultiscreen's grid sizes, saved grids and layouts in the shared DirtyPlugins database.
 
-Named grids are kept until deleted. Recent grids are saved automatically while they play; only the newest few
+Each address Stash is opened at, such as a reverse proxy and localhost, keeps its own grid size, since its browser
+keeps the session played there. Named grids are kept until deleted. Recent grids are saved automatically while they play; only the newest few
 stay, and naming one keeps it as a named grid. A layout keeps only where the screens are, without their scenes.
 """
 
@@ -20,6 +21,8 @@ MAX_RECENT = LIMITS["recentGrids"]["max"]
 MAX_LAYOUT_BYTES = 64 * 1024
 MAX_LAYOUTS = 200
 MAX_SCREENS = LIMITS["rows"]["max"] * LIMITS["columns"]["max"]
+GRID_SIZES = "multiscreen.gridSize"
+MAX_ADDRESS_LENGTH = 2048
 
 
 class GridError(ValueError):
@@ -212,6 +215,24 @@ def delete_grid(grid_id):
     with _connection() as connection:
         _ensure_table(connection)
         return connection.execute("DELETE FROM dirty_multiscreen_grids WHERE id=?", (_id(grid_id),)).rowcount > 0
+
+
+def _address(value):
+    if not isinstance(value, str) or not value.strip() or len(value) > MAX_ADDRESS_LENGTH:
+        raise GridError("Unknown Stash address")
+    return value.strip()
+
+
+def get_grid_size(address):
+    """The grid size chosen last at this address, or None before Multiscreen first opened there."""
+    stored = storage.get_metadata(GRID_SIZES, _address(address))
+    return json.loads(stored) if stored else None
+
+
+def save_grid_size(address, rows, columns):
+    size = {"rows": _side(rows, "rows"), "columns": _side(columns, "columns")}
+    storage.set_metadata(GRID_SIZES, _address(address), json.dumps(size))
+    return size
 
 
 def _ensure_layouts(connection):

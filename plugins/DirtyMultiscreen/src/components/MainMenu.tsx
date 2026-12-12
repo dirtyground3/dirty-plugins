@@ -69,8 +69,8 @@ export type PlaybackOption = (typeof PLAYBACK_OPTIONS)[number]["key"];
 
 /**
  * The burger between the O counter and Close holds the other main actions: edit mode, the Grid submenu with the grid
- * sizes, Fit videos, +, saved grids, Reshuffle, whose submenu lists the scene orders, and the Playback settings. A
- * part whose action is unavailable leaves the menu.
+ * sizes, Fit videos, +, saved grids, Screenshot, Reshuffle, whose submenu lists the scene orders, and the Playback
+ * settings. A part whose action is unavailable leaves the menu.
  */
 export function MainMenu({
   editing,
@@ -78,6 +78,7 @@ export function MainMenu({
   grid,
   canAdd,
   onAdd,
+  onScreenshot,
   order,
   onShuffle,
   savedGrids,
@@ -100,6 +101,8 @@ export function MainMenu({
   /** False once the grid is at its largest with every screen open. */
   canAdd: boolean;
   onAdd(): void;
+  /** Saves a picture of every screen, or null while no screens play. */
+  onScreenshot: (() => void) | null;
   /** The current scene order, or null while there is nothing to reshuffle. */
   order: SceneOrder | null;
   onShuffle(order: SceneOrder): void;
@@ -191,6 +194,11 @@ export function MainMenu({
         opener.current = anchor.current?.querySelector<HTMLElement>(".dirty-ui-action-menu-toggle") ?? null;
         setSavedOpen(true);
       },
+    },
+    onScreenshot && {
+      key: "screenshot",
+      label: row({ label: "Screenshot", glyph: icon("camera"), fallback: "◉" }),
+      onSelect: onScreenshot,
     },
     // The orders open beneath Reshuffle; choosing one reshuffles every screen with it.
     order && {

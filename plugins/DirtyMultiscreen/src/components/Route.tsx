@@ -11,7 +11,7 @@ import {
   useNativePlayerComponent,
   useSceneQuery,
 } from "../hooks";
-import { closedScreens, queueKey, readSession, writeSession } from "../domain/session";
+import { closedScreens, queueKey, readSession, savedUnder, writeSession } from "../domain/session";
 import {
   dealtSettings,
   getSceneLimit,
@@ -27,7 +27,8 @@ import {
   normalizeShowVisibleOCounter,
   savedGridSettings,
 } from "../domain/settings";
-import { useRecentGrid } from "../savedGrids";
+import { loadGridSize, storeGridSize, useRecentGrid } from "../savedGrids";
+import { saveScreenshot } from "../screenshot";
 import { contexts, DirtyPlugins, PluginApi, React } from "../runtime";
 import { icon, PluginIconButton, StateView } from "./Controls";
 import { VisibleOCounterButton } from "./Counter";
@@ -81,6 +82,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
   const [editing, setEditing] = React.useState(false);
   // The top-right buttons stay visible in edit mode and otherwise show while the mouse is near them.
   const floatingRef = React.useRef<HTMLDivElement | null>(null);
+  const routeRef = React.useRef<HTMLDivElement | null>(null);
   const controlsIdle = useIdle(floatingRef, CONTROLS_IDLE_MS, editing);
   const [pendingGrid, setPendingGrid] = React.useState<GridSize | null>(null);
   // Stash serves the page and its videos alike, so the protocol that brought the page is the videos' too.
@@ -121,15 +123,73 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
     },
     [],
   );
+  // One settings write at a time, so each carries the revision the one before it returned.
+  const settingsWrites = React.useRef<Promise<unknown>>(Promise.resolve());
+  const queueWrite = <T,>(write: () => Promise<T>) => {
+    const next = settingsWrites.current.then(write);
+    settingsWrites.current = next.catch(() => undefined);
+    return next;
+  };
+  // The settings as last read or saved here. A change is saved on top of them, so it never undoes another's.
+  const storedSettings = React.useRef<Record<string, unknown>>({});
+  const readSettings = () =>
+    DirtyPlugins.getPluginSettings(PLUGIN_ID).then(stored => {
+      storedSettings.current = stored;
+      return stored;
+    });
+  /**
+   * Saves a change. A grid chosen here is also saved as this address's own, so another address keeps its grid;
+   * other settings never touch it.
+   */
+  const writeSettings = (change: Record<string, unknown>, grid?: GridSize) =>
+    queueWrite(async () => {
+      const save = async (stored: Record<string, unknown>) => {
+        const data = { ...stored, ...change };
+        const saved = await DirtyPlugins.configurePlugin(PLUGIN_ID, data);
+        storedSettings.current = data;
+        return saved;
+      };
+      // Refused when another tab saved since: the change goes on top of what it saved.
+      const saved = await save(storedSettings.current).catch(async () => save(await readSettings()));
+      if (grid) await storeGridSize(grid);
+      return saved;
+    });
+  // Only the first settings decide whether the saved layout fits; later ones come from this session's own changes.
+  const gridChecked = React.useRef(false);
   const reloadSettings = React.useCallback(() => {
     const revision = ++request.current;
     setSettingsQuery(current => ({ ...current, loading: true, error: null }));
-    return DirtyPlugins.getPluginSettings(PLUGIN_ID)
-      .then(data => {
+    // Both read after the changes still being saved, so neither misses one.
+    return queueWrite(() =>
+      Promise.all([
+        readSettings(),
+        // Unread, the grid chosen last at any address applies, and only a grid chosen here replaces this address's.
+        loadGridSize().catch(error => {
+          DirtyPlugins.debugLog(PLUGIN_ID, "Could not read this address's grid", { error: String(error) });
+          return undefined;
+        }),
+      ]),
+    )
+      .then(([stored, grid]) => {
         if (request.current !== revision) return;
+        const data = grid ? { ...stored, ...grid } : stored;
+        // An address seen for the first time keeps the grid it opens with, whatever another address chooses later.
+        if (grid === null) {
+          const { rows, columns } = normalizeSettings(data);
+          void queueWrite(() => storeGridSize({ rows, columns })).catch(error =>
+            DirtyPlugins.debugLog(PLUGIN_ID, "Could not keep this address's grid", { error: String(error) }),
+          );
+        }
+        const current = playSettings(data, keepsOrder(launch.context));
+        // The saved layout and closed screens belong to the grid they were saved under. Under any other, every
+        // screen opens in its own place.
+        if (!gridChecked.current && launch.saved && !savedUnder(launch.saved, current)) {
+          setLayout(null);
+          setClosed([]);
+        }
+        gridChecked.current = true;
         // The scope stays, but seeds and pages only name the same scenes under the same queue settings.
-        const queue = dealtSettings(playSettings(data, keepsOrder(launch.context)), launch.saved?.deal);
-        if (resume.current?.queue !== queueKey(queue)) {
+        if (resume.current?.queue !== queueKey(dealtSettings(current, launch.saved?.deal))) {
           resume.current = null;
           setDealtGrid(null);
         }
@@ -305,18 +365,12 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
   );
   const loading = settingsQuery.loading || activeQuery.loading || nativePlayerQuery.loading;
   const error = settingsQuery.error ?? activeQuery.error ?? nativePlayerQuery.error;
-  // One settings write at a time, so each carries the revision the one before it returned.
-  const settingsWrites = React.useRef<Promise<unknown>>(Promise.resolve());
-  const writeSettings = (data: Record<string, unknown>) => {
-    const write = settingsWrites.current.then(() => DirtyPlugins.configurePlugin(PLUGIN_ID, data));
-    settingsWrites.current = write.catch(() => undefined);
-    return write;
-  };
   /** Settings chosen in the player apply at once and are saved; a failed save keeps them for this session only. */
   const saveSettings = (change: Record<string, unknown>, what: string) => {
     const data = { ...rawSettings, ...change };
     setSettingsQuery(current => ({ ...current, data }));
-    writeSettings(data).catch(() =>
+    const { rows, columns } = normalizeSettings(data);
+    writeSettings(change, "rows" in change || "columns" in change ? { rows, columns } : undefined).catch(() =>
       DirtyPlugins.ui.notify(`Could not save ${what}. It applies to this session only.`, "error"),
     );
   };
@@ -408,9 +462,14 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
       normalizeSettings({ ...rawSettings, ...grid.settings }),
       grid.settings.fitVideos === undefined ? fitVideos : normalizeFitVideos(grid.settings),
     );
-    await writeSettings({ ...rawSettings, ...opened });
+    await writeSettings(opened, { rows: opened.rows, columns: opened.columns });
     replaced.current = true;
-    if (!writeSession({ ...grid.session, recent: summary.recent ? summary.id : undefined })) {
+    const session = {
+      ...grid.session,
+      grid: { rows: opened.rows, columns: opened.columns },
+      recent: summary.recent ? summary.id : undefined,
+    };
+    if (!writeSession(session)) {
       replaced.current = false;
       throw new Error("This browser could not store the grid to open it.");
     }
@@ -450,6 +509,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
       now,
       ...screens,
       ...(deal ? { deal } : {}),
+      grid: { rows: settings.rows, columns: settings.columns },
       recent: recent.id(),
     });
     // The launch has become this session, so a reload resumes it instead of dealing a new one.
@@ -471,13 +531,27 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
     settings.totalScreens - addable.length,
   );
   useClickAwayFinish(editing, () => setEditing(false));
+  const takeScreenshot = () => {
+    const grid = routeRef.current?.querySelector<HTMLElement>(".ms-native-grid");
+    if (!grid) return;
+    saveScreenshot(grid).then(
+      saved => {
+        if (!saved) DirtyPlugins.ui.notify("No screen shows a picture yet.", "error");
+      },
+      (error: unknown) =>
+        DirtyPlugins.ui.notify(
+          `Could not take the screenshot: ${error instanceof Error ? error.message : String(error)}.`,
+          "error",
+        ),
+    );
+  };
   const retryAll = () => {
     void reloadSettings();
     void activeQuery.refresh();
     nativePlayerQuery.refresh();
   };
   return (
-    <div className={`ms-route${docsCapture ? " ms-docs-capture" : ""}`}>
+    <div className={`ms-route${docsCapture ? " ms-docs-capture" : ""}`} ref={routeRef}>
       {loading && <StateView title={`Loading ${itemType}`} />}
       {!loading && error && (
         <StateView title="Could not load DirtyMultiscreen" detail={error.message} onRetry={retryAll} />
@@ -585,6 +659,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
           }
           canAdd={addable.length > 0 || !!grownGrid}
           onAdd={() => addScreen()}
+          onScreenshot={playing ? takeScreenshot : null}
           order={!error && items.length > 0 ? settings.sceneOrder : null}
           onShuffle={reshuffle}
           savedGrids={
