@@ -103,15 +103,45 @@ const ratingStates = {};
     categories: { "BOX-1": [{ name: "Appearance" }, { name: "Performance" }] },
   });
   const mixed = mixedSettings.categoriesByCohort["BOX-1"][0];
-  assert.strictEqual(
-    mixedSettings.genderBoxes[0].genders.join(","),
-    "FEMALE,MALE,NON_BINARY",
-    "genders are normalized, ordered, and deduplicated",
+  assert.deepStrictEqual(
+    mixedSettings.genderBoxes[0].filter.object,
+    { gender: { value_list: ["FEMALE", "MALE", "NON_BINARY"], modifier: "INCLUDES" } },
+    "saved gender lists become Stash gender filters, normalized, ordered, and deduplicated",
   );
-  assert.strictEqual(
-    baseSettings.genderBoxes.find(box => box.id === "MALE").genders.join(","),
-    "MALE",
-    "default boxes cover one gender with the same ID",
+  const saved = algorithms.settingsFromConfiguration({
+    genderBoxes: JSON.stringify([
+      { id: "FEMALE", name: "Female", genders: ["FEMALE", "NON_BINARY"], enabled: true },
+      { id: "MALE", name: "Male", genders: '["MALE", "INTERSEX"]', enabled: false },
+      { id: "INTERSEX", name: "Intersex", genders: ["UNKNOWN"], enabled: false },
+      { id: "BOX-OLD", name: "Old", enabled: false },
+    ]),
+  });
+  assert.deepStrictEqual(
+    saved.genderBoxes.map(box => [box.id, box.name, box.enabled, box.filter.object.gender.value_list.join(",")]),
+    [
+      ["FEMALE", "Female", true, "FEMALE,NON_BINARY"],
+      ["MALE", "Male", false, "MALE,INTERSEX"],
+      ["INTERSEX", "Intersex", false, "INTERSEX"],
+      ["BOX-OLD", "Old", false, "FEMALE"],
+    ],
+    "saved boxes keep their IDs and the performers the old gender lists gave them",
+  );
+  assert.deepStrictEqual(
+    ["FEMALE", "NON_BINARY", "MALE", "TRANSGENDER_FEMALE", null].map(gender =>
+      algorithms.categoryIncludes({ id: "p", gender }, {}, "FEMALE", saved),
+    ),
+    [true, true, false, false, false],
+    "a converted box holds the same performers without asking Stash",
+  );
+  assert.deepStrictEqual(
+    baseSettings.genderBoxes.map(box => [box.id, box.name, box.enabled, algorithms.boxFilterLabel(box.filter)]),
+    [
+      ["FEMALE", "Female", true, "Female"],
+      ["MALE", "Male", false, "Male"],
+      ["BOX-TRANSGENDER", "Transgender", false, "Transgender female + Transgender male"],
+      ["BOX-NON-BINARY", "Non-binary and intersex", false, "Intersex + Non-binary"],
+    ],
+    "four gender presets are the default boxes, with Female enabled",
   );
   const people = ["FEMALE", "MALE", "NON_BINARY", "TRANSGENDER_FEMALE"].map((gender, index) => ({
     id: "mixed-" + index,
@@ -195,6 +225,40 @@ const ratingStates = {};
   );
   algorithms.setOverallReferencePerformers([]);
   algorithms.applyRatingIndex({ revision: 1, states: {} });
+}
+
+{
+  // Presets open in Stash's own controls: its URL criterion is JSON with parentheses for braces.
+  const preset = algorithms.genderFilter(["non_binary", "FEMALE", "FEMALE"]);
+  const criterion = new URLSearchParams(preset.query).get("c");
+  assert.deepStrictEqual(JSON.parse(criterion.replace(/^\(/, "{").replace(/\)$/, "}")), {
+    type: "gender",
+    modifier: "INCLUDES",
+    value: ["Female", "Non-Binary"],
+  });
+  assert.deepStrictEqual(preset.object, { gender: { value_list: ["FEMALE", "NON_BINARY"], modifier: "INCLUDES" } });
+  assert.deepStrictEqual(
+    algorithms.BOX_PRESETS.map(item => item.name),
+    ["Female", "Male", "Transgender", "Non-binary and intersex"],
+  );
+  // A native list's page, sort and view do not choose performers.
+  const native = algorithms.serializeBoxFilter({
+    makeFindFilter: () => ({ q: " anna ", page: 2, per_page: 40, sort: "name", direction: "ASC" }),
+    makeFilter: () => ({ tags: { value: ["7"], modifier: "INCLUDES_ALL" } }),
+    makeQueryParameters: () => 'q=anna&c=("type":"tags")&sortby=name&sortdir=asc&perPage=40&disp=0&p=2',
+  });
+  assert.deepStrictEqual(native.find, { q: "anna" });
+  assert.deepStrictEqual(new URLSearchParams(native.query).getAll("c"), ['("type":"tags")']);
+  assert.deepStrictEqual(Array.from(new URLSearchParams(native.query).keys()), ["q", "c"]);
+  assert.strictEqual(algorithms.boxFilterLabel(native), "2 filters", "the search term counts as a filter");
+  assert.strictEqual(algorithms.boxFilterLabel({ find: {}, object: {}, query: "" }), "All performers");
+  assert.strictEqual(
+    algorithms.boxFilterLabel(algorithms.genderFilter(["MALE"])),
+    "Male",
+    "gender-only filters name their genders",
+  );
+  const excluded = { find: {}, object: { gender: { value_list: ["MALE"], modifier: "EXCLUDES" } }, query: "c=x" };
+  assert.strictEqual(algorithms.boxFilterGenders(excluded), null, "only an includes criterion is checked locally");
 }
 
 function pool(rating, deviation, matches) {
@@ -578,6 +642,42 @@ function performer(id, rating, deviation, matches) {
 }
 
 {
+  // Levels are asked only while nothing says where either performer belongs.
+  const judge = (verdicts, left, right, levels = {}) =>
+    algorithms.withLevels(
+      algorithms.withVerdict(verdicts, left, right, { score: 0, confirmations: 0 }),
+      left,
+      right,
+      { ...algorithms.NO_LEVELS, ...levels },
+      true,
+    );
+  const asks = (left, right) => algorithms.asksLevels(verdicts, left, right);
+  let verdicts = algorithms.emptyPoolVerdicts("appearance", "FEMALE");
+  assert.strictEqual(asks("1", "2"), true);
+  verdicts = judge(verdicts, "1", "2", { left: 5 });
+  assert.strictEqual(asks("1", "3"), false, "a performer with a level places the other");
+  assert.strictEqual(asks("3", "2"), false, "so does one who met someone with a level");
+  assert.strictEqual(asks("3", "4"), true);
+  verdicts = judge(verdicts, "3", "4");
+  assert.strictEqual(asks("3", "4"), false, "levels left out are not asked again for the same pair");
+  assert.strictEqual(asks("3", "5"), true, "a new performer brings the question back");
+  verdicts = judge(verdicts, "3", "5");
+  assert.strictEqual(asks("4", "5"), false, "two performers with verdicts were asked before");
+  verdicts = judge(verdicts, "6", "7", { left: 2, right: 4 });
+  assert.strictEqual(asks("7", "8"), false);
+  verdicts = algorithms.withLevels(verdicts, "6", "7", { left: 2, right: 4 }, false);
+  assert.strictEqual(asks("7", "8"), true, "undo takes both levels away");
+
+  verdicts = algorithms.poolVerdictsFromResult("appearance", "FEMALE", {
+    verdicts: [["7", "8", 1, 0]],
+    placed: ["7", "8"],
+  });
+  assert.strictEqual(asks("8", "9"), false, "performers rated before levels count as placed");
+  assert.strictEqual(asks("9", "10"), true);
+  assert.deepStrictEqual(Array.from(algorithms.LEVEL_NAMES), ["Very low", "Low", "Middle", "High", "Very high"]);
+}
+
+{
   const performers = [performer(1, 1300, 40, 12), performer(2, 1100, 80, 10), performer(3, 900, 140, 8)];
   const board = algorithms.leaderboardData(performers, "appearance", "FEMALE", baseSettings);
 
@@ -855,6 +955,17 @@ function performer(id, rating, deviation, matches) {
     singleRemaining.remainingBattles,
     targetBattles,
     "one remaining performer cannot participate twice in the same battle",
+  );
+  const lone = algorithms.categoryConfidence(
+    [{ id: "lone-male", name: "Lone", gender: "MALE", image_path: "/synthetic.svg", scene_count: 1 }],
+    category,
+    "MALE",
+    maleSettings,
+  );
+  assert.deepStrictEqual(
+    [lone.eligible, lone.goalTotal, lone.established, lone.remainingBattles],
+    [1, 0, 0, 0],
+    "a box with one performer has no battles to estimate",
   );
 }
 

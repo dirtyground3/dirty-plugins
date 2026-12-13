@@ -26,7 +26,13 @@ import {
 import { useSettingsDraft } from "./settingsDraft";
 import { loadVisualTheme, theme } from "./theme";
 import { usePageTitle } from "./title";
-import { configurePlugin, getPluginSettings, loggedGraphql, runPluginOperation } from "./transport";
+import {
+  configurePlugin,
+  getPluginSettings,
+  loggedGraphql,
+  runPluginOperation,
+  watchSettingsChanges,
+} from "./transport";
 import { registerPlugin } from "./register";
 
 // window.DirtyPlugins is published first and doubles as the one-time guard: Stash cannot
@@ -69,6 +75,8 @@ if (api && !window.DirtyPlugins) {
       captureEnabled,
       captureUrl,
     });
+    // Before any other listener, so a plugin rereading on a configuration event gets the saved values.
+    watchSettingsChanges();
     theme.ready = loadVisualTheme(() => getPluginSettings("dirtyPlugins"));
     PluginApi.patch.instead("SceneList", sceneListPatch);
     PluginApi.patch.instead("PluginSettings", (...args) => {

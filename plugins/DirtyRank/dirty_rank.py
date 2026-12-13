@@ -25,6 +25,10 @@ STATE_VERSION = 2
 # A refit rewrites a stored pool only when it moves by at least this much.
 WRITE_TOLERANCE = 0.01
 VERDICT_THRESHOLDS = tuple(float(value) for value in CONSTANTS["verdictThresholds"])
+# What a performer's level, 1 for the lowest, says about their starting rating. The offsets and
+# the deviation are shares of the initial deviation.
+LEVEL_OFFSETS = tuple(float(level["offset"]) for level in CONSTANTS["performerLevels"])
+LEVEL_DEVIATION = float(CONSTANTS["levelDeviation"])
 # Changing these refits every pool, so the new values apply to all verdicts.
 FIT_SETTINGS = ("initialRating", "initialDeviation", "evidenceWeight", "deviationFloor")
 # Settings of earlier rating models and matchmaking, and values tuned for them.
@@ -182,7 +186,8 @@ def _valid_box_id(value: Any) -> bool:
     return isinstance(value, str) and (value in VALID_COHORTS or re.fullmatch(r"BOX-[A-Z0-9-]{1,60}", value) is not None)
 
 
-def _parse_gender_boxes(value: Any, enabled_cohorts: list[str]) -> list[dict[str, Any]]:
+def _parse_boxes(value: Any, enabled_cohorts: list[str]) -> list[dict[str, Any]]:
+    """Box IDs, names and switches. Which performers a box holds is the browser's concern."""
     value = _maybe_json(value)
     boxes: list[dict[str, Any]] = []
     used: set[str] = set()
@@ -196,22 +201,14 @@ def _parse_gender_boxes(value: Any, enabled_cohorts: list[str]) -> list[dict[str
         boxes.append({
             "id": box_id,
             "name": str(raw.get("name") or box_id.replace("_", " ").capitalize()).strip()[:80],
-            "genders": _parse_enabled_cohorts(raw.get("genders"), [box_id] if box_id in VALID_COHORTS else ["FEMALE"]),
             "enabled": _boolean(raw.get("enabled"), True),
         })
     if not boxes:
-        boxes = [{"id": cohort, "name": cohort.replace("_", " ").capitalize().replace("Non binary", "Non-binary"),
-                  "genders": [cohort], "enabled": cohort in enabled_cohorts} for cohort in COHORT_ORDER]
+        boxes = [{"id": preset["id"], "name": preset["name"], "enabled": preset["id"] in enabled_cohorts}
+                 for preset in CONSTANTS["boxPresets"]]
     if not any(box["enabled"] for box in boxes):
         boxes[0]["enabled"] = True
     return boxes
-
-
-def _parse_enabled_cohorts(value: Any, fallback: list[str]) -> list[str]:
-    value = _maybe_json(value)
-    requested = {str(item or "").strip().upper() for item in value} if isinstance(value, list) else set()
-    result = [cohort for cohort in COHORT_ORDER if cohort in requested]
-    return result or fallback.copy()
 
 
 def normalize_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
@@ -221,7 +218,7 @@ def normalize_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
         return _boolean(source.get(key), DEFAULTS[key])
 
     cohort = str(source.get("defaultCohort") or DEFAULTS["defaultCohort"]).upper()
-    boxes = _parse_gender_boxes(source.get("genderBoxes"), [cohort])
+    boxes = _parse_boxes(source.get("genderBoxes"), [cohort])
     enabled_cohorts = [box["id"] for box in boxes if box["enabled"]]
     if cohort not in enabled_cohorts:
         cohort = enabled_cohorts[0]
@@ -318,6 +315,10 @@ class RatingRepository:
         return int(row[0]) if row else 0
 
     @staticmethod
+    def _stores_levels(connection: Any) -> bool:
+        return any(row[1] == "low_level" for row in connection.execute("PRAGMA table_info(dirty_rank_verdict_log)"))
+
+    @staticmethod
     def _table_exists(connection: Any, name: str) -> bool:
         return connection.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
@@ -325,13 +326,17 @@ class RatingRepository:
 
     def ensure_schema(self) -> None:
         with self.connect() as connection:
-            if self._schema_version(connection) == self.SCHEMA_VERSION:
+            if self._schema_version(connection) == self.SCHEMA_VERSION and self._stores_levels(connection):
                 return
 
             # Recheck under the write lock in case another invocation already migrated.
             connection.execute("BEGIN IMMEDIATE")
             installed_version = self._schema_version(connection)
             if installed_version == self.SCHEMA_VERSION:
+                # Levels only add columns, so the version stays: a plugin without levels still works.
+                if not self._stores_levels(connection):
+                    connection.execute("ALTER TABLE dirty_rank_verdict_log ADD COLUMN low_level INTEGER")
+                    connection.execute("ALTER TABLE dirty_rank_verdict_log ADD COLUMN high_level INTEGER")
                 return
             if installed_version > self.SCHEMA_VERSION:
                 raise PluginError(
@@ -380,6 +385,8 @@ class RatingRepository:
                 )
             """)
             # Every choice in order, with what it replaced, for duplicate protection and undo.
+            # The levels are those given with the choice: 0 for none, NULL for a verdict from
+            # before levels.
             connection.execute("""
                 CREATE TABLE dirty_rank_verdict_log (
                   sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -393,7 +400,9 @@ class RatingRepository:
                   previous_confirmations INTEGER,
                   previous_updated_at TEXT,
                   created_at TEXT NOT NULL,
-                  undone_at TEXT
+                  undone_at TEXT,
+                  low_level INTEGER,
+                  high_level INTEGER
                 )
             """)
             connection.execute("""CREATE INDEX dirty_rank_verdict_log_by_pair
@@ -491,7 +500,11 @@ class RatingRepository:
                 "SELECT * FROM dirty_rank_pools WHERE category_id=? AND cohort=?", (category_id, cohort)
             )
         }
-        fit = fit_ratings(verdicts, settings, VERDICT_THRESHOLDS)
+        fit = fit_ratings(
+            verdicts, settings, VERDICT_THRESHOLDS,
+            {performer_id: level_start(level, settings)
+             for performer_id, level in self.levels(connection, category_id, cohort).items()},
+        )
         if verdicts:
             connection.execute(
                 """INSERT INTO dirty_rank_scales(category_id, cohort, slightly, better, much)
@@ -529,6 +542,20 @@ class RatingRepository:
             )
             changed.add(performer_id)
         return changed
+
+    @staticmethod
+    def levels(connection: Any, category_id: str, cohort: str) -> dict[str, int]:
+        """The levels given to this pool's performers."""
+        rows = connection.execute(
+            """SELECT low_id, high_id, low_level, high_level FROM dirty_rank_verdict_log
+               WHERE category_id=? AND cohort=? AND undone_at IS NULL AND (low_level>0 OR high_level>0)
+               ORDER BY sequence""",
+            (category_id, cohort),
+        )
+        return {
+            str(row[side + "_id"]): int(row[side + "_level"])
+            for row in rows for side in ("low", "high") if row[side + "_level"]
+        }
 
     @staticmethod
     def thresholds(connection: Any, category_id: str, cohort: str) -> list[float]:
@@ -597,6 +624,12 @@ class RatingRepository:
                 state = states.setdefault(performer_id, {"version": STATE_VERSION, "revision": revision, "pools": {}})
                 state["pools"][pool_key(row["category_id"], row["cohort"])] = self._row_pool(row)
             return {"version": STATE_VERSION, "revision": revision, "states": states}
+
+
+def level_start(level: int, settings: dict[str, Any]) -> tuple[float, float]:
+    """The rating and deviation a performer of this level starts from."""
+    spread = float(settings["initialDeviation"])
+    return float(settings["initialRating"]) + LEVEL_OFFSETS[level - 1] * spread, LEVEL_DEVIATION * spread
 
 
 def _same_pool(row: Any, rating: Rating) -> bool:
@@ -760,6 +793,15 @@ def _verdict_id(args: dict[str, Any]) -> str:
     return verdict_id
 
 
+def _level(value: Any) -> int:
+    """A performer's level; giving one is optional, and 0 stands for none."""
+    if value is None:
+        return 0
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= len(LEVEL_OFFSETS):
+        raise PluginError(f"A performer's level must be a whole number from 1 to {len(LEVEL_OFFSETS)}")
+    return value
+
+
 def record_verdict(
     repository: RatingRepository,
     args: dict[str, Any],
@@ -775,6 +817,9 @@ def record_verdict(
     if isinstance(score, bool) or not isinstance(score, int) or abs(score) > VERDICT_LIMIT:
         raise PluginError(f"A verdict score must be a whole number from -{VERDICT_LIMIT} to {VERDICT_LIMIT}")
     low_score = score if left_id == low_id else -score
+    low_level, high_level = _level(args.get("leftLevel")), _level(args.get("rightLevel"))
+    if left_id != low_id:
+        low_level, high_level = high_level, low_level
 
     timestamp = iso_time(now or utc_now())
     key = pool_key(category_id, cohort)
@@ -816,18 +861,19 @@ def record_verdict(
         connection.execute(
             """INSERT INTO dirty_rank_verdict_log(
                  verdict_id, category_id, cohort, low_id, high_id, score,
-                 previous_score, previous_confirmations, previous_updated_at, created_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                 previous_score, previous_confirmations, previous_updated_at, created_at,
+                 low_level, high_level
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 verdict_id, category_id, cohort, low_id, high_id, low_score,
                 None if existing is None else int(existing["score"]),
                 None if existing is None else int(existing["confirmations"]),
                 None if existing is None else existing["updated_at"],
-                timestamp,
+                timestamp, low_level, high_level,
             ),
         )
-        # A confirmation leaves the score, and so every rating, as it was.
-        ratings_move = existing is None or int(existing["score"]) != low_score
+        # A confirmation without a level leaves every rating as it was.
+        ratings_move = existing is None or int(existing["score"]) != low_score or bool(low_level or high_level)
         result = _refit_result(repository, connection, settings, category_id, cohort, left_id, right_id, ratings_move)
         result["verdict"] = repository.verdict(connection, category_id, cohort, low_id, high_id)
         connection.commit()
@@ -899,7 +945,12 @@ def undo_verdict(
             "UPDATE dirty_rank_verdict_log SET undone_at=? WHERE sequence=?",
             (iso_time(utc_now()), entry["sequence"]),
         )
-        ratings_move = previous_score is None or int(previous_score) != int(entry["score"])
+        # The undone entry no longer gives its performers a level either.
+        ratings_move = (
+            previous_score is None
+            or int(previous_score) != int(entry["score"])
+            or bool(entry["low_level"] or entry["high_level"])
+        )
         result = _refit_result(repository, connection, settings, category_id, cohort, left_id, right_id, ratings_move)
         result["verdict"] = repository.verdict(connection, category_id, cohort, low_id, high_id)
         connection.commit()
@@ -907,7 +958,10 @@ def undo_verdict(
 
 
 def load_verdicts(repository: RatingRepository, args: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
-    """Every verdict of one pool, as [low ID, high ID, score from the low ID's side, confirmations]."""
+    """Every verdict of one pool, as [low ID, high ID, score from the low ID's side, confirmations].
+
+    `placed` lists the performers with a level or with verdicts from before levels.
+    """
     cohort = _cohort(args.get("cohort"), settings)
     category_id = _category(settings, str(args.get("categoryId") or ""), cohort, require_enabled=False)["id"]
     with repository.connect() as connection:
@@ -917,12 +971,20 @@ def load_verdicts(repository: RatingRepository, args: dict[str, Any], settings: 
                WHERE category_id=? AND cohort=? ORDER BY low_id, high_id""",
             (category_id, cohort),
         ).fetchall()
+        earlier = connection.execute(
+            """SELECT low_id, high_id FROM dirty_rank_verdict_log
+               WHERE category_id=? AND cohort=? AND undone_at IS NULL AND low_level IS NULL""",
+            (category_id, cohort),
+        )
+        placed = {str(performer_id) for row in earlier for performer_id in row}
+        placed.update(repository.levels(connection, category_id, cohort))
         return {
             "categoryId": category_id,
             "cohort": cohort,
             "revision": repository.revision(connection),
             "thresholds": repository.thresholds(connection, category_id, cohort),
             "verdicts": [[str(row[0]), str(row[1]), int(row[2]), int(row[3])] for row in rows],
+            "placed": sorted(placed),
         }
 
 

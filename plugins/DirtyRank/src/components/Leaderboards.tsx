@@ -25,12 +25,13 @@ import {
   leaderboardPoolFor,
   leaderboardRatingText,
   leaderboardStandingEntries,
+  loadBoxMembers,
   loadNativePerformerCard,
   loadRatingIndex,
   overallCategoryScoresTitle,
   overallScoreText,
   paginatedLeaderboard,
-  queryLeaderboardPerformerIds,
+  queryPerformerIds,
   queryPerformers,
   serializeLeaderboardPerformerFilter,
 } from "../domain/rank";
@@ -451,7 +452,7 @@ export function DirtyRankLeaderboardsRoute(): R.JSX.Element | null {
     let active = true;
     setFilterBusy(true);
     setFilterError("");
-    queryLeaderboardPerformerIds(filterModel!, controller.signal)
+    queryPerformerIds(filterModel!, controller.signal)
       .then(ids => {
         if (active) {
           setFilterIds(ids);
@@ -485,8 +486,11 @@ export function DirtyRankLeaderboardsRoute(): R.JSX.Element | null {
       loadNativePerformerCard(),
     ])
       .then(values => {
-        if (!mounted.current || request !== loadRequest.current) return;
         const nextSettings = settingsFromConfiguration(values[0]);
+        return loadBoxMembers(nextSettings).then(() => ({ nextSettings, values }));
+      })
+      .then(({ nextSettings, values }) => {
+        if (!mounted.current || request !== loadRequest.current) return;
         setSettings(nextSettings);
         if (values[1]) {
           libraryLoaded.current = true;
@@ -708,7 +712,7 @@ export function DirtyRankLeaderboardsRoute(): R.JSX.Element | null {
             </button>
           </div>
           {availableCohorts.length > 1 && (
-            <Field className="dirty-rank-control" id="dirty-rank-leaderboard-cohort" label="Gender box">
+            <Field className="dirty-rank-control" id="dirty-rank-leaderboard-cohort" label="Box">
               <select
                 className="form-control"
                 id="dirty-rank-leaderboard-cohort"

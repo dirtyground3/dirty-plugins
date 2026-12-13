@@ -172,7 +172,7 @@ function MatchmakingSettings(props: RankSettingsSectionProps) {
         className="dirty-rank-confidence-total"
         role="status"
         aria-live="polite"
-        title="Fresh category for the gender box selected under Categories, with ratings spread like the initial deviation. Assumes informative close matchups; each verdict updates two performers. Actual totals depend on your verdicts."
+        title="Fresh category for the box selected under Categories, with ratings spread like the initial deviation. Assumes informative close matchups; each verdict updates two performers. Actual totals depend on your verdicts."
       >
         {estimate
           ? verdictCount(estimate.battles, estimate.capped) +

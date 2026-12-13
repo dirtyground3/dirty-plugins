@@ -2,8 +2,6 @@
 import json
 import os
 import shutil
-import urllib.error
-import urllib.request
 
 
 def stash_tools(client):
@@ -81,6 +79,10 @@ class StashClient:
             self.headers["ApiKey"] = str(connection["ApiKey"])
 
     def call(self, query, variables=None):
+        # Imported on first use: urllib.request is most of a backend's start-up, and many calls never reach Stash.
+        import urllib.error
+        import urllib.request
+
         body = json.dumps({"query": query, "variables": variables or {}}, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(self.url, body, self.headers)
         try:

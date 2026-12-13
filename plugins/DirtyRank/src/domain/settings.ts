@@ -1,7 +1,8 @@
 import { constants, defaults, limits } from "@generated/dirtyRank.settings";
 import { COHORTS } from "../constants";
-import type { RankCategory, RankGenderBox, RankPerformer, RankSettings, RankSettingsDraft } from "../types";
+import type { RankBox, RankCategory, RankPerformer, RankSettings, RankSettingsDraft } from "../types";
 import { asObject, coerceBoolean, parseMaybeJson } from "../../../DirtyPlugins/src/shared/values";
+import { BOX_PRESETS, boxFilterLabel, boxIncludesPerformer, genderFilter, genderList, parseBoxFilter } from "./boxes";
 import {
   cohortLabel,
   leaderboardPerformerCount,
@@ -134,10 +135,19 @@ export function uniqueCategoryId(name: string, used: Set<string>) {
   used.add(id);
   return id;
 }
-function parseGenderBoxes(value: unknown, enabledCohorts: string[]) {
+/**
+ * A box saved before filters listed its genders. It becomes the filter for the same performers,
+ * read as before: without valid genders, a gender box holds its own gender and others Female.
+ * The box keeps its ID, so its ratings stay with it.
+ */
+function savedGenderFilter(value: unknown, id: string) {
+  const genders = genderList(parseMaybeJson(value));
+  return genderFilter(genders.length ? genders : COHORTS.some(item => item[0] === id) ? [id] : ["FEMALE"]);
+}
+function parseBoxes(value: unknown, enabledCohorts: string[]) {
   value = parseMaybeJson(value);
   const used = new Set();
-  let boxes: RankGenderBox[] = [];
+  let boxes: RankBox[] = [];
   if (Array.isArray(value))
     value.slice(0, 24).forEach(input => {
       const raw = asObject(input);
@@ -156,37 +166,35 @@ function parseGenderBoxes(value: unknown, enabledCohorts: string[]) {
         name: String(raw.name || cohortLabel(id))
           .trim()
           .slice(0, 80),
-        genders: parseEnabledCohorts(raw.genders, COHORTS.some(item => item[0] === id) ? [id] : ["FEMALE"]),
+        filter: parseBoxFilter(raw.filter) || savedGenderFilter(raw.genders, id),
         enabled: coerceBoolean(raw.enabled, true),
       });
     });
   if (!boxes.length)
-    boxes = COHORTS.map(item => ({
-      id: item[0],
-      name: item[1],
-      genders: [item[0]],
-      enabled: enabledCohorts.indexOf(item[0]) !== -1,
+    boxes = BOX_PRESETS.map(preset => ({
+      id: preset.id,
+      name: preset.name,
+      filter: preset.filter,
+      enabled: enabledCohorts.indexOf(preset.id) !== -1,
     }));
   if (!boxes.some(box => box.enabled)) boxes[0].enabled = true;
   return boxes;
 }
-export function boxFor(settings: RankSettingsDraft, cohort: string) {
-  return (
-    (settings.genderBoxes || []).find(box => box.id === cohort) || {
-      id: cohort,
-      name: cohortLabel(cohort),
-      genders: [cohort],
-    }
-  );
+// A box ID missing from the settings keeps its own gender, as cohorts did before boxes.
+const missingBoxes = new Map<string, RankBox>();
+export function boxFor(settings: RankSettingsDraft, cohort: string): RankBox {
+  const box = (settings.genderBoxes || []).find(item => item.id === cohort);
+  if (box) return box;
+  if (!missingBoxes.has(cohort))
+    missingBoxes.set(cohort, { id: cohort, name: cohortLabel(cohort), filter: genderFilter([cohort]) });
+  return missingBoxes.get(cohort)!;
 }
 export function boxOptions(settings: RankSettingsDraft, enabledOnly?: boolean) {
   return settings.genderBoxes.filter(box => !enabledOnly || box.enabled).map(box => [box.id, box.name]);
 }
-export function boxGenders(settings: RankSettingsDraft, cohort: string) {
-  return boxFor(settings, cohort).genders;
-}
-export function boxGendersLabel(settings: RankSettingsDraft, cohort: string) {
-  return boxGenders(settings, cohort).map(cohortLabel).join(" + ");
+/** What chooses a box's performers: "Female + Non-binary", "All performers" or "2 filters". */
+export function boxLabel(settings: RankSettingsDraft, cohort: string) {
+  return boxFilterLabel(boxFor(settings, cohort).filter);
 }
 export function categoryIncludes(
   performer: RankPerformer,
@@ -194,7 +202,7 @@ export function categoryIncludes(
   cohort: string,
   settings: RankSettingsDraft,
 ) {
-  return boxGenders(settings, cohort).indexOf(String(performer.gender || "").toUpperCase()) !== -1;
+  return boxIncludesPerformer(boxFor(settings, cohort), performer);
 }
 export function categoryById(settings: RankSettingsDraft, categoryId: string, cohort: string) {
   return categoriesFor(settings, cohort).find(category => category.id === categoryId);
@@ -213,9 +221,7 @@ export function battleCohortFor(
     cohort => categoriesForPerformer(settings, cohort, performer).length > 0,
   );
   if (available.indexOf(requestedCohort) !== -1) return requestedCohort;
-  if (available.indexOf(settings.defaultCohort) !== -1) return settings.defaultCohort;
-  const preferred = performer ? String(performer.gender || "").toUpperCase() : settings.defaultCohort;
-  return available.indexOf(preferred) !== -1 ? preferred : available[0] || "";
+  return available.indexOf(settings.defaultCohort) !== -1 ? settings.defaultCohort : available[0] || "";
 }
 function parseCategoryList(value: unknown) {
   const inputs = Array.isArray(value) ? value : DEFAULT_CATEGORY_DEFINITIONS;
@@ -241,7 +247,7 @@ function parseCategoryList(value: unknown) {
   });
   return categories.length ? categories : DEFAULT_CATEGORY_DEFINITIONS.map(item => Object.assign({}, item));
 }
-function parseCategoriesByCohort(value: unknown, boxes?: RankGenderBox[]) {
+function parseCategoriesByCohort(value: unknown, boxes?: RankBox[]) {
   value = parseMaybeJson(value);
   const result: Record<string, RankCategory[]> = {};
   const source = asObject(value);
@@ -282,20 +288,6 @@ export function preferredCategoryId(settings: RankSettingsDraft, cohort: string,
   if (enabled.some(category => category.id === remembered)) return remembered;
   if (enabled.some(category => category.id === fallback)) return fallback!;
   return enabled[0] ? enabled[0].id : "";
-}
-export function parseEnabledCohorts(value: unknown, fallback: string[]) {
-  value = parseMaybeJson(value);
-  const requested = new Set(
-    Array.isArray(value)
-      ? value.map(item =>
-          String(item || "")
-            .trim()
-            .toUpperCase(),
-        )
-      : [],
-  );
-  const result = COHORTS.filter(item => requested.has(item[0])).map(item => item[0]);
-  return result.length ? result : fallback.slice();
 }
 export const CONFIDENCE_GROUP_KEYS = [
   "groupTopCount",
@@ -372,7 +364,7 @@ export function settingsFromConfiguration(configuration: unknown) {
   // Floor and provisional threshold are bounded by the other deviations, not only their static limits.
   const deviationFloor = bounded("deviationFloor", limits.deviationFloor.min, initialDeviation);
   let cohort = String(source.defaultCohort || defaults.defaultCohort).toUpperCase();
-  const genderBoxes = parseGenderBoxes(source.genderBoxes, [cohort]);
+  const genderBoxes = parseBoxes(source.genderBoxes, [cohort]);
   const enabledCohorts = genderBoxes.filter(box => box.enabled).map(box => box.id);
   if (enabledCohorts.indexOf(cohort) === -1) cohort = enabledCohorts[0];
   const groupTopCount = boundedInteger("groupTopCount");
@@ -454,15 +446,14 @@ export function serializedSettings(settings: RankSettingsDraft) {
   };
 }
 export function validateSettings(settings: RankSettingsDraft) {
-  if (!settings.enabledCohorts.length) return "Enable at least one gender box.";
+  if (!settings.enabledCohorts.length) return "Enable at least one box.";
   const boxNames = new Set();
   for (const box of settings.genderBoxes) {
     const boxName = String(box.name || "")
       .trim()
       .toLowerCase();
-    if (!boxName) return "Every gender box needs a name.";
-    if (boxNames.has(boxName)) return "Gender box names must be unique.";
-    if (!box.genders.length) return "Choose at least one gender for each box.";
+    if (!boxName) return "Every box needs a name.";
+    if (boxNames.has(boxName)) return "Box names must be unique.";
     boxNames.add(boxName);
   }
   for (const definition of OVERALL_SCORE_PARAMETERS) {
@@ -483,7 +474,7 @@ export function validateSettings(settings: RankSettingsDraft) {
       const name = String(category.name || "").trim(),
         weight = Number(category.weight);
       if (!name) return "Every category needs a name.";
-      if (names.has(name.toLowerCase())) return "Category names must be unique within each performer cohort.";
+      if (names.has(name.toLowerCase())) return "Category names must be unique within each box.";
       if (!String(category.weight).trim() || !Number.isFinite(weight) || weight < 0.01 || weight > 1000) {
         return "Every category needs a weight between 0.01 and 1000.";
       }

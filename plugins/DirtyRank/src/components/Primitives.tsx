@@ -16,13 +16,21 @@ import {
 } from "../domain/rank";
 import { VERDICT_SCORES } from "../domain/rating";
 import type { SavedVerdict } from "../domain/rating";
-import { boxFor, boxGendersLabel, categoriesFor, confidenceGroups } from "../domain/settings";
-import { verdictLabel } from "../domain/verdicts";
+import { boxFor, boxLabel, categoriesFor, confidenceGroups } from "../domain/settings";
+import { LEVEL_KEYS, LEVEL_NAMES, verdictLabel } from "../domain/verdicts";
 import { PluginApi, React, ui } from "../runtime";
 import type * as R from "react";
 import type { SharedProps } from "../../../DirtyPlugins/src/types";
 import { OVERALL_LEADERBOARD_ID } from "../constants";
-import type { ConfidenceProps, Decision, DisplayPool, RankCategory, RankPerformer, RankSettings } from "../types";
+import type {
+  ConfidenceProps,
+  Decision,
+  DisplayPool,
+  PairLevels,
+  RankCategory,
+  RankPerformer,
+  RankSettings,
+} from "../types";
 export function RankButton(props: SharedProps): R.JSX.Element | null {
   return <ui.Button {...props}>{props.children}</ui.Button>;
 }
@@ -52,7 +60,7 @@ export function Leaderboard(props: ConfidenceProps): R.JSX.Element | null {
     <aside className="dirty-rank-leaderboard dirty-ui-feature-card" aria-label="DirtyRank leaderboard">
       <div className="dirty-rank-leaderboard-header">
         <div className="dirty-rank-eyebrow">
-          {boxFor(props.settings, props.cohort).name + " · " + boxGendersLabel(props.settings, props.cohort)}
+          {boxFor(props.settings, props.cohort).name + " · " + boxLabel(props.settings, props.cohort)}
         </div>
         <h2>{props.category.name + " standings"}</h2>
         <div className="dirty-rank-leaderboard-note">Current battle category · top 12</div>
@@ -417,6 +425,58 @@ export function VerdictScale(props: {
             ". Confirm it or choose a different number to change it."}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * The optional question where a performer belongs, as a graded bar above their picture. It
+ * shows only while nothing places either performer. Steps up to the picked level stay lit.
+ */
+export function LevelBar(props: {
+  name?: string;
+  side: keyof PairLevels;
+  level: number | null;
+  onChoose(side: keyof PairLevels, level: number): void;
+}): R.JSX.Element | null {
+  const performer = props.name || (props.side === "left" ? "Left performer" : "Right performer");
+  return (
+    <div
+      className={"dirty-rank-level-bar dirty-rank-level-bar-" + props.side}
+      role="group"
+      aria-label={"Level of " + performer + ", optional"}
+    >
+      <div className="dirty-rank-level-ends" aria-hidden="true">
+        <span>{LEVEL_NAMES[0]}</span>
+        <span className="dirty-rank-level-picked">
+          {props.level === null ? "Level (optional)" : LEVEL_NAMES[props.level - 1]}
+        </span>
+        <span>{LEVEL_NAMES[LEVEL_NAMES.length - 1]}</span>
+      </div>
+      <div className="dirty-rank-level-steps">
+        {LEVEL_NAMES.map((name, index) => {
+          const level = index + 1;
+          return (
+            <RankButton
+              ariaLabel={performer + ": " + name.toLowerCase()}
+              className={
+                "dirty-rank-level-step dirty-rank-level-" +
+                level +
+                (props.level === level ? " dirty-rank-level-chosen" : "") +
+                (props.level !== null && level > props.level ? " dirty-rank-level-above" : "")
+              }
+              key={level}
+              onClick={() => {
+                props.onChoose(props.side, level);
+              }}
+              pressed={props.level === level}
+              title={performer + ": " + name.toLowerCase() + " · key " + LEVEL_KEYS[props.side][index]}
+            >
+              {String(level)}
+            </RankButton>
+          );
+        })}
+      </div>
     </div>
   );
 }

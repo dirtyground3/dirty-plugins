@@ -32,7 +32,7 @@ export function CategoryEditor(props: RankSettingsSectionProps) {
     >
       {draft.genderBoxes.length > 1 && (
         <div className="dirty-rank-category-cohort">
-          <Field id="dirty-rank-category-cohort" label="Gender box">
+          <Field id="dirty-rank-category-cohort" label="Box">
             <select
               className="form-control"
               id="dirty-rank-category-cohort"

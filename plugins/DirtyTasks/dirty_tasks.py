@@ -17,10 +17,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dirty_plugins_protocol as protocol
 import dirty_tasks_settings as settings
 import dirty_tasks_lock as reservation
-import dirty_tidy as organization
 import dirty_compactor as encoding
-import dirty_tasks_backup as backup
 import dirty_tasks_schedule as schedule
+# Organization (dirty_tidy) and backup (dirty_tasks_backup) load only in the modes that use them:
+# the browser checks schedules on every page, and importing them was most of that call's time.
 
 
 def acquire_organization(client, owner, reporter):
@@ -49,6 +49,9 @@ def acquire_organization(client, owner, reporter):
 
 def queue_scheduled(client, reporter, group, keys, slot):
     """Queue one group of due scheduled actions through the same paths as Scan/Generate automation."""
+    import dirty_tidy as organization
+    import dirty_tasks_backup as backup
+
     job_id, start = "schedule:" + str(int(slot)), datetime.fromtimestamp(slot).isoformat(timespec="minutes")
     if group == "organization":
         result = organization.queue_automation(client, {"automationTrigger": "schedule", "sourceJobId": job_id,
@@ -88,6 +91,8 @@ def run(payload, reporter=None):
     if mode == "resolveMissedSchedules":
         return schedule.resolve(client, reporter or protocol.Reporter(), queue_scheduled, args.get("choices"))
     if mode == "backupStatus":
+        import dirty_tasks_backup as backup
+
         return backup.status()
     if mode == "organizationRecoveryStatus":
         return reservation.organization_recovery_status(client)
@@ -98,6 +103,9 @@ def run(payload, reporter=None):
             encoding.queue_pending(client)
         return {"recovered": recovered}
     if mode == "queueAutomation" and not args.get("task"):
+        import dirty_tidy as organization
+        import dirty_tasks_backup as backup
+
         # One browser subscription, independent server-side claims for each task.
         errors = []
         files = {"skipped": True}
@@ -123,6 +131,8 @@ def run(payload, reporter=None):
         return {"organization": files, "encoding": compact, "backup": saved}
     task = args.get("task")
     if task == "organization":
+        import dirty_tidy as organization
+
         if mode in ("execute", "automation"):
             owner = args.get("reservation") or uuid.uuid4().hex
             log = reporter or protocol.Reporter()
@@ -143,12 +153,20 @@ def run(payload, reporter=None):
     if task == "encoding":
         return encoding.run(payload, reporter)
     if task == "backup":
+        import dirty_tasks_backup as backup
+
         return backup.run(client, reporter or protocol.Reporter(), args)
     raise ValueError("Choose an organization, encoding or backup task")
 
 
+def exit_code(output):
+    """Only an organization run reports through the exit code, and running one loads its module."""
+    organization = sys.modules.get("dirty_tidy")
+    return organization.exit_code_for(output) if organization else 0
+
+
 def main():
-    return protocol.serve("DirtyTasks", run, quiet=True, exit_code=organization.exit_code_for,
+    return protocol.serve("DirtyTasks", run, quiet=True, exit_code=exit_code,
                           public_error=lambda error: "File operation failed. Check Stash logs." if isinstance(error, OSError) else str(error))
 
 

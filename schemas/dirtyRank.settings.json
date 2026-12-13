@@ -3,23 +3,23 @@
     "categories": {
       "type": "STRING",
       "displayName": "Rating categories",
-      "description": "Weighted category definitions for each gender box, managed by the DirtyRank settings panel."
+      "description": "Weighted category definitions for each box, managed by the DirtyRank settings panel."
     },
     "genderBoxes": {
       "type": "STRING",
-      "displayName": "Gender boxes",
-      "description": "Named groups of performer genders, each with independent categories and ratings. Managed by the DirtyRank settings panel."
+      "displayName": "Boxes",
+      "description": "Named groups of performers, each chosen by a Stash performer filter, with independent categories and ratings. Managed by the DirtyRank settings panel."
     },
     "defaultCohort": {
       "type": "STRING",
-      "displayName": "Default gender box",
-      "description": "The default gender box used for battles and leaderboards.",
+      "displayName": "Default box",
+      "description": "The default box used for battles and leaderboards.",
       "default": "FEMALE"
     },
     "enabledCohorts": {
       "type": "STRING",
-      "displayName": "Enabled gender boxes",
-      "description": "Available gender boxes, managed by the DirtyRank settings panel.",
+      "displayName": "Enabled boxes",
+      "description": "Available boxes, managed by the DirtyRank settings panel.",
       "default": [
         "FEMALE"
       ]
@@ -196,6 +196,28 @@
     }
   },
   "constants": {
+    "boxPresets": [
+      {
+        "id": "FEMALE",
+        "name": "Female",
+        "genders": ["FEMALE"]
+      },
+      {
+        "id": "MALE",
+        "name": "Male",
+        "genders": ["MALE"]
+      },
+      {
+        "id": "BOX-TRANSGENDER",
+        "name": "Transgender",
+        "genders": ["TRANSGENDER_FEMALE", "TRANSGENDER_MALE"]
+      },
+      {
+        "id": "BOX-NON-BINARY",
+        "name": "Non-binary and intersex",
+        "genders": ["NON_BINARY", "INTERSEX"]
+      }
+    ],
     "defaultCategories": [
       {
         "id": "appearance",
@@ -217,6 +239,29 @@
       1.8,
       3.2
     ],
+    "performerLevels": [
+      {
+        "name": "Very low",
+        "offset": -1.25
+      },
+      {
+        "name": "Low",
+        "offset": -0.625
+      },
+      {
+        "name": "Middle",
+        "offset": 0
+      },
+      {
+        "name": "High",
+        "offset": 0.625
+      },
+      {
+        "name": "Very high",
+        "offset": 1.25
+      }
+    ],
+    "levelDeviation": 0.75,
     "confidencePresets": [
       {
         "id": "every",

@@ -1,9 +1,16 @@
 import { useBattleSession } from "../battleSession";
 import { PerformerCard } from "./PerformerCard";
-import { DecisionIndicator, GauntletConfidenceIndicator, Leaderboard, RankButton, VerdictScale } from "./Primitives";
+import {
+  DecisionIndicator,
+  GauntletConfidenceIndicator,
+  Leaderboard,
+  LevelBar,
+  RankButton,
+  VerdictScale,
+} from "./Primitives";
 import { battleRouteFromPath } from "../domain/navigation";
 import { poolFor } from "../domain/rank";
-import { boxGendersLabel, boxOptions, categoriesForPerformer } from "../domain/settings";
+import { boxFor, boxOptions, categoriesForPerformer } from "../domain/settings";
 import { React, Router, ui } from "../runtime";
 import type * as R from "react";
 import type { NativeProps } from "../../../DirtyPlugins/src/types";
@@ -164,7 +171,7 @@ export function DirtyRankBattlePage(props: BattleProps): R.JSX.Element | null {
               <div className="dirty-rank-header-controls dirty-ui-control-row d-flex flex-wrap align-items-end justify-content-end">
                 {availableCohorts.length > 1 && (
                   <div className="dirty-rank-control dirty-ui-field">
-                    <label htmlFor="dirty-rank-battle-cohort">Gender box</label>
+                    <label htmlFor="dirty-rank-battle-cohort">Box</label>
                     <select
                       className="form-control"
                       disabled={pendingVotes > 0}
@@ -234,9 +241,9 @@ export function DirtyRankBattlePage(props: BattleProps): R.JSX.Element | null {
                 {(refinementConfidence.goalTotal - refinementConfidence.established).toLocaleString() +
                   " of " +
                   refinementConfidence.eligible.toLocaleString() +
-                  " " +
-                  boxGendersLabel(settings, cohort).toLowerCase() +
-                  " performers need verdicts · ≈" +
+                  " performers in " +
+                  boxFor(settings, cohort).name +
+                  " need verdicts · ≈" +
                   refinementConfidence.remainingBattles.toLocaleString() +
                   " more for the whole category"}
               </div>
@@ -263,7 +270,7 @@ export function DirtyRankBattlePage(props: BattleProps): R.JSX.Element | null {
               <ui.StateView
                 title="Not enough eligible performers"
                 detail={
-                  "This category and cohort need at least two performers" +
+                  "This category and box need at least two performers" +
                   (settings.includePerformersWithoutImages ? "." : " with profile images.")
                 }
                 actions={
@@ -303,10 +310,11 @@ export function DirtyRankBattlePage(props: BattleProps): R.JSX.Element | null {
                       " · " +
                       session.keyLabels.slice(4).join(" ") +
                       " or keypad 1 2 3 · 0 · 4 5 6 choose · ↓ or U undo" +
+                      (session.levelsAsked ? " · number row 1–5 left level · 6–0 right level" : "") +
                       (savedVerdict ? " · Space confirm" : "")}
                   </div>
                 </div>
-                <div className="dirty-rank-arena">
+                <div className={"dirty-rank-arena" + (session.levelsAsked ? " dirty-rank-arena-leveling" : "")}>
                   <PerformerCard
                     key={arenaLeftKey}
                     gauntletTarget={gauntletMode}
@@ -317,7 +325,25 @@ export function DirtyRankBattlePage(props: BattleProps): R.JSX.Element | null {
                     reveal={reveal}
                     settings={settings}
                   />
+                  {session.levelsAsked && (
+                    <LevelBar
+                      key={pairInfo!.instanceId + ":left-level"}
+                      level={session.levels.left}
+                      name={pair[0].name}
+                      onChoose={session.chooseLevel}
+                      side="left"
+                    />
+                  )}
                   <div className="dirty-rank-versus" aria-hidden="true" />
+                  {session.levelsAsked && (
+                    <LevelBar
+                      key={pairInfo!.instanceId + ":right-level"}
+                      level={session.levels.right}
+                      name={pair[1].name}
+                      onChoose={session.chooseLevel}
+                      side="right"
+                    />
+                  )}
                   <PerformerCard
                     key={arenaRightKey}
                     onSceneChange={onRightSceneChange}

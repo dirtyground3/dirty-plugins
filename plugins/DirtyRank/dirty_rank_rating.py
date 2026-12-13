@@ -109,20 +109,22 @@ def fit_ratings(
     verdicts: Iterable[Verdict],
     settings: Mapping[str, Any],
     default_thresholds: Sequence[float],
+    starts: Mapping[str, tuple[float, float]] | None = None,
 ) -> Fit:
     """Fit every performer of one pool, and the pool's thresholds, to all of its verdicts at once.
 
-    Each performer starts from a normal prior at the initial rating and deviation. Each
-    verdict counts `evidenceWeight` times. The result is the most likely rating given
-    every verdict, with its deviation from the curvature at that point. The thresholds
-    learn how this pool's verdicts use "slightly", "better" and "much better". The fit
-    always starts from the priors, so the same verdicts always give the same ratings.
+    Each performer starts from a normal prior at the initial rating and deviation, or at
+    their own rating and deviation in `starts`. Each verdict counts `evidenceWeight` times.
+    The result is the most likely rating given every verdict, with its deviation from the
+    curvature at that point. The thresholds learn how this pool's verdicts use "slightly",
+    "better" and "much better". The fit always starts from the priors, so the same verdicts
+    always give the same ratings.
     """
     initial_rating = float(settings["initialRating"])
     initial_deviation = float(settings["initialDeviation"])
     floor = float(settings["deviationFloor"])
     weight = float(settings["evidenceWeight"])
-    prior_precision = (RATING_SCALE / initial_deviation) ** 2
+    own_starts = starts or {}
     threshold_precision = 1.0 / THRESHOLD_PRIOR_DEVIATION**2
     defaults = [float(value) for value in default_thresholds]
 
@@ -145,9 +147,17 @@ def fit_ratings(
             if verdict.updated_at and verdict.updated_at > latest.get(performer, ""):
                 latest[performer] = verdict.updated_at
 
-    # Verdicts only see rating differences, so the prior alone places each connected group:
-    # at the optimum its ratings average the initial rating. Recentring every sweep settles
-    # that slowest direction at once instead of over hundreds of sweeps.
+    prior_mean: dict[str, float] = {}
+    prior_precision: dict[str, float] = {}
+    for performer in games:
+        rating, deviation = own_starts.get(performer, (initial_rating, initial_deviation))
+        prior_mean[performer] = (rating - initial_rating) / RATING_SCALE
+        prior_precision[performer] = (RATING_SCALE / deviation) ** 2
+
+    # Verdicts only see rating differences, so the priors alone place each connected group:
+    # at the optimum its ratings average their starting ratings, weighted by precision.
+    # Recentring every sweep settles that slowest direction at once instead of over hundreds
+    # of sweeps.
     parent = {performer: performer for performer in games}
 
     def root(performer: str) -> str:
@@ -166,12 +176,12 @@ def fit_ratings(
         [verdict for verdict in oriented if verdict[2] in (index, index + 1)] for index in range(len(defaults))
     ]
 
-    theta = {performer: 0.0 for performer in games}
+    theta = dict(prior_mean)
     thresholds = list(defaults)
 
     def performer_terms(performer: str) -> tuple[float, float]:
-        gradient = -theta[performer] * prior_precision
-        curvature = prior_precision
+        gradient = (prior_mean[performer] - theta[performer]) * prior_precision[performer]
+        curvature = prior_precision[performer]
         for opponent, size, side in games[performer]:
             # The favoured performer's lead; side turns it into this performer's gradient.
             lead = (theta[performer] - theta[opponent]) * side
@@ -189,7 +199,9 @@ def fit_ratings(
             theta[performer] += step
             largest = max(largest, abs(step))
         for members in groups.values():
-            shift = sum(theta[performer] for performer in members) / len(members)
+            shift = sum(
+                (theta[performer] - prior_mean[performer]) * prior_precision[performer] for performer in members
+            ) / sum(prior_precision[performer] for performer in members)
             for performer in members:
                 theta[performer] -= shift
             largest = max(largest, abs(shift))

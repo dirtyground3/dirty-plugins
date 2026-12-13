@@ -1,9 +1,18 @@
+import { CONFIGURATION_CHANGED_EVENT } from "./constants";
 import { debugDescribe, debugGraphqlOperationName, debugLog, debugLogThrottled, debugNow } from "./debug";
 import { applyVisualTheme } from "./theme";
 import { asObject, pluginResult } from "./shared/values";
 
 type GraphqlOptions = { signal?: AbortSignal };
+type SettingsCopy = Record<string, { settings: Record<string, unknown>; revision: number }>;
 const pluginRevisionCache: Record<string, number> = Object.create(null);
+/**
+ * Every plugin's saved settings, loaded in one backend call and shared by all getPluginSettings
+ * callers: each backend call starts a Python process. A write, a configuration event or a hidden
+ * tab marks the copy out of date, and the next read loads it again.
+ */
+let settingsCopy: SettingsCopy | null = null;
+let settingsLoad: Promise<SettingsCopy> | null = null;
 
 export function rememberPluginRevision(pluginId: string, revision: unknown) {
   const value = Number(revision);
@@ -82,10 +91,48 @@ export function runSharedOperation<T = Record<string, unknown>>(args: Record<str
   return runPluginOperation<T>("dirtyPlugins", args);
 }
 
+/** The next read loads every plugin's settings again; a load already under way is not kept. */
+export function markSettingsOutOfDate() {
+  settingsCopy = null;
+  settingsLoad = null;
+}
+
+/** Plugins and other tabs announce their saves, and a tab coming back may have missed some. */
+export function watchSettingsChanges() {
+  window.addEventListener(CONFIGURATION_CHANGED_EVENT, markSettingsOutOfDate);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) markSettingsOutOfDate();
+  });
+}
+
+function loadSettingsCopy(): Promise<SettingsCopy> {
+  if (settingsCopy) return Promise.resolve(settingsCopy);
+  if (settingsLoad) return settingsLoad;
+  const load: Promise<SettingsCopy> = runSharedOperation({ mode: "getAllSettings", definitions: false }).then(
+    snapshot => {
+      const settings = asObject(snapshot.settings),
+        revisions = asObject(snapshot.pluginRevisions);
+      const copy: SettingsCopy = Object.create(null);
+      for (const pluginId of new Set([...Object.keys(settings), ...Object.keys(revisions)]))
+        copy[pluginId] = { settings: asObject(settings[pluginId]), revision: Number(revisions[pluginId]) || 0 };
+      if (settingsLoad === load) settingsCopy = copy;
+      return copy;
+    },
+  );
+  settingsLoad = load;
+  const settled = () => {
+    if (settingsLoad === load) settingsLoad = null;
+  };
+  load.then(settled, settled);
+  return load;
+}
+
 export function getPluginSettings(pluginId: string) {
-  return runSharedOperation({ mode: "getSettings", pluginId }).then(result => {
-    rememberPluginRevision(pluginId, result && result.revision);
-    return asObject(result && result.settings);
+  return loadSettingsCopy().then(copy => {
+    const stored = copy[pluginId];
+    rememberPluginRevision(pluginId, stored ? stored.revision : 0);
+    // Each caller gets its own object, so one caller's changes never reach another.
+    return JSON.parse(JSON.stringify(stored ? stored.settings : {})) as Record<string, unknown>;
   });
 }
 
@@ -96,9 +143,17 @@ export function configurePlugin(pluginId: string, input: Record<string, unknown>
   // read pass its revision; otherwise the latest read is used.
   const revisionToken = expectedRevision === undefined ? pluginRevisionCache[pluginId] : expectedRevision;
   if (revisionToken !== undefined && revisionToken !== null) args.expectedRevision = revisionToken;
-  return runSharedOperation<{ revision: number; settings?: Record<string, unknown> }>(args).then(result => {
-    rememberPluginRevision(pluginId, result && result.revision);
-    if (pluginId === "dirtyPlugins") applyVisualTheme(input && input.visualTheme);
-    return result;
-  });
+  return runSharedOperation<{ revision: number; settings?: Record<string, unknown> }>(args).then(
+    result => {
+      markSettingsOutOfDate();
+      rememberPluginRevision(pluginId, result && result.revision);
+      if (pluginId === "dirtyPlugins") applyVisualTheme(input && input.visualTheme);
+      return result;
+    },
+    error => {
+      // A conflict means another tab saved: the caller's retry must read what it saved.
+      markSettingsOutOfDate();
+      throw error;
+    },
+  );
 }

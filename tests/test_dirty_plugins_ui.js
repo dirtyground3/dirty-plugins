@@ -55,6 +55,16 @@ async function main() {
   }
   const h = createHubHarness();
   h.load();
+  // The hub's own listeners stay for the page's life; the settings route must remove every one of its own.
+  const listeners = name => h.window.handlers.get(name)?.size || 0;
+  const hubListeners = Object.fromEntries(
+    [
+      "beforeunload",
+      "dirty-plugins:configuration-changed",
+      "dirty-plugins:field-actions-changed",
+      "dirty-plugins:settings-panels-changed",
+    ].map(name => [name, listeners(name)]),
+  );
   assert.equal(typeof h.window.DirtyPlugins.registerPlugin, "function", "the published hub is the registration guard");
   assert.deepEqual(
     h.patches.map(item => item.name),
@@ -202,24 +212,20 @@ async function main() {
   h.unmount();
   await h.tick();
   assert.equal(h.settings.multiscreen.markerDuration, 8, "unmount cancels pending saves");
-  for (const name of [
-    "beforeunload",
-    "dirty-plugins:configuration-changed",
-    "dirty-plugins:field-actions-changed",
-    "dirty-plugins:settings-panels-changed",
-  ])
-    assert.equal(h.window.handlers.get(name)?.size || 0, 0, name);
+  for (const [name, count] of Object.entries(hubListeners)) assert.equal(listeners(name), count, name);
   assert.equal(h.document.handlers.get("click")?.size || 0, 0);
   // The settings button follows the native items and every plugin's button; the hub setting hides it.
   const nav = createHubHarness();
   nav.load();
+  const hubSettingsListeners = nav.window.handlers.get("dirty-plugins:configuration-changed")?.size || 0;
   const utilityItems = nav.patches.find(item => item.name === "MainNavBar.UtilityItems").callback;
   nav.mount(utilityItems({ children: "Native" }, "Native and plugin buttons"));
   let navTree = await nav.settle();
   assert.equal(navTree.children[0], "Native and plugin buttons");
   assert.equal(navTree.children[1].props.className, "nav-utility dirty-ui-nav-action dirty-plugins-nav");
   assert.equal(navTree.children[1].props.to, "/plugins/dirty-plugins");
-  const settingsReads = () => nav.requests.filter(request => request.variables?.args?.mode === "getSettings").length;
+  const settingsReads = () =>
+    nav.requests.filter(request => ["getSettings", "getAllSettings"].includes(request.variables?.args?.mode)).length;
   const reads = settingsReads();
   nav.window.emit("dirty-plugins:configuration-changed", { detail: { pluginId: "multiscreen" } });
   await nav.settle();
@@ -229,7 +235,7 @@ async function main() {
   navTree = await nav.settle();
   assert.equal(navTree.children[1], null, "the hub setting hides the button");
   nav.unmount();
-  assert.equal(nav.window.handlers.get("dirty-plugins:configuration-changed")?.size || 0, 0);
+  assert.equal(nav.window.handlers.get("dirty-plugins:configuration-changed")?.size || 0, hubSettingsListeners);
   // A setting that does not apply to another setting's choice is shown disabled until it applies.
   const ordered = createHubHarness({
     settings: { dirtyPlugins: { visualTheme: "classic" }, multiscreen: { sceneOrder: "list", spreadScenes: true } },

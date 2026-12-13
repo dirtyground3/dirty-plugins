@@ -131,6 +131,22 @@ class FitTests(unittest.TestCase):
         for default, fitted, true in zip(THRESHOLDS, learned, actual):
             self.assertLess(abs(fitted - true), abs(default - true))
 
+    def test_levels_place_a_whole_connected_group(self):
+        verdicts = [dirty_rank.Verdict("1", "2", 0), dirty_rank.Verdict("3", "4", 0)]
+        levels = {"1": dirty_rank.level_start(5, self.settings), "3": dirty_rank.level_start(1, self.settings)}
+        ratings = dirty_rank.fit_ratings(verdicts, self.settings, THRESHOLDS, levels).ratings
+
+        # An equal verdict carries the first performer's level over to the second.
+        for top, bottom in (("1", "3"), ("2", "4")):
+            self.assertGreater(ratings[top].rating, 1200)
+            self.assertAlmostEqual(ratings[top].rating - 1000, 1000 - ratings[bottom].rating, delta=0.05)
+        self.assertGreater(ratings["1"].rating, ratings["2"].rating)
+
+        # Verdicts outweigh a wrong level.
+        beaten = [dirty_rank.Verdict("1", str(other), -3) for other in range(10, 22)]
+        ratings = dirty_rank.fit_ratings(beaten, self.settings, THRESHOLDS, levels).ratings
+        self.assertTrue(all(ratings["1"].rating < ratings[str(other)].rating for other in range(10, 22)))
+
     def test_rating_has_no_user_facing_ceiling(self):
         ratings = self.fit([(1, 2, 3)], initialRating=99999).ratings
 
@@ -335,6 +351,75 @@ class DirtyRankOperationTests(unittest.TestCase):
                                          self.settings)
         self.assertEqual(empty["verdicts"], [])
         self.assertEqual(tuple(empty["thresholds"]), THRESHOLDS)
+
+    def load(self, repository=None):
+        return dirty_rank.load_verdicts(
+            repository or self.repository, {"categoryId": "appearance", "cohort": "FEMALE"}, self.settings
+        )
+
+    def rating(self, performer_id):
+        return self.state(performer_id)["pools"][dirty_rank.pool_key("appearance", "FEMALE")]["rating"]
+
+    def test_a_level_places_both_performers_and_undo_removes_it(self):
+        self.record("equal", score=0, rightLevel=5)
+        self.assertGreater(self.rating("2"), self.rating("1"))
+        self.assertGreater(self.rating("1"), 1200)
+        self.assertEqual(self.load()["placed"], ["2"])
+
+        # Later verdicts keep the level; undoing the battle that gave it takes it away.
+        self.record("later", rightId="3", score=0)
+        self.assertGreater(self.rating("3"), 1100)
+        self.undo("equal")
+        self.assertEqual(self.load()["placed"], [])
+        self.assertAlmostEqual(self.rating("1"), 1000, delta=0.05)
+
+    def test_levels_belong_to_their_side_whatever_the_order_of_the_ids(self):
+        self.record("levels", leftId="2", rightId="1", score=0, leftLevel=5, rightLevel=4)
+        self.assertEqual(self.load()["placed"], ["1", "2"])
+        self.assertGreater(self.rating("2"), self.rating("1"))
+        self.assertGreater(self.rating("1"), 1300)
+
+    def test_levels_are_optional(self):
+        self.record("skipped", score=0, leftLevel=None, rightLevel=None)
+        self.assertAlmostEqual(self.rating("1"), 1000, delta=0.05)
+        self.assertEqual(self.load()["placed"], [])
+
+        # A level given while confirming the same verdict still moves the ratings.
+        result = self.record("confirm", score=0, rightLevel=1)
+        self.assertEqual(result["verdict"], ["1", "2", 0, 1])
+        self.assertLess(self.rating("1"), 900)
+        self.assertEqual({item["id"] for item in result["changed"]}, {"1", "2"})
+        self.undo("confirm")
+        self.assertAlmostEqual(self.rating("1"), 1000, delta=0.05)
+
+        self.record("absent", leftId="3", rightId="4", score=0)
+        self.assertEqual(self.load()["placed"], [])
+
+    def test_invalid_levels_are_rejected(self):
+        for level in (0, 6, 2.5, "3", True):
+            for side in ("leftLevel", "rightLevel"):
+                with self.subTest(**{side: level}), self.assertRaisesRegex(dirty_rank.PluginError, "from 1 to 5"):
+                    self.record(**{side: level})
+        self.assertEqual(self.stored_verdicts(), [])
+
+    def test_a_database_from_before_levels_keeps_everything_and_counts_as_placed(self):
+        self.record("first", score=2)
+        self.record("second", rightId="3", score=-1)
+        before = self.repository.all_states()
+        with self.repository.connect() as connection:
+            for column in ("low_level", "high_level"):
+                connection.execute(f"ALTER TABLE dirty_rank_verdict_log DROP COLUMN {column}")
+
+        upgraded = dirty_rank.RatingRepository(self.repository.path)
+        self.assertEqual(upgraded.all_states(), before)
+        self.assertEqual(len(self.stored_verdicts(upgraded)), 2)
+        self.assertEqual(self.load(upgraded)["placed"], ["1", "2", "3"])
+        self.assertEqual(list(Path(self.temp_dir.name).glob("*backup*")), [])
+        # New battles there work as usual, and only their own performers are unplaced.
+        self.record("new", upgraded, leftId="8", rightId="9", score=1, leftLevel=4)
+        self.assertEqual(self.load(upgraded)["placed"], ["1", "2", "3", "8"])
+        self.undo("first", upgraded)
+        self.assertEqual(self.load(upgraded)["placed"], ["1", "3", "8"])
 
     def test_invalid_verdicts_are_rejected(self):
         for score in (4, -4, 1.5, "2", True, None):
@@ -718,17 +803,24 @@ class SettingsTests(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertEqual(dirty_rank.normalize_settings({"overallPower": raw})["overallPower"], expected)
 
-    def test_gender_boxes_support_multiple_selections_and_ignore_pre_box_cohorts(self):
+    def test_boxes_keep_ids_names_and_switches_and_ignore_pre_box_cohorts(self):
         settings = dirty_rank.normalize_settings({"genderBoxes": [
-            {"id": "BOX-1", "name": "Shared", "genders": ["male", "FEMALE", "NON_BINARY", "MALE", "UNKNOWN"]},
+            {"id": "BOX-1", "name": "Shared", "filter": {"object": {"tags": {"value": ["7"]}}}},
+            {"id": "box-1", "name": "Duplicate"},
+            {"id": "not a box", "name": "Invalid"},
         ], "categories": {"BOX-1": [{"name": "Shared category"}]}})
-        self.assertEqual(settings["genderBoxes"][0]["genders"], ["FEMALE", "MALE", "NON_BINARY"])
+        self.assertEqual(settings["genderBoxes"], [{"id": "BOX-1", "name": "Shared", "enabled": True}])
         self.assertEqual(settings["defaultCohort"], "BOX-1")
         self.assertEqual(settings["categoriesByCohort"]["BOX-1"][0]["id"], "shared-category")
         # Pre-1.0 settings enabled cohorts without boxes; that shape is no longer read.
         legacy = dirty_rank.normalize_settings({"enabledCohorts": ["MALE", "FEMALE"]})
         self.assertEqual(legacy["enabledCohorts"], ["FEMALE"])
-        self.assertEqual(next(box for box in legacy["genderBoxes"] if box["id"] == "MALE")["genders"], ["MALE"])
+        # The four gender presets are the default boxes, as in the browser.
+        self.assertEqual(
+            [(box["id"], box["name"]) for box in legacy["genderBoxes"]],
+            [("FEMALE", "Female"), ("MALE", "Male"), ("BOX-TRANSGENDER", "Transgender"),
+             ("BOX-NON-BINARY", "Non-binary and intersex")],
+        )
 
     def test_label_ids_are_sanitized_and_suffix_collisions(self):
         settings = dirty_rank.normalize_settings({"categories": json.dumps({
@@ -792,13 +884,14 @@ class SettingsTests(unittest.TestCase):
             )
 
     def test_category_cohort_order_does_not_depend_on_the_hash_seed(self):
-        self.assertEqual(list(dirty_rank.normalize_settings({})["categoriesByCohort"]), dirty_rank.COHORT_ORDER)
+        expected = dirty_rank.COHORT_ORDER + ["BOX-TRANSGENDER", "BOX-NON-BINARY"]
+        self.assertEqual(list(dirty_rank.normalize_settings({})["categoriesByCohort"]), expected)
         script = ("import json, sys; sys.path.insert(0, sys.argv[1]); import dirty_rank; "
                   "print(json.dumps(list(dirty_rank.normalize_settings({})['categoriesByCohort'])))")
         for seed in ("1", "2", "3"):
             result = subprocess.run([sys.executable, "-B", "-c", script, str(MODULE_PATH.parent)], capture_output=True,
                                     text=True, check=True, env=dict(os.environ, PYTHONHASHSEED=seed))
-            self.assertEqual(json.loads(result.stdout), dirty_rank.COHORT_ORDER, "PYTHONHASHSEED=" + seed)
+            self.assertEqual(json.loads(result.stdout), expected, "PYTHONHASHSEED=" + seed)
 
     def test_evidence_weight_is_bounded(self):
         self.assertEqual(

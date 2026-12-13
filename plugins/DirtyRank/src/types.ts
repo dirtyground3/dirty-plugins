@@ -11,16 +11,28 @@ export interface RankCategory {
   weight: number | string;
 }
 
-export interface RankGenderBox {
+/** A Stash performer filter, as the native filter controls make it. */
+export interface RankBoxFilter {
+  /** Stash's find filter; only its search term matters to a box. */
+  find: { q?: string };
+  /** Stash's PerformerFilterType. */
+  object: Record<string, unknown>;
+  /** The native list's URL query (search and criteria), to reopen the filter in Stash's controls. */
+  query: string;
+}
+
+/** A named group of performers who battle and rank against each other. */
+export interface RankBox {
   id: string;
   name: string;
   enabled?: boolean;
-  genders: string[];
+  filter: RankBoxFilter;
 }
 
 /** Editable settings retain numeric strings until validation succeeds. */
 export interface RankSettingsDraft {
-  genderBoxes: RankGenderBox[];
+  /** Stored under its original setting key; each box now holds a performer filter. */
+  genderBoxes: RankBox[];
   categoriesByCohort: Record<string, RankCategory[]>;
   enabledCohorts: string[];
   defaultCohort: string;
@@ -66,9 +78,14 @@ export interface RankSettingsSectionProps {
   resetCategoryPool?: (cohort: string, category: RankCategory) => void;
   showCategories?: () => void;
   toggleCohort?: (cohort: string, enabled: boolean) => void;
-  updateBox?: (id: string, update: Partial<RankGenderBox>) => void;
-  addBox?: () => void;
+  updateBox?: (id: string, update: Partial<RankBox>) => void;
+  addBox?: () => string;
   removeBox?: (id: string) => void;
+  /** The box whose filter dialog is open. */
+  filterBoxId?: string;
+  setFilterBoxId?: (id: string) => void;
+  /** Matching performers per box ID, while known. */
+  boxCounts?: Record<string, number>;
   currentParameters?: Partial<RankSettingsDraft>;
   presetEstimate?: BattleEstimate | null;
   estimateError?: boolean;
@@ -256,6 +273,7 @@ export interface LeaderboardProps {
 export interface PerformerFilter {
   makeFindFilter(): Record<string, unknown>;
   makeFilter(): Record<string, unknown>;
+  makeQueryParameters?(): string;
   count?(): number;
 }
 export interface PerformerFilterModel {
@@ -297,6 +315,11 @@ export interface DecisionPerson {
   name?: string;
   tone: string;
 }
+/** The optional levels given to a pair, 1 for the lowest. */
+export interface PairLevels {
+  left: number | null;
+  right: number | null;
+}
 export interface UndoEntry {
   id: string;
   categoryId: string;
@@ -306,6 +329,7 @@ export interface UndoEntry {
   pairInfo: RankPairResult;
   /** What the pair had before this verdict, from the left performer's side. */
   previous: SavedVerdict | null;
+  levels: PairLevels;
 }
 export interface PreparedPair {
   sourceInstanceId?: string;

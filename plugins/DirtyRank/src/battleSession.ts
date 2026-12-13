@@ -1,8 +1,9 @@
 import { PLUGIN_ID, UNDO_HISTORY_LIMIT } from "./constants";
 import { categoryConfidence, keepSides, selectGauntletPair, selectPair } from "./domain/matchmaking";
-import { battleCategoryPath, battleId, cohortLabel, ratingDelta } from "./domain/navigation";
+import { battleCategoryPath, battleId, ratingDelta } from "./domain/navigation";
 import {
   getRatingIndexRevision,
+  loadBoxMembers,
   loadNativePerformerCard,
   loadRatingIndex,
   pairToken,
@@ -20,7 +21,17 @@ import {
   rememberCategory,
   settingsFromConfiguration,
 } from "./domain/settings";
-import { applyVerdictResult, chosenVerdict, poolVerdictsFromResult, verdictFor, withVerdict } from "./domain/verdicts";
+import {
+  LEVEL_KEYS,
+  NO_LEVELS,
+  applyVerdictResult,
+  asksLevels,
+  chosenVerdict,
+  poolVerdictsFromResult,
+  verdictFor,
+  withLevels,
+  withVerdict,
+} from "./domain/verdicts";
 import type { PoolVerdicts } from "./domain/verdicts";
 import { DirtyPlugins, React, Router, documentationCapture } from "./runtime";
 import { linkedBox } from "./domain/navigation";
@@ -28,6 +39,7 @@ import type {
   ConfigurationEvent,
   Decision,
   Feedback,
+  PairLevels,
   PreparedPair,
   RankCategory,
   RankOperationResult,
@@ -65,6 +77,13 @@ export function scoreForCode(code: string) {
   if (Object.prototype.hasOwnProperty.call(KEYPAD_SCORES, code)) return KEYPAD_SCORES[code];
   const position = VERDICT_KEY_CODES.indexOf(code);
   return position === -1 ? null : VERDICT_LIMIT - position;
+}
+/** The number row gives the optional levels: 1 to 5 for the left performer, 6 to 0 for the right one. */
+export function levelForCode(code: string): { side: keyof PairLevels; level: number } | null {
+  const key = /^Digit(\d)$/.exec(code);
+  if (!key) return null;
+  const side = LEVEL_KEYS.left.includes(key[1]) ? "left" : "right";
+  return { side, level: LEVEL_KEYS[side].indexOf(key[1]) + 1 };
 }
 type KeyboardLayout = { getLayoutMap?(): Promise<Map<string, string>> };
 /** The letters this keyboard types on those keys, where the browser can tell (Chromium's Keyboard Map). */
@@ -107,6 +126,8 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
   requestedContextRef.current = { cohort: requestedCohort, categoryId: requestedCategoryId };
   const [categoryId, setCategoryId] = React.useState("");
   const [pairInfo, setPairInfo] = React.useState<RankPairResult | null>(null);
+  // The levels picked for a shown pair; they are saved with the pair's verdict.
+  const [pickedLevels, setPickedLevels] = React.useState<{ instanceId?: string; levels: PairLevels } | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
   const [feedback, setFeedback] = React.useState<Feedback | null>(null);
@@ -161,8 +182,11 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
         loadNativePerformerCard(),
       ])
         .then(values => {
-          if (!mountedRef.current || request !== loadRequestRef.current) return;
           const nextSettings = settingsFromConfiguration(values[0]);
+          return loadBoxMembers(nextSettings).then(() => ({ nextSettings, values }));
+        })
+        .then(({ nextSettings, values }) => {
+          if (!mountedRef.current || request !== loadRequestRef.current) return;
           const gauntletTarget = findTarget(values[1] || performersRef.current);
           if (!settingsOnly && gauntletMode && !gauntletTarget)
             throw new Error("The selected Gauntlet performer could not be found.");
@@ -170,14 +194,15 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
           const nextCohort = battleCohortFor(nextSettings, gauntletTarget, requestedContext.cohort);
           if (!nextCohort) {
             throw new Error(
-              "Enable a category that includes " +
-                cohortLabel(gauntletTarget ? gauntletTarget.gender : nextSettings.defaultCohort) +
-                " performers in DirtyRank settings.",
+              gauntletTarget
+                ? "No enabled box with a category includes " +
+                  (gauntletTarget.name || "this performer") +
+                  ". Check the box filters in DirtyRank settings."
+                : "Enable a box with at least one category in DirtyRank settings.",
             );
           }
           const enabled = categoriesForPerformer(nextSettings, nextCohort, gauntletTarget);
-          if (!enabled.length)
-            throw new Error("Enable at least one DirtyRank category for the selected performer cohort.");
+          if (!enabled.length) throw new Error("Enable at least one DirtyRank category for the selected box.");
           setSettings(nextSettings);
           if (values[1]) {
             libraryLoaded.current = true;
@@ -250,6 +275,27 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
     };
   }, [cohort, loading, poolCategoryId]);
   const verdictsReady = Boolean(verdicts && verdicts.categoryId === poolCategoryId && verdicts.cohort === cohort);
+  const levelsAsked = React.useMemo(
+    () => Boolean(verdictsReady && pairInfo?.pair && asksLevels(verdicts!, pairInfo.pair[0].id, pairInfo.pair[1].id)),
+    [pairInfo, verdicts, verdictsReady],
+  );
+  const levels = levelsAsked ? levelsOf(pickedLevels) : NO_LEVELS;
+
+  function levelsOf(picked: typeof pickedLevels) {
+    return picked && picked.instanceId === pairInfo?.instanceId ? picked.levels : NO_LEVELS;
+  }
+
+  /** Pick a performer's level, or leave it out again by picking the same one. */
+  function chooseLevel(side: keyof PairLevels, level: number) {
+    if (!levelsAsked) return;
+    setPickedLevels(current => {
+      const shown = levelsOf(current);
+      return {
+        instanceId: pairInfo!.instanceId,
+        levels: Object.assign({}, shown, { [side]: shown[side] === level ? null : level }),
+      };
+    });
+  }
 
   function resetPair() {
     cancelFlash();
@@ -504,6 +550,7 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
       rightId: right.id,
       pairInfo,
       previous,
+      levels,
     };
     const operationStatus = { recordFailed: false, undone: false };
     const tone = (side: number) => (score === 0 ? "draw" : score * side > 0 ? "winner" : "loser");
@@ -511,7 +558,13 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
     setError("");
     setDecision({ id, score, left: { name: left.name, tone: tone(1) }, right: { name: right.name, tone: tone(-1) } });
     updatePool(verdictCategoryId, verdictCohort, current =>
-      withVerdict(current, left.id, right.id, chosenVerdict(previous, score)),
+      withLevels(
+        withVerdict(current, left.id, right.id, chosenVerdict(previous, score)),
+        left.id,
+        right.id,
+        levels,
+        true,
+      ),
     );
     const combinedUndoHistory = undoHistoryRef.current.concat([historyEntry]);
     combinedUndoHistory.slice(0, Math.max(0, combinedUndoHistory.length - UNDO_HISTORY_LIMIT)).forEach(entry => {
@@ -534,13 +587,15 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
           leftId: left.id,
           rightId: right.id,
           score,
+          leftLevel: levels.left,
+          rightLevel: levels.right,
         }),
       saved => {
         const result = saved!;
         if (!mountedRef.current || operationStatus.undone) return;
         publishStates(result);
         updatePool(verdictCategoryId, verdictCohort, current => applyVerdictResult(current, result));
-        if (confirmation) {
+        if (confirmation && levels.left === null && levels.right === null) {
           setFeedback({ text: "Verdict confirmed" });
           return;
         }
@@ -561,7 +616,7 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
         if (!mountedRef.current) return;
         operationStatus.recordFailed = true;
         if (!operationStatus.undone) {
-          updatePool(verdictCategoryId, verdictCohort, current => withVerdict(current, left.id, right.id, previous));
+          updatePool(verdictCategoryId, verdictCohort, current => restored(current, historyEntry));
           undoHistoryRef.current = undoHistoryRef.current.filter(entry => entry.id !== id);
           setUndoHistory(undoHistoryRef.current.slice());
           setDecision(current => (current && current.id === id ? null : current));
@@ -577,6 +632,17 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
       if (mountedRef.current) setChosen(null);
     }, CHOICE_FLASH_MS);
     setFeedback({ text: "Verdict queued" });
+  }
+
+  /** The pool as it was before one choice: the pair's earlier verdict, and no levels from it. */
+  function restored(current: PoolVerdicts, entry: UndoEntry) {
+    return withLevels(
+      withVerdict(current, entry.leftId, entry.rightId, entry.previous),
+      entry.leftId,
+      entry.rightId,
+      entry.levels,
+      false,
+    );
   }
 
   function confirm() {
@@ -595,10 +661,10 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
     cancelFlash();
     setChosen(null);
     setError("");
-    updatePool(lastVerdict.categoryId, lastVerdict.cohort, current =>
-      withVerdict(current, lastVerdict.leftId, lastVerdict.rightId, lastVerdict.previous),
-    );
-    setPairInfo(Object.assign({}, lastVerdict.pairInfo, { instanceId: battleId() }));
+    updatePool(lastVerdict.categoryId, lastVerdict.cohort, current => restored(current, lastVerdict));
+    const instanceId = battleId();
+    setPairInfo(Object.assign({}, lastVerdict.pairInfo, { instanceId }));
+    setPickedLevels({ instanceId, levels: lastVerdict.levels });
     setDecision(null);
     setFeedback({ text: "Undo queued" });
 
@@ -642,7 +708,11 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
       const tagName = focused?.tagName;
       if (tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT") return;
       const score = scoreForCode(event.code);
-      if (score !== null) {
+      const picked = levelsAsked ? levelForCode(event.code) : null;
+      if (picked) {
+        event.preventDefault();
+        if (!event.repeat) chooseLevel(picked.side, picked.level);
+      } else if (score !== null) {
         event.preventDefault();
         submit(score);
       } else if (event.key === "ArrowDown" || event.key === "u" || event.key === "U") {
@@ -684,6 +754,9 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
     censorMedia,
     pairInfo,
     chosen,
+    levelsAsked,
+    levels,
+    chooseLevel,
     keyLabels,
     performers,
     cohort,

@@ -2,7 +2,7 @@
 
 DirtyRank ranks Stash performers through head-to-head battles. Each battle
 asks for one verdict on a seven-step scale, and each pair keeps one saved
-verdict. Every category and gender box fits a rating and a rating deviation (RD)
+verdict. Every category and box fits a rating and a rating deviation (RD)
 for each performer to all of its verdicts at once, instead of relying on a
 capped integer score.
 
@@ -22,28 +22,34 @@ capped integer score.
   scale. Scene players remain separate below the cards. Hiding performer images
   also hides the native card.
 
-- Named **gender boxes**, each with a selectable group of genders and its own
-  categories. For example, create Box 1 for Female + Non-binary, Box 2 for Male,
-  and Box 3 for Transgender female + Transgender male. A **Gender box** selector
-  on battles and leaderboards switches the entire participant and category set.
-  Gauntlet offers only boxes that include its target. URLs preserve box selection.
+- Named **boxes**, each holding the performers that match a Stash performer
+  filter, with its own categories. **Edit filter** opens Stash's own search,
+  filter and saved-filter controls, so a box can use any criterion: gender,
+  tags, rating, country, favourite and so on. Four gender presets are the default
+  boxes (Female, Male, Transgender, and Non-binary and intersex; only Female
+  starts enabled), and the filter dialog offers them as starting points. A
+  **Box** selector on battles and leaderboards switches the entire participant
+  and category set. Gauntlet offers only boxes that include its target. URLs
+  preserve box selection.
 - The battle page remembers the explicitly selected category for each box,
   including across page reloads, and changes it only if that category is
   disabled or removed.
-- Existing per-sex groups become boxes with the same storage IDs, categories,
-  ratings, and history. Rename them and change their genders in **Gender boxes**,
-  or add new boxes. New boxes and members new to a pool start unrated; ratings
-  from other boxes are independent and are not automatically merged. Removing a
-  gender or disabling a box hides its performers without deleting their ratings.
-  Select the gender or enable the box again to restore their standings.
+- Renaming a box or changing its filter in **Boxes** keeps its storage ID,
+  categories, ratings, and history. New boxes and members new to a pool start
+  unrated; ratings from other boxes are independent and are not automatically
+  merged. A performer who no longer matches a box's filter, or a disabled box,
+  is hidden without deleting their ratings; matching again or enabling the box
+  restores their standings. Gender-only filters are checked in the browser;
+  DirtyRank asks Stash for the members of any other filter when Battles,
+  Leaderboards or settings open, so library edits apply on the next visit.
 - Every box starts with Appearance and Performance categories.
   Category IDs and bookmarkable leaderboard URLs follow the category label;
   matching sanitized labels receive `-1`, `-2`, and so on. Renaming a category
   keeps its ratings and verdicts.
   Categories have a weight. Choose **Simple weighted** (the original calculation),
   **Power mean**, **Rating strength** or **Proven rating strength** in settings.
-  Every strategy uses only enabled categories that include the performer's
-  gender. Category ratings and verdicts stay unchanged.
+  Every strategy uses only enabled categories of a box that holds the
+  performer. Category ratings and verdicts stay unchanged.
 - High-precision ratings with no normal upper ceiling; the default starting
   rating is 1000.
 - Each battle asks for one verdict on a seven-step scale above the cards:
@@ -63,6 +69,18 @@ capped integer score.
   appears at once, while the number you chose flashes briefly on the scale. A
   performer who stays for the next battle keeps their side. There is no tie or
   skip button: when you cannot tell them apart, 0 is the verdict.
+- Optional **levels** for new performers. Early in a category, calling two very
+  high performers equal says they belong together but not where. When nothing
+  places either performer yet, a graded bar above each picture asks roughly where
+  that performer belongs, from 1, **Very low**, to 5, **Very high**. Rate one,
+  both or neither, then give the verdict: one level is enough to place both, since
+  the verdict ties them together. Click a step, or use the number row: **1** to
+  **5** for the left performer and **6** to **0** for the right one. Pick the same
+  level again to remove it. The bars appear only when neither performer has a
+  level or has met someone who has, and no longer when both already have
+  verdicts. Performers with verdicts from before levels existed count as placed.
+  A level is only a starting point: verdicts outweigh it, and undoing the battle
+  removes it.
 - A pair keeps one verdict. When a judged pair comes back, its saved verdict is
   highlighted. Click **Confirm** on the right, press **Space**, or choose the
   same number to confirm it. Choose a different number to replace it.
@@ -92,7 +110,7 @@ capped integer score.
   - **Top 50, everyone else roughly**: the top 50 to RD 85, everyone else to RD 150.
 
   Changing any value shows **Custom**. Each group lists its performers in the
-  gender box selected under **Categories** and the verdicts it needs in a fresh
+  box selected under **Categories** and the verdicts it needs in a fresh
   category, with the total below.
 - Each battle card can load media on demand. It prefers a curated marker from
   the performer's highest-rated scene that has markers, then falls back to the
@@ -123,7 +141,7 @@ capped integer score.
   current video playing while only the right challenger card refreshes.
 - Performer profiles show category rank buttons beside **Start Gauntlet**.
   Each button displays the current leaderboard position and opens that category
-  in the matching gender box. Only enabled categories with a leaderboard rank
+  in the matching box. Only enabled categories with a leaderboard rank
   appear; ranks in multiple boxes include the box name.
 - DirtyRank prepares the next pair during browser idle time and preloads both
   profile images, so verdicts advance immediately while preserving the full
@@ -159,7 +177,7 @@ capped integer score.
   category. Gauntlet categories use
   `/plugins/dirty-rank/gauntlet/<performerId>/<categoryId>`. The original Battles
   and Gauntlet links open the remembered category and redirect to its URL.
-- A dedicated **Leaderboards** page covers every gender box, each enabled
+- A dedicated **Leaderboards** page covers every box, each enabled
   category, and the weighted overall score. Choose **Podium** (the default
   gold/silver/bronze steps), **Mount Rushmore**, or **Fingers** to feature your
   leading performers. Choose this and the Gallery or Table standings view once
@@ -212,7 +230,7 @@ capped integer score.
   keeps performers without a DirtyRank result at the end.
 - A **Reset ratings** button on each category in settings, under the category's
   **Description, reset and remove** details. Its confirmation names
-  the gender box and category; resetting clears only that pool's ratings and
+  the box and category; resetting clears only that pool's ratings and
   verdicts. Reset buttons wait for pending settings to finish saving.
   Full database backups are available in shared Dirty Plugins settings.
 
@@ -271,7 +289,7 @@ and at the end of the native performer sort in either direction.
 
 Normalization uses the full cohort, including rated performers without images;
 page filters and pagination only change what is displayed. Deleted performers
-and rating pools left over from another gender box are excluded when the
+and rating pools left over from another box are excluded when the
 performer list is refreshed. Scores are cached and recalculated after rating,
 undo, reset, or reference-population updates. The displayed score uses one
 decimal place, while ordering uses full precision. Overall precision and RD
@@ -317,7 +335,8 @@ remembers the last one you opened:
   matchmaking groups that decide how precise each part of the leaderboard becomes.
 - **Leaderboards:** featured layout, page size, standings view and the header
   button.
-- **Gender boxes:** box names, their genders and the default box.
+- **Boxes:** box names, their Stash filters (with the four gender presets) and
+  the default box.
 - **Advanced:** rating model parameters, each with a short explanation.
 
 ## Data and compatibility
@@ -331,8 +350,9 @@ Each pool stores its unrounded rating, deviation, result counts, and latest
 verdict time, and each category stores where its "slightly", "better" and "much
 better" begin. Each pair keeps one verdict, from -3 to 3, with how often it was
 confirmed. Every choice is also logged in order with what it replaced, for
-duplicate protection and undo; undo restores the pair's earlier verdict, or
-removes a new one, and refits. Resetting a pool clears its ratings and verdicts.
+duplicate protection and undo, together with the levels given in that battle;
+undo restores the pair's earlier verdict, or removes a new one, drops its levels
+and refits. Resetting a pool clears its ratings and verdicts.
 The database uses WAL mode, and the Options backup action safely snapshots all
 Dirty-plugin tables.
 
@@ -351,8 +371,9 @@ Install DirtyRank from the Dirty Plugins package source, or copy both the
 directory and reload plugins.
 
 Open **Settings → Plugins → DirtyRank → Open Dirty Plugins settings** to choose
-the default gender box and configure categories. Under **Gender boxes**, name
-each box and use **Genders in this box** to choose its participants. Use
+the default box and configure categories. Under **Boxes**, name each box and
+use **Edit filter** to choose its performers with Stash's filter controls or a
+gender preset. Use
 **Edit categories** to define that box's categories. Changes save automatically.
 Launch battles with the
 crossed-swords button in Stash's utility navigation, then use **Leaderboards**
@@ -360,7 +381,7 @@ on the battle page to inspect every category set.
 
 ## Rating model
 
-DirtyRank fits each category and gender box as an ordinal Bradley–Terry model.
+DirtyRank fits each category and box as an ordinal Bradley–Terry model.
 Your perception of two performers is their rating difference plus logistic
 noise, with a 400-point gap meaning 10:1 odds, and a verdict says where that
 perception fell: between -"slightly" and +"slightly" is equal, beyond
@@ -368,8 +389,11 @@ perception fell: between -"slightly" and +"slightly" is equal, beyond
 thresholds mirror around equal and are learned per category from your own
 verdicts, starting from 0.6, 1.8 and 3.2 log-odds, so the model adapts to how
 you use the scale. Every performer starts from a normal prior at the **Initial
-rating** with the **Initial deviation**, and each verdict counts **Evidence per
-verdict** times. The stored rating is the most likely value given every
+rating** with the **Initial deviation**, or from their level if you gave one:
+very low to very high start 1.25 and 0.625 initial deviations below, at, and
+0.625 and 1.25 above the initial rating, with three quarters of the initial
+deviation. With the default values that is 375, 688, 1000, 1313 and 1625, all
+with RD 375. Each verdict counts **Evidence per verdict** times. The stored rating is the most likely value given every
 verdict, and its RD comes from how sharply the likelihood falls around it,
 never below the **Deviation floor**. Because all verdicts are fitted at once,
 their order does not matter, later verdicts revalue earlier ones, and changing
@@ -408,14 +432,14 @@ all your verdicts.
 
 Open the **Advanced** tab in DirtyRank settings to change the rating values.
 Each change saves automatically and refits every pool; unrelated settings,
-gender boxes and verdicts are kept. The **Undo changes** button restores the
+boxes and verdicts are kept. The **Undo changes** button restores the
 advanced parameters loaded when this settings page was opened. Other settings
 are kept. It stays available during automatic saves; an older save cannot
 overwrite the restored values.
 
 The estimate beside **Undo changes**, like the one under the matchmaking groups
 on the **Battles** tab, updates immediately as you change parameters, groups or
-the gender box selected on the **Categories** tab. It projects a fresh category
+the box selected on the **Categories** tab. It projects a fresh category
 until every eligible performer reaches their group's RD, with each verdict
 refining two performers. Ratings are assumed to spread like the **Initial
 deviation** around the **Initial rating**, and performers near a group's edge
@@ -437,7 +461,7 @@ more certainty than inconsistent verdicts support.
 - Provisional threshold: 85
 - Matchmaking groups: Every performer (top 20, top 50 and everyone else at RD 85)
 - Hide performer images in battles: disabled
-- Enabled gender boxes: Female by default; existing per-sex selections are retained
+- Boxes: the four gender presets, with only Female enabled
 - Show Leaderboards in the navigation menu: enabled
 
 The backend keeps floating-point precision. The interface rounds ratings only

@@ -1,5 +1,5 @@
 {
-  "notes": "Fixed equivalent inputs for browser and backend calculations. Rank excludes UI-only autoPlayTopScenes. Bitrate fixtures exclude measured audio and probe estimates. Rank category ordering is compared as array order; the backend also stores an explicit order field. Rank verdict probabilities run from -3 to 3.",
+  "notes": "Fixed equivalent inputs for browser and backend calculations. Rank excludes UI-only autoPlayTopScenes and compares boxes by ID, name and switch: which performers a box's filter holds is the browser's concern. Bitrate fixtures exclude measured audio and probe estimates. Rank category ordering is compared as array order; the backend also stores an explicit order field. Rank verdict probabilities run from -3 to 3.",
   "rank": [
     {
       "name": "defaults",
@@ -23,6 +23,22 @@
             }
           ],
           "MALE": [
+            {
+              "id": "appearance",
+              "name": "Appearance",
+              "description": "Visual appeal and on-camera presence.",
+              "enabled": true,
+              "weight": 1.0
+            },
+            {
+              "id": "performance",
+              "name": "Performance",
+              "description": "Technique, energy, chemistry, and engagement.",
+              "enabled": true,
+              "weight": 1.0
+            }
+          ],
+          "TRANSGENDER_FEMALE": [
             {
               "id": "appearance",
               "name": "Appearance",
@@ -86,7 +102,23 @@
               "weight": 1.0
             }
           ],
-          "TRANSGENDER_FEMALE": [
+          "BOX-TRANSGENDER": [
+            {
+              "id": "appearance",
+              "name": "Appearance",
+              "description": "Visual appeal and on-camera presence.",
+              "enabled": true,
+              "weight": 1.0
+            },
+            {
+              "id": "performance",
+              "name": "Performance",
+              "description": "Technique, energy, chemistry, and engagement.",
+              "enabled": true,
+              "weight": 1.0
+            }
+          ],
+          "BOX-NON-BINARY": [
             {
               "id": "appearance",
               "name": "Appearance",
@@ -107,49 +139,21 @@
           {
             "id": "FEMALE",
             "name": "Female",
-            "genders": [
-              "FEMALE"
-            ],
             "enabled": true
           },
           {
             "id": "MALE",
             "name": "Male",
-            "genders": [
-              "MALE"
-            ],
             "enabled": false
           },
           {
-            "id": "TRANSGENDER_FEMALE",
-            "name": "Transgender female",
-            "genders": [
-              "TRANSGENDER_FEMALE"
-            ],
+            "id": "BOX-TRANSGENDER",
+            "name": "Transgender",
             "enabled": false
           },
           {
-            "id": "TRANSGENDER_MALE",
-            "name": "Transgender male",
-            "genders": [
-              "TRANSGENDER_MALE"
-            ],
-            "enabled": false
-          },
-          {
-            "id": "INTERSEX",
-            "name": "Intersex",
-            "genders": [
-              "INTERSEX"
-            ],
-            "enabled": false
-          },
-          {
-            "id": "NON_BINARY",
-            "name": "Non-binary",
-            "genders": [
-              "NON_BINARY"
-            ],
+            "id": "BOX-NON-BINARY",
+            "name": "Non-binary and intersex",
             "enabled": false
           }
         ],
@@ -226,6 +230,22 @@
               "weight": 1.0
             }
           ],
+          "TRANSGENDER_FEMALE": [
+            {
+              "id": "appearance",
+              "name": "Appearance",
+              "description": "Visual appeal and on-camera presence.",
+              "enabled": true,
+              "weight": 1.0
+            },
+            {
+              "id": "performance",
+              "name": "Performance",
+              "description": "Technique, energy, chemistry, and engagement.",
+              "enabled": true,
+              "weight": 1.0
+            }
+          ],
           "TRANSGENDER_MALE": [
             {
               "id": "appearance",
@@ -274,7 +294,23 @@
               "weight": 1.0
             }
           ],
-          "TRANSGENDER_FEMALE": [
+          "BOX-TRANSGENDER": [
+            {
+              "id": "appearance",
+              "name": "Appearance",
+              "description": "Visual appeal and on-camera presence.",
+              "enabled": true,
+              "weight": 1.0
+            },
+            {
+              "id": "performance",
+              "name": "Performance",
+              "description": "Technique, energy, chemistry, and engagement.",
+              "enabled": true,
+              "weight": 1.0
+            }
+          ],
+          "BOX-NON-BINARY": [
             {
               "id": "appearance",
               "name": "Appearance",
@@ -295,49 +331,21 @@
           {
             "id": "FEMALE",
             "name": "Female",
-            "genders": [
-              "FEMALE"
-            ],
             "enabled": false
           },
           {
             "id": "MALE",
             "name": "Male",
-            "genders": [
-              "MALE"
-            ],
             "enabled": true
           },
           {
-            "id": "TRANSGENDER_FEMALE",
-            "name": "Transgender female",
-            "genders": [
-              "TRANSGENDER_FEMALE"
-            ],
+            "id": "BOX-TRANSGENDER",
+            "name": "Transgender",
             "enabled": false
           },
           {
-            "id": "TRANSGENDER_MALE",
-            "name": "Transgender male",
-            "genders": [
-              "TRANSGENDER_MALE"
-            ],
-            "enabled": false
-          },
-          {
-            "id": "INTERSEX",
-            "name": "Intersex",
-            "genders": [
-              "INTERSEX"
-            ],
-            "enabled": false
-          },
-          {
-            "id": "NON_BINARY",
-            "name": "Non-binary",
-            "genders": [
-              "NON_BINARY"
-            ],
+            "id": "BOX-NON-BINARY",
+            "name": "Non-binary and intersex",
             "enabled": false
           }
         ],
@@ -418,6 +426,22 @@
               "weight": 1.0
             }
           ],
+          "TRANSGENDER_FEMALE": [
+            {
+              "id": "appearance",
+              "name": "Appearance",
+              "description": "Visual appeal and on-camera presence.",
+              "enabled": true,
+              "weight": 1.0
+            },
+            {
+              "id": "performance",
+              "name": "Performance",
+              "description": "Technique, energy, chemistry, and engagement.",
+              "enabled": true,
+              "weight": 1.0
+            }
+          ],
           "TRANSGENDER_MALE": [
             {
               "id": "appearance",
@@ -466,7 +490,23 @@
               "weight": 1.0
             }
           ],
-          "TRANSGENDER_FEMALE": [
+          "BOX-TRANSGENDER": [
+            {
+              "id": "appearance",
+              "name": "Appearance",
+              "description": "Visual appeal and on-camera presence.",
+              "enabled": true,
+              "weight": 1.0
+            },
+            {
+              "id": "performance",
+              "name": "Performance",
+              "description": "Technique, energy, chemistry, and engagement.",
+              "enabled": true,
+              "weight": 1.0
+            }
+          ],
+          "BOX-NON-BINARY": [
             {
               "id": "appearance",
               "name": "Appearance",
@@ -487,49 +527,21 @@
           {
             "id": "FEMALE",
             "name": "Female",
-            "genders": [
-              "FEMALE"
-            ],
             "enabled": true
           },
           {
             "id": "MALE",
             "name": "Male",
-            "genders": [
-              "MALE"
-            ],
             "enabled": false
           },
           {
-            "id": "TRANSGENDER_FEMALE",
-            "name": "Transgender female",
-            "genders": [
-              "TRANSGENDER_FEMALE"
-            ],
+            "id": "BOX-TRANSGENDER",
+            "name": "Transgender",
             "enabled": false
           },
           {
-            "id": "TRANSGENDER_MALE",
-            "name": "Transgender male",
-            "genders": [
-              "TRANSGENDER_MALE"
-            ],
-            "enabled": false
-          },
-          {
-            "id": "INTERSEX",
-            "name": "Intersex",
-            "genders": [
-              "INTERSEX"
-            ],
-            "enabled": false
-          },
-          {
-            "id": "NON_BINARY",
-            "name": "Non-binary",
-            "genders": [
-              "NON_BINARY"
-            ],
+            "id": "BOX-NON-BINARY",
+            "name": "Non-binary and intersex",
             "enabled": false
           }
         ],
@@ -567,6 +579,31 @@
       },
       "expected": {
         "categoriesByCohort": {
+          "FEMALE": [
+            {
+              "id": "custom",
+              "name": "Custom",
+              "description": "Custom category",
+              "enabled": true,
+              "weight": 2.0
+            }
+          ],
+          "MALE": [
+            {
+              "id": "appearance",
+              "name": "Appearance",
+              "description": "Visual appeal and on-camera presence.",
+              "enabled": true,
+              "weight": 1.0
+            },
+            {
+              "id": "performance",
+              "name": "Performance",
+              "description": "Technique, energy, chemistry, and engagement.",
+              "enabled": true,
+              "weight": 1.0
+            }
+          ],
           "TRANSGENDER_FEMALE": [
             {
               "id": "appearance",
@@ -615,16 +652,7 @@
               "weight": 1.0
             }
           ],
-          "FEMALE": [
-            {
-              "id": "custom",
-              "name": "Custom",
-              "description": "Custom category",
-              "enabled": true,
-              "weight": 2.0
-            }
-          ],
-          "MALE": [
+          "NON_BINARY": [
             {
               "id": "appearance",
               "name": "Appearance",
@@ -640,7 +668,23 @@
               "weight": 1.0
             }
           ],
-          "NON_BINARY": [
+          "BOX-TRANSGENDER": [
+            {
+              "id": "appearance",
+              "name": "Appearance",
+              "description": "Visual appeal and on-camera presence.",
+              "enabled": true,
+              "weight": 1.0
+            },
+            {
+              "id": "performance",
+              "name": "Performance",
+              "description": "Technique, energy, chemistry, and engagement.",
+              "enabled": true,
+              "weight": 1.0
+            }
+          ],
+          "BOX-NON-BINARY": [
             {
               "id": "appearance",
               "name": "Appearance",
@@ -661,49 +705,21 @@
           {
             "id": "FEMALE",
             "name": "Female",
-            "genders": [
-              "FEMALE"
-            ],
             "enabled": true
           },
           {
             "id": "MALE",
             "name": "Male",
-            "genders": [
-              "MALE"
-            ],
             "enabled": false
           },
           {
-            "id": "TRANSGENDER_FEMALE",
-            "name": "Transgender female",
-            "genders": [
-              "TRANSGENDER_FEMALE"
-            ],
+            "id": "BOX-TRANSGENDER",
+            "name": "Transgender",
             "enabled": false
           },
           {
-            "id": "TRANSGENDER_MALE",
-            "name": "Transgender male",
-            "genders": [
-              "TRANSGENDER_MALE"
-            ],
-            "enabled": false
-          },
-          {
-            "id": "INTERSEX",
-            "name": "Intersex",
-            "genders": [
-              "INTERSEX"
-            ],
-            "enabled": false
-          },
-          {
-            "id": "NON_BINARY",
-            "name": "Non-binary",
-            "genders": [
-              "NON_BINARY"
-            ],
+            "id": "BOX-NON-BINARY",
+            "name": "Non-binary and intersex",
             "enabled": false
           }
         ],

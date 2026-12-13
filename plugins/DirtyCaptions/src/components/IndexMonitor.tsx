@@ -20,11 +20,16 @@ export function IndexMonitor() {
           pending = false;
         });
     }
+    // Only this plugin's settings can start or pause the index; other plugins save often.
+    function configurationChanged(event: Event) {
+      const pluginId = (event as CustomEvent<{ pluginId?: string }>).detail?.pluginId;
+      if (!pluginId || pluginId === PLUGIN_ID) bootstrap();
+    }
     bootstrap();
-    window.addEventListener("dirty-plugins:configuration-changed", bootstrap);
+    window.addEventListener("dirty-plugins:configuration-changed", configurationChanged);
     return () => {
       alive.current = false;
-      window.removeEventListener("dirty-plugins:configuration-changed", bootstrap);
+      window.removeEventListener("dirty-plugins:configuration-changed", configurationChanged);
     };
   }, []);
   useCompletedJob(

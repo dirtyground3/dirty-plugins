@@ -42,7 +42,7 @@ let revision = 0;
 const fetch = (_url, options) => {
   const args = JSON.parse(options.body).variables.args;
   let output;
-  if (args.mode === "getSettings") output = { settings: saved[args.pluginId] || {}, revision };
+  if (args.mode === "getAllSettings") output = { settings: saved, pluginRevisions: { dirtyPlugins: revision } };
   else if (args.mode === "setSettings") {
     saved[args.pluginId] = args.settings;
     output = { revision: ++revision };

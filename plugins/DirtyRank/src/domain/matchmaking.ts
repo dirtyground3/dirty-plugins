@@ -239,7 +239,8 @@ function buildCategoryConfidence(entries: RankEntry[], settings: RankSettings): 
     progress: confidenceProgress(goal.completedBattles, goal.remainingBattles),
     ...goal,
   });
-  if (!entries.length)
+  // A lone performer has no one to battle, so no verdicts are left, as in the settings estimate.
+  if (entries.length < 2)
     return summary({
       completedBattles: 0,
       established: 0,

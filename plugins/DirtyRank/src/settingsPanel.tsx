@@ -1,6 +1,7 @@
 import { PLUGIN_ID } from "./constants";
 import { freshCategoryBattleEstimate } from "./domain/matchmaking";
-import { categoryEligible, loadRatingIndex, queryPerformers, runOperation } from "./domain/rank";
+import { boxIncludesPerformer, boxMembersKnown, boxFilterKey } from "./domain/boxes";
+import { categoryEligible, loadBoxMembers, loadRatingIndex, queryPerformers, runOperation } from "./domain/rank";
 import {
   DEFAULT_CATEGORY_DEFINITIONS,
   boxFor,
@@ -16,14 +17,14 @@ import { DirtyPlugins, React, documentationCapture, ui } from "./runtime";
 import type * as R from "react";
 import type { PanelProps } from "../../DirtyPlugins/src/types";
 import { CategoryEditor } from "./components/settings/CategoryEditor";
-import { GenderBoxEditor } from "./components/settings/GenderBoxEditor";
+import { BoxEditor } from "./components/settings/BoxEditor";
 import {
   BattleSettings,
   LeaderboardSettings,
   OverallScoringSettings,
 } from "./components/settings/PresentationSettings";
 import { RatingSettings } from "./components/settings/RatingSettings";
-import type { RankCategory, RankGenderBox, RankOperationResult, RankPerformer, RankSettingsDraft } from "./types";
+import type { RankBox, RankCategory, RankOperationResult, RankPerformer, RankSettingsDraft } from "./types";
 
 export function DirtyRankSettings(props: PanelProps) {
   if (!ui.SettingsCard || !ui.SettingsSection || !ui.SettingsToggle) return null;
@@ -32,6 +33,9 @@ export function DirtyRankSettings(props: PanelProps) {
   );
   const [estimatePerformers, setEstimatePerformers] = React.useState<RankPerformer[] | null>(null);
   const [estimateError, setEstimateError] = React.useState(false);
+  // Counts and estimates recompute when Stash answers for a box filter.
+  const [membersRevision, setMembersRevision] = React.useState(0);
+  const [filterBoxId, setFilterBoxId] = React.useState("");
   const [editingCohort, setEditingCohort] = React.useState(
     () => settingsFromConfiguration(props.configuration).defaultCohort,
   );
@@ -120,7 +124,30 @@ export function DirtyRankSettings(props: PanelProps) {
       categoryEligible(performer, category, draft, editingCohort),
     ).length;
     return freshCategoryBattleEstimate(count, draft);
-  }, [draft, editingCohort, estimatePerformers]);
+  }, [draft, editingCohort, estimatePerformers, membersRevision]);
+  const boxCounts = React.useMemo(() => {
+    const counts: Record<string, number> = {};
+    if (estimatePerformers)
+      draft.genderBoxes.forEach(box => {
+        if (boxMembersKnown([box]))
+          counts[box.id] = estimatePerformers.filter(performer => boxIncludesPerformer(box, performer)).length;
+      });
+    return counts;
+  }, [draft.genderBoxes, estimatePerformers, membersRevision]);
+  const filtersKey = JSON.stringify(draft.genderBoxes.map(box => boxFilterKey(box.filter)));
+  React.useEffect(() => {
+    let cancelled = false;
+    loadBoxMembers(draft)
+      .then(() => {
+        if (!cancelled) setMembersRevision(value => value + 1);
+      })
+      .catch(caught => {
+        if (!cancelled) setError("Could not count the performers of a box: " + (caught.message || String(caught)));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [filtersKey]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -152,7 +179,7 @@ export function DirtyRankSettings(props: PanelProps) {
     updateBox(cohort, { enabled });
   }
 
-  function changeBoxes(transform: (boxes: RankGenderBox[]) => RankGenderBox[]) {
+  function changeBoxes(transform: (boxes: RankBox[]) => RankBox[]) {
     edit(current => {
       const boxes = transform(current.genderBoxes);
       const enabledCohorts = boxes.filter(box => box.enabled).map(box => box.id);
@@ -162,7 +189,7 @@ export function DirtyRankSettings(props: PanelProps) {
     });
   }
 
-  function updateBox(id: string, update: Partial<RankGenderBox>) {
+  function updateBox(id: string, update: Partial<RankBox>) {
     changeBoxes(boxes => boxes.map(box => (box.id === id ? Object.assign({}, box, update) : box)));
   }
 
@@ -183,11 +210,15 @@ export function DirtyRankSettings(props: PanelProps) {
           ...current.categoriesByCohort,
           [id]: DEFAULT_CATEGORY_DEFINITIONS.map(category => Object.assign({}, category)),
         },
-        genderBoxes: current.genderBoxes.concat([{ id, name, genders: ["FEMALE"], enabled: true }]),
+        // A new box holds everyone until its filter is chosen.
+        genderBoxes: current.genderBoxes.concat([
+          { id, name, filter: { find: {}, object: {}, query: "" }, enabled: true },
+        ]),
         enabledCohorts: current.enabledCohorts.concat([id]),
       }),
     );
     setEditingCohort(id);
+    return id;
   }
 
   function removeBox(id: string) {
@@ -259,7 +290,7 @@ export function DirtyRankSettings(props: PanelProps) {
       !window.confirm(
         "Reset all ratings and battle history for " +
           target +
-          "? Other categories and gender boxes are kept. Use the General settings backup if you need to restore them later.",
+          "? Other categories and boxes are kept. Use the General settings backup if you need to restore them later.",
       )
     )
       return;
@@ -375,7 +406,7 @@ export function DirtyRankSettings(props: PanelProps) {
       {panel("leaderboards", <LeaderboardSettings draft={draft} changed={changed} />)}
       {panel(
         "boxes",
-        <GenderBoxEditor
+        <BoxEditor
           draft={draft}
           changed={changed}
           setEditingCohort={setEditingCohort}
@@ -384,6 +415,9 @@ export function DirtyRankSettings(props: PanelProps) {
           updateBox={updateBox}
           addBox={addBox}
           removeBox={removeBox}
+          filterBoxId={filterBoxId}
+          setFilterBoxId={setFilterBoxId}
+          boxCounts={boxCounts}
         />,
       )}
       {panel(
@@ -405,7 +439,7 @@ const SETTINGS_TABS = [
   ["categories", "Categories"],
   ["battles", "Battles"],
   ["leaderboards", "Leaderboards"],
-  ["boxes", "Gender boxes"],
+  ["boxes", "Boxes"],
   ["advanced", "Advanced"],
 ] as const;
 type SettingsTab = (typeof SETTINGS_TABS)[number][0];

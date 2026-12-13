@@ -90,6 +90,7 @@ function createSession(options = {}) {
     categoryConfidence: () => ({}),
     cohortLabel: value => value,
     documentationCapture: () => false,
+    loadBoxMembers: async () => {},
     loadNativePerformerCard: async () => null,
     loadRatingIndex: async () => null,
     // Side keeping has its own algorithm tests; this fake pair never changes sides.
@@ -117,7 +118,11 @@ function createSession(options = {}) {
     getRatingIndexRevision: () => 0,
     runOperation: args =>
       args.mode === "loadVerdicts"
-        ? Promise.resolve({ thresholds: [0.6, 1.8, 3.2], verdicts: options.verdicts || [] })
+        ? Promise.resolve({
+            thresholds: [0.6, 1.8, 3.2],
+            verdicts: options.verdicts || [],
+            placed: options.placed || [],
+          })
         : new Promise((resolve, reject) => {
             calls.push({ args, resolve, reject });
           }),
@@ -325,6 +330,53 @@ const result = (rating, verdict) => ({
     "the hint uses the keyboard's own letters",
   );
   french.unmount();
+  // Levels are optional, saved with their verdict and undone with it.
+  const leveling = createSession();
+  session = await leveling.ready();
+  const digit = key =>
+    leveling.document.emit("keydown", { code: "Digit" + key, key, defaultPrevented: false, preventDefault() {} });
+  const levels = () => ({ ...leveling.render().levels });
+  assert.equal(session.levelsAsked, true, "nothing places either performer, so their levels are asked");
+  assert.deepEqual(levels(), { left: null, right: null });
+  digit("4");
+  assert.deepEqual(levels(), { left: 4, right: null });
+  digit("0");
+  digit("7");
+  assert.deepEqual(levels(), { left: 4, right: 2 }, "each performer has their own keys");
+  digit("7");
+  assert.deepEqual(levels(), { left: 4, right: null }, "picking the same level again leaves it out");
+  digit("5");
+  leveling.render().submit(0);
+  session = leveling.render();
+  assert.equal(session.levelsAsked, false, "the verdict ties the other performer to the level");
+  digit("1");
+  assert.deepEqual(levels(), { left: null, right: null }, "without a question, the number row does nothing");
+  await flush();
+  assert.deepEqual([leveling.calls[0].args.leftLevel, leveling.calls[0].args.rightLevel], [5, null]);
+  session.undo();
+  session = leveling.render();
+  assert.equal(session.levelsAsked, true, "undo asks again");
+  assert.deepEqual(levels(), { left: 5, right: null }, "undo shows the levels that were picked");
+  leveling.unmount();
+
+  const skipping = createSession();
+  session = await skipping.ready();
+  session.submit(0);
+  session = skipping.render();
+  assert.equal(session.levelsAsked, false, "levels left out are not asked again for the same pair");
+  await flush();
+  assert.deepEqual([skipping.calls[0].args.leftLevel, skipping.calls[0].args.rightLevel], [null, null]);
+  skipping.calls[0].reject(new Error("offline"));
+  await flush();
+  session = skipping.render();
+  assert.equal(session.levelsAsked, true, "a verdict that was not saved did not ask either");
+  skipping.unmount();
+
+  const placed = createSession({ placed: ["right"] });
+  session = await placed.ready();
+  assert.equal(session.levelsAsked, false, "a performer with a level places the other one");
+  placed.unmount();
+
   const confirming = createSession({ verdicts: [["left", "right", 1, 0]] });
   session = await confirming.ready();
   assert.deepEqual(session.pairInfo.saved, { score: 1, confirmations: 0 }, "a loaded verdict is shown");

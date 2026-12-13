@@ -41,6 +41,65 @@ test("Rank coalesces compatible performer requests, preserves the whole populati
   await a.queryPerformers(true);
   assert.equal(calls.length, 9, "route entry/default refresh sees native library edits");
 });
+test("box filters other than genders are answered by Stash once per filter and refreshed with the library", async () => {
+  const tagged = { find: {}, object: { tags: { value: ["7"], modifier: "INCLUDES_ALL" } }, query: 'c=("type":"tags")' };
+  const people = [
+    { id: "t-1", gender: "MALE", name: "Tagged one", image_path: "/a.svg" },
+    { id: "t-2", gender: "FEMALE", name: "Untagged", image_path: "/b.svg" },
+    { id: "t-3", gender: "FEMALE", name: "Tagged two", image_path: "/c.svg" },
+  ];
+  let matching = ["t-1", "t-3"];
+  const queries = [];
+  const a = domain(async (_query, variables) => {
+    queries.push(variables);
+    const ids = variables.performerFilter.tags ? matching : [];
+    return { findPerformers: { count: ids.length, performers: ids.map(id => ({ id })) } };
+  });
+  const settings = a.settingsFromConfiguration({
+    genderBoxes: JSON.stringify([
+      { id: "BOX-TAGGED", name: "Tagged", filter: tagged },
+      { id: "BOX-COPY", name: "Same filter", filter: tagged, enabled: false },
+      { id: "FEMALE", name: "Female", genders: ["FEMALE"] },
+      { id: "BOX-EVERYONE", name: "Everyone", filter: { find: {}, object: {}, query: "" } },
+    ]),
+  });
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(settings.genderBoxes[0].filter)),
+    { find: {}, object: tagged.object, query: a.boxFilterQuery(tagged.query) },
+    "stored filters are read back",
+  );
+  const included = cohort =>
+    people.filter(person => a.categoryIncludes(person, {}, cohort, settings)).map(person => person.id);
+  assert.deepEqual(included("BOX-TAGGED"), [], "unknown members are excluded until Stash answers");
+  assert.deepEqual(included("FEMALE"), ["t-2", "t-3"], "gender boxes need no query");
+  assert.deepEqual(included("BOX-EVERYONE"), ["t-1", "t-2", "t-3"], "an empty filter holds everyone");
+  assert.equal(a.boxMembersKnown(settings.genderBoxes), false);
+  await a.loadBoxMembers(settings);
+  assert.equal(queries.length, 1, "boxes with the same filter share one query; local filters ask nothing");
+  assert.deepEqual(JSON.parse(JSON.stringify(queries[0].performerFilter)), tagged.object);
+  assert.deepEqual(JSON.parse(JSON.stringify(queries[0].filter)), {
+    page: 1,
+    per_page: 500,
+    sort: "id",
+    direction: "ASC",
+  });
+  assert.equal(a.boxMembersKnown(settings.genderBoxes), true);
+  assert.deepEqual(included("BOX-TAGGED"), ["t-1", "t-3"]);
+  assert.equal(
+    a.battleCohortFor(settings, people[1], "BOX-TAGGED"),
+    "FEMALE",
+    "a performer outside the requested box battles in the first box that holds them",
+  );
+  assert.equal(a.leaderboardData(people, "appearance", "BOX-TAGGED", settings).eligible, 2);
+  await a.loadBoxMembers(settings);
+  assert.equal(queries.length, 1, "known members are reused");
+  matching = ["t-3"];
+  a.invalidateRankLibrary();
+  assert.deepEqual(included("BOX-TAGGED"), ["t-1", "t-3"], "stale members answer until their refresh arrives");
+  await a.loadBoxMembers(settings);
+  assert.equal(queries.length, 2, "a library reload asks again");
+  assert.deepEqual(included("BOX-TAGGED"), ["t-3"]);
+});
 test("invalidated performer responses cannot replace a newer reference population", async () => {
   const pending = [];
   const a = domain(() => new Promise(resolve => pending.push(resolve)));

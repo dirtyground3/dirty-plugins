@@ -27,9 +27,10 @@ import {
   leaderboardTopCount,
 } from "./navigation";
 import { integer, number } from "./numbers";
+import { boxFilterKey, markBoxMembersStale, storeBoxMembers, unresolvedBoxFilters } from "./boxes";
 import {
   battleCohortFor,
-  boxGenders,
+  boxFor,
   categoriesFor,
   categoriesForPerformer,
   categoryById,
@@ -54,7 +55,6 @@ interface CategoryScoreCache {
   categoryId: string;
   cohort: string;
   settings: RankSettings;
-  genders: Set<string>;
   index: CategoryScoreIndex;
 }
 const overallCategoryScoreCache = new Map<string, CategoryScoreCache>();
@@ -78,8 +78,12 @@ export function refreshOverallSortSettings() {
   return DirtyPlugins.getPluginSettings(PLUGIN_ID)
     .then(configuration => {
       if (request !== sortRequest) return;
-      overallSortSettings = settingsFromConfiguration(configuration);
-      notifyRatingListeners();
+      const settings = settingsFromConfiguration(configuration);
+      return loadBoxMembers(settings).then(() => {
+        if (request !== sortRequest) return;
+        overallSortSettings = settings;
+        notifyRatingListeners();
+      });
     })
     .catch(error => {
       console.error("DirtyRank could not refresh overall score sort settings", error);
@@ -155,7 +159,29 @@ export function invalidateRankLibrary() {
   performerGeneration++;
   performerCache = null;
   performerRequest = null;
+  markBoxMembersStale();
   invalidatePerformerMedia();
+}
+const boxRequests = new Map<string, Promise<void>>();
+/**
+ * Ask Stash which performers match each box filter that cannot be checked locally.
+ * Known members keep answering until their refresh arrives; a change refreshes scores.
+ */
+export async function loadBoxMembers(settings: Pick<RankSettingsDraft, "genderBoxes">) {
+  const requests = Array.from(unresolvedBoxFilters(settings.genderBoxes || []), ([key, filter]) => {
+    if (!boxRequests.has(key)) {
+      const request = queryPerformerIds({ find: filter.find, object: filter.object, count: 1 })
+        .then(ids => {
+          if (storeBoxMembers(key, ids)) notifyRatingListeners();
+        })
+        .finally(() => {
+          boxRequests.delete(key);
+        });
+      boxRequests.set(key, request);
+    }
+    return boxRequests.get(key)!;
+  });
+  await Promise.all(requests);
 }
 export function queryPerformers(withCardData = false, { refresh = true } = {}): Promise<RankPerformer[]> {
   if (performerRequest) {
@@ -341,16 +367,18 @@ export function rankPerformers(
 function categoryScoreRating(id: string, cache: Omit<CategoryScoreCache, "index">) {
   if (overallReferencePerformers) {
     const reference = overallReferencePerformers.get(id);
-    if (!reference || !cache.genders.has(String(reference.gender || "").toUpperCase())) return null;
+    if (!reference || !categoryIncludes(reference, {}, cache.cohort, cache.settings)) return null;
   }
   const pool = poolFor({ id }, cache.categoryId, cache.cohort, cache.settings);
   return pool.matches > 0 ? pool.rating : null;
 }
 function categoryScoreKey(categoryId: string, cohort: string, settings: RankSettings) {
-  return keyFor(categoryId, cohort) + "|" + settings.initialRating + "|" + boxGenders(settings, cohort).join(",");
+  return (
+    keyFor(categoryId, cohort) + "|" + settings.initialRating + "|" + boxFilterKey(boxFor(settings, cohort).filter)
+  );
 }
 function categoryScoreContext(categoryId: string, cohort: string, settings: RankSettings) {
-  return { categoryId, cohort, settings: { ...settings }, genders: new Set(boxGenders(settings, cohort)) };
+  return { categoryId, cohort, settings: { ...settings } };
 }
 function categoryScoreEntries(context: Omit<CategoryScoreCache, "index">) {
   const entries: { id: string; rating: number }[] = [];
@@ -717,7 +745,7 @@ function categoryLeaderboardRankFor(
     "|" +
     settings.includePerformersWithoutImages +
     "|" +
-    boxGenders(settings, cohort).join(",");
+    boxFilterKey(boxFor(settings, cohort).filter);
   if (!categoryLeaderboardRankCache.has(cacheKey)) {
     const eligible = Array.from(overallReferencePerformers.values()).filter(
       reference => settings.includePerformersWithoutImages || Boolean(reference.image_path),
@@ -820,7 +848,8 @@ export function serializeLeaderboardPerformerFilter(filter: PerformerFilter | nu
     count: count + (cleanFind.q ? 1 : 0),
   };
 }
-export function queryLeaderboardPerformerIds(model: PerformerFilterModel, signal?: AbortSignal) {
+/** The IDs of every performer matching a native filter. */
+export function queryPerformerIds(model: PerformerFilterModel, signal?: AbortSignal) {
   const ids = new Set<string>();
   let page = 1;
   function next(): Promise<Set<string>> {

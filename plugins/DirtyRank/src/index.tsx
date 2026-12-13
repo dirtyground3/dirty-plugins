@@ -1,5 +1,6 @@
 import { DirtyRankRoute } from "./components/Battles";
 import { DirtyRankLeaderboardFilterCapture, DirtyRankLeaderboardsRoute } from "./components/Leaderboards";
+import { BoxFilterCapture } from "./components/settings/BoxFilterDialog";
 import {
   DirtyRankGauntletLaunch,
   DirtyRankNavLinks,
@@ -61,6 +62,8 @@ DirtyPlugins?.registerPlugin(PLUGIN_ID, () => {
   PluginApi.patch.instead("PerformerList", (...args) => {
     const next = args.pop(),
       props = args[0];
+    if (props?.filter && props.extraCriteria?.dirtyRankBoxFilter)
+      return <BoxFilterCapture owner={props.extraCriteria.dirtyRankBoxFilter} filter={props.filter} />;
     if (
       props?.filter &&
       props.extraCriteria?.dirtyRankLeaderboardFilter &&

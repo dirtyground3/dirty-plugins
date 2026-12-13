@@ -14,6 +14,8 @@ from plugin_paths import runtime_path
 import sys
 sys.path.insert(0, str(runtime_path("DirtyTasks")))
 import dirty_tasks as tasks
+import dirty_tasks_backup
+import dirty_tidy
 import test_dirty_compactor as encoding_tests
 
 storage = tasks.settings.storage
@@ -36,8 +38,8 @@ class TaskSettingsTests(unittest.TestCase):
         self.addCleanup(environment.stop)
 
     def test_migration_preserves_settings_retires_delete_and_is_idempotent(self):
-        organization = tasks.organization.normalize_settings({"renameEnabled": True})
-        organization["approvedStrategyHash"] = tasks.organization.strategy_hash(organization)
+        organization = dirty_tidy.normalize_settings({"renameEnabled": True})
+        organization["approvedStrategyHash"] = dirty_tidy.strategy_hash(organization)
         organization["approvedPlanDigest"] = "old-preview"
         storage.set_plugin_settings("dirtyTidy", organization)
         storage.set_plugin_settings("dirtyCompactor", {"rules": [encoding_tests.rule(), encoding_tests.rule(id="delete", action="delete")], "automationPaused": False})
@@ -67,8 +69,8 @@ class TaskSettingsTests(unittest.TestCase):
         self.assertEqual(summary["removedDeleteRules"], 1, "dismissal keeps the import summary")
 
     def test_shared_choice_migration_preserves_current_scan_approval_and_disabled_rules(self):
-        organization = tasks.organization.normalize_settings({"automationMode": "scan", "tagUpdateEnabled": True})
-        organization["approvedStrategyHash"] = tasks.organization.strategy_hash(organization)
+        organization = dirty_tidy.normalize_settings({"automationMode": "scan", "tagUpdateEnabled": True})
+        organization["approvedStrategyHash"] = dirty_tidy.strategy_hash(organization)
         values = {"organization": organization, "encoding": {"rules": [encoding_tests.rule(enabled=False)], "automationPaused": True}, "execution": {"automationMode": "scan"}}
         storage.set_plugin_settings("dirtyTasks", values)
         storage.set_metadata(tasks.settings.NAMESPACE, "migrated", "{}")
@@ -118,20 +120,20 @@ class TaskSettingsTests(unittest.TestCase):
 
     def test_tags_and_organization_follow_generate_and_recheck_manual_before_queued_work(self):
         tasks.settings.migrate()
-        organization = tasks.organization.normalize_settings({"tagUpdateEnabled": True, "taggerEndpoint": "https://example.test/graphql"})
-        organization["approvedStrategyHash"] = tasks.organization.strategy_hash(organization)
+        organization = dirty_tidy.normalize_settings({"tagUpdateEnabled": True, "taggerEndpoint": "https://example.test/graphql"})
+        organization["approvedStrategyHash"] = dirty_tidy.strategy_hash(organization)
         tasks.settings.save_section("organization", organization, tasks.settings.snapshot("organization")["revision"])
         tasks.settings.save_section("execution", triggers("generate"), tasks.settings.snapshot("execution")["revision"])
         client = unittest.mock.Mock()
         client.call.side_effect = [{"runPluginTask": "100"}, {"runPluginTask": "101"}]
         args = {"mode": "queueAutomation", "automationTrigger": "generate", "sourceJobId": "5", "sourceStartTime": "start"}
-        with patch.object(tasks.organization, "StashClient", return_value=client):
-            result = tasks.organization.run({"args": args})
+        with patch.object(dirty_tidy, "StashClient", return_value=client):
+            result = dirty_tidy.run({"args": args})
         self.assertEqual(result["queuedJobIds"], ["100", "101"])
         self.assertEqual([call.args[1]["args"]["automationTrigger"] for call in client.call.call_args_list], ["generate", "generate"])
         tasks.settings.save_section("execution", triggers(), tasks.settings.snapshot("execution")["revision"])
-        with patch.object(tasks.organization, "StashClient", return_value=client), patch.object(tasks.organization, "update_scene_tags") as update:
-            skipped = tasks.organization.run({"args": {"mode": "updateTags", "automationTrigger": "generate"}})
+        with patch.object(dirty_tidy, "StashClient", return_value=client), patch.object(dirty_tidy, "update_scene_tags") as update:
+            skipped = dirty_tidy.run({"args": {"mode": "updateTags", "automationTrigger": "generate"}})
             self.assertTrue(skipped["skipped"])
             update.assert_not_called()
 
@@ -151,18 +153,18 @@ class TaskSettingsTests(unittest.TestCase):
                 Path(operation["source_path"]).rename(target)
                 scene["files"][0].update(path=str(target), basename=target.name)
                 return True
-        organization = tasks.organization.normalize_settings({"moveEnabled": True, "renameEnabled": True,
+        organization = dirty_tidy.normalize_settings({"moveEnabled": True, "renameEnabled": True,
             "hierarchyLevels": ["Organized"], "renamePattern": "{title}"})
-        organization["approvedStrategyHash"] = tasks.organization.strategy_hash(organization)
+        organization["approvedStrategyHash"] = dirty_tidy.strategy_hash(organization)
         tasks.settings.save_section("organization", organization, tasks.settings.snapshot("organization")["revision"])
         schedule = {**triggers(rule_ids=()), "move": "scan", "rename": "generate"}
         tasks.settings.save_section("execution", schedule, tasks.settings.snapshot("execution")["revision"])
-        with patch.object(tasks.organization, "StashClient", return_value=MovingClient()):
-            moved = tasks.organization.run({"args": {"mode": "automation", "automationTrigger": "scan"}})
+        with patch.object(dirty_tidy, "StashClient", return_value=MovingClient()):
+            moved = dirty_tidy.run({"args": {"mode": "automation", "automationTrigger": "scan"}})
             self.assertEqual(moved["completed"], 1)
             self.assertTrue((self.folder / "Organized" / "original.mp4").is_file())
             self.assertFalse((self.folder / "Organized" / "Renamed.mp4").exists())
-            renamed = tasks.organization.run({"args": {"mode": "automation", "automationTrigger": "generate"}})
+            renamed = dirty_tidy.run({"args": {"mode": "automation", "automationTrigger": "generate"}})
             self.assertEqual(renamed["completed"], 1)
             self.assertEqual((self.folder / "Organized" / "Renamed.mp4").read_bytes(), b"preserve original")
             self.assertEqual(moved["strategy_hash"], renamed["strategy_hash"])
@@ -176,9 +178,9 @@ class TaskSettingsTests(unittest.TestCase):
         client = unittest.mock.Mock()
         client.call.return_value = {"runPluginTask": "100"}
         args = {"mode": "queueAutomation", "sourceJobId": "7", "sourceStartTime": "start"}
-        with patch.object(tasks.organization, "StashClient", return_value=client):
-            self.assertNotIn("queuedJobId", tasks.organization.run({"args": {**args, "automationTrigger": "scan"}}))
-            result = tasks.organization.run({"args": {**args, "automationTrigger": "generate"}})
+        with patch.object(dirty_tidy, "StashClient", return_value=client):
+            self.assertNotIn("queuedJobId", dirty_tidy.run({"args": {**args, "automationTrigger": "scan"}}))
+            result = dirty_tidy.run({"args": {**args, "automationTrigger": "generate"}})
         self.assertEqual(result["queuedJobIds"], ["100"])
         self.assertEqual(client.call.call_args.args[1]["args"]["mode"], "updateTags")
 
@@ -196,7 +198,7 @@ class TaskSettingsTests(unittest.TestCase):
         organization = tasks.settings.snapshot("organization")
         encoding_snapshot = tasks.settings.snapshot("encoding")
         tasks.settings.save_section("encoding", {"rules": [encoding_tests.rule()], "automationPaused": True}, encoding_snapshot["revision"])
-        draft = tasks.organization.normalize_settings({"renamePattern": "{title}"})
+        draft = dirty_tidy.normalize_settings({"renamePattern": "{title}"})
         tasks.settings.save_section("organization", draft, organization["revision"])
         self.assertEqual(len(tasks.settings.get_section("encoding")["rules"]), 1)
         with self.assertRaisesRegex(RuntimeError, "another session"):
@@ -328,7 +330,7 @@ class TaskSettingsTests(unittest.TestCase):
 
     def test_organization_queue_failure_does_not_prevent_encoding_automation(self):
         tasks.settings.migrate()
-        with patch.object(tasks.organization, "run", side_effect=RuntimeError("Organization queue failed")), \
+        with patch.object(dirty_tidy, "run", side_effect=RuntimeError("Organization queue failed")), \
                 patch.object(tasks.encoding, "dispatch", return_value={"queued": True}) as dispatch:
             with self.assertRaisesRegex(RuntimeError, "Organization queue failed"):
                 tasks.run({"args": {"mode": "queueAutomation", "automationTrigger": "scan", "sourceJobId": "7", "sourceStartTime": "start"}})
@@ -347,7 +349,7 @@ class TaskSettingsTests(unittest.TestCase):
         reporter = unittest.mock.Mock()
         reporter.info.side_effect = messages.append
         with patch.object(encoding, "Client", return_value=client), \
-                patch.object(tasks.organization, "run", return_value={"completed": 0}) as organize, \
+                patch.object(dirty_tidy, "run", return_value={"completed": 0}) as organize, \
                 patch.object(tasks.reservation, "queue_pending"), patch.object(encoding, "queue_pending"):
             result = tasks.run({"args": {"task": "organization", "mode": "automation", "automationTrigger": "scan",
                                          "sourceJobId": "20", "sourceStartTime": "start"}}, reporter)
@@ -767,19 +769,19 @@ class AdditionalEncodingTests(unittest.TestCase):
     def test_organization_renames_multiple_versions_to_distinct_names(self):
         run = self.finish(self.case.start())
         scene = self.case.client.scene("1")
-        plan = tasks.organization.build_plan([str(self.case.folder)], [scene], {"moveEnabled": False, "renameEnabled": True, "renamePattern": "{title}"})
+        plan = dirty_tidy.build_plan([str(self.case.folder)], [scene], {"moveEnabled": False, "renameEnabled": True, "renamePattern": "{title}"})
         self.assertEqual(plan["summary"]["blocked"], 0)
         self.assertEqual(len({op["destination_path"] for op in plan["operations"]}), 2)
         # A template keeping the current basename must not append the variant
         # again at every Scan. Tiny filename limits still include a stable ID.
         for file in scene["files"]:
             file["id"] = "12345678901234567890" + file["id"]
-        plan = tasks.organization.build_plan([str(self.case.folder)], [scene], {"moveEnabled": False, "renameEnabled": True, "renamePattern": "{original_name}", "maxFilenameLength": 16})
+        plan = dirty_tidy.build_plan([str(self.case.folder)], [scene], {"moveEnabled": False, "renameEnabled": True, "renamePattern": "{original_name}", "maxFilenameLength": 16})
         for op, file in zip(plan["operations"], scene["files"]):
             self.assertLessEqual(len(op["destination_basename"]), 16)
             Path(file["path"]).rename(op["destination_path"])
             file["path"] = op["destination_path"]
-        again = tasks.organization.build_plan([str(self.case.folder)], [scene], plan["settings"])
+        again = dirty_tidy.build_plan([str(self.case.folder)], [scene], plan["settings"])
         self.assertTrue(all(op["status"] == "unchanged" for op in again["operations"]), again)
 
     def test_automatic_encoding_is_deferred_while_organization_owns_file_work(self):
@@ -842,7 +844,7 @@ class BackupTests(unittest.TestCase):
         storage.set_plugin_settings("dirtyRank", {"pool": "kept"})
         self.database = self.root / "stash-go.sqlite"
         # An open writer with checkpoints off keeps the newest rows only in the WAL.
-        self.writer = tasks.backup.sqlite3.connect(self.database)
+        self.writer = dirty_tasks_backup.sqlite3.connect(self.database)
         self.addCleanup(self.writer.close)
         self.writer.execute("PRAGMA journal_mode=WAL")
         self.writer.execute("PRAGMA wal_autocheckpoint=0")
@@ -877,16 +879,16 @@ class BackupTests(unittest.TestCase):
         progress = []
         reporter = tasks.protocol.Reporter()
         reporter.progress = progress.append
-        result = tasks.backup.run(self.client(), reporter)
+        result = dirty_tasks_backup.run(self.client(), reporter)
         path = Path(result["path"])
         self.assertEqual(path.parent, self.root, "Stash's default backup folder is the database's folder")
         self.assertEqual([item.name for item in self.root.iterdir() if "dirty-backup" in item.name], [path.name])
-        with tasks.backup.zipfile.ZipFile(path) as archive:
+        with dirty_tasks_backup.zipfile.ZipFile(path) as archive:
             self.assertEqual(sorted(archive.namelist()), [
                 "backup.json", "blobs/ab/cd/abcd1234", "config.yml", "custom.css", "dirty_plugins.sqlite3",
                 "scrapers/custom/custom.yml", "stash-go.sqlite"])
             self.assertEqual(archive.read("blobs/ab/cd/abcd1234"), b"cover")
-            with closing(tasks.backup.sqlite3.connect(self.read(archive, "stash-go.sqlite"))) as copy:
+            with closing(dirty_tasks_backup.sqlite3.connect(self.read(archive, "stash-go.sqlite"))) as copy:
                 self.assertEqual(copy.execute("SELECT title FROM scenes").fetchall(), [("only in the WAL",)])
             restored = self.read(archive, "dirty_plugins.sqlite3")
             self.assertEqual(storage.get_plugin_settings("dirtyRank", path=restored), {"pool": "kept"})
@@ -897,15 +899,15 @@ class BackupTests(unittest.TestCase):
 
     def test_database_blob_storage_and_a_chosen_backup_folder(self):
         folder = self.root / "backups"
-        result = tasks.backup.run(self.client(blobsStorage="DATABASE", backupDirectoryPath=str(folder)), tasks.protocol.Reporter())
+        result = dirty_tasks_backup.run(self.client(blobsStorage="DATABASE", backupDirectoryPath=str(folder)), tasks.protocol.Reporter())
         self.assertEqual(Path(result["path"]).parent, folder)
-        with tasks.backup.zipfile.ZipFile(result["path"]) as archive:
+        with dirty_tasks_backup.zipfile.ZipFile(result["path"]) as archive:
             self.assertFalse([name for name in archive.namelist() if name.startswith("blobs/")])
 
     def test_a_failed_backup_leaves_no_partial_zip_or_copies(self):
-        with patch.object(tasks.backup.zipfile.ZipFile, "write", side_effect=OSError("disk full")):
+        with patch.object(dirty_tasks_backup.zipfile.ZipFile, "write", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
-                tasks.backup.run(self.client(), tasks.protocol.Reporter())
+                dirty_tasks_backup.run(self.client(), tasks.protocol.Reporter())
         self.assertFalse([item.name for item in self.root.iterdir() if "dirty-backup" in item.name])
 
     def test_the_stash_task_dispatches_to_the_backup(self):
@@ -926,15 +928,15 @@ class BackupTests(unittest.TestCase):
         (folder / "dirty-backup-notes.zip").write_bytes(b"not a backup")
         (folder / "stash-go.sqlite.85.20260101_000000").write_bytes(b"native backup")
         self.save_backup(folder=str(folder), keep=2, blobs=False, scrapers=False, configuration=False, dirtyPlugins=False)
-        result = tasks.backup.run(self.client(backupDirectoryPath=str(self.root / "ignored")), tasks.protocol.Reporter())
+        result = dirty_tasks_backup.run(self.client(backupDirectoryPath=str(self.root / "ignored")), tasks.protocol.Reporter())
         self.assertEqual(Path(result["path"]).parent, folder, "the chosen folder wins over Stash's backup folder")
-        with tasks.backup.zipfile.ZipFile(result["path"]) as archive:
+        with dirty_tasks_backup.zipfile.ZipFile(result["path"]) as archive:
             self.assertEqual(sorted(archive.namelist()), ["backup.json", "stash-go.sqlite"])
         self.assertEqual(result["removed"], 2)
         self.assertEqual(sorted(item.name for item in folder.iterdir()), sorted([
             Path(result["path"]).name, "dirty-backup-20260103_000000.zip", "dirty-backup-notes.zip",
             "stash-go.sqlite.85.20260101_000000"]), "only the oldest DirtyTasks backups are removed")
-        self.assertEqual(tasks.backup.status()["success"]["path"], result["path"])
+        self.assertEqual(dirty_tasks_backup.status()["success"]["path"], result["path"])
 
     def test_a_backup_folder_inside_a_backed_up_folder_leaves_out_earlier_backups(self):
         folder = self.root / "scrapers" / "backups"
@@ -943,13 +945,30 @@ class BackupTests(unittest.TestCase):
         (folder / "dirty-backup-20260101_000000.zip.partial").write_bytes(b"unfinished")
         (folder / "notes.txt").write_text("kept", encoding="utf-8")
         self.save_backup(folder=str(folder), keep=5, blobs=False, configuration=False, dirtyPlugins=False)
-        first = tasks.backup.run(self.client(), tasks.protocol.Reporter())
-        later = tasks.backup.datetime(2030, 1, 1)
-        with patch.object(tasks.backup, "datetime") as clock:
+        first = dirty_tasks_backup.run(self.client(), tasks.protocol.Reporter())
+        later = dirty_tasks_backup.datetime(2030, 1, 1)
+        with patch.object(dirty_tasks_backup, "datetime") as clock:
             clock.now.return_value = later
-            second = tasks.backup.run(self.client(), tasks.protocol.Reporter())
+            second = dirty_tasks_backup.run(self.client(), tasks.protocol.Reporter())
         self.assertTrue(Path(first["path"]).is_file())
-        with tasks.backup.zipfile.ZipFile(second["path"]) as archive:
+        with dirty_tasks_backup.zipfile.ZipFile(second["path"]) as archive:
+            self.assertEqual(sorted(archive.namelist()), [
+                "backup.json", "scrapers/backups/notes.txt", "scrapers/custom/custom.yml", "stash-go.sqlite"])
+
+    def test_a_backup_folder_inside_a_backed_up_folder_leaves_out_earlier_backups(self):
+        folder = self.root / "scrapers" / "backups"
+        (folder / ".dirty-backup-left").mkdir(parents=True)
+        (folder / ".dirty-backup-left" / "stash-go.sqlite").write_bytes(b"copy left by a crash")
+        (folder / "dirty-backup-20260101_000000.zip.partial").write_bytes(b"unfinished")
+        (folder / "notes.txt").write_text("kept", encoding="utf-8")
+        self.save_backup(folder=str(folder), keep=5, blobs=False, configuration=False, dirtyPlugins=False)
+        first = dirty_tasks_backup.run(self.client(), tasks.protocol.Reporter())
+        later = dirty_tasks_backup.datetime(2030, 1, 1)
+        with patch.object(dirty_tasks_backup, "datetime") as clock:
+            clock.now.return_value = later
+            second = dirty_tasks_backup.run(self.client(), tasks.protocol.Reporter())
+        self.assertTrue(Path(first["path"]).is_file())
+        with dirty_tasks_backup.zipfile.ZipFile(second["path"]) as archive:
             self.assertEqual(sorted(archive.namelist()), [
                 "backup.json", "scrapers/backups/notes.txt", "scrapers/custom/custom.yml", "stash-go.sqlite"])
 
@@ -961,24 +980,24 @@ class BackupTests(unittest.TestCase):
 
     def test_a_failure_is_recorded_until_the_next_success(self):
         with self.assertRaises(RuntimeError):
-            tasks.backup.run(self.client(databasePath=str(self.root / "missing.sqlite")), tasks.protocol.Reporter())
-        self.assertIn("database file was not found", tasks.backup.status()["failure"]["error"])
-        tasks.backup.run(self.client(), tasks.protocol.Reporter())
-        self.assertNotIn("failure", tasks.backup.status())
+            dirty_tasks_backup.run(self.client(databasePath=str(self.root / "missing.sqlite")), tasks.protocol.Reporter())
+        self.assertIn("database file was not found", dirty_tasks_backup.status()["failure"]["error"])
+        dirty_tasks_backup.run(self.client(), tasks.protocol.Reporter())
+        self.assertNotIn("failure", dirty_tasks_backup.status())
 
     def test_queued_automatic_backups_recheck_their_trigger_and_scans_queue_once(self):
         execution = tasks.settings.snapshot("execution")
         tasks.settings.save_section("execution", triggers(rule_ids=(), backup="scan"), execution["revision"])
         client = unittest.mock.Mock()
         client.queue.return_value = "42"
-        first = tasks.backup.queue_automation(client, tasks.protocol.Reporter(), "scan", "5", "start")
-        again = tasks.backup.queue_automation(client, tasks.protocol.Reporter(), "scan", "5", "start")
+        first = dirty_tasks_backup.queue_automation(client, tasks.protocol.Reporter(), "scan", "5", "start")
+        again = dirty_tasks_backup.queue_automation(client, tasks.protocol.Reporter(), "scan", "5", "start")
         self.assertEqual((first, again["reason"]), ({"queuedJobId": "42"}, "duplicate"))
         self.assertEqual(client.queue.call_args.args[1], {"task": "backup", "automationTrigger": "scan"})
-        self.assertTrue(tasks.backup.queue_automation(client, tasks.protocol.Reporter(), "generate", "6", "start")["skipped"])
+        self.assertTrue(dirty_tasks_backup.queue_automation(client, tasks.protocol.Reporter(), "generate", "6", "start")["skipped"])
         tasks.settings.save_section("execution", triggers(rule_ids=()), tasks.settings.snapshot("execution")["revision"])
-        self.assertTrue(tasks.backup.run(self.client(), tasks.protocol.Reporter(), {"automationTrigger": "scan"})["skipped"])
-        self.assertTrue(Path(tasks.backup.run(self.client(), tasks.protocol.Reporter(), {})["path"]).is_file(),
+        self.assertTrue(dirty_tasks_backup.run(self.client(), tasks.protocol.Reporter(), {"automationTrigger": "scan"})["skipped"])
+        self.assertTrue(Path(dirty_tasks_backup.run(self.client(), tasks.protocol.Reporter(), {})["path"]).is_file(),
                         "manual backups need no trigger")
 
 
@@ -1073,8 +1092,8 @@ class ScheduleTests(unittest.TestCase):
 
     def test_scheduled_groups_use_the_automation_paths(self):
         daily = {"time": "03:00", "days": list(range(7))}
-        organization = tasks.organization.normalize_settings({"moveEnabled": True, "renameEnabled": True})
-        organization["approvedStrategyHash"] = tasks.organization.strategy_hash(organization)
+        organization = dirty_tidy.normalize_settings({"moveEnabled": True, "renameEnabled": True})
+        organization["approvedStrategyHash"] = dirty_tidy.strategy_hash(organization)
         tasks.settings.save_section("organization", organization, tasks.settings.snapshot("organization")["revision"])
         self.save(move="schedule", rename="scan", schedules={"move": daily})
         client = unittest.mock.Mock()
@@ -1084,7 +1103,7 @@ class ScheduleTests(unittest.TestCase):
         queued = client.call.call_args.args[1]
         self.assertEqual(queued["args"]["actions"], ["move"], "only actions still on a schedule run")
         self.assertIn("scheduled", queued["description"])
-        self.assertEqual(tasks.organization.organization_actions(organization, "schedule", ["move", "rename"]), {"move"})
+        self.assertEqual(dirty_tidy.organization_actions(organization, "schedule", ["move", "rename"]), {"move"})
         tasks.queue_scheduled(client, tasks.protocol.Reporter(), "backup", ["backup"], self.at(10, 3))
         self.assertEqual(client.queue.call_args.args[1], {"task": "backup", "automationTrigger": "schedule"})
         tasks.reservation.defer_organization({"automationTrigger": "schedule", "actions": ["move"]})
@@ -1105,6 +1124,26 @@ class ScheduleTests(unittest.TestCase):
                                                                   "jobId": "schedule:1", "startTime": "start", "ruleIds": ["rule-2"]})
         self.assertTrue(result["queued"])
         self.assertEqual(client.queue.call_args.args[1]["ruleIds"], ["rule-2"])
+
+
+
+class EntryStartTests(unittest.TestCase):
+    def test_schedule_checks_do_not_load_organization_backup_or_the_tag_source_client(self):
+        """The browser checks schedules on every page; those calls never organize files or fetch tags."""
+        import subprocess
+
+        script = (
+            "import json, sys; sys.path.insert(0, sys.argv[1]); import dirty_tasks; "
+            "print(json.dumps([name for name in ('dirty_tidy', 'dirty_tasks_backup', 'urllib.request') "
+            "if name in sys.modules] + [dirty_tasks.exit_code({'failed': 1})]))"
+        )
+        result = subprocess.run([sys.executable, "-c", script, str(runtime_path("DirtyTasks"))],
+                                capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(result.stdout), [0], "without an organization run the exit code stays 0")
+
+    def test_organization_results_keep_their_exit_code(self):
+        self.assertEqual(tasks.exit_code({"completed": 0, "failed": 1}), 1)
+        self.assertEqual(tasks.exit_code({"completed": 1, "failed": 1}), 0)
 
 
 if __name__ == "__main__":

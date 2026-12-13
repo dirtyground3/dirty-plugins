@@ -16,7 +16,7 @@ a shared SQLite database, and is installed automatically as a dependency.
 | Plugin | What it does | Version |
 | --- | --- | ---: |
 | [DirtyStats](plugins/DirtyStats/) | A customizable dashboard plus full views for origins, growth, ages, ratings, viewing concentration, efficiency, studios, tags, birthdays and cast connections, with native filters and PNG export. | 1.0.16 |
-| [DirtyRank](plugins/DirtyRank/) | Ranks performers in gender boxes through category battles: one editable verdict from -3 to 3 per pair, ratings fitted to every verdict, battles ordered by the information they add, Gauntlet mode and leaderboards. | 1.1.6 |
+| [DirtyRank](plugins/DirtyRank/) | Ranks performers in boxes chosen by Stash filters through category battles: one editable verdict from -3 to 3 per pair, ratings fitted to every verdict, battles ordered by the information they add, Gauntlet mode and leaderboards. | 1.1.6 |
 | [DirtyMultiscreen](plugins/DirtyMultiscreen/) | Plays scenes or markers in a configurable, immersive multi-pane grid. | 1.1.7 |
 | [DirtyFileExtractor](plugins/DirtyFileExtractor/) | Copies selected scene or image files and extracts selected markers as precisely bounded MP4 clips without changing the originals. | 1.0.11 |
 | [DirtyTasks](plugins/DirtyTasks/) | Organizes files, creates additional encoded versions on the same scene, updates tags with independent action triggers, and backs up library data. | 1.0.15 |
@@ -94,8 +94,9 @@ The only setting hides or restores the bubble chart button in the Stash header.
 
 ### DirtyRank
 
-- **Gender boxes**: each box selects a group of genders and has its own
-  weighted categories and rating pools.
+- **Boxes**: each box holds the performers matching a Stash performer filter,
+  with four gender presets by default, and has its own weighted categories and
+  rating pools.
 - One verdict per pair on a seven-step scale, from "left much better" (3)
   through equal (0) to "right much better" (3), chosen with a number button or
   the home-row keys A S D · G · J K L by position, so any layout works (Q S D on
@@ -139,7 +140,7 @@ each category's rank and rating.
 
 ![DirtyRank gender boxes, presentation, confidence goal and scoring settings](docs/images/dirty-rank-settings.png)
 
-Configure gender boxes, navigation buttons, leaderboard and battle
+Configure boxes, navigation buttons, leaderboard and battle
 presentation, the confidence goal, and overall scoring. Categories, their
 weights, and advanced rating parameters follow further down the same tab.
 Every change saves automatically.
@@ -312,7 +313,7 @@ own tab there.
   choose **Edit dashboard** to arrange your widgets; **Options** beside it opens
   this tab. The tab can hide the icon, with Stats pages staying reachable by URL,
   and can open the dashboard instead of the Stash statistics page.
-- **DirtyRank:** set up gender boxes, their categories and weights, and the
+- **DirtyRank:** set up boxes, their categories and weights, and the
   desired confidence goal. The crossed-swords and trophy buttons open Battles
   and Leaderboards.
 - **DirtyMultiscreen:** choose the desired pane count and playback defaults.

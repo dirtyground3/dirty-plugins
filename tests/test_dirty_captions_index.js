@@ -348,7 +348,10 @@ async function main() {
   await tab.render(completed("later", { description: "DirtyCaptions: refresh caption index" }));
   await tab.render(completed(undefined));
   assert.equal(tab.calls.length, 3, "Only successful Scan removals with an identity trigger refresh");
-  listeners.get("dirty-plugins:configuration-changed")();
+  listeners.get("dirty-plugins:configuration-changed")({ detail: { pluginId: "dirtyStats" } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(tab.calls.length, 3, "Another plugin's settings change does not check the index");
+  listeners.get("dirty-plugins:configuration-changed")({ detail: { pluginId: "dirtyCaptions" } });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(tab.calls[3].mode, "indexBootstrap", "Configuration changes can bootstrap the index without a timer");
   const failed = completed("2026-10-04T08:00:00Z");

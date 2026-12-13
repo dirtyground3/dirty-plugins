@@ -2,8 +2,6 @@
 
 import json
 import time
-import urllib.error
-import urllib.request
 
 from dirty_tasks_metadata import CONSTANTS as ALL_CONSTANTS
 CONSTANTS = ALL_CONSTANTS["organization"]
@@ -17,9 +15,15 @@ class TaggerError(RuntimeError):
     pass
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, request, fp, code, message, headers, new_url):
-        return None
+def _no_redirect_opener():
+    # urllib loads here, not at import: most DirtyTasks requests never fetch tags.
+    import urllib.request
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, request, fp, code, message, headers, new_url):
+            return None
+
+    return urllib.request.build_opener(NoRedirect())
 
 
 def load_source(client, endpoint):
@@ -43,9 +47,12 @@ class TagSource:
         self.interval = 60 / max(1, int(configuration.get("max_requests_per_minute") or 240))
         self.next_request = 0.0
         self.requests = 0
-        self.opener = urllib.request.build_opener(NoRedirect())
+        self.opener = _no_redirect_opener()
 
     def call(self, query, variables):
+        import urllib.error
+        import urllib.request
+
         delay = self.next_request - time.monotonic()
         if delay > 0:
             time.sleep(delay)

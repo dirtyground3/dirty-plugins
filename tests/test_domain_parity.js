@@ -7,6 +7,11 @@ const { rank, compactor } = domainAlgorithms();
 const plain = value => JSON.parse(JSON.stringify(value));
 for (const example of fixture.rank) {
   const normalized = plain(rank.settingsFromConfiguration(example.input));
+  // Box filters are the browser's; the backend keeps each box's ID, name and switch.
+  for (const box of normalized.genderBoxes) {
+    assert(box.filter, example.name + " box filter");
+    delete box.filter;
+  }
   const actual = Object.fromEntries(Object.keys(example.expected).map(key => [key, normalized[key]]));
   assert.deepEqual(actual, example.expected, example.name);
 }

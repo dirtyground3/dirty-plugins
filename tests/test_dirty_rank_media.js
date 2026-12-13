@@ -17,7 +17,7 @@ const React = {
     if (
       typeof type === "function" &&
       [
-        "GenderBoxEditor",
+        "BoxEditor",
         "BattleSettings",
         "MatchmakingSettings",
         "LeaderboardSettings",
@@ -88,6 +88,7 @@ const context = vm.createContext({
         Intl: {},
         ReactRouterDOM: {
           NavLink: "a",
+          MemoryRouter: "memory-router",
           useLocation: () => context.window.location,
           useHistory: () => ({
             push: path => {
@@ -130,6 +131,7 @@ runtime.react.useSettingsDraft = require("./shared_runtime")
 // Every Rank module in one bundle, evaluated against this context's window.
 const VIEWS = [
   "domain/navigation",
+  "domain/boxes",
   "domain/settings",
   "domain/matchmaking",
   "domain/rating",
@@ -142,6 +144,7 @@ const VIEWS = [
   "components/Battles",
   "components/Native",
   "settingsPanel",
+  "components/settings/BoxFilterDialog",
   "battleSession",
   "runtime",
 ]
@@ -554,6 +557,7 @@ async function main() {
   await verifyCategoryResets();
   await verifyNavigationSettings();
   await verifyNamedGenderBoxes();
+  await verifyBoxFilterDialog();
   await verifySettingsTabs();
   console.log("DirtyRank media and leaderboard behavior tests passed");
 }
@@ -994,20 +998,32 @@ async function verifyLeaderboardPresentationSettings() {
     assert(!option("Reset current pool"));
     assert.strictEqual(option("Reset ratings").props.tone, "danger");
     assert.strictEqual(select("dirty-rank-leaderboard-top-count").props.value, 3);
-    const genderToggle = (gender, box = "FEMALE") =>
-      find(tree, node => node.props.id === "dirty-rank-box-gender-" + box + "-" + gender);
-    assert.strictEqual(genderToggle("FEMALE").props.checked, true, "legacy boxes retain their original gender");
-    assert.strictEqual(genderToggle("FEMALE").props.disabled, true, "a box always has at least one gender");
-    assert.strictEqual(genderToggle("MALE").props.checked, false);
-    genderToggle("MALE").props.onChange(true);
-    tree = render();
-    assert.strictEqual(genderToggle("MALE").props.checked, true);
-    assert.strictEqual(genderToggle("FEMALE").props.disabled, false);
-    assert.strictEqual(
-      genderToggle("FEMALE", "MALE").props.checked,
-      false,
-      "gender selections belong to individual boxes",
+    const boxEditor = id => find(tree, node => node.props["data-box-id"] === id);
+    const boxSummary = id =>
+      visibleText(find(boxEditor(id), node => node.props.className === "dirty-rank-box-filter-summary")).trim();
+    const boxButton = (id, label) =>
+      find(
+        boxEditor(id),
+        node =>
+          typeof node.type === "function" && node.type.name === "RankButton" && visibleText(node).trim() === label,
+      );
+    const filterDialog = () =>
+      find(tree, node => typeof node.type === "function" && node.type.name === "BoxFilterDialog");
+    assert.deepStrictEqual(
+      ["FEMALE", "MALE", "BOX-TRANSGENDER", "BOX-NON-BINARY"].map(boxSummary),
+      ["Female", "Male", "Transgender female + Transgender male", "Intersex + Non-binary"],
+      "the four gender presets are the default boxes",
     );
+    assert(!filterDialog());
+    boxButton("FEMALE", "Edit filter").props.onClick();
+    tree = render();
+    assert.strictEqual(filterDialog().props.box.id, "FEMALE", "each box opens its own filter");
+    filterDialog().props.onApply(plugin.algorithms.genderFilter(["FEMALE", "MALE"]));
+    filterDialog().props.onClose();
+    tree = render();
+    assert(!filterDialog());
+    assert.strictEqual(boxSummary("FEMALE"), "Female + Male");
+    assert.strictEqual(boxSummary("MALE"), "Male", "filters belong to individual boxes");
     find(tree, node => node.type === "input" && node.props.id === "dirty-rank-box-name-FEMALE").props.onChange({
       target: { value: "My mixed box" },
     });
@@ -1111,9 +1127,9 @@ async function verifyLeaderboardPresentationSettings() {
     assert.strictEqual(savedPayload.showLeaderboardsInMenu, false);
     assert.strictEqual(savedPayload.hideBattleStandings, true, "sidebar preference uses the existing autosave");
     assert.deepStrictEqual(
-      JSON.parse(savedPayload.genderBoxes).find(box => box.id === "FEMALE").genders,
-      ["FEMALE", "MALE"],
-      "multiple genders autosave in the same box",
+      JSON.parse(savedPayload.genderBoxes).find(box => box.id === "FEMALE").filter.object,
+      { gender: { value_list: ["FEMALE", "MALE"], modifier: "INCLUDES" } },
+      "a changed filter autosaves with its box",
     );
     assert.strictEqual(
       JSON.parse(savedPayload.genderBoxes).find(box => box.id === "FEMALE").name,
@@ -1121,8 +1137,8 @@ async function verifyLeaderboardPresentationSettings() {
       "renaming retains the stable box ID",
     );
     assert.deepStrictEqual(
-      JSON.parse(savedPayload.genderBoxes).find(box => box.id === "MALE").genders,
-      ["MALE"],
+      JSON.parse(savedPayload.genderBoxes).find(box => box.id === "MALE").filter.object,
+      { gender: { value_list: ["MALE"], modifier: "INCLUDES" } },
       "other boxes remain unchanged",
     );
     assert.strictEqual(option("Reset ratings").props.disabled, false, "category reset is available after autosave");
@@ -1132,12 +1148,14 @@ async function verifyLeaderboardPresentationSettings() {
       ),
       "accepted normalized settings report Saved after the draft-hook callbacks",
     );
-    option("+ Add gender box").props.onClick();
+    option("+ Add box").props.onClick();
     tree = render();
     assert(
       find(tree, node => node.props["data-box-id"] === "BOX-1"),
       "new boxes have independent stable IDs",
     );
+    assert.strictEqual(boxSummary("BOX-1"), "All performers", "a new box holds everyone until it is filtered");
+    assert.strictEqual(filterDialog().props.box.id, "BOX-1", "adding a box opens its filter");
     assert.strictEqual(
       select("dirty-rank-category-cohort").props.value,
       "BOX-1",
@@ -1146,8 +1164,15 @@ async function verifyLeaderboardPresentationSettings() {
     const newName = find(tree, node => node.type === "input" && node.props.id === "dirty-rank-box-name-BOX-1");
     newName.props.onChange({ target: { value: "New independent box" } });
     tree = render();
-    find(tree, node => node.props.id === "dirty-rank-box-gender-BOX-1-NON_BINARY").props.onChange(true);
+    const tagged = {
+      find: { q: "anna" },
+      object: { tags: { value: ["7"], modifier: "INCLUDES_ALL" } },
+      query: "q=anna&c=x",
+    };
+    filterDialog().props.onApply(tagged);
+    filterDialog().props.onClose();
     tree = render();
+    assert.strictEqual(boxSummary("BOX-1"), "2 filters");
     find(tree, node => node.type === "input" && node.props.id === "dirty-rank-category-name-BOX-1-0").props.onChange({
       target: { value: "Energy" },
     });
@@ -1158,7 +1183,7 @@ async function verifyLeaderboardPresentationSettings() {
     tree = render();
     const added = JSON.parse(savedPayload.genderBoxes).find(box => box.id === "BOX-1");
     assert.strictEqual(added.name, "New independent box");
-    assert.deepStrictEqual(added.genders, ["FEMALE", "NON_BINARY"]);
+    assert.deepStrictEqual(added.filter, tagged, "any Stash filter can choose a box");
     assert.strictEqual(
       JSON.parse(savedPayload.categories)["BOX-1"][0].name,
       "Energy",
@@ -1173,7 +1198,7 @@ async function verifyLeaderboardPresentationSettings() {
     ).props.onClick();
     tree = render();
     assert(!find(tree, node => node.props["data-box-id"] === "BOX-1"));
-    option("+ Add gender box").props.onClick();
+    option("+ Add box").props.onClick();
     tree = render();
     assert(
       find(tree, node => node.props["data-box-id"] === "BOX-2"),
@@ -1186,6 +1211,84 @@ async function verifyLeaderboardPresentationSettings() {
     runtime.runPluginOperation = originalRunOperation;
     timers.clear();
   }
+}
+
+async function verifyBoxFilterDialog() {
+  const { BoxFilterDialog, BoxFilterCapture, genderFilter } = plugin.testing;
+  const state = { slots: [], effects: [], cursor: 0 };
+  const box = { id: "BOX-1", name: "Mixed", filter: genderFilter(["FEMALE", "NON_BINARY"]) };
+  const applied = [];
+  const plain = value => JSON.parse(JSON.stringify(value));
+  let closed = 0;
+  function render() {
+    active = state;
+    state.cursor = 0;
+    const tree = BoxFilterDialog({ box, onApply: filter => applied.push(filter), onClose: () => closed++ });
+    state.effects.splice(0).forEach(effect => effect());
+    return tree;
+  }
+  const button = (tree, label) =>
+    find(
+      tree,
+      node => typeof node.type === "function" && node.type.name === "RankButton" && visibleText(node) === label,
+    );
+  let tree = render();
+  await flush();
+  tree = render();
+  const router = () => find(tree, node => node.type === "memory-router");
+  assert.deepStrictEqual(
+    plain(router().props.initialEntries),
+    [{ pathname: "/performers", search: "?" + box.filter.query }],
+    "Stash's controls start from the box's filter",
+  );
+  const list = find(router(), node => node.type === context.window.PluginApi.components.FilteredPerformerList);
+  assert.strictEqual(list.props.alterQuery, true);
+  const owner = list.props.extraCriteria.dirtyRankBoxFilter;
+  assert(owner, "the native list reports to this dialog");
+  assert.strictEqual(button(tree, "Use filter").props.disabled, true, "an unchanged filter has nothing to apply");
+  assert.deepStrictEqual(
+    plain(
+      findAll(
+        find(tree, node => node.props.role === "group"),
+        node => typeof node.type === "function" && node.type.name === "RankButton",
+      ).map(node => visibleText(node)),
+    ),
+    ["Female", "Male", "Transgender", "Non-binary and intersex"],
+    "the four gender presets are offered",
+  );
+  // The patched native list stands in with the capture, which reports Stash's filter model.
+  const captureState = { slots: [], effects: [], cursor: 0 };
+  const capture = filter => {
+    active = captureState;
+    captureState.cursor = 0;
+    BoxFilterCapture({ owner, filter });
+    captureState.effects.splice(0).forEach(effect => effect());
+  };
+  capture({
+    makeFindFilter: () => ({ q: "", page: 1, per_page: 40, sort: "name", direction: "ASC" }),
+    makeFilter: () => ({ tags: { value: ["7"], modifier: "INCLUDES_ALL" } }),
+    makeQueryParameters: () => 'c=("type":"tags")&sortby=name&perPage=40',
+  });
+  tree = render();
+  assert.match(visibleText(find(tree, node => node.props.role === "status")), /1 filter/);
+  button(tree, "Use filter").props.onClick();
+  assert.deepStrictEqual(plain(applied.pop()), {
+    find: {},
+    object: { tags: { value: ["7"], modifier: "INCLUDES_ALL" } },
+    query: new URLSearchParams('c=("type":"tags")').toString(),
+  });
+  assert.strictEqual(closed, 1);
+  const key = router().props.key;
+  button(tree, "Male").props.onClick();
+  tree = render();
+  assert.notStrictEqual(router().props.key, key, "a preset mounts Stash's controls again");
+  assert.strictEqual(router().props.initialEntries[0].search, "?" + genderFilter(["MALE"]).query);
+  assert.strictEqual(button(tree, "Male").props.pressed, true);
+  button(tree, "Use filter").props.onClick();
+  assert.deepStrictEqual(plain(applied.pop().object), { gender: { value_list: ["MALE"], modifier: "INCLUDES" } });
+  state.slots.forEach(slot => {
+    if (slot && slot.cleanup) slot.cleanup();
+  });
 }
 
 async function verifyNamedGenderBoxes() {
@@ -1599,8 +1702,28 @@ async function verifyBattleScreen() {
   assert.deepStrictEqual(actions(tree), ["Undo"], "every battle needs a verdict: there is no tie or skip button");
   assert.strictEqual(
     visibleText(byClass(tree, "dirty-rank-hint")),
-    "A S D · G · J K L or keypad 1 2 3 · 0 · 4 5 6 choose · ↓ or U undo",
+    "A S D · G · J K L or keypad 1 2 3 · 0 · 4 5 6 choose · ↓ or U undo · number row 1–5 left level · 6–0 right level",
   );
+  const levelBars = findAll(tree, node => typeof node.type === "function" && node.type.name === "LevelBar");
+  assert.deepStrictEqual(
+    levelBars.map(bar => [bar.props.side, bar.props.name]),
+    battleCards(tree).map((card, index) => [index ? "right" : "left", card.props.performer.name]),
+    "both performers can get a level",
+  );
+  const levelSteps = findAll(
+    levelBars[1].type({ ...levelBars[1].props, level: 2 }),
+    node => typeof node.type === "function" && node.type.name === "RankButton",
+  );
+  assert.deepStrictEqual(
+    levelSteps.map(step => step.props.pressed),
+    [false, true, false, false, false],
+  );
+  assert.deepStrictEqual(
+    levelSteps.map(step => step.props.className.includes("dirty-rank-level-above")),
+    [false, false, true, true, true],
+    "the bar stays lit up to the picked level",
+  );
+  assert(levelSteps[4].props.title.endsWith("very high · key 0"));
   assert(!find(tree, node => node.props.id === "dirty-rank-battle-mode"), "battles have a single mode");
   assert(
     battleCards(tree).every(card => !("onChoose" in card.props)),
@@ -1629,7 +1752,7 @@ async function verifyBattleScreen() {
     "battle page omits the confidence panel",
   );
   assert(
-    visibleText(byClass(tree, "dirty-rank-refinement-estimate")).includes("4 of 4 female performers need verdicts"),
+    visibleText(byClass(tree, "dirty-rank-refinement-estimate")).includes("4 of 4 performers in Female need verdicts"),
     "estimate covers the entire selected cohort",
   );
   assert(visibleText(byClass(tree, "dirty-rank-refinement-estimate")).includes("more for the whole category"));
@@ -1641,7 +1764,7 @@ async function verifyBattleScreen() {
   plugin.algorithms.applyRatingIndex({ revision: 102, states: refinedStates });
   tree = render();
   assert(
-    visibleText(byClass(tree, "dirty-rank-refinement-estimate")).includes("2 of 4 female performers need verdicts"),
+    visibleText(byClass(tree, "dirty-rank-refinement-estimate")).includes("2 of 4 performers in Female need verdicts"),
     "refined current opponents do not hide other performers needing refinement",
   );
   Object.values(refinedStates).forEach(state => {
@@ -2490,7 +2613,7 @@ async function verifyLeaderboardDisplays() {
       },
     });
   };
-  const allMatchingIds = await plugin.testing.queryLeaderboardPerformerIds({ find: {}, object: {} });
+  const allMatchingIds = await plugin.testing.queryPerformerIds({ find: {}, object: {} });
   assert.strictEqual(allMatchingIds.size, 501, "native filters include every matching performer across pages");
   assert.deepStrictEqual(pages, [1, 2]);
 }

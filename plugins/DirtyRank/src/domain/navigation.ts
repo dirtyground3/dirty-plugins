@@ -38,7 +38,7 @@ export function leaderboardPerformerCountError(settings: RankSettingsDraft) {
     ? "Choose a multiple of " + multiple + " between " + multiple * 2 + " and " + maximum + "."
     : "";
 }
-/** Links omit the default gender box; custom boxes stay explicit. */
+/** Links omit the default built-in box; custom boxes stay explicit. */
 export function linkedBox(defaultCohort: string, cohort: string) {
   return cohort === defaultCohort && cohort.indexOf("BOX-") !== 0 ? "" : cohort;
 }

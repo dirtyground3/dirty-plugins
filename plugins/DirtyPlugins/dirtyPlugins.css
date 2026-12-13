@@ -1595,13 +1595,14 @@ body.dirty-ui-modal-open {
   min-width: 0;
 }
 
-#dirty-rank-performer-filter-dialog .item-list-container,
-#dirty-rank-performer-filter-dialog .sidebar-pane,
-#dirty-rank-performer-filter-dialog .sidebar-pane-content {
+/* Rank's leaderboard filter and box filter dialogs keep only the search, saved-filter and filter controls. */
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .item-list-container,
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .sidebar-pane,
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .sidebar-pane-content {
   width: 100%;
 }
 
-#dirty-rank-performer-filter-dialog .filtered-list-toolbar {
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .filtered-list-toolbar {
   align-items: center;
   flex-wrap: wrap !important;
   gap: 0.75rem;
@@ -1615,27 +1616,27 @@ body.dirty-ui-modal-open {
   width: 100% !important;
 }
 
-#dirty-rank-performer-filter-dialog .filtered-list-toolbar > .search-term-input {
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .filtered-list-toolbar > .search-term-input {
   display: flex !important;
   flex: 1 1 18rem;
   max-width: none !important;
   min-width: 0;
 }
 
-#dirty-rank-performer-filter-dialog .filtered-list-toolbar > .search-term-input input {
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .filtered-list-toolbar > .search-term-input input {
   height: var(--dirty-ui-control-height);
   min-height: var(--dirty-ui-control-height);
 }
 
-#dirty-rank-performer-filter-dialog .filtered-list-toolbar > .btn-group {
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .filtered-list-toolbar > .btn-group {
   gap: 0.5rem;
   left: auto !important;
   position: relative !important;
   right: auto !important;
 }
 
-#dirty-rank-performer-filter-dialog .saved-filter-dropdown .dropdown-toggle,
-#dirty-rank-performer-filter-dialog .filter-button {
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .saved-filter-dropdown .dropdown-toggle,
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .filter-button {
   align-items: center;
   background: var(--dirty-ui-surface) !important;
   border: 1px solid var(--dirty-ui-border) !important;
@@ -1648,7 +1649,7 @@ body.dirty-ui-modal-open {
   width: auto;
 }
 
-#dirty-rank-performer-filter-dialog .saved-filter-dropdown .dropdown-toggle::after {
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .saved-filter-dropdown .dropdown-toggle::after {
   border: 0 !important;
   content: "Saved";
   font-size: 0.85rem;
@@ -1657,25 +1658,25 @@ body.dirty-ui-modal-open {
   vertical-align: baseline;
 }
 
-#dirty-rank-performer-filter-dialog .filter-button::after {
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .filter-button::after {
   content: "Edit filters";
   font-size: 0.85rem;
   font-weight: 600;
 }
 
-#dirty-rank-performer-filter-dialog .saved-filter-dropdown .dropdown-toggle:hover,
-#dirty-rank-performer-filter-dialog .filter-button:hover {
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .saved-filter-dropdown .dropdown-toggle:hover,
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .filter-button:hover {
   border-color: var(--dirty-ui-accent) !important;
 }
 
-#dirty-rank-performer-filter-dialog .sort-by-select,
-#dirty-rank-performer-filter-dialog .page-size-selector,
-#dirty-rank-performer-filter-dialog .stash-view-wrap,
-#dirty-rank-performer-filter-dialog .zoom-slider-container,
-#dirty-rank-performer-filter-dialog .list-operations,
-#dirty-rank-performer-filter-dialog .pagination-index-container,
-#dirty-rank-performer-filter-dialog .pagination-footer-container,
-#dirty-rank-performer-filter-dialog .filtered-list-toolbar > .btn-group:not(.sort-by-select):not(:has(.filter-button)) {
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .sort-by-select,
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .page-size-selector,
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .stash-view-wrap,
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .zoom-slider-container,
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .list-operations,
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .pagination-index-container,
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .pagination-footer-container,
+:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .filtered-list-toolbar > .btn-group:not(.sort-by-select):not(:has(.filter-button)) {
   display: none !important;
 }
 

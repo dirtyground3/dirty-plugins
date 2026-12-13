@@ -129,7 +129,7 @@ configuration values are not read or written by Dirty plugins.
 
 Managed settings tabs include General, DirtyFileExtractor, DirtyMultiscreen,
 DirtyTasks, DirtyRank, DirtyStats, and DirtyCaptions. DirtyRank uses
-a custom hub panel for its gender boxes, categories, Glicko-2 parameters, and guarded data
+a custom hub panel for its boxes, categories, Glicko-2 parameters, and guarded data
 tools; DirtyTasks uses one for its rules, previews, and runs.
 
 DirtyCaptions uses standard autosaving controls for embedded-caption loading,

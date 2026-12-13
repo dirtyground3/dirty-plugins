@@ -1,7 +1,10 @@
 from plugin_paths import runtime_path
 import io
 import json
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 import urllib.error
@@ -114,3 +117,22 @@ class SharedProtocolTests(unittest.TestCase):
             opened.return_value.__enter__.return_value = io.BytesIO(b'{"errors":[{"message":"denied"}]}')
             with self.assertRaisesRegex(RuntimeError, "denied"):
                 client.call("query")
+
+
+class HubBackendStartTests(unittest.TestCase):
+    def test_plugin_settings_reads_skip_package_definitions_and_the_http_client(self):
+        """The browser reads every plugin's settings through one call; only the settings page needs definitions."""
+        script = (
+            "import json, sys; sys.path.insert(0, sys.argv[1]); import dirty_plugins; "
+            "out = dirty_plugins.run({'args': {'mode': 'getAllSettings', 'definitions': False}, "
+            "'server_connection': {'Scheme': 'http', 'Port': 9}}); "
+            "print(json.dumps([sorted(out), 'urllib.request' in sys.modules]))"
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            environment = {**os.environ, "DIRTY_PLUGINS_DATABASE_PATH": os.path.join(folder, "shared.sqlite3")}
+            result = subprocess.run([sys.executable, "-c", script, str(runtime_path("DirtyPlugins"))],
+                                    capture_output=True, text=True, env=environment, check=True)
+        keys, http_loaded = json.loads(result.stdout)
+        self.assertIn("settings", keys)
+        self.assertNotIn("settingsDefinitions", keys)
+        self.assertFalse(http_loaded)

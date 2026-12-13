@@ -1,9 +1,10 @@
-import { COHORTS } from "../../constants";
-import { boxOptions, parseEnabledCohorts } from "../../domain/settings";
+import { boxFilterLabel } from "../../domain/boxes";
+import { boxOptions } from "../../domain/settings";
 import { React, ui } from "../../runtime";
 import { Field, RankButton } from "../Primitives";
+import { BoxFilterDialog } from "./BoxFilterDialog";
 import type { RankSettingsSectionProps } from "../../types";
-export function GenderBoxEditor(props: RankSettingsSectionProps) {
+export function BoxEditor(props: RankSettingsSectionProps) {
   const draft = props.draft;
   const changed = props.changed!;
   const setEditingCohort = props.setEditingCohort!;
@@ -11,11 +12,14 @@ export function GenderBoxEditor(props: RankSettingsSectionProps) {
   const updateBox = props.updateBox!;
   const addBox = props.addBox!;
   const removeBox = props.removeBox!;
+  const setFilterBoxId = props.setFilterBoxId!;
+  const counts = props.boxCounts || {};
+  const filterBox = draft.genderBoxes.find(box => box.id === props.filterBoxId);
   return (
     <React.Fragment>
       <ui.SettingsSection
-        title="Gender boxes"
-        description="Performers only battle and rank against others in the same box. Each box has its own categories and ratings. Renaming or adding genders keeps a box's ratings; new boxes start unrated."
+        title="Boxes"
+        description="Performers only battle and rank against others in the same box. A box holds the performers that match its Stash filter, and has its own categories and ratings. Renaming a box or changing its filter keeps its ratings; new boxes start unrated."
       >
         <div className="dirty-rank-category-list">
           {draft.genderBoxes.map(box => {
@@ -33,6 +37,7 @@ export function GenderBoxEditor(props: RankSettingsSectionProps) {
                   )
                 ? "Choose a unique box name."
                 : "";
+            const count = counts[box.id];
             return (
               <div className="dirty-rank-category-editor dirty-rank-box-editor" key={box.id} data-box-id={box.id}>
                 <Field id={"dirty-rank-box-name-" + box.id} label="Box name" error={nameError}>
@@ -47,29 +52,22 @@ export function GenderBoxEditor(props: RankSettingsSectionProps) {
                     }}
                   />
                 </Field>
-                <fieldset className="dirty-rank-category-genders">
-                  <legend>Genders in this box</legend>
-                  <div className="dirty-rank-cohort-options">
-                    {COHORTS.map(item => {
-                      const checked = box.genders.indexOf(item[0]) !== -1;
-                      return (
-                        <ui.SettingsToggle
-                          id={"dirty-rank-box-gender-" + box.id + "-" + item[0]}
-                          key={item[0]}
-                          label={item[1]}
-                          checked={checked}
-                          disabled={checked && box.genders.length === 1}
-                          onChange={(value: boolean) => {
-                            const genders = box.genders.filter(gender => gender !== item[0]);
-                            if (value) genders.push(item[0]);
-                            if (genders.length)
-                              updateBox(box.id, { genders: parseEnabledCohorts(genders, box.genders) });
-                          }}
-                        />
-                      );
-                    })}
-                  </div>
-                </fieldset>
+                <div className="dirty-rank-box-filter d-flex flex-wrap align-items-center">
+                  <span className="dirty-rank-box-filter-label">Performers</span>
+                  <strong className="dirty-rank-box-filter-summary">{boxFilterLabel(box.filter)}</strong>
+                  {count !== undefined && (
+                    <span className="dirty-rank-box-count">
+                      {count.toLocaleString() + (count === 1 ? " performer" : " performers")}
+                    </span>
+                  )}
+                  <RankButton
+                    onClick={() => {
+                      setFilterBoxId(box.id);
+                    }}
+                  >
+                    Edit filter
+                  </RankButton>
+                </div>
                 <div className="dirty-rank-data-tools d-flex flex-wrap align-items-center">
                   <ui.SettingsToggle
                     checked={box.enabled}
@@ -101,12 +99,17 @@ export function GenderBoxEditor(props: RankSettingsSectionProps) {
             );
           })}
         </div>
-        <RankButton disabled={draft.genderBoxes.length >= 24} onClick={addBox}>
-          + Add gender box
+        <RankButton
+          disabled={draft.genderBoxes.length >= 24}
+          onClick={() => {
+            setFilterBoxId(addBox());
+          }}
+        >
+          + Add box
         </RankButton>
         {draft.enabledCohorts.length > 1 && (
           <div className="dirty-rank-settings-grid dirty-rank-settings-grid-compact" style={{ marginTop: "0.9rem" }}>
-            <Field id="dirty-rank-default-cohort" label="Default gender box">
+            <Field id="dirty-rank-default-cohort" label="Default box">
               <select
                 className="form-control"
                 id="dirty-rank-default-cohort"
@@ -127,6 +130,18 @@ export function GenderBoxEditor(props: RankSettingsSectionProps) {
           </div>
         )}
       </ui.SettingsSection>
+      {filterBox && (
+        <BoxFilterDialog
+          key={filterBox.id}
+          box={filterBox}
+          onApply={filter => {
+            updateBox(filterBox.id, { filter });
+          }}
+          onClose={() => {
+            setFilterBoxId("");
+          }}
+        />
+      )}
     </React.Fragment>
   );
 }

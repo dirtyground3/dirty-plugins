@@ -79,7 +79,7 @@ function runSource(plugin, entry, globals = {}, { contents, external, modules = 
   } else {
     vm.runInNewContext(
       code,
-      { console, setTimeout, clearTimeout, ...globals, ...scope },
+      { console, setTimeout, clearTimeout, URLSearchParams, ...globals, ...scope },
       { filename: sourcePath(plugin, entry) },
     );
   }
