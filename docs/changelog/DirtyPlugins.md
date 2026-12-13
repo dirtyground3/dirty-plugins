@@ -2,6 +2,12 @@
 
 Newest first. Each GitHub Release of DirtyPlugins uses the entry that names its version.
 
+- **DirtyPlugins 1.0.27:** Dirty plugins read their settings with one shared request.
+  - Plugins share one settings read without the package definitions that only the settings page needs. It is read
+    again after a save or a configuration change, and when the tab was hidden.
+  - The shared backend loads its HTTP client only when it calls Stash, so short requests start faster.
+  - DirtyRank's box filter dialog shows only the search, saved-filter and filter controls, like its leaderboard filter.
+
 - **DirtyPlugins 1.0.26:** DirtyMultiscreen autosaves now appear in the Stash log only when they fail.
   - The shared backend can skip routine start and finish messages for selected operations. Manual grid and layout saves still appear in the log.
 

@@ -2,6 +2,9 @@
 
 Newest first. Each GitHub Release of DirtyTasks uses the entry that names its version.
 
+- **DirtyTasks 1.0.16:** the schedule check that runs on every Stash page is faster.
+  - Organization, backup and the tag source load only for the tasks that use them.
+
 - **DirtyTasks 1.0.15:** backups leave out earlier backups.
   - When the backup folder is inside the blobs or scrapers folder, a new backup no longer includes the earlier
     backups, unfinished backups or temporary database copies kept there.

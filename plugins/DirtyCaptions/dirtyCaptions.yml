@@ -1,6 +1,6 @@
 name: DirtyCaptions
 description: Display embedded text subtitles in the native scene player without separate subtitle files.
-version: 1.0.12
+version: 1.0.13-rc
 ui:
   requires:
     - dirtyPlugins

@@ -2,6 +2,17 @@
 
 Newest first. Each GitHub Release of DirtyRank uses the entry that names its version.
 
+- **DirtyRank 1.1.7:** boxes chosen by Stash performer filters and optional levels for new performers.
+  - **Boxes** replace gender boxes. Each box holds the performers matching a Stash performer filter: **Edit filter**
+    opens Stash's own search, filter and saved-filter controls, so a box can use any criterion such as tags, rating,
+    country or favourite. Four gender presets (Female, Male, Transgender, and Non-binary and intersex) are the default
+    boxes and starting points in the dialog.
+  - Existing gender boxes become filters on their own and keep their IDs, categories, ratings and verdicts.
+  - Early in a category, when nothing places either performer yet, a graded bar above each picture asks roughly where
+    that performer belongs, from 1, **Very low**, to 5, **Very high**. Rate one, both or neither with a click or the
+    number row (**1** to **5** left, **6** to **0** right). A level is only a starting rating: verdicts outweigh it and
+    undoing the battle removes it.
+
 - **DirtyRank 1.1.6:** a realistic estimate of the remaining verdicts and a **Confirm** button.
   - The battle header and the leaderboard confidence popover estimate the remaining verdicts like the settings
     estimate: performers without verdicts are expected to spread like a fresh category instead of nearly all
