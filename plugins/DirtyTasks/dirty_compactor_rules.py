@@ -120,7 +120,7 @@ def validate_settings(value):
         if not isinstance(rule, dict) or not rule.get("id") or rule["id"] in ids:
             raise PluginError("Each rule needs a unique ID")
         ids.add(rule["id"])
-        if rule.get("action") not in ("resize", "reencode"):
+        if rule.get("action") not in ("resize", "reencode", "audio"):
             raise PluginError("Invalid rule action")
         condition = rule.get("condition") or {}
         if not isinstance(condition.get("scene", {}), dict) or not isinstance(condition.get("find", {}), dict):
@@ -136,14 +136,16 @@ def validate_settings(value):
             raise PluginError("Invalid format policy")
         if rule.get("quality", "custom") not in QUALITIES:
             raise PluginError("Invalid quality preset")
-        if rule.get("quality") == "visual" and rule.get("vmaf") not in VMAF_TARGETS:
+        # Converting audio copies the video, so its video settings are not used.
+        video = rule["action"] != "audio"
+        if video and rule.get("quality") == "visual" and rule.get("vmaf") not in VMAF_TARGETS:
             raise PluginError("Choose a visual quality target")
         if rule["action"] == "resize" and rule.get("quality") == "source":
             # Size is roughly bitrate × duration: a smaller picture at the
             # same bitrate saves nothing.
             raise PluginError("Same bitrate works with Reencode only; choose a quality for Resize")
         try:
-            rate = float(rule.get("mbps", 0)) if rule.get("quality", "custom") == "custom" else 1
+            rate = float(rule.get("mbps", 0)) if video and rule.get("quality", "custom") == "custom" else 1
             sizes = [float(rule.get(key, 0)) for key in ("width", "height")] if rule["action"] == "resize" else [2, 2]
         except (ValueError, TypeError):
             raise PluginError("Enter valid bitrate and dimensions")

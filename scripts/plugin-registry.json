@@ -79,6 +79,9 @@
     "directory": "DirtyTasks",
     "id": "dirtyTasks",
     "entry": "dirtyTasks.js",
+    "chunks": {
+      "src/Panel.tsx": "assets/dirtyTasksPanel.js"
+    },
     "generatedImports": [
       "dirtyTasks"
     ],

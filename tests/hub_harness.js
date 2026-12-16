@@ -3,7 +3,7 @@ const vm = require("node:vm");
 const fs = require("node:fs");
 const path = require("node:path");
 const { registry, SETTINGS_DEFINITION_FILE } = require("../scripts/build-lib.cjs");
-const { sourceFor } = require("./load_plugin_scripts");
+const { runEntry, sourceFor } = require("./load_plugin_scripts");
 const { runtimePath } = require("./plugin_paths");
 const { events, createRenderer, findAll, text } = require("./ui_harness");
 const copy = value => JSON.parse(JSON.stringify(value));
@@ -194,7 +194,7 @@ function createHubHarness(options = {}) {
     vm.runInContext(source, context);
   }
   function loadCompactor() {
-    vm.runInContext(sourceFor("DirtyTasks"), context);
+    runEntry("DirtyTasks", context);
   }
   // The settings route is the default root; mount() renders another node, such as a patch result.
   let root = () => React.createElement(route);

@@ -1,5 +1,6 @@
 "use strict";
 const assert = require("node:assert/strict"),
+  crypto = require("node:crypto"),
   fs = require("node:fs"),
   vm = require("node:vm");
 const { runtimePath, sourcePath } = require("./plugin_paths");
@@ -17,10 +18,16 @@ assert(
 );
 // The build's boundary plugin admits only Stats source and these declared packages.
 assert.deepEqual(pluginFor("DirtyStats").bundledPackages, ["echarts", "zrender", "tslib"]);
-// ECharts and the world map load from their own file only when a Stats page opens.
+// ECharts and the world map load from their own file only when a Stats page opens. Stash serves
+// assets without Cache-Control, so the URL names the file's content: an update never meets a cached copy.
+const chartHash = crypto
+  .createHash("sha256")
+  .update(fs.readFileSync(runtimePath("DirtyStats", "assets/dirtyStatsCharts.js")))
+  .digest("hex")
+  .slice(0, 12);
 assert(
-  code.includes('import("/plugin/dirtyStats/assets/dirtyStatsCharts.js")'),
-  "the page bundle imports the chart file",
+  code.includes('import("/plugin/dirtyStats/assets/dirtyStatsCharts.js?v=' + chartHash + '")'),
+  "the page bundle imports the chart file by its content",
 );
 assert(!code.includes("Apache ECharts") && !code.includes("FeatureCollection"), "the page bundle has no charts or map");
 assert(chartCode.includes("DirtyStats bundles parts of Apache ECharts 5.6.0"), "chart file keeps its attribution");

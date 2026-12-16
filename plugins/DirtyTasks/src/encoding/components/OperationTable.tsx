@@ -54,7 +54,9 @@ export function OperationTable(props: Pick<ResultsProps, "record" | "capture" | 
                     </details>
                   </td>
                   <td>
-                    {op.dimensions ? (
+                    {op.rule.action === "audio" ? (
+                      "WMA audio → AAC · video copied"
+                    ) : op.dimensions ? (
                       op.dimensions.join(" × ") +
                       " · " +
                       (op.crf != null

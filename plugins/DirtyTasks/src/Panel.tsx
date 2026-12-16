@@ -7,7 +7,7 @@ import { loadSettings, saveSettings } from "./settings";
 import { TriggerSelect } from "./TriggerSelect";
 import { OrganizationRecovery } from "./OrganizationRecovery";
 import { Backup } from "./Backup";
-import { SCHEDULES_CHANGED } from "./schedules";
+import { SCHEDULES_CHANGED } from "./events";
 import {
   DEFAULT_SCHEDULE,
   normalizeExecution,
@@ -162,7 +162,7 @@ export function Settings(props: PanelProps) {
       </ui.SettingsSection>
       <ui.SettingsSection
         title="Encoding"
-        description="Add resized or reencoded versions to the same scene. Original files stay on disk and remain attached."
+        description="Add resized, reencoded or audio-converted versions to the same scene. Original files stay on disk and remain attached."
       >
         <Encoding
           configuration={asObject(props.configuration.encoding)}

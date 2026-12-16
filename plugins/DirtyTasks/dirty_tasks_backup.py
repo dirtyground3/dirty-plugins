@@ -37,6 +37,16 @@ def snapshot(source: Path, target: Path) -> None:
         live.backup(copy)
 
 
+def scrub(copy: Path) -> None:
+    """Keep credentials saved by development builds out of the archived database."""
+    with closing(sqlite3.connect(copy)) as connection:
+        # Overwrite the deleted rows, and move the change from the WAL into the one file the zip holds.
+        connection.execute("PRAGMA secure_delete=ON")
+        connection.execute("DELETE FROM dirty_metadata WHERE namespace='dirtyTasks.secrets'")
+        connection.commit()
+        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+
 def folder_files(folder: Path, prefix: str, destination: Path):
     """Every file below folder as (path, archive name), without Python caches or what backups wrote to destination."""
     try:
@@ -173,6 +183,7 @@ def create(client, reporter, options):
             names = [database.name]
             if dirty:
                 copy = storage.backup_database(Path(temporary, dirty.name))
+                scrub(copy)
                 archive.write(copy, dirty.name)
                 copy.unlink()
                 advance(dirty.stat().st_size)

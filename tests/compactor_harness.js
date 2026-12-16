@@ -1,8 +1,7 @@
 "use strict";
 
-const fs = require("node:fs");
 const vm = require("node:vm");
-const { scriptPaths } = require("./load_plugin_scripts");
+const { runEntry } = require("./load_plugin_scripts");
 const { createRenderer, findAll, text } = require("./ui_harness");
 const copy = value => JSON.parse(JSON.stringify(value));
 
@@ -221,12 +220,8 @@ function createCompactorHarness(options = {}) {
     .loadFeature(window, "SettingsDraft")
     .createSettingsDraftHook(React);
   function load() {
-    vm.runInContext(
-      options.combined
-        ? fs.readFileSync(scriptPaths("DirtyTasks")[0], "utf8")
-        : require("./task_test_entry").featureEntry("encoding"),
-      context,
-    );
+    if (options.combined) runEntry("DirtyTasks", context);
+    else vm.runInContext(require("./task_test_entry").featureEntry("encoding"), context);
   }
   const render = () =>
     renderer.render([

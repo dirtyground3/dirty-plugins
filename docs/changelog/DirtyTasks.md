@@ -2,6 +2,11 @@
 
 Newest first. Each GitHub Release of DirtyTasks uses the entry that names its version.
 
+- **DirtyTasks 1.0.17:** WMA audio conversion and faster page loads.
+  - Encoding converts WMA audio to AAC. The new **Convert WMA audio (copy video)** action
+    keeps the video unchanged for files with browser-compatible video.
+  - Stash loads the DirtyTasks settings panel only when you open it.
+
 - **DirtyTasks 1.0.16:** the schedule check that runs on every Stash page is faster.
   - Organization, backup and the tag source load only for the tasks that use them.
 

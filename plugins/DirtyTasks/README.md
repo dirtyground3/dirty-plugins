@@ -62,16 +62,30 @@ page opens, organization jobs change, and the Stash tab regains focus.
 
 ## Encoding
 
-Ordered rules choose scenes through native Stash filters and either resize or
-reencode them. The first enabled matching rule wins, for both manual and automatic evaluations.
+Ordered rules choose scenes through native Stash filters and resize them,
+reencode them or convert their audio. Among resize and reencode rules, the first
+enabled matching rule wins, for both manual and automatic evaluations.
 If that rule uses a different trigger, the scene is skipped instead of falling
-through to a later rule. Rules autosave; new rules are disabled.
+through to a later rule. Audio rules follow the same order among themselves, but
+never compete with the others: wherever they are in the list, they take the
+files that resize and reencode rules leave unchanged. Rules autosave; new rules are disabled.
 Quality presets, visual-quality measurement, custom bitrate, codec, hardware
 encoder detection/CPU fallback and container preservation remain available.
 MP4/M4V files with a single continuous embedded timecode track are supported;
 MOV timecode tracks are copied. The output must preserve the timecode, video,
 audio and subtitles. Unknown data tracks and timecode layouts that cannot be
 preserved remain blocked, even when the source file exists.
+Audio is copied unchanged, except WMA: browsers cannot play it, so Stash could
+only stream the file through a live conversion. WMA audio becomes AAC
+(96 kbps per channel), and a WMV with **Allow MP4 or MKV if needed** becomes
+an MP4 that Stash plays directly. Every encode has a keyframe every two seconds, so
+seeking starts close to the chosen time.
+The **Convert WMA audio (copy video)** action fixes files whose video already
+plays in browsers, such as H.265 MKVs that still carry WMA audio: it converts
+only the audio and copies the video unchanged. Filter by **Audio codec** =
+`wmav2` to find them. Unlike the other actions, it also accepts files that an
+earlier rule created; files without WMA audio, or with video that browsers cannot
+play (such as VC-1 in a WMV), are skipped.
 **View scenes** beside the filter selector opens the matching scene list in a
 new tab, with the selected filters applied. **All scenes** opens the unfiltered list.
 

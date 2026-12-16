@@ -33,7 +33,11 @@ SEARCH_STEPS = 4
 # Typical VMAF change per CRF step, used before two points are measured.
 VMAF_PER_CRF = 1.0
 # Bump when the measurement changes so remembered results are not reused.
-SEARCH_VERSION = 3
+SEARCH_VERSION = 4
+# Encoders default to a keyframe every 250 frames (8-10 s), and a seek can only
+# start decoding at one. Two seconds keeps seeking quick, also in Stash's live
+# streams, which start at the keyframe before the requested time.
+KEYFRAME_SECONDS = 2
 SAMPLE_SECONDS = 4.0
 SAMPLE_POINTS = (0.2, 0.5, 0.8)
 VMAF_SCORE = re.compile(r"VMAF score[:=]\s*([0-9.]+)")
@@ -60,6 +64,15 @@ def quality_args(encoder, value, maxrate=None):
     if maxrate and (encoder.startswith("lib") or encoder.endswith("_nvenc")):
         args += ["-maxrate:v:0", str(int(maxrate)), "-bufsize:v:0", str(int(maxrate * 2))]
     return args
+
+
+def keyframe_args(encoder):
+    """A keyframe every KEYFRAME_SECONDS of time, not frames: WMV frame rates are unreliable.
+
+    NVENC, QSV and AMF make a forced keyframe a seekable IDR frame only when asked.
+    """
+    idr = "-forced_idr:v:0" if encoder.endswith(("_qsv", "_amf")) else "-forced-idr:v:0"
+    return ["-force_key_frames:v:0", "expr:gte(t,n_forced*%d)" % KEYFRAME_SECONDS, idr, "1"]
 
 
 def sample_windows(duration):
@@ -117,7 +130,7 @@ def measure(ffmpeg, source, window, dimensions, encoder, value, clip, stop=lambd
     width, height = dimensions
     command = [ffmpeg, "-hide_banner", "-v", "error", "-nostdin", "-y", "-filter_threads", "1", "-ss", "%.3f" % start, "-t", "%.3f" % length,
                "-threads", "1", "-i", str(source), "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", "scale=%d:%d" % (width, height),
-               "-fps_mode", "passthrough", "-c:v:0", encoder] + quality_args(encoder, value)
+               "-fps_mode", "passthrough", "-c:v:0", encoder] + quality_args(encoder, value) + keyframe_args(encoder)
     if encoder.startswith("lib"):
         command += ["-preset", "medium"]
     _run(command + ["-threads:v:0", str(threads), "-f", "matroska", str(clip)], stop)

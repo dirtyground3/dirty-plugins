@@ -38,11 +38,9 @@ for (const plugin of lib.registry) {
     );
   }
 }
-assert.equal(
-  lib.readManifest(lib.pluginFor("DirtyTasks"), runtimePath("DirtyTasks")).ui.assets,
-  undefined,
-  "Encoding outputs are ordinary scene files; no review assets are served",
-);
+// Encoding outputs are ordinary scene files: the only served assets are the compiled settings panel.
+assert.deepEqual(lib.readManifest(lib.pluginFor("DirtyTasks"), runtimePath("DirtyTasks")).ui.assets, { "/": "assets" });
+assert.deepEqual(fs.readdirSync(runtimePath("DirtyTasks", "assets")), ["dirtyTasksPanel.js"]);
 
 // Exercise failures and TSX in a disposable checkout, never by changing real source.
 // Child processes need the same writable sandbox boundary as the parent fixture.
@@ -328,6 +326,7 @@ try {
   fs.rmSync(path.join(fixture, "plugins/DirtyTasks/src"), { recursive: true });
   write("plugins/DirtyTasks/src/domain.ts", "export function twice(value: number): number { return value * 2; }\n");
   write("plugins/DirtyTasks/src/runtime.ts", "export const React = window.PluginApi.React;\n");
+  write("plugins/DirtyTasks/src/Panel.tsx", "export const panel = 'on demand';\n");
   write(
     "plugins/DirtyTasks/src/index.tsx",
     `
@@ -336,7 +335,7 @@ try {
     import { twice } from "./domain";
     function PilotButton() { return <button>{twice(3)}</button>; }
     if (!window.__pilot) {
-      window.__pilot = { render: () => <><button>{twice(3)}</button></>, Button: PilotButton };
+      window.__pilot = { render: () => <><button>{twice(3)}</button></>, Button: PilotButton, panel: () => import("./Panel") };
       window.PluginApi.register.route("/pilot", window.__pilot.render);
     }
   `,
@@ -373,6 +372,11 @@ try {
   assert(!/\bfunction PilotButton\(/.test(compiled), "release identifiers are minified");
   assert(compiled.includes("window.PluginApi.register.route") || compiled.includes(".PluginApi.register.route"));
   assert(compiled.includes("Pilot legal notice"), "legal comments survive minification");
+  // A chunk is its own file, imported by its served URL and its content, since Stash serves assets uncached.
+  const chunk = fs.readFileSync(path.join(compiledDirectory, "assets/dirtyTasksPanel.js"));
+  const chunkHash = require("node:crypto").createHash("sha256").update(chunk).digest("hex").slice(0, 12);
+  assert(compiled.includes('import("/plugin/dirtyTasks/assets/dirtyTasksPanel.js?v=' + chunkHash + '")'));
+  assert(!compiled.includes("on demand") && chunk.includes("on demand"));
 
   // Development builds stay readable and add the inline map that travels with Stash's aggregated asset.
   build("--development");

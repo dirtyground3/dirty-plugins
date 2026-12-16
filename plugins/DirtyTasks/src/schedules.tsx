@@ -1,7 +1,6 @@
 import { hub, React, ui } from "../../DirtyPlugins/src/shared/host";
+import { SCHEDULES_CHANGED } from "./events";
 
-/** Dispatched after this tab saves triggers, so its schedule check runs at once. */
-export const SCHEDULES_CHANGED = "dirtyTasks:scheduleschanged";
 /** Bounds the wait for a schedule another tab may have changed. */
 const LONGEST_WAIT = 5 * 60 * 1000;
 

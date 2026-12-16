@@ -12,8 +12,10 @@ async function main() {
   await h.flush();
   assert.deepEqual(h.registrations, ["dirtyTasks"]);
   assert.deepEqual(h.patches, ["App"]);
-  assert(h.nodes(node => node.type === "SettingsSection" && node.props.title === "File organization and tags").length);
-  assert(h.nodes(node => node.type === "SettingsSection" && node.props.title === "Encoding").length);
+  assert.deepEqual(
+    h.nodes(node => node.type === "SettingsSection").map(node => node.props.title),
+    ["File organization and tags", "Encoding", "Backup"],
+  );
   assert.equal(
     h.nodes(node => node.type === "select" && node.props["aria-label"] === "Move into folders trigger").length,
     1,

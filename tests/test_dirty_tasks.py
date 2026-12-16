@@ -897,6 +897,18 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(manifest["restoreTo"]["dirty_plugins.sqlite3"], str(self.dirty.resolve()))
         self.assertEqual(progress[-1], 1.0)
 
+    def test_backups_leave_out_saved_secrets(self):
+        secret = "saved-key-0123456789abcdef"
+        storage.set_metadata("dirtyTasks.secrets", "apiKey", secret)
+        result = dirty_tasks_backup.run(self.client(), tasks.protocol.Reporter())
+        with dirty_tasks_backup.zipfile.ZipFile(result["path"]) as archive:
+            self.assertNotIn(secret.encode(), archive.read("dirty_plugins.sqlite3"))
+            restored = self.read(archive, "dirty_plugins.sqlite3")
+        self.assertIsNone(storage.get_metadata("dirtyTasks.secrets", "apiKey", path=restored))
+        self.assertEqual(storage.get_plugin_settings("dirtyRank", path=restored), {"pool": "kept"})
+        self.assertEqual(storage.get_metadata("dirtyTasks.secrets", "apiKey"), secret,
+                         "the live database keeps it")
+
     def test_database_blob_storage_and_a_chosen_backup_folder(self):
         folder = self.root / "backups"
         result = dirty_tasks_backup.run(self.client(blobsStorage="DATABASE", backupDirectoryPath=str(folder)), tasks.protocol.Reporter())
@@ -1110,6 +1122,12 @@ class ScheduleTests(unittest.TestCase):
         tasks.reservation.defer_organization({"automationTrigger": "schedule", "actions": ["rename"]})
         deferred = json.loads(storage.get_metadata(tasks.reservation.NAMESPACE, "pendingOrganization:schedule"))
         self.assertEqual(deferred["actions"], ["move", "rename"], "waiting slots add up to one run")
+
+    def test_unknown_scheduled_tasks_cannot_queue_a_backup(self):
+        client = unittest.mock.Mock()
+        with self.assertRaisesRegex(ValueError, "Unknown scheduled task"):
+            tasks.queue_scheduled(client, tasks.protocol.Reporter(), "removed", ["removed"], self.at(10, 3))
+        client.queue.assert_not_called()
 
     def test_scheduled_encoding_evaluates_only_the_due_rules(self):
         tasks.settings.save_section("encoding", {"rules": [encoding_tests.rule(), encoding_tests.rule(id="rule-2")]},

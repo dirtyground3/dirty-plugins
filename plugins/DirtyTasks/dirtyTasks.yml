@@ -1,6 +1,6 @@
 name: DirtyTasks
 description: Organize scene files, create additional encoded versions, update tags from a selected tagger, and back up library data.
-version: 1.0.16-rc
+version: 1.0.17-rc
 ui:
   requires:
     - dirtyPlugins
@@ -8,6 +8,8 @@ ui:
     - dirtyTasks.js
   css:
     - dirtyTasks.css
+  assets:
+    /: assets
 exec:
   - python
   - "{pluginDir}/dirty_tasks.py"

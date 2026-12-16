@@ -91,12 +91,14 @@ export function RuleRow(props: RuleRowProps) {
         .split("&")
         .filter(part => !/^(p|page|per_page)=/.test(part))
         .join("&");
+  // Converting audio copies the video: only the container choice applies.
+  let video = r.action !== "audio";
   let quality = rules.quality(r),
-    advanced = [
-      r.codec === "hevc" ? "H.265" : "H.264",
-      r.encoder === "auto" ? "auto encoder" : r.encoder.toUpperCase(),
-      r.format === "keep" ? "keep format" : "format may change",
-    ];
+    advanced = (
+      video
+        ? [r.codec === "hevc" ? "H.265" : "H.264", r.encoder === "auto" ? "auto encoder" : r.encoder.toUpperCase()]
+        : []
+    ).concat(r.format === "keep" ? "keep format" : "format may change");
   return (
     <div className={"dirty-ui-row" + (props.open ? " is-open" : "") + (r.enabled ? "" : " is-off")}>
       <div className="dirty-ui-row-main">
@@ -208,7 +210,11 @@ export function RuleRow(props: RuleRowProps) {
               [
                 ["resize", "Resize"],
                 ["reencode", "Reencode (keep resolution)"],
+                ["audio", "Convert WMA audio (copy video)"],
               ],
+              video
+                ? undefined
+                : "Browsers cannot play WMA audio. Converts it to AAC and copies the video unchanged, so Stash can play the file directly. Also works on files created by earlier rules, and on files that resize or reencode rules leave unchanged, wherever it is in the list.",
             )}
             {r.action === "resize" &&
               field(
@@ -240,20 +246,22 @@ export function RuleRow(props: RuleRowProps) {
               field(r.id + "-height", "Maximum height", r.height, v => {
                 change("height", v);
               })}
-            {field(
-              r.id + "-quality",
-              "Quality",
-              quality,
-              v => {
-                let next = copy(r);
-                next.quality = v as Rule["quality"];
-                if (v === "visual" && !next.vmaf) next.vmaf = 95;
-                props.onChange(next);
-              },
-              rules.qualities(r.action),
-              rules.qualityHint(r),
-            )}
-            {quality === "visual" &&
+            {video &&
+              field(
+                r.id + "-quality",
+                "Quality",
+                quality,
+                v => {
+                  let next = copy(r);
+                  next.quality = v as Rule["quality"];
+                  if (v === "visual" && !next.vmaf) next.vmaf = 95;
+                  props.onChange(next);
+                },
+                rules.qualities(r.action),
+                rules.qualityHint(r),
+              )}
+            {video &&
+              quality === "visual" &&
               field(
                 r.id + "-vmaf",
                 "Look compared with the original",
@@ -263,12 +271,13 @@ export function RuleRow(props: RuleRowProps) {
                 },
                 rules.VMAF_TARGETS,
               )}
-            {quality === "custom" &&
+            {video &&
+              quality === "custom" &&
               field(r.id + "-rate", "Video bitrate (Mbps)", r.mbps, v => {
                 change("mbps", v);
               })}
           </div>
-          {guess && (
+          {guess && video && (
             <p
               className="dirty-compactor-estimate"
               title="Estimated from the matching scenes' sizes, durations, and resolutions before planning. Earlier rules may take some of these scenes; Preview gives the exact numbers."
@@ -294,35 +303,37 @@ export function RuleRow(props: RuleRowProps) {
             <details className="dirty-compactor-advanced">
               <summary>{"Advanced · " + advanced.join(" · ")}</summary>
               <div className="dirty-compactor-grid">
-                {field(
-                  r.id + "-codec",
-                  "Video codec",
-                  r.codec,
-                  v => {
-                    change("codec", v as Rule["codec"]);
-                  },
-                  [
-                    ["h264", "H.264 · plays everywhere"],
-                    ["hevc", "H.265 · smaller files"],
-                  ],
-                )}
-                {field(
-                  r.id + "-encoder",
-                  "Encoder",
-                  r.encoder,
-                  v => {
-                    change("encoder", v);
-                  },
-                  encoderOptions,
-                  detected
-                    ? detected.length
-                      ? "Detected: " + detected.join(", ").toUpperCase()
-                      : "No encoder detected for this codec."
-                    : "Auto tries NVIDIA, Intel, then AMD before CPU.",
-                  <ui.Button compact busy={props.detecting} onClick={props.onDetect}>
-                    Detect
-                  </ui.Button>,
-                )}
+                {video &&
+                  field(
+                    r.id + "-codec",
+                    "Video codec",
+                    r.codec,
+                    v => {
+                      change("codec", v as Rule["codec"]);
+                    },
+                    [
+                      ["h264", "H.264 · plays everywhere"],
+                      ["hevc", "H.265 · smaller files"],
+                    ],
+                  )}
+                {video &&
+                  field(
+                    r.id + "-encoder",
+                    "Encoder",
+                    r.encoder,
+                    v => {
+                      change("encoder", v);
+                    },
+                    encoderOptions,
+                    detected
+                      ? detected.length
+                        ? "Detected: " + detected.join(", ").toUpperCase()
+                        : "No encoder detected for this codec."
+                      : "Auto tries NVIDIA, Intel, then AMD before CPU.",
+                    <ui.Button compact busy={props.detecting} onClick={props.onDetect}>
+                      Detect
+                    </ui.Button>,
+                  )}
                 {field(
                   r.id + "-format",
                   "Container",

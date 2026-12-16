@@ -60,7 +60,11 @@ assert.equal(
   0,
   "conversions are not counted as savings",
 );
-assert.match(a.validation({ rules: [{ ...a.newRule(), action: "delete" }] }), /Resize or Reencode/);
+assert.match(a.validation({ rules: [{ ...a.newRule(), action: "delete" }] }), /Choose an action/);
+const audio = { ...a.newRule(), action: "audio", quality: "custom", mbps: "bad", condition: { all: true } };
+assert.equal(a.validation({ rules: [audio] }), "", "converting audio copies the video, so video settings are hidden");
+assert.equal(a.actionSummary(audio), "Convert WMA audio to AAC · video copied");
+assert.equal(rulesApi.fileSaving(audio, hd), 0, "audio conversions are not counted as savings");
 assert.equal(
   JSON.stringify(rulesApi.outputSize(1080, 1920, { action: "resize", width: 1280, height: 720 })),
   "[720,1280]",

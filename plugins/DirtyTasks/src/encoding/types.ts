@@ -14,7 +14,7 @@ export interface Rule {
   enabled: boolean;
   trigger?: import("../execution").RunMode;
   condition: Condition;
-  action: "resize" | "reencode";
+  action: "resize" | "reencode" | "audio";
   // Keep raw field text until validation/save, including empty and invalid input.
   width: NumericDraft;
   height: NumericDraft;
@@ -89,7 +89,7 @@ export interface WorkflowRecord {
   skipReasons?: [string, number][];
   cancelRequested?: boolean;
   pauseRequested?: boolean;
-  readyActions?: { resize: number; reencode: number };
+  readyActions?: { resize: number; reencode: number; audio?: number };
   fileActions?: { makePrimary: boolean; deleteOriginals: boolean; error?: string };
   fileAction?: {
     mode: FileActionMode;

@@ -18,7 +18,7 @@ export const RESOLUTIONS: Option[] = [
   ["2560x1440", "1440p"],
   ["3840x2160", "2160p (4K)"],
 ];
-export const ACTIONS: Record<string, string> = { resize: "Resize", reencode: "Reencode" };
+export const ACTIONS: Record<string, string> = { resize: "Resize", reencode: "Reencode", audio: "Convert WMA audio" };
 export const CODECS: Record<string, string> = { h264: "H.264", hevc: "H.265" };
 
 export function copy<T>(value: T): T {
@@ -96,15 +96,21 @@ export function validation(value: SettingsValue): string {
   for (let i = 0; i < value.rules.length; i++) {
     let r = value.rules[i],
       condition = r.condition || {};
-    if (!["resize", "reencode"].includes(r.action)) return "Choose Resize or Reencode.";
+    if (!["resize", "reencode", "audio"].includes(r.action)) return "Choose an action.";
     if (!r.id || ids[r.id]) return "Rules need unique IDs.";
     ids[r.id] = true;
     if (r.enabled && !r.name.trim()) return "Name each enabled rule.";
     if (r.enabled && !condition.all && !Object.keys(condition.scene || {}).length && !(condition.find || {}).q)
       return "Choose a filter or All scenes for “" + r.name + "”.";
-    if (r.quality === "visual" && !VMAF_TARGETS.some(item => Number(item[0]) === r.vmaf))
+    // Converting audio copies the video, so the video settings stay hidden and unchecked.
+    let video = r.action !== "audio";
+    if (video && r.quality === "visual" && !VMAF_TARGETS.some(item => Number(item[0]) === r.vmaf))
       return "Choose a visual quality target for “" + r.name + "”.";
-    if (quality(r) === "custom" && (!Number.isFinite(Number(r.mbps)) || Number(r.mbps) < 0.05 || Number(r.mbps) > 1000))
+    if (
+      video &&
+      quality(r) === "custom" &&
+      (!Number.isFinite(Number(r.mbps)) || Number(r.mbps) < 0.05 || Number(r.mbps) > 1000)
+    )
       return "Target video bitrate must be 0.05–1000 Mbps.";
     if (
       r.action === "resize" &&
@@ -146,7 +152,14 @@ export function outputSize(width: number, height: number, rule: Rule): [number, 
 }
 
 export function fileBitrates(rule: Rule, file: MediaFile): { source: number; target: number } | null {
-  if (quality(rule) === "source" || !Number(file.size) || !Number(file.duration) || !file.width || !file.height)
+  if (
+    rule.action === "audio" ||
+    quality(rule) === "source" ||
+    !Number(file.size) ||
+    !Number(file.duration) ||
+    !file.width ||
+    !file.height
+  )
     return null;
   let output = outputSize(file.width, file.height, rule);
   if (rule.action === "resize" && output[0] === file.width && output[1] === file.height) return null;
@@ -200,7 +213,7 @@ export function estimate(rule: Rule, sample: Sample) {
 
 export function qualityHint(rule: Rule): string {
   if (quality(rule) === "custom")
-    return "Video bitrate for every file, never above its original bitrate. Audio and subtitles are kept as they are.";
+    return "Video bitrate for every file, never above its original bitrate. Audio and subtitles are kept as they are, except WMA audio, which becomes AAC.";
   if (rule.quality === "visual")
     return "When the run reaches each video, it test-encodes three short clips and keeps the smallest setting that still looks this close to the original, measured with VMAF. That adds about half a minute per video; Preview stays quick and shows typical estimates.";
   if (rule.quality === "source")
@@ -421,6 +434,7 @@ export function filterSummary(condition: Condition, hideNames?: boolean): string
 }
 
 export function actionSummary(rule: Rule): string {
+  if (rule.action === "audio") return "Convert WMA audio to AAC · video copied";
   let parts = [ACTIONS[rule.action]];
   if (rule.action === "resize")
     parts.push(

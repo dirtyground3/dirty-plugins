@@ -266,6 +266,33 @@ def mp4_timecode(media):
     return value, rate
 
 
+# Browsers cannot play WMA, so Stash can only stream a file with WMA audio
+# through a live conversion. Encodes convert it to AAC; other streams are copied.
+WMA = {"wmav1", "wmav2", "wmapro", "wmalossless", "wmavoice"}
+AAC_BPS_PER_CHANNEL = 96_000
+# The "Convert WMA audio" action copies the video, so it only helps video browsers play.
+BROWSER_VIDEO = {"h264", "hevc", "vp8", "vp9", "av1"}
+
+
+def output_codec(stream):
+    """The codec a stream has after encoding."""
+    return "aac" if stream.get("codec_type") == "audio" and stream.get("codec_name") in WMA else stream.get("codec_name")
+
+
+def aac_bitrate(stream):
+    return AAC_BPS_PER_CHANNEL * max(1, int(stream.get("channels") or 2))
+
+
+def is_audio(rule):
+    """Audio rules and video rules each choose scenes in their own order."""
+    return rule["action"] == "audio"
+
+
+def winning_rule(client, rules, scene_id, audio):
+    return next((rule for rule in rules if rule.get("enabled") and is_audio(rule) == audio
+                 and client.matches_scene(scene_id, rule["condition"])), None)
+
+
 def container_for(path, rule, media):
     suffix = Path(path).suffix.lower()
     # Stream-copy compatibility is deliberately conservative.
@@ -275,7 +302,7 @@ def container_for(path, rule, media):
     if unsupported:
         details = ", ".join(sorted({str(s.get("codec_tag_string") or s.get("codec_name") or s.get("codec_type") or "unknown") for s in unsupported}))
         raise PluginError("Unsupported data streams (" + details + "); no streams will be silently discarded")
-    audio = {s.get("codec_name") for s in media["streams"] if s.get("codec_type") == "audio"}
+    audio = {output_codec(s) for s in media["streams"] if s.get("codec_type") == "audio"}
     subtitles = {s.get("codec_name") for s in media["streams"] if s.get("codec_type") == "subtitle"}
     mp4 = audio.issubset({"aac", "mp3", "ac3", "eac3", "alac"}) and subtitles.issubset({"mov_text"}) and "attachment" not in types
     if timecode_streams(media):
@@ -432,12 +459,16 @@ def build_preview(client, preview):
     for scene in library:
         for file in scene["files"]:
             owners.setdefault(str(file["id"]), set()).add(str(scene["id"]))
-    won = set()
     operations = []
+    listed = {}
     ffprobe = ffmpeg = None
     kinds = {}
-    enabled = [rule for rule in snapshot["rules"] if rule.get("enabled")]
+    # Audio rules copy the video, so they never compete with resize or reencode
+    # rules: they come after them and take the files those leave unchanged.
+    enabled = sorted((rule for rule in snapshot["rules"] if rule.get("enabled")), key=is_audio)
+    won = {False: set(), True: set()}
     for rule_number, rule in enumerate(enabled, 1):
+        audio_only = is_audio(rule)
         scenes = list(client.scenes(rule["condition"]))
         for scene_number, scene in enumerate(scenes, 1):
             check_cancel(preview["id"])
@@ -448,20 +479,25 @@ def build_preview(client, preview):
                 return (rule_number - 1 + (scene_number - 1 + within) / max(1, len(scenes))) / max(1, len(enabled))
             report(preview["id"], "Checking files · " + stage, overall())
             sid = str(scene["id"])
-            if sid in won:
+            if sid in won[audio_only]:
                 continue
-            won.add(sid)
+            won[audio_only].add(sid)
             files = scene.get("files") or []
             base = {"sceneId": sid, "title": scene.get("title") or "Scene " + sid, "rule": rule,
                     "sceneFiles": sorted(str(f["id"]) for f in files)}
             for file in files:
+                earlier = listed.get(str(file["id"]))
+                if earlier is not None and operations[earlier]["status"] == "ready":
+                    # Resizing or reencoding converts WMA audio as well.
+                    continue
                 op = dict(base, id=uuid.uuid4().hex, fileId=str(file["id"]), source=file["path"], status="ready", savings=0)
                 try:
                     if preview.get("automatic") and rule.get("trigger", "manual") != preview.get("automationTrigger", "scan"):
                         op.update(status="manual", reason="Winning rule uses a different trigger")
                     elif preview.get("automationTrigger") == "schedule" and str(rule["id"]) not in preview.get("ruleIds", []):
                         op.update(status="manual", reason="Winning rule is scheduled at another time")
-                    elif records.get("generated", str(file["id"])):
+                    elif records.get("generated", str(file["id"])) and not audio_only:
+                        # Converting audio copies the video, so an earlier output loses nothing.
                         op.update(status="unchanged", reason="Generated encoding; original files only")
                     elif any(len(owners.get(str(f["id"]), set())) > 1 for f in files):
                         raise PluginError("Scene has files shared with another scene")
@@ -474,19 +510,32 @@ def build_preview(client, preview):
                         media = probe(ffprobe, op["source"], lambda: check_cancel(preview["id"]))
                         op["media"] = media
                         op["dimensions"] = list(dimensions(media["width"], media["height"], rule))
-                        op["mbps"] = target_mbps(rule, op["dimensions"][0], op["dimensions"][1], media.get("fps"), media["bitrate"])
-                        if rule.get("quality") in quality.CRF["h264"]:
+                        if audio_only:
+                            # Checked before the container: a file this action skips needs no format change.
+                            if all(output_codec(s) == s.get("codec_name") for s in media["streams"]):
+                                raise Skipped("No WMA audio to convert")
+                            if media["codec"] not in BROWSER_VIDEO:
+                                raise Skipped("Browsers cannot play this video; use Reencode")
+                            # The video is copied; its rate only sizes the disk-space check and estimate.
+                            op["mbps"] = round(media["bitrate"] / 1e6, 3)
+                        else:
+                            op["mbps"] = target_mbps(rule, op["dimensions"][0], op["dimensions"][1], media.get("fps"), media["bitrate"])
+                        if rule.get("quality") in quality.CRF["h264"] and not audio_only:
                             op["crf"] = quality.CRF[rule["codec"]][rule["quality"]]
                         suffix, muxer = container_for(op["source"], rule, media)
-                        action_key = digest({k: v for k, v in rule.items() if k not in ("id", "name", "mode", "trigger", "enabled", "condition")})
+                        # Video settings do not change an audio-only output.
+                        action_key = digest({"action": "audio", "format": rule["format"]} if audio_only else
+                                            {k: v for k, v in rule.items() if k not in ("id", "name", "mode", "trigger", "enabled", "condition")})
                         op["actionKey"] = action_key
                         completed = records.get("completed", completed_key(op))
                         original = Path(op["source"])
-                        variant = ".dirtytasks-" + rule["codec"] + "-" + "x".join(map(str, op["dimensions"])) + "-" + action_key[:12]
+                        variant = ".dirtytasks-" + ("aac" if audio_only else rule["codec"] + "-" + "x".join(map(str, op["dimensions"]))) + "-" + action_key[:12]
                         op.update(destination=str(original.with_name(original.stem[:140] + variant + suffix)), muxer=muxer)
                         if completed and completed.get("actionKey") == action_key and same_file(completed, op) and (completed.get("notSmaller") or any(str(f["id"]) == completed.get("outputFileId") for f in files)):
                             op.update(status="unchanged", reason="Would not get smaller with these settings" if completed.get("notSmaller")
                                       else "An encoded version already exists for these settings")
+                        elif audio_only:
+                            pass  # Copying the video, no bitrate or quality condition applies.
                         elif rule["action"] == "resize" and op["dimensions"] == [media["width"], media["height"]]:
                             op.update(status="unchanged", reason="Already within the requested resolution")
                         elif rule.get("quality") == "visual":
@@ -512,13 +561,21 @@ def build_preview(client, preview):
                         elif rule["action"] == "reencode" and not media["bitrate"]:
                             raise PluginError("Video bitrate is unknown; cannot prove a bitrate reduction")
                         estimated = op["mbps"] * 1e6 * media["duration"] / 8
-                        other = sum(float(s.get("bit_rate") or 0) for s in media["streams"] if s["codec_type"] != "video") * media["duration"] / 8
+                        other = sum(aac_bitrate(s) if output_codec(s) != s.get("codec_name") else float(s.get("bit_rate") or 0)
+                                    for s in media["streams"] if s["codec_type"] != "video") * media["duration"] / 8
                         op["savings"] = max(0, op["identity"]["size"] - int((estimated + other) * 1.02))
                 except Cancelled:
                     raise
+                except Skipped as skipped:
+                    op.update(status="unchanged", reason=str(skipped))
                 except (OSError, ValueError, PluginError) as error:
                     op.update(status="blocked", reason=str(error))
-                operations.append(op)
+                if earlier is None:
+                    listed[op["fileId"]] = len(operations)
+                    operations.append(op)
+                elif op["status"] == "ready":
+                    # One row per file: the conversion replaces the earlier rule's reason to skip it.
+                    operations[earlier] = op
     preview.update(status="ready", operations=operations)
     save("preview", preview)
     return preview
@@ -593,13 +650,11 @@ def revalidate(client, run, op):
             # anything is encoded or replaced; replacement and recovery use it.
             op["sourceHash"] = hash_file(run["id"], op["source"], "Checking original file contents")
             save("run", run)
-    for rule in run["settings"]["rules"]:
-        if rule.get("enabled") and client.matches_scene(op["sceneId"], rule["condition"]):
-            if rule["id"] != op["rule"]["id"]:
-                raise PluginError("Winning rule changed since preview")
-            break
-    else:
+    rule = winning_rule(client, run["settings"]["rules"], op["sceneId"], is_audio(op["rule"]))
+    if not rule:
         raise PluginError("Scene no longer matches its rule")
+    if rule["id"] != op["rule"]["id"]:
+        raise PluginError("Winning rule changed since preview")
     # Refresh ownership immediately before a destructive operation.
     if client.has_shared_files(op["sceneId"], op["sceneFiles"]):
         raise PluginError("A file is now shared with another scene")
@@ -620,13 +675,23 @@ def command_for(ffmpeg, op, output, encoder):
         # MOV instead copies the original track through the normal -map 0.
         timecode, _ = mp4_timecode(media)
         command += ["-map", "-0:d", "-metadata:s:v:0", "timecode=" + timecode, "-write_tmcd", "1"]
-    if op.get("crf") is not None:
-        # Constant quality, capped at the source bitrate so it never grows.
-        command += quality.quality_args(encoder, op["crf"], media.get("bitrate") or None)
-    else:
-        command += ["-b:v:0", str(int(op_mbps(op) * 1e6))]
-    if op["dimensions"] != [media["width"], media["height"]]:
-        command += ["-filter:v:0", "scale={}:{}".format(*op["dimensions"])]
+    if encoder != "copy":
+        if op.get("crf") is not None:
+            # Constant quality, capped at the source bitrate so it never grows.
+            command += quality.quality_args(encoder, op["crf"], media.get("bitrate") or None)
+        else:
+            command += ["-b:v:0", str(int(op_mbps(op) * 1e6))]
+        if op["dimensions"] != [media["width"], media["height"]]:
+            command += ["-filter:v:0", "scale={}:{}".format(*op["dimensions"])]
+        command += quality.keyframe_args(encoder)
+    # -map 0 keeps the input's order, so the n-th audio input is output a:n.
+    # WMA's millisecond timestamps jitter; once decoded they can step back a
+    # few milliseconds, so aresample keeps the converted audio's clock steady.
+    audio = [s for s in media["streams"] if s.get("codec_type") == "audio"]
+    for number, stream in enumerate(audio):
+        if output_codec(stream) != stream.get("codec_name"):
+            command += ["-c:a:%d" % number, "aac", "-b:a:%d" % number, str(aac_bitrate(stream)),
+                        "-filter:a:%d" % number, "aresample=async=1"]
     if encoder.startswith("lib"):
         command += ["-preset", "medium"]
     if op["muxer"] in ("mp4", "mov"):
@@ -640,18 +705,20 @@ def encode(client, run, op):
     PRIVATE.mkdir(parents=True, exist_ok=True)
     output = Path(op["source"]).with_name(".dirty-tasks-" + op["id"] + ".tmp")
     codec, preference = op["rule"]["codec"], op["rule"]["encoder"]
-    selected = pick_encoder(ffmpeg, codec, preference)
-    if op["rule"].get("quality") == "visual" and op.get("crf") is None:
+    audio_only = is_audio(op["rule"])
+    selected = "cpu" if audio_only else pick_encoder(ffmpeg, codec, preference)
+    if op["rule"].get("quality") == "visual" and op.get("crf") is None and not audio_only:
         measure_quality(ffmpeg, run, op, ENCODERS[codec][selected])
     needed = max(op["identity"]["size"], int(op_mbps(op) * 1e6 * op["media"]["duration"] / 8 * 1.2))
     if shutil.disk_usage(output.parent).free < needed + 64 * 1024 * 1024:
         raise PluginError("Insufficient temporary disk space")
     op.update(output=str(output), status="encoding")
     save("run", run)
-    op["encoder"] = ENCODERS[codec][selected]
-    op["fallback"] = preference not in ("cpu", "auto") and selected == "cpu"
+    op["encoder"] = "copy" if audio_only else ENCODERS[codec][selected]
+    op["fallback"] = not audio_only and preference not in ("cpu", "auto") and selected == "cpu"
     try:
-        run_process(command_for(ffmpeg, op, output, op["encoder"]), run["id"], "Encoding", op["media"]["duration"])
+        run_process(command_for(ffmpeg, op, output, op["encoder"]), run["id"],
+                    "Converting audio" if audio_only else "Encoding", op["media"]["duration"])
     except Cancelled:
         raise
     except PluginError as error:
@@ -667,21 +734,21 @@ def encode(client, run, op):
     original = op["media"]
     if [result["width"], result["height"]] != op["dimensions"] or abs(result["duration"] - original["duration"]) > max(0.25, original["duration"] * 0.001):
         raise PluginError("Output dimensions or duration failed validation")
-    def streams(media):
+    def streams(media, codec=lambda s: s.get("codec_name")):
         # Regenerated MP4 timecode follows the copied audio/subtitle streams.
-        ordinary = [(s["codec_type"], s.get("codec_name") if s["codec_type"] != "video" else "video")
+        ordinary = [(s["codec_type"], codec(s) if s["codec_type"] != "video" else "video")
                     for s in media["streams"] if s["codec_type"] != "data"]
         data = [(s["codec_type"], s.get("codec_name"), s.get("codec_tag_string"), s.get("tags", {}).get("timecode"))
                 for s in media["streams"] if s["codec_type"] == "data"]
         return ordinary + data
-    if streams(result) != streams(original) or len(result["chapters"]) != len(original["chapters"]):
+    if streams(result) != streams(original, output_codec) or len(result["chapters"]) != len(original["chapters"]):
         raise PluginError("Output stream/chapters preservation failed validation")
     if op["muxer"] == "mp4" and timecode_streams(original):
         if mp4_timecode(result) != mp4_timecode(original):
             raise PluginError("Output timecode preservation failed validation")
     # Conversions at the original bitrate ("Same bitrate", or a target above
-    # the original) are not required to shrink.
-    converting = op["rule"].get("quality") == "source" or op.get("convert")
+    # the original) and audio-only conversions are not required to shrink.
+    converting = op["rule"].get("quality") == "source" or op.get("convert") or audio_only
     if not converting and output.stat().st_size >= op["identity"]["size"]:
         # Constant-quality sizes are only known after encoding; remember the
         # outcome so later previews skip this file with the same settings.
@@ -877,7 +944,7 @@ def public_record(record, page=1):
     result.update(total=len(operations), page=page, pages=max(1, math.ceil(len(operations) / 25)),
                   counts={state: sum(o["status"] == state for o in operations) for state in set(o["status"] for o in operations)},
                   estimatedSavings=sum(o.get("savings", 0) for o in operations if o["status"] == "ready"),
-                  readyActions={action: sum(o["status"] == "ready" and o["rule"]["action"] == action for o in operations) for action in ("resize", "reencode")},
+                  readyActions={action: sum(o["status"] == "ready" and o["rule"]["action"] == action for o in operations) for action in ("resize", "reencode", "audio")},
                   actualSavings=sum(o.get("actualSavings", 0) for o in operations),
                   addedBytes=sum(o.get("addedBytes", 0) for o in operations),
                   originalBytes=original_bytes(operations),

@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -91,12 +92,14 @@ function chunkUrl(plugin, manifest, output) {
 /**
  * Chunks are compiled separately and loaded on demand: the entry's import("./module") of a
  * chunk source becomes an import of its served URL, and a static import of one is an error.
+ * Stash serves assets without Cache-Control, so the URL carries the chunk's content hash:
+ * an updated entry never runs with a chunk the browser kept from before.
  */
-function chunkImports(plugin, manifest) {
+function chunkImports(plugin, manifest, hashes) {
   const sources = new Map(
     Object.entries(plugin.chunks || {}).map(([source, output]) => [
       path.join(pluginDirectory(plugin), source.replace(/\.tsx?$/, "")),
-      chunkUrl(plugin, manifest, output),
+      chunkUrl(plugin, manifest, output) + "?v=" + hashes[output],
     ]),
   );
   return {
@@ -193,18 +196,26 @@ export async function buildPlugins(mode = "release") {
       else if (plugin.generatedFiles?.includes(file)) fs.writeFileSync(output, pythonModule(plugin.id, schema));
       else fs.copyFileSync(installPath(pluginDirectory(plugin), file), output);
     }
-    await esbuild.build({
-      ...compileOptions(plugin, "src/index.tsx", "browser", mode),
-      outfile: path.join(destination, plugin.entry),
-      plugins: [chunkImports(plugin, manifest), boundaries(plugin)],
-    });
-    for (const [source, output] of Object.entries(plugin.chunks || {}))
+    // Chunks first: the entry imports each one by its content hash.
+    const hashes = {};
+    for (const [source, output] of Object.entries(plugin.chunks || {})) {
       await esbuild.build({
         ...compileOptions(plugin, source, "browser", mode),
         format: "esm",
         outfile: installPath(destination, output),
         plugins: [boundaries(plugin)],
       });
+      hashes[output] = crypto
+        .createHash("sha256")
+        .update(fs.readFileSync(installPath(destination, output)))
+        .digest("hex")
+        .slice(0, 12);
+    }
+    await esbuild.build({
+      ...compileOptions(plugin, "src/index.tsx", "browser", mode),
+      outfile: path.join(destination, plugin.entry),
+      plugins: [chunkImports(plugin, manifest, hashes), boundaries(plugin)],
+    });
     if (settings && Object.keys(settings).length) manifest.settings = settings;
     fs.writeFileSync(path.join(destination, plugin.id + ".yml"), YAML.stringify(manifest));
   }

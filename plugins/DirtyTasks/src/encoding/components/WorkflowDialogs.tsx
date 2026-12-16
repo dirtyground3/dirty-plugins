@@ -5,7 +5,7 @@ export interface WorkflowDialogsProps {
   removing?: Rule;
   readyCount: number;
   excluded: string[];
-  actions: { resize: number; reencode: number };
+  actions: { resize: number; reencode: number; audio?: number };
   busy: boolean;
   dirty: boolean;
   onCloseRun(): void;
@@ -29,6 +29,7 @@ export function WorkflowDialogs(props: WorkflowDialogsProps) {
             props.actions.resize +
             " · Reencode " +
             props.actions.reencode +
+            (props.actions.audio ? " · Convert WMA audio " + props.actions.audio : "") +
             (props.excluded.length ? " · " + props.excluded.length + " scenes excluded" : "")}
         </p>
         <p>

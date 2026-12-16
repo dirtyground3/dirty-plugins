@@ -179,7 +179,7 @@ export function Settings(props: SettingsProps) {
       {!draft.rules.length ? (
         <ui.StateView
           title="Start with a rule"
-          detail="A rule picks scenes with a Stash filter and creates resized or reencoded versions. Nothing runs until you preview and confirm."
+          detail="A rule picks scenes with a Stash filter and creates resized, reencoded or audio-converted versions. Nothing runs until you preview and confirm."
           actions={
             <ui.Button tone="primary" onClick={addRule}>
               Add rule

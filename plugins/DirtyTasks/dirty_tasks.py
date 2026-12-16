@@ -62,9 +62,11 @@ def queue_scheduled(client, reporter, group, keys, slot):
     elif group == "encoding":
         result = encoding.dispatch(client, {"mode": "startAutomaticRun", "automationTrigger": "schedule", "jobId": job_id,
                                             "startTime": start, "ruleIds": [key.split(":", 1)[1] for key in keys]})
-    else:
+    elif group == "backup":
         result = {"queuedJobId": client.queue("dirtyTasks", {"task": "backup", "automationTrigger": "schedule"},
                                               backup.DESCRIPTION + "scheduled " + start)}
+    else:
+        raise ValueError("Unknown scheduled task")
     if result.get("skipped"):
         reporter.info("DirtyTasks skipped the scheduled " + ", ".join(keys) + " run: " + str(result.get("reason")) + ".")
     return result

@@ -357,6 +357,20 @@ class CompactorRulesTests(unittest.TestCase):
             compactor.container_for("a.avi", rule(), media)
         self.assertEqual(compactor.container_for("a.avi", rule(format="allow"), media), (".mkv", "matroska"))
 
+    def test_audio_rules_ignore_their_hidden_video_settings(self):
+        settings = compactor.validate_settings({"rules": [rule(action="audio", quality="custom", mbps="bad")]})
+        self.assertEqual(settings["rules"][0]["action"], "audio")
+
+    def test_wma_audio_becomes_aac_so_wmv_can_become_mp4(self):
+        video = {"codec_type": "video"}
+        media = {"streams": [video, {"codec_type": "audio", "codec_name": "wmav2"}]}
+        self.assertEqual(compactor.container_for("a.wmv", rule(format="allow"), media), (".mp4", "mp4"))
+        self.assertEqual(compactor.container_for("a.mkv", rule(), media), (".mkv", "matroska"))
+        with self.assertRaisesRegex(compactor.PluginError, "allow format change"):
+            compactor.container_for("a.wmv", rule(), media)
+        media["streams"].append({"codec_type": "audio", "codec_name": "flac"})
+        self.assertEqual(compactor.container_for("a.wmv", rule(format="allow"), media), (".mkv", "matroska"))
+
     def test_format_policy_preserves_known_timecode_and_blocks_other_data(self):
         video = {"codec_type": "video", "avg_frame_rate": "25/1", "start_time": "0.000000",
                  "tags": {"timecode": "01:00:00:00"}}
@@ -649,6 +663,92 @@ class CompactorPipelineTests(unittest.TestCase):
         self.assertIn("preservation failed validation", op["reason"])
         self.assertFalse(Path(op["destination"]).exists())
         self.assertEqual(self.source.read_bytes(), self.original)
+
+    def test_wmv_becomes_a_seekable_mp4_with_aac_audio(self):
+        self.source = self.folder / "original.wmv"
+        subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25",
+                        "-f", "lavfi", "-i", "sine=frequency=500:sample_rate=44100", "-t", "7",
+                        "-c:v", "wmv2", "-q:v", "2", "-c:a", "wmav2", "-b:a", "128k", str(self.source)],
+                       check=True, capture_output=True)
+        self.original = self.source.read_bytes()
+        self.client = FakeClient(self.source)
+        self.set_rules([rule(action="reencode", format="allow")])
+        run = self.start()
+        self.assertEqual(run["status"], "reconciling")
+        op = run["operations"][0]
+        self.assertEqual(Path(op["destination"]).suffix, ".mp4")
+        self.assertEqual([s["codec_name"] for s in op["outputMedia"]["streams"]], ["h264", "aac"])
+        packets = subprocess.run([shutil.which("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                  "packet=pts_time,flags", "-of", "csv=p=0", op["destination"]],
+                                 check=True, capture_output=True, text=True).stdout.split()
+        keyframes = sorted(float(line.split(",")[0]) for line in packets if "K" in line.split(",")[1])
+        self.assertEqual(len(keyframes), 4, "a keyframe every two seconds, not the encoder's 250 frames")
+        self.assertLessEqual(max(b - a for a, b in zip(keyframes, keyframes[1:])), 2.05)
+        self.assertEqual(self.source.read_bytes(), self.original)
+
+    def use_source(self, name, *codec_args):
+        self.source = self.folder / name
+        subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25",
+                        "-f", "lavfi", "-i", "sine=frequency=500:sample_rate=44100", "-t", "3"] + list(codec_args) +
+                       [str(self.source)], check=True, capture_output=True)
+        self.original = self.source.read_bytes()
+        self.client = FakeClient(self.source)
+
+    def test_audio_rule_converts_wma_and_copies_the_video_of_an_earlier_output(self):
+        self.use_source("earlier-output.mkv", "-c:v", "libx264", "-c:a", "wmav2", "-b:a", "128k")
+        # A file an earlier rule created: other actions leave it alone.
+        compactor.records.put("generated", "7", {"sourceFileId": "6", "actionKey": "earlier", "outputHash": "earlier"})
+        self.assertEqual(self.preview()["operations"][0]["reason"], "Generated encoding; original files only")
+        self.set_rules([rule(action="audio")])
+        run = self.start()
+        self.assertEqual(run["status"], "reconciling")
+        op = run["operations"][0]
+        self.assertEqual((Path(op["destination"]).suffix, op["encoder"]), (".mkv", "copy"))
+        self.assertEqual([s["codec_name"] for s in op["outputMedia"]["streams"]], ["h264", "aac"])
+        def video_packets(path):
+            return subprocess.run([shutil.which("ffprobe"), "-v", "error", "-select_streams", "v", "-show_packets",
+                                   "-show_data_hash", "sha256", "-show_entries", "packet=data_hash", "-of", "json",
+                                   str(path)], check=True, capture_output=True).stdout
+        self.assertEqual(video_packets(self.source), video_packets(op["destination"]), "the video is copied unchanged")
+        self.assertEqual(self.source.read_bytes(), self.original)
+
+    def test_audio_rule_skips_files_without_wma_or_with_video_browsers_cannot_play(self):
+        self.set_rules([rule(action="audio", format="allow")])
+        self.assertEqual(self.preview()["operations"][0]["reason"], "No WMA audio to convert")
+        self.use_source("old.wmv", "-c:v", "wmv2", "-c:a", "wmav2")
+        for format in ("allow", "keep"):
+            # The reason holds whatever the format: a WMV this action skips needs no format change.
+            self.set_rules([rule(action="audio", format=format)])
+            op = self.preview()["operations"][0]
+            self.assertEqual((op["status"], op["reason"]), ("unchanged", "Browsers cannot play this video; use Reencode"))
+
+    def test_audio_rule_converts_files_an_earlier_video_rule_leaves_unchanged(self):
+        # A WMV and the MKV an earlier run made from it while WMA was still copied.
+        self.use_source("old.wmv", "-c:v", "wmv2", "-c:a", "wmav2")
+        earlier = self.folder / "old.dirtytasks-hevc.mkv"
+        subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-i", str(self.source), "-c:v", "libx264", "-c:a", "copy",
+                        str(earlier)], check=True, capture_output=True)
+        self.client.data[0]["files"].append({"id": "8", "path": str(earlier)})
+        compactor.records.put("generated", "8", {"sourceFileId": "7", "actionKey": "earlier", "outputHash": "earlier"})
+        # The video rule is listed first and matches the scene through its WMV.
+        self.set_rules([rule(format="allow"), rule(id="rule-2", action="audio")])
+        operations = self.preview()["operations"]
+        self.assertEqual([(o["fileId"], o["rule"]["id"], o["status"], o.get("reason")) for o in operations], [
+            ("7", "rule-1", "unchanged", "Already within the requested resolution"), ("8", "rule-2", "ready", None)])
+        run = self.start()
+        self.assertEqual(run["status"], "reconciling")
+        [op] = run["operations"]
+        self.assertEqual((op["fileId"], [s["codec_name"] for s in op["outputMedia"]["streams"]]), ("8", ["h264", "aac"]))
+        self.assertEqual(self.source.read_bytes(), self.original)
+
+    def test_audio_rules_leave_files_to_a_video_rule_that_encodes_them(self):
+        self.use_source("original.mkv", "-c:v", "libx264", "-c:a", "wmav2")
+        smaller = rule(width=160, height=90)
+        for rules in ([smaller, rule(id="rule-2", action="audio")], [rule(id="rule-2", action="audio"), smaller]):
+            self.set_rules(rules)
+            operations = self.preview()["operations"]
+            self.assertEqual([(o["rule"]["id"], o["status"]) for o in operations], [("rule-1", "ready")],
+                             "rule order does not let an audio rule take a file that is being resized")
 
     def test_same_as_source_converts_without_requiring_a_smaller_file(self):
         # The fixture is a tiny, very high quality H.264 file; an H.265 conversion
