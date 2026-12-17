@@ -2,6 +2,12 @@
 
 Newest first. Each GitHub Release of DirtyPlugins uses the entry that names its version.
 
+- **DirtyPlugins 1.0.28:** scene filters are easier to review while editing settings.
+  - The filter dialog keeps criteria visible when a theme hides them and tells
+    you when an empty filter matches every scene.
+  - Choosing a saved filter no longer triggers the warning about leaving with
+    unsaved settings.
+
 - **DirtyPlugins 1.0.27:** Dirty plugins read their settings with one shared request.
   - Plugins share one settings read without the package definitions that only the settings page needs. It is read
     again after a save or a configuration change, and when the tab was hidden.

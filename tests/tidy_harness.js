@@ -32,6 +32,7 @@ function createTidyHarness(options = {}) {
       "Pagination",
       "Button",
       "ActionMenu",
+      "SceneFilterEditor",
       "Badge",
       "Dialog",
       "SaveStatus",
@@ -44,6 +45,7 @@ function createTidyHarness(options = {}) {
     react: controls,
     notifyConfigurationChanged() {},
     captureEnabled: () => Boolean(options.capture),
+    captureUrl: value => value,
     ui: { notify: message => notifications.push(message) },
     getPluginSettings: async () => (options.load ? options.load() : copy(configuration)),
     configurePlugin: async (id, settings) => {
@@ -81,6 +83,7 @@ function createTidyHarness(options = {}) {
           };
     },
     graphql: async (query, variables) => {
+      if (query.includes("DirtyTidySources")) return { configuration: { general: { stashes: options.roots || [] } } };
       if (query.includes("DirtyTidyTaggers")) {
         sourceRequests.push(query);
         if (options.sources) return options.sources();

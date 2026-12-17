@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { constants } from "@generated/dirtyTasks.settings";
 import { hub, PluginApi, React, ui } from "../../DirtyPlugins/src/shared/host";
 import { asObject } from "../../DirtyPlugins/src/shared/values";
-import { loadSettings, saveSettings } from "./settings";
+import { loadSettings, saveSettings, useSaveError } from "./settings";
+import type { TaskHistory } from "./history";
 
 const DEFAULTS = constants.backup.defaultSettings;
 const KEEP_MAX = constants.backup.keepMax;
@@ -51,6 +52,7 @@ const megabytes = (size: number) => (size / 1048576).toFixed(1) + " MB";
 const when = (time: number) => new Date(time * 1000).toLocaleString();
 
 export function Backup(props: {
+  history: TaskHistory;
   configuration: Record<string, unknown>;
   trigger: ReactNode;
   onDirtyChange(dirty: boolean): void;
@@ -60,6 +62,7 @@ export function Backup(props: {
   const backup = hub.react.useSettingsDraft<BackupDraft, Record<string, unknown>, Record<string, unknown>, unknown>({
     initialValue: normalizeBackup(props.configuration),
     load: () => loadSettings("backup"),
+    onLoaded: () => props.history.reset("backup"),
     normalize: normalizeBackup,
     validate: validateBackup,
     comparable: JSON.stringify,
@@ -113,7 +116,15 @@ export function Backup(props: {
     }
   }
   const draft = backup.draft;
-  const set = (change: Partial<BackupDraft>) => backup.setDraft(current => ({ ...current, ...change }));
+  const saveError = useSaveError(backup);
+  const latest = React.useRef(draft);
+  latest.current = draft;
+  function set(change: Partial<BackupDraft>) {
+    const next = { ...latest.current, ...change };
+    props.history.record("backup", latest.current, next, backup.setDraft);
+    latest.current = next;
+    backup.setDraft(next);
+  }
   const success = status.success;
   const failure = status.failure;
   return (
@@ -210,12 +221,10 @@ export function Backup(props: {
         </span>
         <span className="dirty-ui-spacer" />
         <ui.SaveStatus
-          state={backup.error ? "error" : backup.invalid ? "error" : backup.dirty ? "pending" : "saved"}
-          message={
-            backup.error || (backup.invalid ? "Not saved" : backup.dirty ? "Saving backup settings..." : "Saved")
-          }
+          state={saveError || backup.invalid ? "error" : backup.dirty ? "pending" : "saved"}
+          message={saveError || (backup.invalid ? "Not saved" : backup.dirty ? "Saving backup settings..." : "Saved")}
         />
-        {backup.error && <ui.Button onClick={() => backup.reload()}>Reload backup settings</ui.Button>}
+        {saveError && <ui.Button onClick={() => backup.reload()}>Reload backup settings</ui.Button>}
       </div>
     </div>
   );

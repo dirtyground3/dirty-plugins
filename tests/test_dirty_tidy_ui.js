@@ -58,6 +58,18 @@ const assert = require("node:assert/strict"),
   assert.equal(h.requests[0].variables.args.expectedPlanDigest, "c".repeat(64));
   assert.equal(h.dirty.at(-1), false);
   assert.match(text(h.tree), /Queued as Stash job 10/);
+  const writesBeforeRevert = h.writes.length;
+  await h.toggle("Rename files", true);
+  assert.match(text(h.tree), /Needs approval/);
+  assert.equal(h.dirty.at(-1), true);
+  await h.toggle("Rename files", false);
+  assert.match(text(h.tree), /Approved/);
+  assert.doesNotMatch(text(h.tree), /Needs approval/);
+  assert.equal(h.dirty.at(-1), false);
+  assert.equal(h.button("Save").props.disabled, true);
+  assert.equal(h.writes.length, writesBeforeRevert);
+  assert.equal(h.calls.filter(call => call.mode === "preview").length, 1);
+  assert.equal(h.requests.length, 1);
   await h.unmount();
   assert.equal(h.dirty.at(-1), false, "unmounting the panel clears its dirty report");
   // A failed registration is logged once and never retried by a reloaded bundle.
@@ -143,13 +155,13 @@ const assert = require("node:assert/strict"),
   assert.equal(tags.sourceRequests.length, 1);
   await tags.toggle("Update scene tags", true);
   assert.match(text(tags.tree), /stash-box: stashdb/);
-  await tags.click("Save");
+  await tags.click("Save tags");
   assert.equal(tags.writes.length, 0, "enabling tags requires a source");
   assert.match(text(tags.tree), /Choose a tagger source before saving/);
   const source = tags.nodes(node => node.type === "select" && node.props["aria-label"] === "Tagger source")[0];
   source.props.onChange({ target: { value: "https://stashdb.org/graphql" } });
   await tags.flush();
-  await tags.click("Save");
+  await tags.click("Save tags");
   assert.equal(tags.writes[0].tagUpdateEnabled, true);
   assert.equal(tags.writes[0].taggerEndpoint, "https://stashdb.org/graphql");
   assert.equal(

@@ -1,4 +1,5 @@
 import { React, hub, ui, ID, operation } from "../runtime";
+import { useSaveError } from "../../settings";
 import { copy, newRule, normalize, validation } from "../domain/rules";
 import { FINISHED, PLANNING, RECOVERABLE, previewDescription, runDescription } from "../domain/workflow";
 import { RuleRow } from "./RuleRow";
@@ -12,6 +13,7 @@ export function Settings(props: SettingsProps) {
   const settings = hub.react.useSettingsDraft<SettingsValue, Partial<SettingsValue>, SettingsValue, unknown>({
     initialValue: normalize(props.configuration || {}),
     load: () => hub.getPluginSettings(ID),
+    onLoaded: () => props.history?.reset("encoding"),
     normalize,
     validate: validation,
     comparable: JSON.stringify,
@@ -27,13 +29,13 @@ export function Settings(props: SettingsProps) {
       ? "Loading…"
       : settings.status.state === "saving"
         ? "Saving…"
-        : settings.status.state === "saved"
+        : !dirty || settings.status.state === "saved"
           ? "Saved"
           : settings.status.state === "pending"
             ? "Pending save"
             : "Save failed";
   const [workflowError, setError] = useState("");
-  const error = settings.error || workflowError;
+  const error = useSaveError(settings) || workflowError;
   const mounted = useRef(true);
   const [caps, setCaps] = useState<Capabilities | null>(null);
   const [preview, setPreview] = useState<WorkflowRecord | null>(null);
@@ -67,6 +69,7 @@ export function Settings(props: SettingsProps) {
       .catch(() => {});
   }, []);
   useEffect(() => {
+    if (props.active === false) return;
     let active = true,
       running = false;
     function refresh() {
@@ -100,13 +103,20 @@ export function Settings(props: SettingsProps) {
       active = false;
       clearInterval(timer);
     };
-  }, [previewId, runId, page]);
+  }, [previewId, runId, page, props.active]);
   function changed(next: SettingsValue, affectsPreview = true) {
-    setDraft(next);
-    if (!affectsPreview) return;
-    setPreviewId("");
-    setPreview(null);
-    setExcluded([]);
+    function apply(value: SettingsValue) {
+      setDraft(value);
+      if (affectsPreview) {
+        setPreviewId("");
+        setPreview(null);
+        setExcluded([]);
+        setConfirm(false);
+        setRemoving("");
+      }
+    }
+    props.history?.record("encoding", draft, next, apply);
+    apply(next);
   }
   function updateRule(index: number, value: Rule) {
     let next = copy(draft);

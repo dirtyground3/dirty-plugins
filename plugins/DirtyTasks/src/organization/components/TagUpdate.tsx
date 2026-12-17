@@ -9,7 +9,7 @@ interface TaggerSource {
 }
 
 export function TagUpdate({ workflow, trigger }: { workflow: Workflow; trigger?: ReactNode }) {
-  const { draft, openRow } = workflow.state;
+  const { draft } = workflow.state;
   const [sources, setSources] = React.useState<TaggerSource[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -17,7 +17,7 @@ export function TagUpdate({ workflow, trigger }: { workflow: Workflow; trigger?:
   const [refreshing, setRefreshing] = React.useState(false);
   const [refreshError, setRefreshError] = React.useState("");
   const mounted = React.useRef(true);
-  const open = openRow === "tags";
+  const [open, setOpen] = React.useState(true);
   React.useEffect(
     () => () => {
       mounted.current = false;
@@ -46,7 +46,7 @@ export function TagUpdate({ workflow, trigger }: { workflow: Workflow; trigger?:
   }, [attempt]);
   const selected = sources.find(source => source.endpoint === draft.taggerEndpoint);
   async function refreshTags() {
-    if (refreshing || workflow.dirty() || !draft.tagUpdateEnabled || !selected) return;
+    if (refreshing || workflow.tagsDirty() || !draft.tagUpdateEnabled || !selected) return;
     setRefreshing(true);
     setRefreshError("");
     try {
@@ -75,10 +75,10 @@ export function TagUpdate({ workflow, trigger }: { workflow: Workflow; trigger?:
       enabled={draft.tagUpdateEnabled}
       onEnabled={value => {
         workflow.changed({ tagUpdateEnabled: value }, false);
-        if (value) workflow.view({ openRow: "tags" });
+        if (value) setOpen(true);
       }}
       open={open}
-      onToggle={() => workflow.view({ openRow: open ? "" : "tags" })}
+      onToggle={() => setOpen(!open)}
     >
       <ui.Field
         label="Tagger source"
@@ -115,7 +115,7 @@ export function TagUpdate({ workflow, trigger }: { workflow: Workflow; trigger?:
       <ui.Button
         busy={refreshing}
         disabled={
-          refreshing || Boolean(workflow.state.busy) || workflow.dirty() || !draft.tagUpdateEnabled || !selected
+          refreshing || Boolean(workflow.state.busy) || workflow.tagsDirty() || !draft.tagUpdateEnabled || !selected
         }
         onClick={refreshTags}
       >

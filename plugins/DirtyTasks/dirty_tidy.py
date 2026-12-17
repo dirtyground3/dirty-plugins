@@ -17,6 +17,7 @@ from typing import Any, Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from dirty_tasks_metadata import CONSTANTS as ALL_CONSTANTS
+import dirty_tidy_destinations as routes
 CONSTANTS = ALL_CONSTANTS["organization"]  # noqa: E402
 from dirty_tidy_templates import (
     _clean_text, scene_variables, scene_template_variables, template_variable_names, _normalized_path,
@@ -34,8 +35,6 @@ AUTOMATION_MODES = {"manual", "scan", "generate", "schedule"}
 TRIGGERS = {"scan", "generate", "schedule"}
 STRATEGY_SETTING_KEYS = (
     "moveEnabled",
-    "moveRequireStashId",
-    "hierarchyLevels",
     "renameEnabled",
     "renameRequireStashId",
     "renamePattern",
@@ -61,7 +60,8 @@ SCENE_QUERY_PAGE_SIZE = 100
 
 def snapshot_fields(settings: dict[str, Any]) -> str:
     """Fetch the reviewed strategy's inputs, plus the identities/labels needed by the plan."""
-    templates = settings["hierarchyLevels"] if settings["moveEnabled"] else []
+    templates = [level for rule in settings["moveRules"] for level in rule["hierarchyLevels"]] \
+        if settings["moveEnabled"] else []
     if settings["renameEnabled"]:
         templates = [*templates, settings["renamePattern"]]
     names = {name for template in templates for name in template_variable_names(template)}
@@ -78,9 +78,7 @@ def snapshot_fields(settings: dict[str, Any]) -> str:
     ):
         if names & tokens:
             scene_fields.append(fields)
-    requires_stash_id = any(settings[action + "Enabled"] and settings[action + "RequireStashId"]
-                            for action in ("move", "rename"))
-    if "stash_id" in names or requires_stash_id:
+    if "stash_id" in names or (settings["renameEnabled"] and settings["renameRequireStashId"]):
         scene_fields.append("stash_ids { stash_id }")
     file_fields = ["id path basename"]
     for tokens, fields in (
@@ -104,7 +102,7 @@ class StashClient(BaseClient):
     def library_snapshot(self, settings: dict[str, Any]) -> tuple[list[str], list[dict[str, Any]]]:
         query = """
           query DirtyTidyScenes($filter: FindFilterType) {
-            configuration { general { stashes { path } } }
+            configuration { general { stashes { path excludeVideo } } }
             findScenes(filter: $filter) {
               count
               scenes {
@@ -121,7 +119,7 @@ class StashClient(BaseClient):
             data = self.call(query, {"filter": {"page": page, "per_page": SCENE_QUERY_PAGE_SIZE, "sort": "id", "direction": "ASC"}})
             if not roots:
                 stashes = ((data.get("configuration") or {}).get("general") or {}).get("stashes") or []
-                roots = [str(stash.get("path") or "") for stash in stashes if stash.get("path")]
+                roots = [str(stash["path"]) for stash in stashes if stash.get("path") and not stash.get("excludeVideo")]
             result = data.get("findScenes") or {}
             batch = result.get("scenes") or []
             total = int(result.get("count") or 0)
@@ -129,6 +127,8 @@ class StashClient(BaseClient):
             if not batch:
                 break
             page += 1
+        if settings["moveEnabled"]:
+            routes.match_scenes(self, scenes, settings["moveRules"])
         return roots, scenes
 
     def file_path(self, file_id: str) -> str:
@@ -140,6 +140,13 @@ class StashClient(BaseClient):
         return next((str(item.get("path") or "") for item in files if str(item.get("id")) == str(file_id)), "")
 
     def move_file(self, operation: dict[str, Any]) -> bool:
+        if operation.get("cross_source"):
+            config = self.call("query DirtyTidySources { configuration { general { stashes { path excludeVideo } } } }")
+            roots = [item["path"] for item in config["configuration"]["general"]["stashes"]
+                     if item.get("path") and not item.get("excludeVideo")]
+            if (find_source_root(operation["source_path"], roots) != operation["source"]
+                    or routes.target_error(operation["destination_root"], operation["destination_folder"], roots)):
+                raise PluginError("Stash sources changed after preview. Generate a new preview.")
         input_value: dict[str, Any] = {
             "ids": [str(operation["file_id"])],
             "destination_folder": operation["destination_folder"],
@@ -162,12 +169,6 @@ def as_bool(value: Any, default: bool) -> bool:
     if value is None:
         return default
     return bool(value)
-
-
-def _parse_levels(value: Any) -> list[str]:
-    if not isinstance(value, list):
-        return list(DEFAULT_SETTINGS["hierarchyLevels"])
-    return [item.strip() for item in value if isinstance(item, str) and item.strip()]
 
 
 def normalize_settings(raw: Any) -> dict[str, Any]:
@@ -199,8 +200,8 @@ def normalize_settings(raw: Any) -> dict[str, Any]:
         approved_digest = ""
     return {
         "moveEnabled": as_bool(source.get("moveEnabled"), True),
-        "moveRequireStashId": as_bool(source.get("moveRequireStashId"), False),
-        "hierarchyLevels": _parse_levels(source.get("hierarchyLevels", DEFAULT_SETTINGS["hierarchyLevels"])),
+        "moveRules": (routes.normalize_rules(source["moveRules"]) if "moveRules" in source else
+                      routes.legacy_rules(source, DEFAULT_SETTINGS["moveRules"][0]["hierarchyLevels"])),
         "renameEnabled": as_bool(source.get("renameEnabled"), False),
         "renameRequireStashId": as_bool(source.get("renameRequireStashId"), False),
         "renamePattern": str(source.get("renamePattern", DEFAULT_SETTINGS["renamePattern"]) or "").strip(),
@@ -220,6 +221,15 @@ def strategy_hash(settings: dict[str, Any]) -> str:
         "strategyVersion": STRATEGY_VERSION,
         "settings": {key: normalized[key] for key in STRATEGY_SETTING_KEYS},
     }
+    # Keep approvals made before move rules valid while the lone rule still equals those settings.
+    legacy = routes.legacy_form(normalized["moveRules"])
+    if legacy is None:
+        strategy["settings"]["moveRules"] = normalized["moveRules"]
+    else:
+        strategy["settings"].update(moveRequireStashId=legacy["moveRequireStashId"],
+                                    hierarchyLevels=legacy["hierarchyLevels"])
+        if legacy["destinationRoot"]:
+            strategy["settings"]["destinationRoot"] = legacy["destinationRoot"]
     encoded = json.dumps(strategy, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
@@ -258,29 +268,35 @@ def reviewed_operations(operations: Iterable[dict[str, Any]]) -> list[dict[str, 
     )
 
 
-def reviewed_digest(strategy_digest: str, operations: Iterable[dict[str, Any]]) -> str:
+def reviewed_digest(strategy_digest: str, operations: Iterable[dict[str, Any]], overrides=None) -> str:
     # Stored paths are already canonical. Do not resolve them again: a later
     # symlink change must not reinterpret an earlier preview's authorization.
     ready = sorted(
         (operation["file_id"], operation["source_path"], operation["destination_path"], operation["source_fingerprint"])
         for operation in operations
     )
-    encoded = json.dumps({"strategyHash": strategy_digest, "operations": ready}, ensure_ascii=False, separators=(",", ":"))
+    identity = {"strategyHash": strategy_digest, "operations": ready}
+    if overrides:
+        identity["overrides"] = sorted(overrides.items())
+    encoded = json.dumps(identity, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def plan_digest(strategy_digest: str, operations: Iterable[dict[str, Any]]) -> str:
+def plan_digest(strategy_digest: str, operations: Iterable[dict[str, Any]], overrides=None) -> str:
     """Identify the exact ready operations and source files in a preview."""
-    return reviewed_digest(strategy_digest, reviewed_operations(operations))
+    return reviewed_digest(strategy_digest, reviewed_operations(operations), overrides)
 
 
 def save_reviewed_plan(plan: dict[str, Any]) -> None:
     """Retain an immutable preview, including when another tab previews later."""
     operations = reviewed_operations(plan["operations"])
-    digest = reviewed_digest(plan["strategy_hash"], operations)
+    overrides = routes.normalize_overrides(plan.get("overrides"))
+    digest = reviewed_digest(plan["strategy_hash"], operations, overrides)
     if digest != plan["plan_digest"]:
         raise PluginError("The preview changed before it could be recorded. Generate a new preview.")
     payload = {"strategyHash": plan["strategy_hash"], "planDigest": digest, "operations": operations}
+    if overrides:
+        payload["overrides"] = overrides
 
     def retain(current):
         if current and current != payload:
@@ -290,7 +306,7 @@ def save_reviewed_plan(plan: dict[str, Any]) -> None:
     shared_storage.update_json_metadata(REVIEW_NAMESPACE, digest, retain)
 
 
-def load_reviewed_plan(preview_digest: str, strategy_digest: str) -> dict[tuple[str, str, str], list[int]] | None:
+def load_reviewed_plan(preview_digest: str, strategy_digest: str, *, overrides=None) -> dict[tuple[str, str, str], list[int]] | None:
     """Return only the operations and source identities in this exact preview."""
     if not re.fullmatch(r"[0-9a-f]{64}", preview_digest):
         return None
@@ -313,8 +329,14 @@ def load_reviewed_plan(preview_digest: str, strategy_digest: str) -> dict[tuple[
         fingerprint = operation.get("source_fingerprint")
         if not isinstance(fingerprint, list) or len(fingerprint) != 4 or any(type(value) is not int for value in fingerprint):
             return None
-    if reviewed_digest(strategy_digest, operations) != preview_digest:
+    try:
+        selected = routes.normalize_overrides(payload.get("overrides"))
+    except ValueError:
         return None
+    if reviewed_digest(strategy_digest, operations, selected) != preview_digest:
+        return None
+    if overrides is not None:
+        overrides.update(selected)
     return {
         (operation["file_id"], operation["source_path"], operation["destination_path"]): operation["source_fingerprint"]
         for operation in operations
@@ -328,7 +350,8 @@ def scene_has_stash_id(scene: dict[str, Any]) -> bool:
     return any(isinstance(stash_id, dict) and bool(str(stash_id.get("stash_id") or "").strip()) for stash_id in stash_ids)
 
 
-def build_operation(scene: dict[str, Any], file_info: dict[str, Any], roots: list[str], settings: dict[str, Any], *, normalize=None, scene_values=None) -> dict[str, Any]:
+def build_operation(scene: dict[str, Any], file_info: dict[str, Any], roots: list[str], settings: dict[str, Any], *,
+                    normalize=None, scene_values=None, override=None, check_target=None) -> dict[str, Any]:
     source_path = str(file_info.get("path") or "")
     source_basename = str(file_info.get("basename") or Path(source_path).name)
     source_root = find_source_root(source_path, roots, normalize=normalize)
@@ -342,6 +365,7 @@ def build_operation(scene: dict[str, Any], file_info: dict[str, Any], roots: lis
         "scene_title": _clean_text(scene.get("title")),
         "file_id": str(file_info.get("id") or ""),
         "source": source_root or "",
+        "destination_root": source_root or "",
         "source_path": source_path,
         "source_basename": source_basename,
         "destination_folder": str(Path(source_path).parent),
@@ -365,21 +389,32 @@ def build_operation(scene: dict[str, Any], file_info: dict[str, Any], roots: lis
 
     variables = scene_variables(scene, file_info, source_root, settings["multiValueSeparator"], scene_values=scene_values)
     has_stash_id = scene_has_stash_id(scene)
-    move_allowed = settings["moveEnabled"] and (not settings["moveRequireStashId"] or has_stash_id)
+    # A scene that matches no move rule keeps its folder, like any scene outside a filter.
+    move_allowed = settings["moveEnabled"] and bool(routes.matched_rule(settings, scene))
     rename_allowed = settings["renameEnabled"] and (not settings["renameRequireStashId"] or has_stash_id)
-    if settings["moveEnabled"] and not move_allowed:
-        warnings.append("Skipped move because the scene has no Stash ID.")
     if settings["renameEnabled"] and not rename_allowed:
         warnings.append("Skipped rename because the scene has no Stash ID.")
 
     destination_folder = str(Path(source_path).parent)
+    destination_root = source_root
     if move_allowed:
-        folder = render_destination_folder(source_root, settings["hierarchyLevels"], variables)
+        destination_root, levels, rule = routes.destination(settings, scene, source_root, override)
+        operation.update(can_route=True, destination_root=destination_root, destination_rule=rule,
+                         cross_source=destination_root != source_root)
+        folder = render_destination_folder(destination_root, levels, variables)
         if folder.error:
             operation["status"] = "blocked"
             warnings.append(folder.error)
             return operation
         destination_folder = folder.value
+        error = (check_target(destination_root, destination_folder) if check_target else
+                 routes.target_error(destination_root, destination_folder, roots, normalize))
+        if error:
+            operation["status"] = "blocked"
+            operation["destination_folder"] = destination_folder
+            operation["destination_path"] = str(Path(destination_folder) / source_basename)
+            warnings.append(error)
+            return operation
         missing_tokens.update(folder.missing)
         invalid_tokens.update(folder.invalid)
 
@@ -415,15 +450,16 @@ def build_operation(scene: dict[str, Any], file_info: dict[str, Any], roots: lis
         warnings.append("Used Unknown for: " + ", ".join(sorted(missing_tokens)))
     if skipped_rename_tokens:
         warnings.append("Skipped empty filename variables: " + ", ".join(sorted(skipped_rename_tokens)))
-    validation = validate_destination(source_path, source_root, source_basename, destination_folder, destination_basename, operation["status"], normalize=normalize)
+    validation = validate_destination(source_path, destination_root, source_basename, destination_folder, destination_basename, operation["status"], normalize=normalize)
     operation["status"] = validation.status
     operation["actions"] = validation.actions
     warnings.extend(validation.warnings)
     return operation
 
 
-def build_plan(roots: list[str], scenes: list[dict[str, Any]], raw_settings: dict[str, Any], actions=None) -> dict[str, Any]:
+def build_plan(roots: list[str], scenes: list[dict[str, Any]], raw_settings: dict[str, Any], actions=None, *, overrides=None) -> dict[str, Any]:
     settings = normalize_settings(raw_settings)
+    overrides = routes.normalize_overrides(overrides)
     operation_settings = dict(settings)
     if actions is not None:
         for action in ("move", "rename"):
@@ -431,10 +467,15 @@ def build_plan(roots: list[str], scenes: list[dict[str, Any]], raw_settings: dic
     # These caches live only for this plan. Execution builds a fresh plan and
     # retains its per-operation filesystem/identity checks before moving files.
     normalize = lru_cache(maxsize=None)(_normalized_path)
+    @lru_cache(maxsize=None)
+    def check_target(root, folder):
+        return routes.target_error(root, folder, roots, normalize)
+
     operations = []
     for scene in scenes:
         scene_values = scene_template_variables(scene, settings["multiValueSeparator"])
-        operations.extend(build_operation(scene, file_info, roots, operation_settings, normalize=normalize, scene_values=scene_values)
+        operations.extend(build_operation(scene, file_info, roots, operation_settings, normalize=normalize, scene_values=scene_values,
+                                          override=overrides.get(str(file_info.get("id"))), check_target=check_target)
                           for file_info in scene.get("files") or [])
 
     destinations: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -457,6 +498,7 @@ def build_plan(roots: list[str], scenes: list[dict[str, Any]], raw_settings: dic
             operation["warnings"].append("Multiple files in this plan have the same destination.")
             operation["blocked_scenes"] = blocked_scenes
 
+    routes.check_capacity(operations)
     for operation in operations:
         if operation["status"] != "blocked" or operation.get("blocked_scenes"):
             continue
@@ -469,11 +511,14 @@ def build_plan(roots: list[str], scenes: list[dict[str, Any]], raw_settings: dic
     digest = strategy_hash(settings)
     return {
         "strategy_hash": digest,
-        "plan_digest": plan_digest(digest, operations),
+        "plan_digest": plan_digest(digest, operations, overrides),
+        "roots": roots,
+        "overrides": overrides,
         "settings": settings,
         "total": len(operations),
         "summary": {
             "ready": counts.get("ready", 0),
+            "cross_source": sum(1 for op in operations if op.get("cross_source") and op["status"] == "ready"),
             "warnings": counts.get("warning", 0),
             "unchanged": counts.get("unchanged", 0),
             "blocked": counts.get("blocked", 0),
@@ -484,10 +529,10 @@ def build_plan(roots: list[str], scenes: list[dict[str, Any]], raw_settings: dic
     }
 
 
-def preview_plan(client: StashClient, raw_settings: dict[str, Any], record_review: bool = False) -> dict[str, Any]:
+def preview_plan(client: StashClient, raw_settings: dict[str, Any], record_review: bool = False, *, overrides=None) -> dict[str, Any]:
     # The settings panel filters and pages the complete plan locally.
     roots, scenes = client.library_snapshot(normalize_settings(raw_settings))
-    plan = build_plan(roots, scenes, raw_settings)
+    plan = build_plan(roots, scenes, raw_settings, overrides=overrides)
     if record_review:
         save_reviewed_plan(plan)
     return plan
@@ -507,12 +552,13 @@ def execute_plan(
     digest = strategy_hash(settings)
     if not expected_hash or expected_hash != digest:
         raise PluginError("The confirmed preview is stale. Generate and confirm a new preview.")
-    reviewed = None if apply_approved_strategy else load_reviewed_plan(expected_plan_digest, expected_hash)
+    overrides = {}
+    reviewed = None if apply_approved_strategy else load_reviewed_plan(expected_plan_digest, expected_hash, overrides=overrides)
     if not apply_approved_strategy and reviewed is None:
         raise PluginError("The confirmed preview could not be found. Generate and confirm a new preview before running.")
     if plan is None:
         roots, scenes = client.library_snapshot(settings)
-        plan = build_plan(roots, scenes, raw_settings)
+        plan = build_plan(roots, scenes, raw_settings, overrides=overrides)
     if not expected_hash or expected_hash != plan["strategy_hash"]:
         raise PluginError("The confirmed preview is stale. Generate and confirm a new preview.")
 
@@ -557,11 +603,14 @@ def execute_plan(
             if source_fingerprint(operation["source_path"]) != operation["source_fingerprint"]:
                 raise PluginError("The source file changed or became inaccessible after the plan was checked.")
             validation = validate_destination(
-                operation["source_path"], operation["source"], operation["source_basename"],
+                operation["source_path"], operation["destination_root"], operation["source_basename"],
                 operation["destination_folder"], operation["destination_basename"], "ready",
             )
             if validation.status != "ready":
                 raise PluginError("The destination is no longer safe: " + " ".join(validation.warnings))
+            routes.check_capacity([operation])
+            if operation["status"] != "ready":
+                raise PluginError(operation["warnings"][-1])
             if not client.move_file(operation):
                 raise PluginError("Stash did not confirm the move.")
             completed.append(entry)
@@ -691,7 +740,7 @@ def run(payload: dict[str, Any], reporter: Reporter | None = None) -> dict[str, 
         settings = args.get("settings")
         if not isinstance(settings, dict):
             settings = get_section("organization")
-        return preview_plan(client, settings, record_review=True)
+        return preview_plan(client, settings, record_review=True, overrides=args.get("overrides"))
     if mode == "execute":
         return execute_plan(
             client, get_section("organization"), str(args.get("expectedStrategyHash") or ""),
@@ -713,7 +762,7 @@ def run(payload: dict[str, Any], reporter: Reporter | None = None) -> dict[str, 
         approved_hash = settings["approvedStrategyHash"]
         if not approved_hash:
             return skip("DirtyTasks organization skipped automation because this strategy has not been approved.")
-        roots, scenes = client.library_snapshot(settings)
+        roots, scenes = client.library_snapshot(settings if "move" in actions else dict(settings, moveEnabled=False))
         plan = build_plan(roots, scenes, settings, actions=actions)
         if approved_hash != plan["strategy_hash"]:
             return skip("DirtyTasks organization skipped automation because the saved settings no longer match the approved strategy.")

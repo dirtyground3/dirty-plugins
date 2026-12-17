@@ -367,7 +367,7 @@ def validate_destination(source_path, source_root, source_basename, folder, base
         result.actions.append("move")
     if source_basename != basename:
         result.actions.append("rename")
-    if os.path.exists(destination):
+    if os.path.lexists(destination):
         result.status = "blocked"
         result.warnings.append("A file already exists at the destination.")
     return result

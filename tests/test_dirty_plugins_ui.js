@@ -193,6 +193,32 @@ async function main() {
   await h.settle();
   assert.match(h.text(), /Unsaved changes/);
   assert.equal(h.window.handlers.get("beforeunload").size, 1);
+  // Stash's saved filters and menu items are href="#" links that its <base href="/"> resolves to the home
+  // page: choosing one stays on the page without a warning.
+  const linkClick = href => {
+    const anchor = {
+      href: new URL(href, "http://fixture/").href,
+      target: "",
+      hasAttribute: () => false,
+      getAttribute: () => href,
+    };
+    const target = Object.assign(new h.window.Element(), { closest: () => anchor });
+    const event = {
+      type: "click",
+      button: 0,
+      target,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+      stopImmediatePropagation() {},
+    };
+    h.document.emit("click", event);
+    return event;
+  };
+  assert.equal(linkClick("#").defaultPrevented, undefined);
+  assert.deepEqual(h.window.confirmations, []);
+  linkClick("/scenes");
+  assert.deepEqual(h.window.confirmations, ["You have unsaved Dirty Plugins settings. Leave without saving them?"]);
   assert.equal(h.requests.filter(request => request.variables?.args?.mode === "setSettings").length, 0);
   await h.tick();
   assert.equal(h.settings.multiscreen.markerDuration, 8);

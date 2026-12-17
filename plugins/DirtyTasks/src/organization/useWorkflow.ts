@@ -10,8 +10,10 @@ export function useWorkflow(props: SettingsProps): Workflow {
   const [, render] = React.useState(0);
   if (!ref.current)
     ref.current = createWorkflow(props.configuration, {
+      history: props.history,
       getSettings: () => DirtyPlugins.getPluginSettings(PLUGIN_ID),
-      runPreview: settings => DirtyPlugins.runPluginOperation<Preview>(PLUGIN_ID, { mode: "preview", settings }),
+      runPreview: (settings, overrides) =>
+        DirtyPlugins.runPluginOperation<Preview>(PLUGIN_ID, { mode: "preview", settings, overrides }),
       configurePlugin: settings => DirtyPlugins.configurePlugin(PLUGIN_ID, settings),
       queueExecution: async (strategyHash, planDigest) => {
         const data = await DirtyPlugins.graphql<{ runPluginTask: string }>(
@@ -44,14 +46,17 @@ export function useWorkflow(props: SettingsProps): Workflow {
       workflow.destroy();
       unsubscribe();
       latest.current.onDirtyChange?.(PLUGIN_ID, false);
+      latest.current.onTagsDirtyChange?.(false);
     };
   }, []);
   React.useEffect(() => {
     if (props.executionMode) workflow.setRunMode(props.executionMode);
   }, [props.executionMode]);
-  const dirty = workflow.dirty();
+  const dirty = props.onTagsDirtyChange ? workflow.strategyDirty() : workflow.dirty();
+  const tagsDirty = workflow.tagsDirty();
   React.useEffect(() => {
     props.onDirtyChange?.(PLUGIN_ID, dirty);
-  }, [props.onDirtyChange, dirty]);
+    props.onTagsDirtyChange?.(tagsDirty);
+  }, [props.onDirtyChange, props.onTagsDirtyChange, dirty, tagsDirty]);
   return workflow;
 }

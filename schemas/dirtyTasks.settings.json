@@ -6,12 +6,32 @@
         "cacheSeconds": 86400,
         "batchSize": 20
       },
+      "ruleNameLength": 60,
+      "stashIdCondition": {
+        "scene": {
+          "stash_id_endpoint": {
+            "modifier": "NOT_NULL"
+          }
+        },
+        "find": {},
+        "query": "c=%28%22type%22%3A%22stash_id_endpoint%22%2C%22modifier%22%3A%22NOT_NULL%22%29"
+      },
       "defaultSettings": {
         "moveEnabled": true,
-        "moveRequireStashId": false,
-        "hierarchyLevels": [
-          "{studio}",
-          "{year}"
+        "moveRules": [
+          {
+            "name": "",
+            "condition": {
+              "scene": {},
+              "find": {},
+              "query": ""
+            },
+            "destinationRoot": "",
+            "hierarchyLevels": [
+              "{studio}",
+              "{year}"
+            ]
+          }
         ],
         "renameEnabled": false,
         "renameRequireStashId": false,

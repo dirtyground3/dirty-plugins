@@ -110,6 +110,7 @@ function createCompactorHarness(options = {}) {
       return { revision: writes.length };
     },
     graphql: async () => ({
+      configuration: { general: { stashes: [], stashBoxes: [] } },
       findScenes: {
         count: 1,
         filesize: 100e6,

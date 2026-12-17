@@ -1,11 +1,13 @@
-import { settingsFromConfiguration } from "./domain/settings";
-import type { Preview, PreviewFilter, Settings } from "./types";
+import { levelError, ruleError, settingsFromConfiguration } from "./domain/settings";
+import type { DestinationOverrides, Preview, PreviewFilter, Settings } from "./types";
+import type { TaskHistory } from "../history";
 export const TRIGGER_LABELS = { manual: "", scan: "Scan", generate: "Generate", schedule: "Schedule" };
 export const AUTOMATION_HELP =
   "Automation applies the approved folder and filename rules to the current library, including new scenes and updated metadata. The Stash UI must stay open until the Scan or Generate job finishes, or at the scheduled time.";
 export interface WorkflowDependencies {
+  history?: TaskHistory;
   getSettings(): Promise<Record<string, unknown>>;
-  runPreview(settings: Settings): Promise<Preview>;
+  runPreview(settings: Settings, overrides: DestinationOverrides): Promise<Preview>;
   configurePlugin(settings: Settings): Promise<unknown>;
   queueExecution(strategyHash: string, planDigest: string): Promise<string>;
   notify(message: string): void;
@@ -14,12 +16,15 @@ export interface WorkflowState {
   draft: Settings;
   savedSettings: Settings;
   preview: Preview | null;
-  busy: "" | "save" | "preview" | "apply";
+  overrides: DestinationOverrides;
+  busy: "" | "save" | "tags" | "preview" | "apply";
+  feedback: "organization" | "tags";
   status: string;
   error: string;
   previewFilter: PreviewFilter;
   previewPage: number;
   openRow: string;
+  rejectedLevel: { rule: number; index: number; message: string } | null;
   showFiles: boolean;
   confirming: boolean;
   approve: boolean;
@@ -32,12 +37,15 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
     draft: initial,
     savedSettings: initial,
     preview: null,
+    overrides: {},
     busy: "",
+    feedback: "organization",
     status: "",
     error: "",
     previewFilter: "all",
     previewPage: 1,
     openRow: "",
+    rejectedLevel: null,
     showFiles: false,
     confirming: false,
     approve: true,
@@ -47,14 +55,48 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
   let version = 0,
     loadRequest = 0,
     interacted = false;
-  const signature = ({ automationMode: _mode, ...settings }: Settings) => JSON.stringify(settings);
+  const signature = ({
+    automationMode: _mode,
+    approvedStrategyHash: _hash,
+    approvedPlanDigest: _digest,
+    ...settings
+  }: Settings) => JSON.stringify(settings);
   const dirty = () => signature(state.draft) !== signature(state.savedSettings);
+  // Both editors share a server revision. Only include saved values from the other tab.
+  const tags = ({ tagUpdateEnabled, taggerEndpoint }: Settings) => ({ tagUpdateEnabled, taggerEndpoint });
+  const strategyDraft = () => ({ ...state.draft, ...tags(state.savedSettings) });
+  const strategyDirty = () => signature(strategyDraft()) !== signature(state.savedSettings);
+  const tagsDirty = () => JSON.stringify(tags(state.draft)) !== JSON.stringify(tags(state.savedSettings));
+  const invalidRules = () =>
+    Boolean(state.rejectedLevel) ||
+    (state.draft.moveEnabled && !state.draft.moveRules.length) ||
+    state.draft.moveRules.some(rule => ruleError(rule, state.draft.moveRules.length));
+  const overridesPending = () => {
+    const saved = state.preview?.overrides || {};
+    return (
+      Object.keys(state.overrides).length !== Object.keys(saved).length ||
+      Object.entries(state.overrides).some(([id, root]) => saved[id] !== root)
+    );
+  };
+  const hasOverrides = () => Object.keys(state.overrides).length > 0;
+  // Approval belongs only to the current saved rules, regardless of how the user restored them.
+  function syncApproval() {
+    const matches = !strategyDirty();
+    state.draft = {
+      ...state.draft,
+      approvedStrategyHash: matches ? state.savedSettings.approvedStrategyHash : "",
+      approvedPlanDigest: matches ? state.savedSettings.approvedPlanDigest : "",
+    };
+  }
   function publish() {
     Array.from(listeners).forEach(listener => listener());
   }
   function view(
     update: Partial<
-      Pick<WorkflowState, "previewFilter" | "previewPage" | "openRow" | "showFiles" | "confirming" | "approve">
+      Pick<
+        WorkflowState,
+        "previewFilter" | "previewPage" | "openRow" | "showFiles" | "confirming" | "approve" | "rejectedLevel"
+      >
     >,
   ) {
     if (!state.destroyed) {
@@ -64,45 +106,91 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
   }
   function changed(update: Partial<Settings>, affectsStrategy = true) {
     if (state.destroyed) return;
+    const before = Object.fromEntries(Object.keys(update).map(key => [key, state.draft[key]]));
+    dependencies.history?.record<Partial<Settings>>(affectsStrategy ? "organization" : "tags", before, update, value =>
+      applyEdit(value, affectsStrategy),
+    );
+    applyEdit(update, affectsStrategy);
+  }
+  function applyEdit(update: Partial<Settings>, affectsStrategy: boolean) {
+    if (state.destroyed) return;
+    interacted = true;
     state.draft = { ...state.draft, ...update };
-    if (affectsStrategy !== false) {
-      state.draft.approvedStrategyHash = "";
-      state.draft.approvedPlanDigest = "";
+    if (affectsStrategy) {
+      version++;
+      state.rejectedLevel = null;
+      syncApproval();
       state.preview = null;
+      state.overrides = {};
       state.confirming = false;
       state.previewFilter = "all";
       state.previewPage = 1;
       state.showFiles = false;
     }
-    version++;
-    state.status = "";
+    if (state.feedback === (affectsStrategy ? "organization" : "tags")) {
+      state.status = "";
+      state.error = "";
+    }
+    publish();
+  }
+  function layout(rule: number) {
+    return state.draft.moveRules[rule];
+  }
+  function setLevels(hierarchyLevels: string[], rule: number) {
+    changed({
+      moveRules: state.draft.moveRules.map((item, index) => (index === rule ? { ...item, hierarchyLevels } : item)),
+    });
+  }
+  function updateLevel(index: number, value: string, rule: number) {
+    const levels = layout(rule).hierarchyLevels.slice();
+    const message = levelError(value);
+    // Reject the whole edit, including a paste, without changing the saved strategy or undo history.
+    // A legacy value with several invalid characters can still be corrected one character at a time.
+    if (message && !levelError(levels[index])) {
+      view({ rejectedLevel: { rule, index, message } });
+      return;
+    }
+    levels[index] = value;
+    setLevels(levels, rule);
+  }
+  function moveLevel(index: number, direction: number, rule: number) {
+    const nextIndex = index + direction,
+      levels = layout(rule).hierarchyLevels.slice();
+    if (nextIndex < 0 || nextIndex >= levels.length) return;
+    [levels[index], levels[nextIndex]] = [levels[nextIndex], levels[index]];
+    setLevels(levels, rule);
+  }
+  function removeLevel(index: number, rule: number) {
+    setLevels(
+      layout(rule).hierarchyLevels.filter((_level, levelIndex) => levelIndex !== index),
+      rule,
+    );
+  }
+  function addLevel(rule: number) {
+    setLevels([...layout(rule).hierarchyLevels, "{title}"], rule);
+  }
+  function overrideDestination(fileId: string, root: string) {
+    if (state.destroyed || state.busy || !state.preview) return;
+    const next = { ...state.overrides };
+    if (root) next[fileId] = root;
+    else delete next[fileId];
+    state.overrides = next;
+    state.confirming = false;
     state.error = "";
     publish();
   }
-  function updateLevel(index: number, value: string) {
-    const levels = state.draft.hierarchyLevels.slice();
-    levels[index] = value;
-    changed({ hierarchyLevels: levels });
-  }
-  function moveLevel(index: number, direction: number) {
-    const nextIndex = index + direction,
-      levels = state.draft.hierarchyLevels.slice();
-    if (nextIndex < 0 || nextIndex >= levels.length) return;
-    [levels[index], levels[nextIndex]] = [levels[nextIndex], levels[index]];
-    changed({ hierarchyLevels: levels });
-  }
-  function removeLevel(index: number) {
-    changed({ hierarchyLevels: state.draft.hierarchyLevels.filter((_level, levelIndex) => levelIndex !== index) });
-  }
-  function addLevel() {
-    changed({ hierarchyLevels: state.draft.hierarchyLevels.concat(["{title}"]) });
+  function clearOverrides() {
+    if (state.destroyed || state.busy) return;
+    state.overrides = {};
+    state.confirming = false;
+    state.error = "";
+    publish();
   }
   async function load() {
-    const request = ++loadRequest,
-      revision = version;
+    const request = ++loadRequest;
     try {
       const settings = await dependencies.getSettings();
-      if (!state.destroyed && !interacted && request === loadRequest && revision === version) {
+      if (!state.destroyed && !interacted && request === loadRequest) {
         state.draft = settingsFromConfiguration(settings);
         state.savedSettings = state.draft;
         publish();
@@ -115,6 +203,8 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
     if (state.destroyed || state.busy) return false;
     interacted = true;
     state.busy = kind;
+    state.feedback = kind === "tags" ? "tags" : "organization";
+    state.status = "";
     state.error = "";
     publish();
     return true;
@@ -127,19 +217,21 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
   }
   function finished() {
     if (!state.destroyed) {
+      // A preview can normalize the draft, and a pending save can replace the approved rules.
+      syncApproval();
       state.busy = "";
       publish();
     }
   }
-  async function saveStrategy() {
-    if (!begin("save")) return;
-    const draft = state.draft;
+  async function savePart(part: "save" | "tags") {
+    if ((part === "save" && invalidRules()) || !begin(part)) return;
+    const draft = part === "tags" ? { ...state.savedSettings, ...tags(state.draft) } : strategyDraft();
     try {
       if (draft.tagUpdateEnabled && !draft.taggerEndpoint) throw new Error("Choose a tagger source before saving.");
       await dependencies.configurePlugin(draft);
       if (!state.destroyed) {
         state.savedSettings = { ...draft, automationMode: state.draft.automationMode };
-        state.status = "Strategy saved.";
+        state.status = part === "tags" ? "Tag settings saved." : "Strategy saved.";
       }
     } catch (failure) {
       failed(failure);
@@ -148,20 +240,27 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
     }
   }
   async function generatePreview() {
-    if (!begin("preview")) return;
+    if (invalidRules() || !begin("preview")) return;
     state.confirming = false;
-    const draft = state.draft,
+    const draft = strategyDraft(),
       revision = version;
     state.status = "";
     try {
-      const result = await dependencies.runPreview(draft);
+      const updating = overridesPending();
+      const result = await dependencies.runPreview(draft, state.overrides);
       if (!state.destroyed && revision === version) {
         state.preview = result;
+        state.overrides = result.overrides || {};
         // Server normalization is authoritative and does not persist the draft.
-        if (result?.settings) state.draft = settingsFromConfiguration(result.settings);
+        if (result?.settings)
+          state.draft = {
+            ...settingsFromConfiguration(result.settings),
+            ...tags(state.draft),
+            automationMode: state.draft.automationMode,
+          };
         state.previewFilter = "all";
         state.previewPage = 1;
-        state.showFiles = false;
+        state.showFiles = updating;
         state.openRow = "";
       }
     } catch (failure) {
@@ -174,10 +273,12 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
     view({ previewFilter: value, previewPage: 1, showFiles: true });
   }
   function openConfirmation() {
-    if (state.preview) view({ approve: true, confirming: true });
+    if (state.preview && !state.busy && !overridesPending()) view({ approve: !hasOverrides(), confirming: true });
   }
   function discard() {
+    if (state.busy) return;
     state.preview = null;
+    state.overrides = {};
     view({ showFiles: false, confirming: false });
   }
   function setRunMode(automationMode: Settings["automationMode"]) {
@@ -192,10 +293,10 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
   }
   async function applyPlan(runNow: boolean) {
     const preview = state.preview,
-      draft = state.draft,
+      draft = strategyDraft(),
       revision = version;
-    if (!preview || !begin("apply")) return;
-    const automated = draft.automationMode !== "manual" && state.approve;
+    if (!preview || overridesPending() || (hasOverrides() && !runNow) || !begin("apply")) return;
+    const automated = draft.automationMode !== "manual" && state.approve && !hasOverrides();
     const approvedSettings = automated
       ? { ...draft, approvedStrategyHash: preview.strategy_hash, approvedPlanDigest: preview.plan_digest }
       : draft;
@@ -208,7 +309,7 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
         state.status = "Strategy saved. Generate a new preview before running the changed strategy.";
         return;
       }
-      state.draft = state.savedSettings;
+      state.draft = { ...state.savedSettings, ...tags(state.draft) };
       const jobId = runNow ? await dependencies.queueExecution(preview.strategy_hash, preview.plan_digest) : null;
       if (state.destroyed) return;
       state.confirming = false;
@@ -218,7 +319,10 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
         ? "Queued as Stash job " + jobId + "; progress is in Tasks." + automationText
         : "Strategy saved." + automationText;
       dependencies.notify(jobId ? "DirtyTidy execution queued." : "DirtyTidy strategy saved.");
-      if (jobId) state.preview = null;
+      if (jobId) {
+        state.preview = null;
+        state.overrides = {};
+      }
     } catch (failure) {
       failed(failure);
     } finally {
@@ -228,6 +332,14 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
   return {
     state,
     dirty,
+    strategyDirty,
+    tagsDirty,
+    invalidRules,
+    overridesPending,
+    hasOverrides,
+    overrideDestination,
+    clearOverrides,
+    layout,
     view,
     changed,
     updateLevel,
@@ -235,7 +347,8 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
     removeLevel,
     addLevel,
     load,
-    saveStrategy,
+    saveStrategy: () => savePart("save"),
+    saveTags: () => savePart("tags"),
     generatePreview,
     changePreviewFilter,
     openConfirmation,

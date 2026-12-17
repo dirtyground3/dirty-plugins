@@ -1589,6 +1589,18 @@ body.dirty-ui-modal-open {
   content: none !important;
   display: none !important;
 }
+/* Themes such as Refract hide the criteria chips outside their own dialogs; here they are the only view of the filter. */
+:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .filter-tags {
+  display: flex !important;
+  flex-wrap: wrap;
+  justify-content: flex-start !important;
+  gap: .35rem;
+  margin: .6rem 0 0;
+}
+.dirty-ui-native-filter-empty {
+  color: var(--dirty-ui-muted);
+  margin: .6rem 0 0;
+}
 :is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .search-term-input {
   display: flex !important;
   flex: 1 1 14rem;

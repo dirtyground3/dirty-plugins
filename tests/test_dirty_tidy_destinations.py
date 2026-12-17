@@ -1,0 +1,209 @@
+"""Synthetic files only. Exercise native-filter routing through the normal Tidy planner."""
+import hashlib
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from test_dirty_tidy import dirty_tidy as tidy, scene
+
+
+class RoutingTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name)
+        env = mock.patch.dict(os.environ, {"DIRTY_PLUGINS_DATABASE_PATH": str(base / "routes.sqlite3")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.roots = [str(base / name) for name in ("source", "archive", "other")]
+        for root in self.roots:
+            Path(root).mkdir()
+        self.scenes = []
+        for number in range(1, 4):
+            path = Path(self.roots[0], f"{number}.mp4")
+            path.write_bytes(b"example")
+            item = scene(path, id=str(number), date="2025-03-20", studio={"name": "Demo"})
+            item["files"][0]["id"] = str(10 * number)
+            self.scenes.append(item)
+        self.rules = [
+            {"name": "Rated", "condition": {"find": {"q": "A", "page": 7, "sort": "date"}, "query": "q=A",
+                           "scene": {"organized": False, "rating100": {"value": 70, "modifier": "GREATER_THAN"}}},
+             "destinationRoot": self.roots[1], "hierarchyLevels": ["{studio}", "{year}"]},
+            {"name": "", "condition": {"find": {"q": "B"}, "query": "q=B", "scene": {}},
+             "destinationRoot": self.roots[2], "hierarchyLevels": []},
+        ]
+        self.settings = {"moveRules": self.rules}
+        self.client = tidy.StashClient({"Port": 1})
+        self.matches = {"A": ["1"], "B": ["1", "2"]}
+        self.queries = []
+        self.moves = []
+
+        def call(query, variables=None):
+            if "DirtyTidyRule" in query:
+                self.queries.append(variables)
+                find = variables["filter"]
+                ids = self.matches[find["q"]]
+                page = find["page"]
+                return {"findScenes": {"count": len(ids), "scenes": [{"id": i} for i in ids[page - 1:page]]}}
+            if "DirtyTidyScenes" in query:
+                self.assertIn("studio { name", query)
+                return {"configuration": {"general": {"stashes": [{"path": root} for root in self.roots]
+                                                      + [{"path": str(base), "excludeVideo": True}]}},
+                        "findScenes": {"count": len(self.scenes), "scenes": self.scenes}}
+            if "DirtyTidyFile" in query:
+                return {"findFiles": {"files": [file for item in self.scenes for file in item["files"]]}}
+            if "DirtyTidySources" in query:
+                return {"configuration": {"general": {"stashes": [{"path": root} for root in self.roots]}}}
+            if "DirtyTidyMove" in query:
+                self.moves.append(variables["input"])
+                return {"moveFiles": True}
+            raise AssertionError(query)
+        self.client.call = call
+
+    def preview(self, **kwargs):
+        return tidy.preview_plan(self.client, self.settings, record_review=True, **kwargs)
+
+    def execute(self, plan):
+        return tidy.execute_plan(self.client, self.settings, plan["strategy_hash"], tidy.Reporter(), plan["plan_digest"])
+
+    def test_native_filters_page_ids_use_first_match_and_leave_unmatched_scenes(self):
+        plan = self.preview()
+        first, second, other = plan["operations"]
+        self.assertEqual(self.queries[0]["scene"], self.rules[0]["condition"]["scene"])
+        self.assertEqual([q["filter"]["page"] for q in self.queries], [1, 1, 2])
+        self.assertEqual(self.queries[0]["filter"]["sort"], "id")
+        self.assertEqual(plan["roots"], self.roots)
+        self.assertEqual(plan["summary"]["cross_source"], 2)
+        self.assertEqual(first["destination_path"], str(Path(self.roots[1], "Demo", "2025", "1.mp4")))
+        self.assertEqual(second["destination_folder"], self.roots[2])
+        self.assertEqual((other["destination_folder"], other["status"]), (self.roots[0], "unchanged"))
+        self.assertFalse(other.get("can_route"))
+        self.assertEqual([op.get("destination_rule") for op in plan["operations"]], [1, 2, None])
+        self.assertFalse(self.moves)
+        self.rules.reverse()
+        reordered = self.preview()
+        self.assertNotEqual(plan["strategy_hash"], reordered["strategy_hash"])
+        self.assertEqual(reordered["operations"][0]["destination_root"], self.roots[2])
+
+    def test_single_filter_only_moves_matches_and_folder_levels_reject_invalid_characters(self):
+        self.settings["moveRules"] = self.rules[:1]
+        plan = self.preview()
+        self.assertEqual([op["status"] for op in plan["operations"]], ["ready", "unchanged", "unchanged"])
+        for invalid in ("{studio}/{year}", "a\\b", "{bad/name}", "a:b", "a?", "a\0b"):
+            with self.subTest(level=invalid), self.assertRaisesRegex(ValueError, "folder name per level"):
+                tidy.normalize_settings({"moveRules": [dict(self.rules[0], hierarchyLevels=[invalid])]})
+
+    def test_per_file_override_is_bound_to_manual_review_and_preserves_filter_layout(self):
+        original = self.preview()
+        changed = self.preview(overrides={"10": self.roots[2]})
+        self.assertEqual(original["strategy_hash"], changed["strategy_hash"])
+        self.assertNotEqual(original["plan_digest"], changed["plan_digest"])
+        self.assertEqual(self.execute(changed)["completed"], 2)
+        self.assertEqual(self.moves[0]["destination_folder"], str(Path(self.roots[2], "Demo", "2025")))
+        self.moves.clear()
+        self.assertEqual(self.execute(original)["completed"], 2)
+        self.assertEqual(self.moves[0]["destination_folder"], str(Path(self.roots[1], "Demo", "2025")))
+        self.assertNotIn("overrides", changed["settings"])
+        stored = json.loads(tidy.shared_storage.get_metadata(tidy.REVIEW_NAMESPACE, changed["plan_digest"]))
+        stored["overrides"]["10"] = self.roots[1]
+        with mock.patch.object(tidy.shared_storage, "get_metadata", return_value=json.dumps(stored)):
+            with self.assertRaises(tidy.PluginError):
+                self.execute(changed)
+
+    def test_changed_matches_and_removed_sources_never_move_to_an_unreviewed_target(self):
+        plan = self.preview()
+        self.matches["A"] = []
+        result = self.execute(plan)
+        self.assertEqual(result["completed"], 1)
+        self.assertFalse(any("10" in move["ids"] for move in self.moves))
+        self.matches["A"] = ["1"]
+        self.roots.pop(1)
+        self.assertEqual(self.preview()["operations"][0]["status"], "blocked")
+
+    def test_scene_filter_applies_to_every_file_but_override_only_changes_one(self):
+        extra = Path(self.roots[0], "extra.mp4")
+        extra.write_bytes(b"second version")
+        self.scenes[0]["files"].append(dict(self.scenes[0]["files"][0], id="11", path=str(extra), basename=extra.name))
+        plan = self.preview(overrides={"11": self.roots[2]})
+        first, second = plan["operations"][:2]
+        self.assertEqual(first["destination_rule"], second["destination_rule"])
+        self.assertEqual(first["destination_root"], self.roots[1])
+        self.assertEqual(second["destination_root"], self.roots[2])
+        self.assertEqual(self.preview()["operations"][1]["destination_root"], self.roots[1])
+
+    def test_automation_reevaluates_native_filters_without_manual_overrides(self):
+        approved = self.preview()
+        self.preview(overrides={"10": self.roots[2]})
+        self.settings.update(automationMode="scan", approvedStrategyHash=approved["strategy_hash"],
+                             approvedPlanDigest=approved["plan_digest"])
+        self.matches["A"] = ["1", "3"]
+        with mock.patch.object(tidy, "StashClient", return_value=self.client), \
+                mock.patch.object(tidy, "get_section", side_effect=lambda section:
+                                  {"move": "scan", "rename": "manual"} if section == "execution" else self.settings):
+            result = tidy.run({"args": {"mode": "automation", "automationTrigger": "scan"}})
+        self.assertEqual(result["completed"], 3)
+        self.assertEqual(self.moves[0]["destination_folder"], str(Path(self.roots[1], "Demo", "2025")))
+        self.assertEqual(self.moves[2]["destination_folder"], self.moves[0]["destination_folder"])
+
+    def test_nested_or_removed_source_cannot_be_used_as_an_unselected_destination(self):
+        nested = Path(self.roots[1]) / "Demo"
+        nested.mkdir()
+        self.roots.append(str(nested))
+        first = self.preview()["operations"][0]
+        self.assertEqual(first["status"], "blocked")
+        self.assertIn("nested source", first["warnings"][-1])
+        self.roots.pop()
+        plan = self.preview()
+        self.assertEqual(plan["operations"][0]["status"], "ready")
+        self.roots.pop(1)
+        with self.assertRaisesRegex(tidy.PluginError, "sources changed"):
+            self.client.move_file(plan["operations"][0])
+        self.assertFalse(self.moves)
+
+    def test_guardrails_for_flagged_scenes_conflicts_capacity_and_invalid_destinations(self):
+        self.matches.update(A=[], B=[])
+        guarded = self.preview(overrides={"10": self.roots[2]})
+        self.assertEqual(guarded["summary"]["ready"], 0)
+        self.assertFalse(guarded["operations"][0].get("can_route"))
+        self.matches.update(A=["1"], B=["1", "2"])
+        unavailable = str(Path(self.roots[0]).parent)
+        self.assertEqual(self.preview(overrides={"10": unavailable})["operations"][0]["status"], "blocked")
+        collision = Path(self.roots[2], "2.mp4")
+        collision.write_bytes(b"keep")
+        self.assertEqual(self.preview()["operations"][1]["status"], "blocked")
+        self.assertEqual(collision.read_bytes(), b"keep")
+        collision.unlink()
+        plan = self.preview(overrides={"30": self.roots[1]})
+        self.assertFalse(plan["operations"][2].get("can_route"))
+        operations = plan["operations"][:2]
+        for op in operations:
+            op["source_fingerprint"][0] = -1
+        with mock.patch.object(tidy.routes.shutil, "disk_usage", return_value=SimpleNamespace(free=10)):
+            tidy.routes.check_capacity(operations)
+        self.assertEqual([op["status"] for op in operations], ["blocked", "blocked"])
+        for bad in ({}, {"all": True}, {"find": {"q": " "}}, {"scene": "wrong"}):
+            with self.assertRaises(ValueError):
+                tidy.normalize_settings({"moveRules": [dict(self.rules[0], condition=bad), self.rules[1]]})
+        self.assertEqual(len(tidy.normalize_settings({"moveRules": [dict(self.rules[0], condition={})]})["moveRules"]), 1)
+
+    def test_saved_single_destinations_keep_their_approval_and_rename_only_ignores_routing(self):
+        for stash_id in (False, True):
+            settings = tidy.normalize_settings({"hierarchyLevels": ["{year}"], "moveRequireStashId": stash_id})
+            rule = settings["moveRules"][0]
+            self.assertEqual(bool(rule["condition"]["scene"]), stash_id)
+            legacy = {"strategyVersion": 7, "settings": {key: settings[key] for key in tidy.STRATEGY_SETTING_KEYS}}
+            legacy["settings"].update(moveRequireStashId=stash_id, hierarchyLevels=["{year}"])
+            encoded = json.dumps(legacy, sort_keys=True, separators=(",", ":")).encode()
+            # The panel saves the converted rule; the approval made before rules stays valid until it changes.
+            saved = tidy.normalize_settings({"moveRules": [dict(rule, condition=dict(rule["condition"], find={"sort": "date"}))]})
+            self.assertEqual(tidy.strategy_hash(saved), hashlib.sha256(encoded).hexdigest())
+            self.assertNotEqual(tidy.strategy_hash({"moveRules": [dict(rule, name="Year")]}), tidy.strategy_hash(saved))
+        self.settings.update(moveEnabled=False, renameEnabled=True, renamePattern="clip-{scene_id}-{studio}")
+        plan = self.preview()
+        self.assertFalse(self.queries)
+        self.assertEqual(plan["summary"]["cross_source"], 0)
+        self.assertTrue(all(op["destination_folder"] == self.roots[0] for op in plan["operations"]))

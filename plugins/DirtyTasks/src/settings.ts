@@ -1,4 +1,21 @@
-import { hub } from "../../DirtyPlugins/src/shared/host";
+import { hub, React } from "../../DirtyPlugins/src/shared/host";
+
+// Restoring the saved value cancels the debounce, so no successful write will
+// clear the previous validation message. Keep actual save/load errors visible.
+export function useSaveError({
+  error,
+  invalid,
+  status,
+}: {
+  error: string;
+  invalid: string;
+  status: { state: string };
+}) {
+  const validation = React.useRef("");
+  if (status.state === "invalid" && error === invalid) validation.current = invalid;
+  else if (!error || status.state === "error") validation.current = "";
+  return error === validation.current ? "" : error;
+}
 
 type Section = "organization" | "encoding" | "execution" | "backup";
 const revisions: Partial<Record<Section, number>> = {};

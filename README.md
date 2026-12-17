@@ -21,7 +21,7 @@ a shared SQLite database, and is installed automatically as a dependency.
 | [DirtyFileExtractor](plugins/DirtyFileExtractor/) | Copies selected scene or image files and extracts selected markers as precisely bounded MP4 clips without changing the originals. | 1.0.11 |
 | [DirtyTasks](plugins/DirtyTasks/) | Organizes files, creates additional encoded versions on the same scene, updates tags with independent action triggers, and backs up library data. | 1.0.17 |
 | [DirtyCaptions](plugins/DirtyCaptions/) | Displays embedded text subtitles and filters scenes by embedded caption tracks without separate subtitle files or video re-encoding. | 1.0.13 |
-| [DirtyPlugins](plugins/DirtyPlugins/) | Required shared runtime, settings hub, suite theme, and database owner. Installed automatically. | 1.0.27 |
+| [DirtyPlugins](plugins/DirtyPlugins/) | Required shared runtime, settings hub, suite theme, and database owner. Installed automatically. | 1.0.28 |
 
 ## Shared look and settings
 
@@ -209,6 +209,9 @@ capture.
 
 - File organization uses metadata templates for folders and filenames, with an
   immutable preview and explicit confirmation. Multiple versions keep distinct names.
+  Use Stash scene filters to route files to different sources and folder layouts.
+  The first matching rule wins. Preview lets you change a single file's destination
+  for one run and shows the full paths before you confirm.
 - Ordered **Resize** and **Reencode** rules create additional validated files on
   the same scene. Original files stay on disk and remain primary until you use
   the finished job's actions to make new files primary or delete old files.
@@ -220,7 +223,10 @@ capture.
   drives. Active runs show each file's progress and resource use.
 - Optional tag updates merge tags from a selected stash-box source after the selected Scan or Generate job,
   with bounded lookups, a one-day successful-check cache and **Refresh tags now**.
-- Organization settings save explicitly; encoding rules autosave. Each action and encoding rule selects its own Manual, after Scan or after Generate trigger
+- File organization, Tags, Encoding and Backup each have a tab with independent
+  settings history. Use Ctrl+Z to undo and Ctrl+Y to redo edits on the current tab.
+  File strategies and tags save separately. Encoding rules and backup options autosave.
+  Each action and encoding rule selects its own Manual, after Scan or after Generate trigger
   and autosaves that choice. Shared reservations prevent concurrent
   organization and encoding; internal scans never start another automation cycle.
 - Encoding runs can be paused and resumed. Cancellation and a small recovery

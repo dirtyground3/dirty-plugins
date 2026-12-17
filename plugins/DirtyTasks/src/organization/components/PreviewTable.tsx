@@ -1,5 +1,8 @@
 import { React, DirtyPlugins } from "../runtime";
 import type { Operation } from "../types";
+import type { Workflow } from "../workflow";
+import { DestinationSelect } from "./DestinationSelect";
+import { ruleLabel } from "./FolderStrategy";
 export function PreviewNotes({ operation }: { operation: Operation }) {
   const warnings = operation.warnings || [],
     blockedScenes = operation.blocked_scenes || [];
@@ -26,8 +29,10 @@ export function PreviewNotes({ operation }: { operation: Operation }) {
     </div>
   );
 }
-export function PreviewTable({ operations }: { operations: Operation[] }) {
+export function PreviewTable({ operations, workflow }: { operations: Operation[]; workflow: Workflow }) {
   const docsCapture = DirtyPlugins.captureEnabled(window.location.search);
+  const { preview, overrides, busy } = workflow.state;
+  const roots = preview?.roots || [];
   if (!operations.length) return <p className="dirty-tidy-empty">No operations match this filter.</p>;
   return (
     <div className="dirty-tidy-preview-table-wrap dirty-ui-table-wrap">
@@ -47,7 +52,35 @@ export function PreviewTable({ operations }: { operations: Operation[] }) {
                 <span className="badge dirty-ui-badge dirty-tidy-status">{operation.status}</span>
               </td>
               <td className="dirty-tidy-path">{docsCapture ? "Path hidden" : operation.source_path}</td>
-              <td className="dirty-tidy-path">{docsCapture ? "Path hidden" : operation.destination_path}</td>
+              <td className="dirty-tidy-path">
+                {operation.cross_source && <div className="dirty-tidy-cross">Between sources</div>}
+                {docsCapture
+                  ? "Path hidden"
+                  : overrides[operation.file_id] !== preview?.overrides?.[operation.file_id]
+                    ? "Update preview to see the new path"
+                    : operation.destination_path}
+                {!docsCapture && operation.can_route && (
+                  <div className="dirty-tidy-override">
+                    <span>
+                      {ruleLabel(
+                        workflow.state.draft.moveRules[(operation.destination_rule || 1) - 1],
+                        (operation.destination_rule || 1) - 1,
+                      )}
+                      {overrides[operation.file_id] ? " · Override" : ""}
+                    </span>
+                    {(roots.length > 1 || overrides[operation.file_id] || operation.cross_source) && (
+                      <DestinationSelect
+                        label={"Destination for file " + operation.file_id}
+                        automatic="Use rule destination"
+                        roots={roots}
+                        disabled={Boolean(busy)}
+                        value={overrides[operation.file_id] || ""}
+                        onChange={value => workflow.overrideDestination(operation.file_id, value)}
+                      />
+                    )}
+                  </div>
+                )}
+              </td>
               <td>
                 <PreviewNotes operation={operation} />
               </td>

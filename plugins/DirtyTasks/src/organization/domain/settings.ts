@@ -1,6 +1,76 @@
 import { constants as allConstants } from "@generated/dirtyTasks.settings";
 const constants = allConstants.organization;
-import type { AutomationMode, Settings, Variable } from "../types";
+import type { SceneCondition } from "../../../../DirtyPlugins/src/types";
+import type { AutomationMode, MoveRule, Settings, Variable } from "../types";
+
+export const NAME_LENGTH = constants.ruleNameLength;
+
+export function hasFilter(condition: SceneCondition) {
+  return Boolean(Object.keys(condition.scene || {}).length || String(condition.find?.q || "").trim());
+}
+
+// Stash can fill in default values when it decodes a criterion. Compare its native
+// criteria, including repeated ones, independently of the scene list's sort and page.
+function sceneCriteria(condition: SceneCondition) {
+  return (condition.query || "")
+    .replace(/^\?/, "")
+    .split("&")
+    .filter(part => part.startsWith("c="))
+    .join("&");
+}
+
+export function sameSceneSelection(a: SceneCondition, b: SceneCondition) {
+  if ((a.find?.q || "") !== (b.find?.q || "")) return false;
+  const criteria = sceneCriteria(a);
+  if (criteria && criteria === sceneCriteria(b)) return true;
+  return JSON.stringify(a.scene || {}) === JSON.stringify(b.scene || {});
+}
+
+/** Only a lone rule may leave its filter empty to take every scene. */
+export function ruleError(rule: MoveRule, count: number) {
+  if (count > 1 && !hasFilter(rule.condition)) return "With several rules, each needs a scene filter.";
+  return rule.hierarchyLevels.map(levelError).find(Boolean) || "";
+}
+
+/** Folder levels are single names; Stash sources and variables cannot add separators. */
+export function levelError(level: string) {
+  if (/[\\/]/.test(level)) return "One folder per level. Use + Add folder level instead of “/” or “\\”.";
+  if (/[<>:"|?*\x00-\x1f]/.test(level)) return 'Folder names cannot contain < > : " | ? * or control characters.';
+  return "";
+}
+
+export function newRule(): MoveRule {
+  return { name: "", condition: { scene: {}, find: {}, query: "" }, destinationRoot: "", hierarchyLevels: [] };
+}
+
+function parseRule(rule: Record<string, unknown> | null): MoveRule {
+  const condition = (rule?.condition || {}) as SceneCondition;
+  return {
+    name: typeof rule?.name === "string" ? rule.name.trim().slice(0, NAME_LENGTH) : "",
+    condition: { scene: condition.scene || {}, find: condition.find || {}, query: condition.query || "" },
+    destinationRoot: typeof rule?.destinationRoot === "string" ? rule.destinationRoot : "",
+    hierarchyLevels: parseLevels(rule?.hierarchyLevels),
+  };
+}
+
+/** Settings saved before move rules held one destination and an optional Stash ID requirement. */
+function parseMoveRules(source: Record<string, unknown>): MoveRule[] {
+  if (Object.prototype.hasOwnProperty.call(source, "moveRules"))
+    return Array.isArray(source.moveRules) ? source.moveRules.map(parseRule) : [];
+  const legacy = Object.prototype.hasOwnProperty.call(source, "hierarchyLevels")
+    ? parseLevels(source.hierarchyLevels)
+    : DEFAULT_SETTINGS.moveRules[0].hierarchyLevels.slice();
+  return [
+    {
+      name: "",
+      condition: parseBoolean(source.moveRequireStashId, false)
+        ? JSON.parse(JSON.stringify(constants.stashIdCondition))
+        : { scene: {}, find: {}, query: "" },
+      destinationRoot: typeof source.destinationRoot === "string" ? source.destinationRoot : "",
+      hierarchyLevels: legacy,
+    },
+  ];
+}
 // Defaults and the variable menu are generated from schemas/dirtyTasks.settings.json,
 // which the Python backend reads as well.
 export const DEFAULT_SETTINGS = constants.defaultSettings as Settings;
@@ -13,7 +83,7 @@ export const VARIABLES = constants.variables as unknown as Variable[];
 // by the two sides defaulting differently.
 /** @param {*} value @returns {string[]} */
 export function parseLevels(value: unknown): string[] {
-  if (!Array.isArray(value)) return DEFAULT_SETTINGS.hierarchyLevels.slice();
+  if (!Array.isArray(value)) return DEFAULT_SETTINGS.moveRules[0].hierarchyLevels.slice();
   // An explicit all-empty list stays empty rather than reverting to the
   // defaults the server would never plan with.
   return value.map((item: unknown) => (typeof item === "string" ? item.trim() : "")).filter(Boolean);
@@ -78,8 +148,7 @@ export function settingsFromConfiguration(configuration: unknown): Settings {
       : {};
   return {
     moveEnabled: parseBoolean(source.moveEnabled, true),
-    moveRequireStashId: parseBoolean(source.moveRequireStashId, false),
-    hierarchyLevels: parseLevels(source.hierarchyLevels),
+    moveRules: parseMoveRules(source),
     renameEnabled: parseBoolean(source.renameEnabled, false),
     renameRequireStashId: parseBoolean(source.renameRequireStashId, false),
     renamePattern: parseRenamePattern(source),

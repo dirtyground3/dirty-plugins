@@ -91,6 +91,21 @@ function setup(options = {}) {
   assert.equal(secondTab.workflow.state.confirming, false, "a new preview requires a new confirmation");
   assert.equal(secondTab.workflow.state.preview.plan_digest, "3".repeat(64));
 
+  const isolated = setup({ settings: { tagUpdateEnabled: false } });
+  isolated.workflow.changed({ renamePattern: "{title}" });
+  const loadingPlan = isolated.workflow.generatePreview();
+  isolated.workflow.changed({ tagUpdateEnabled: true, taggerEndpoint: "https://example.test/graphql" }, false);
+  isolated.workflow.setRunMode("scan");
+  await loadingPlan;
+  assert.ok(isolated.workflow.state.preview, "tag edits during preview do not invalidate a file plan");
+  assert.equal(isolated.workflow.state.draft.automationMode, "scan");
+  await isolated.workflow.applyPlan(false);
+  assert.equal(isolated.writes[0].tagUpdateEnabled, false);
+  assert.equal(isolated.writes[0].approvedStrategyHash, "a".repeat(64));
+  assert.equal(isolated.workflow.tagsDirty(), true, "approval preserves unsaved tags");
+  assert.equal(isolated.workflow.strategyDirty(), false);
+  assert.equal(isolated.workflow.state.draft.taggerEndpoint, "https://example.test/graphql");
+
   const automation = setup({ settings: { automationMode: "scan" } });
   await automation.workflow.generatePreview();
   await automation.workflow.applyPlan(false);
@@ -109,6 +124,36 @@ function setup(options = {}) {
   automation.workflow.changed({ renamePattern: "new" });
   assert.equal(automation.workflow.state.preview, null);
   assert.equal(automation.workflow.state.draft.approvedPlanDigest, "");
+  const original = automation.workflow.state.savedSettings;
+  automation.workflow.updateLevel(0, "{title} - test", 0);
+  automation.workflow.changed({ renamePattern: original.renamePattern });
+  assert.equal(automation.workflow.state.draft.approvedStrategyHash, "", "a partial revert still needs approval");
+  automation.workflow.updateLevel(0, original.moveRules[0].hierarchyLevels[0], 0);
+  assert.equal(automation.workflow.state.draft.approvedStrategyHash, original.approvedStrategyHash);
+  assert.equal(automation.workflow.state.draft.approvedPlanDigest, original.approvedPlanDigest);
+  assert.equal(automation.workflow.strategyDirty(), false);
+  automation.workflow.updateLevel(0, "{title}/test", 0);
+  assert.equal(automation.workflow.strategyDirty(), false, "a rejected character never changes the strategy");
+  assert.equal(automation.workflow.state.draft.approvedStrategyHash, original.approvedStrategyHash);
+  assert.equal(automation.workflow.tagsDirty(), true, "unsaved tag edits are independent of file approval");
+  assert.equal(automation.workflow.state.preview, null, "restoring automation approval never revives a manual plan");
+  await automation.workflow.applyPlan(true);
+  assert.equal(automation.queued.length, 0);
+
+  const replacing = deferred();
+  const pending = setup({ settings: original, save: () => replacing.promise });
+  pending.workflow.changed({ renamePattern: "new strategy" });
+  const replacement = pending.workflow.saveStrategy();
+  pending.workflow.changed({ renamePattern: original.renamePattern });
+  assert.equal(pending.workflow.state.draft.approvedStrategyHash, original.approvedStrategyHash);
+  replacing.resolve();
+  await replacement;
+  assert.equal(pending.workflow.state.draft.approvedStrategyHash, "", "a new save supersedes the old approval");
+  assert.equal(pending.workflow.state.draft.approvedPlanDigest, "");
+  assert.equal(pending.workflow.strategyDirty(), true);
+  pending.workflow.changed({ renamePattern: "new strategy" });
+  assert.equal(pending.workflow.strategyDirty(), false);
+  assert.equal(pending.workflow.state.draft.approvedStrategyHash, "", "reverting cannot grant a new approval");
   const unapproved = setup({ settings: { automationMode: "scan" } });
   await unapproved.workflow.generatePreview();
   unapproved.workflow.view({ approve: false });
@@ -205,11 +250,11 @@ function setup(options = {}) {
   assert.equal(failedQueue.workflow.state.confirming, true);
   assert.match(failedQueue.workflow.state.error, /stale plan/);
   const levels = setup().workflow;
-  levels.moveLevel(0, 1);
-  assert.deepEqual(levels.state.draft.hierarchyLevels, ["{year}", "{studio}"]);
-  levels.removeLevel(0);
-  levels.addLevel();
-  assert.deepEqual(levels.state.draft.hierarchyLevels, ["{studio}", "{title}"]);
+  levels.moveLevel(0, 1, 0);
+  assert.deepEqual(levels.state.draft.moveRules[0].hierarchyLevels, ["{year}", "{studio}"]);
+  levels.removeLevel(0, 0);
+  levels.addLevel(0);
+  assert.deepEqual(levels.state.draft.moveRules[0].hierarchyLevels, ["{studio}", "{title}"]);
   console.log(
     "DirtyTidy manual save, preview/confirm/approval, ordering, races, failure recovery and destruction passed",
   );

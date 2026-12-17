@@ -104,7 +104,11 @@ def exercise(fixture):
         fixture.gql('mutation($input:SceneUpdateInput!){sceneUpdate(input:$input){id}}',
                     {"input": {"id": scene["id"], "title": "" if name == "unknown" else name.title(),
                                "details": "Preserve synthetic " + name + " metadata"}})
-    values = {"moveEnabled": True, "moveRequireStashId": False, "hierarchyLevels": ["Organized", "{studio}", "{year}"],
+    def move_rules(*levels):
+        return [{"name": "", "condition": {"scene": {}, "find": {}, "query": ""},
+                 "destinationRoot": "", "hierarchyLevels": list(levels)}]
+
+    values = {"moveEnabled": True, "moveRules": move_rules("Organized", "{studio}", "{year}"),
               "renameEnabled": True, "renameRequireStashId": False, "renamePattern": "{title}",
               "maxFilenameLength": 180, "multiValueSeparator": ", ", "automationMode": "manual",
               "approvedStrategyHash": "", "approvedPlanDigest": "", "tagUpdateEnabled": False, "taggerEndpoint": ""}
@@ -150,7 +154,8 @@ def exercise(fixture):
     assert not (fixture.root / "media" / "manual.mp4").exists()
     print("PASS: stale approval rejected; earlier preview stays immutable after a later preview; native confined move/rename skips restored/new unreviewed files and collisions", flush=True)
 
-    automated = dict(values, hierarchyLevels=["Automated", "{studio}"], automationMode="scan", moveTrigger="scan", renameTrigger="generate")
+    automated = dict(values, moveRules=move_rules("Automated", "{studio}"), automationMode="scan",
+                     moveTrigger="scan", renameTrigger="generate")
     reviewed = preview(fixture, automated)
     automated.update(approvedStrategyHash=reviewed["strategy_hash"], approvedPlanDigest=reviewed["plan_digest"])
     settings(fixture, automated)
@@ -191,7 +196,7 @@ def exercise(fixture):
         assert hashlib.sha256(path.read_bytes()).hexdigest() == hashes[original_name]
     assert sentinel.read_bytes() == b"synthetic collision sentinel"
     print("PASS: all original file bytes, extensions, scene/file IDs and metadata preserved; every native destination confined to fixture source", flush=True)
-    browser = dict(values, hierarchyLevels=["BrowserReview", "{studio}"], renamePattern="{title} - reviewed")
+    browser = dict(values, moveRules=move_rules("BrowserReview", "{studio}"), renamePattern="{title} - reviewed")
     settings(fixture, browser)
     return {"scenes": [scene["id"] for scene in current], "browserSettings": browser}
 
@@ -214,6 +219,52 @@ def exercise_organization_recovery(fixture):
     print("PASS: recovery is offered only for a synthetic abandoned organization reservation; recovery clears status and preserves scene/file associations", flush=True)
 
 
+def add_video_sources(root):
+    with (root / "config.yml").open("a", encoding="utf-8") as config:
+        config.write("\n")
+        for name in ("archive", "alternate"):
+            path = root / name
+            path.mkdir()
+            config.write("  - path: " + json.dumps(str(path)) + "\n    excludeimage: false\n    excludevideo: false\n")
+
+
+def exercise_destinations(fixture):
+    paths = [synthetic(fixture, "first", "green"), synthetic(fixture, "second", "red")]
+    content = {path.name: hashlib.sha256(path.read_bytes()).digest() for path in paths}
+    fixture.scan()
+    before = {scene["files"][0]["id"]: scene["id"] for scene in scenes(fixture)}
+    tagged = next(iter(before.values()))
+    fixture.gql('mutation($input:SceneUpdateInput!){sceneUpdate(input:$input){id}}',
+                {"input": {"id": tagged, "stash_ids": [{"endpoint": "https://example.invalid/graphql",
+                                                        "stash_id": "10000000-0000-4000-8000-000000000001"}]}})
+    migrated = preview(fixture, {"moveEnabled": True, "moveRequireStashId": True, "hierarchyLevels": ["Tagged"]})
+    assert [op["scene_id"] for op in migrated["operations"] if op["status"] == "ready"] == [tagged], migrated
+    print("PASS: the former Stash ID requirement moves only scenes with a Stash ID", flush=True)
+    target, alternate = fixture.root / "archive", fixture.root / "alternate"
+    values = {"moveEnabled": True,
+              "moveRules": [{"name": "Unorganized", "condition": {"scene": {"organized": False}, "find": {}, "query": ""},
+                             "destinationRoot": str(target), "hierarchyLevels": ["By height", "{height}"]}]}
+    settings(fixture, values)
+    planned = preview(fixture, values)
+    assert planned["summary"]["cross_source"] == 2, planned
+    override = {planned["operations"][0]["file_id"]: str(alternate)}
+    revised = operation(fixture, "dirtyTasks", mode="preview", settings=values, overrides=override)
+    assert planned["plan_digest"] != revised["plan_digest"] and all(path.exists() for path in paths)
+    assert "overrides" not in settings(fixture)
+    result = operation(fixture, "dirtyTasks", mode="execute", expectedStrategyHash=revised["strategy_hash"],
+                       expectedPlanDigest=revised["plan_digest"])
+    assert result["completed"] == 2 and result["failed"] == 0, result
+    after = scenes(fixture)
+    assert {scene["files"][0]["id"]: scene["id"] for scene in after} == before
+    for scene in after:
+        item = scene["files"][0]
+        path = Path(item["path"])
+        expected = alternate if item["id"] in override else target
+        assert path.parent.parent == expected / "By height" and hashlib.sha256(path.read_bytes()).digest() == content[path.name]
+    assert not any(path.exists() for path in paths)
+    print("PASS: native moves across three Stash sources preserve file IDs, scenes and content with a one-run override", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True)
@@ -222,6 +273,13 @@ def main():
     add_build_mode_argument(parser)
     args = parser.parse_args()
     select_build_mode(args)
+    routing = Fixture(args.binary, prepare=add_video_sources)
+    try:
+        routing.gql("mutation{reloadPlugins}")
+        routing.gql("mutation{setPluginsEnabled(enabledMap:{dirtyPlugins:true,dirtyTasks:true})}")
+        exercise_destinations(routing)
+    finally:
+        routing.close()
     fixture = Fixture(args.binary)
     try:
         fixture.gql("mutation{reloadPlugins}")

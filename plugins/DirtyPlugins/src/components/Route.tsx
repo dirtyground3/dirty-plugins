@@ -82,6 +82,9 @@ function useLeaveProtection(hasUnsavedChanges: boolean) {
         return;
       const anchor = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
       if (!anchor || anchor.target === "_blank" || anchor.hasAttribute("download")) return;
+      // Stash renders saved filters and menu items as href="#" controls. Its <base href="/"> resolves
+      // them to the home page, so read the attribute: a fragment link never leaves the page.
+      if ((anchor.getAttribute("href") || "").startsWith("#")) return;
       let destination;
       try {
         destination = new URL(anchor.href, window.location.href);

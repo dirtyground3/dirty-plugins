@@ -150,7 +150,8 @@ Rebuild after changing plugin source, schemas or scripts: tests read
   matching, exclusions, bounded paging, partial failures, request rate limits,
   persistent per-source caching, exact 24-hour expiry, invalidation and forced refresh.
   `python -B tests/test_dirty_tidy_stash_integration.py --binary /path/to/stash`
-  checks confined native moves/renames, unknown metadata/missing files,
+  checks native moves across three disposable video sources with a scene filter
+  and a per-file override, confined moves/renames, unknown metadata/missing files,
   collisions, stale/unreviewed plans, approved Scan automation and deduplication,
   byte/entity preservation and the exact served bundle. A local synthetic stash-box
   source also verifies tag matching/creation, preservation of existing tags and

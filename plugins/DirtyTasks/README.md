@@ -5,6 +5,18 @@ library backups.
 It depends on DirtyPlugins, Python 3.9+, and (for encoding) FFmpeg/FFprobe.
 Open **Dirty Plugins → DirtyTasks**.
 
+Switch between **File organization**, **Tags**, **Encoding** and **Backup**.
+DirtyTasks remembers your last tab. A dot marks tabs with unsaved edits.
+Switching tabs keeps your drafts and previews open. Use **Save** for the file
+strategy and **Save tags** for tag settings. Each saves only its own changes.
+Encoding, backup options and triggers save automatically.
+
+Press **Ctrl+Z** to undo and **Ctrl+Y** or **Ctrl+Shift+Z** to redo settings
+edits on the current tab, including autosaved changes. On Mac, use Command instead of
+Ctrl. Each tab keeps up to 50 edits until you leave DirtyTasks. Restoring a
+file strategy clears its preview. History never runs tasks, reverses file
+operations or changes completed backups.
+
 ![DirtyTasks file organization, tag update and encoding rule triggers](../../docs/images/dirty-tasks-settings.png)
 
 ## Action triggers
@@ -44,8 +56,49 @@ states are preserved. New and duplicated encoding rules start with Manual.
 
 ## File organization and tags
 
+### Choose where files go
+
+Open **File organization → Move into folders**. The default destination keeps
+each file in its own Stash source. Folder levels start at the source root.
+For example, with `D:\Media` configured as the source, a single `{year}` level
+and renaming off, `D:\Media\Inbox\clip.mp4` becomes `D:\Media\2025\clip.mp4`
+for a scene dated 2025. Removing all levels places files directly in the source.
+
+1. Give the first rule a name if you like. A single rule applies to all scenes
+   unless you select **Choose filter**. Combine criteria, search, or load a saved
+   filter in Stash's Scenes dialog, then select **Use filter**. **View scenes**
+   opens the matches in a new tab. If you previously required a Stash ID for
+   moves, your rule already has that filter.
+2. Pick a **Destination source** and edit the folder levels for that rule.
+   Select a configured video source or keep each file in its current one.
+   Use **+ Add folder level** for each subfolder. Use the up and down arrows
+   to reorder levels and **×** to remove a level.
+   **Final folder** shows the template. Missing values become `Unknown`.
+3. **+ Add destination rule** starts a blank rule. With multiple rules, each
+   needs a filter. Use the arrows in each rule's header to change the order.
+   The first match decides where the scene's files go. Files that match no
+   rule keep their current folder. Renaming works independently.
+4. Choose **Preview → Show files** to compare current and proposed paths.
+   **Between sources** shows ready transfers. A file's source selector changes
+   only its destination for this run, keeping the rule's folder levels.
+   Select **Update preview** and review the new paths before confirming.
+
+For example, put a 4K scene filter first and send those scenes to your archive
+by year. Put a studio filter second and use `{studio}` then `{year}` on another
+source. All other files stay in their current folders.
+
+Stash performs the moves. DirtyTasks blocks conflicting paths, unavailable
+targets and transfers that exceed the space available on the receiving volume.
+Per-file overrides never become automation rules. Later automated runs use
+the approved filters again and may move those files back. Preview without
+overrides to approve a new automated strategy.
+
+### Save and approve
+
 Folder and filename strategies retain explicit Save and Preview/Confirm/Run.
-Manual runs apply only the immutable confirmed preview. Automation applies the
+If you change options and then restore all saved values before saving, the
+existing automation approval returns. To run manually after an edit, generate
+and confirm a fresh preview. Automation applies the
 approved strategy after a successful Scan or Generate observed by an open Stash
 tab. Multiple files in a scene receive stable file-ID suffixes when renamed.
 

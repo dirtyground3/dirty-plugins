@@ -5,8 +5,14 @@ const a = requireSource("DirtyTasks", "src/organization/domain/settings.ts");
 const clean = value => JSON.parse(JSON.stringify(value));
 const defaults = {
   moveEnabled: true,
-  moveRequireStashId: false,
-  hierarchyLevels: ["{studio}", "{year}"],
+  moveRules: [
+    {
+      name: "",
+      condition: { scene: {}, find: {}, query: "" },
+      destinationRoot: "",
+      hierarchyLevels: ["{studio}", "{year}"],
+    },
+  ],
   renameEnabled: false,
   renameRequireStashId: false,
   renamePattern: "{date} - {studio} - {title}",
@@ -34,7 +40,7 @@ const canonical = a.settingsFromConfiguration({
   tagUpdateEnabled: "yes",
   taggerEndpoint: " https://stashdb.org/graphql ",
 });
-assert.deepEqual(clean(canonical.hierarchyLevels), ["{studio}", "{year}"]);
+assert.deepEqual(clean(canonical.moveRules[0].hierarchyLevels), ["{studio}", "{year}"]);
 assert.equal(canonical.renamePattern, "{title}");
 assert.equal(canonical.maxFilenameLength, 250);
 assert.equal(canonical.multiValueSeparator, "abcdefghij");
@@ -52,13 +58,13 @@ const empties = a.settingsFromConfiguration({
   multiValueSeparator: null,
   maxFilenameLength: null,
 });
-assert.deepEqual(clean(empties.hierarchyLevels), []);
+assert.deepEqual(clean(empties.moveRules[0].hierarchyLevels), []);
 assert.equal(empties.renamePattern, "");
 assert.equal(empties.multiValueSeparator, ", ");
 assert.equal(empties.maxFilenameLength, 180);
 
 assert.deepEqual(
-  clean(a.settingsFromConfiguration({ hierarchyLevels: null }).hierarchyLevels),
+  clean(a.settingsFromConfiguration({ hierarchyLevels: null }).moveRules[0].hierarchyLevels),
   ["{studio}", "{year}"],
   "a missing list falls back to the defaults, but an explicit empty list does not",
 );
@@ -101,7 +107,39 @@ assert.deepEqual(a.parseLevels([" {year} ", null, "", 0, { template: "{studio}" 
   "{year}",
   "{title}",
 ]);
-assert.deepEqual(a.parseLevels('["{title}"]'), defaults.hierarchyLevels, "pre-1.0 JSON-string levels are not parsed");
+assert.deepEqual(
+  a.parseLevels('["{title}"]'),
+  defaults.moveRules[0].hierarchyLevels,
+  "pre-1.0 JSON-string levels are not parsed",
+);
+// The former "only scenes with a Stash ID" becomes the lone rule's Stash filter; saved rules are kept as they are.
+const legacy = a.settingsFromConfiguration({
+  moveRequireStashId: true,
+  destinationRoot: "/archive",
+  hierarchyLevels: ["{year}"],
+});
+assert.deepEqual(clean(legacy.moveRules), [
+  {
+    name: "",
+    condition: {
+      scene: { stash_id_endpoint: { modifier: "NOT_NULL" } },
+      find: {},
+      query: "c=%28%22type%22%3A%22stash_id_endpoint%22%2C%22modifier%22%3A%22NOT_NULL%22%29",
+    },
+    destinationRoot: "/archive",
+    hierarchyLevels: ["{year}"],
+  },
+]);
+assert.equal(a.settingsFromConfiguration({ moveRules: [], hierarchyLevels: ["{year}"] }).moveRules.length, 0);
+const unfiltered = a.newRule();
+assert.equal(a.ruleError(unfiltered, 1), "", "a lone rule may take every scene");
+assert.match(a.ruleError(unfiltered, 2), /each needs a scene filter/);
+assert.match(a.ruleError({ ...legacy.moveRules[0], hierarchyLevels: ["{studio}/{year}"] }, 2), /instead of “\/”/);
+assert.equal(a.levelError("{title} - {year}"), "");
+assert.match(a.levelError("a\\b"), /instead of/);
+assert.match(a.levelError("What?"), /cannot contain/);
+assert.match(a.levelError("{studio/year}"), /One folder per level/);
+assert.match(a.levelError("{title:year}"), /cannot contain/);
 for (const [value, expected] of [
   [15, 16],
   [256, 255],

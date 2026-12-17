@@ -14,7 +14,7 @@ async function main() {
   assert.deepEqual(h.patches, ["App"]);
   assert.deepEqual(
     h.nodes(node => node.type === "SettingsSection").map(node => node.props.title),
-    ["File organization and tags", "Encoding", "Backup"],
+    ["File organization", "Tags", "Encoding", "Backup"],
   );
   assert.equal(
     h.nodes(node => node.type === "select" && node.props["aria-label"] === "Move into folders trigger").length,
@@ -34,7 +34,7 @@ async function main() {
   await h.advance(500);
   assert.equal(h.writes.length, 1, "encoding autosaves independently");
   assert.equal(h.writes[0].rules.length, 2);
-  assert.equal(h.writes[0].hierarchyLevels, undefined, "autosave never includes the unsaved organization draft");
+  assert.equal(h.writes[0].moveRules, undefined, "autosave never includes the unsaved organization draft");
   assert.equal(h.dirty.at(-1), true, "encoding becoming clean cannot clear organization's dirty report");
   h.nodes(node => node.type === "select" && node.props["aria-label"] === "Move into folders trigger")[0].props.onChange(
     {
@@ -54,7 +54,7 @@ async function main() {
   );
   await h.click("Save");
   assert.equal(h.writes.length, 3);
-  assert.equal(h.writes[2].hierarchyLevels[0], "{title}");
+  assert.equal(h.writes[2].moveRules[0].hierarchyLevels[0], "{title}");
   assert.equal(h.writes[2].rules, undefined);
   assert.equal(h.dirty.at(-1), false);
   assert.equal(h.nodes(node => node.props["aria-label"] === "Running strategy").length, 0);
@@ -153,6 +153,12 @@ async function main() {
     "manual",
   );
   assert.equal(failed.dirty.at(-1), false);
+  failed.window.dispatchEvent({
+    type: "keydown",
+    key: "z",
+    ctrlKey: true,
+    preventDefault: () => assert.fail("reloading must clear the rejected trigger edit"),
+  });
   failed.unmount();
   assert.equal(h.button("Accept and replace"), undefined);
   assert.equal(h.button("Restore original"), undefined);

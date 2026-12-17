@@ -1,3 +1,4 @@
+import { SceneFilterPicker, hasSceneFilter } from "../../SceneFilterPicker";
 import { React, hub, ui } from "../runtime";
 import * as rules from "../domain/rules";
 import { copy, bytes, filterSummary } from "../domain/rules";
@@ -25,10 +26,11 @@ const ESTIMATE_SAMPLE = 200;
 export function RuleRow(props: RuleRowProps) {
   const { useState, useEffect } = React;
   const r = props.rule;
-  const [openFilter, setOpenFilter] = useState(false);
   const [sample, setSample] = useState<Sample | "unavailable" | null>(null);
-  let preset = rules.RESOLUTIONS.some(item => item[0] === r.width + "x" + r.height);
-  const [customSize, setCustomSize] = useState(!preset);
+  const preset = rules.RESOLUTIONS.some(item => item[0] === r.width + "x" + r.height);
+  const [customSelected, setCustomSize] = useState(!preset);
+  // Undo can restore non-preset dimensions without using the resolution selector.
+  const customSize = customSelected || !preset;
   let matchKey = JSON.stringify(r.condition);
   useEffect(() => {
     let active = true;
@@ -83,15 +85,7 @@ export function RuleRow(props: RuleRowProps) {
   let guess = matches && sample && typeof sample === "object" ? rules.estimate(r, sample) : null;
   let saving = guess && guess.saved > 0 ? "≈ " + bytes(guess.saved) + " smaller output" : "";
   let condition = r.condition || {};
-  let hasFilter = condition.all || Object.keys(condition.scene || {}).length || (condition.find || {}).q;
-  // Preserve native criterion encoding and repeated criteria; start at page one.
-  const sceneQuery = condition.all
-    ? "sortby=date"
-    : (condition.query || "")
-        .replace(/^\?/, "")
-        .split("&")
-        .filter(part => !/^(p|page|per_page)=/.test(part))
-        .join("&");
+  const hasFilter = hasSceneFilter(condition);
   // Converting audio copies the video: only the container choice applies.
   let video = r.action !== "audio";
   let quality = rules.quality(r),
@@ -155,28 +149,7 @@ export function RuleRow(props: RuleRowProps) {
             })}
             <div className="dirty-ui-field">
               <span className="dirty-compactor-label">Scenes</span>
-              <div className="dirty-ui-control-row">
-                <ui.Button
-                  disabled={condition.all}
-                  onClick={() => {
-                    setOpenFilter(true);
-                  }}
-                >
-                  {hasFilter && !condition.all ? "Edit filter" : "Choose filter"}
-                </ui.Button>
-                {hasFilter && sceneQuery ? (
-                  <a
-                    className="btn btn-secondary dirty-ui-button"
-                    href={hub.captureUrl("/scenes?" + sceneQuery)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="View matching scenes (opens in a new tab)"
-                  >
-                    View scenes
-                  </a>
-                ) : (
-                  <ui.Button disabled>View scenes</ui.Button>
-                )}
+              <SceneFilterPicker condition={condition} onChange={v => change("condition", v)}>
                 <ui.SettingsToggle
                   checked={condition.all}
                   label="All scenes"
@@ -185,19 +158,9 @@ export function RuleRow(props: RuleRowProps) {
                   }}
                 />
                 {scenes && <span className="dirty-compactor-muted">{scenes}</span>}
-              </div>
+              </SceneFilterPicker>
             </div>
           </div>
-          <ui.SceneFilterEditor
-            open={openFilter}
-            value={r.condition}
-            onClose={() => {
-              setOpenFilter(false);
-            }}
-            onChange={v => {
-              change("condition", v);
-            }}
-          />
           <div className="dirty-compactor-grid">
             {field(
               r.id + "-action",

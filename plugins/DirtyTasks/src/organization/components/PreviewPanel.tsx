@@ -12,13 +12,14 @@ export function PreviewPanel({ workflow }: { workflow: Workflow }) {
   if (!preview) return null;
   const summary = preview.summary || {},
     readyCount = summary.ready || 0,
-    trigger = TRIGGER_LABELS[draft.automationMode];
+    trigger = TRIGGER_LABELS[draft.automationMode] && !workflow.hasOverrides(),
+    pending = workflow.overridesPending();
   return (
     <ui.SettingsSection
       className="dirty-tidy-preview"
       title="Preview"
       description={
-        workflow.dirty()
+        workflow.strategyDirty()
           ? "Uses unsaved changes; they're saved when you run. Nothing has changed yet."
           : "Nothing has changed yet."
       }
@@ -30,29 +31,54 @@ export function PreviewPanel({ workflow }: { workflow: Workflow }) {
         total={preview.total}
         value={previewFilter}
       />
+      {pending ? (
+        <p role="status" className="dirty-tidy-unapproved">
+          Destinations changed. Update the preview to check the new paths, space and conflicts before running.
+        </p>
+      ) : (
+        workflow.hasOverrides() && (
+          <p role="status">Source overrides apply to this run only. Automation uses the saved rules.</p>
+        )
+      )}
       <div className="dirty-ui-control-row dirty-tidy-preview-actions">
         <ui.Button tone="quiet" pressed={showFiles} onClick={() => workflow.view({ showFiles: !showFiles })}>
           {showFiles ? "Hide files" : "Show files"}
         </ui.Button>
         <span className="dirty-ui-spacer" />
-        <ui.Button tone="quiet" onClick={workflow.discard}>
+        {workflow.hasOverrides() && (
+          <ui.Button tone="quiet" disabled={Boolean(busy)} onClick={workflow.clearOverrides}>
+            Clear overrides
+          </ui.Button>
+        )}
+        <ui.Button tone="quiet" disabled={Boolean(busy)} onClick={workflow.discard}>
           Discard
         </ui.Button>
-        <ui.Button
-          tone="primary"
-          disabled={Boolean(busy) || (!readyCount && !trigger)}
-          onClick={workflow.openConfirmation}
-        >
-          {readyCount
-            ? "Run " + readyCount + (readyCount === 1 ? " operation…" : " operations…")
-            : trigger
-              ? "Approve automation…"
-              : "Nothing to run"}
-        </ui.Button>
+        {pending ? (
+          <ui.Button
+            tone="primary"
+            busy={busy === "preview"}
+            disabled={Boolean(busy)}
+            onClick={workflow.generatePreview}
+          >
+            Update preview
+          </ui.Button>
+        ) : (
+          <ui.Button
+            tone="primary"
+            disabled={Boolean(busy) || (!readyCount && !trigger)}
+            onClick={workflow.openConfirmation}
+          >
+            {readyCount
+              ? "Run " + readyCount + (readyCount === 1 ? " operation…" : " operations…")
+              : trigger
+                ? "Approve automation…"
+                : "Nothing to run"}
+          </ui.Button>
+        )}
       </div>
       {showFiles && (
         <React.Fragment>
-          <PreviewTable operations={page.visible} />
+          <PreviewTable operations={page.visible} workflow={workflow} />
           {page.pages > 1 && (
             <ui.Pagination
               className="dirty-tidy-pagination"

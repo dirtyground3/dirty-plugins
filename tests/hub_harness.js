@@ -81,7 +81,12 @@ function createHubHarness(options = {}) {
         window.location.search = new URL(window.location.href).search;
       },
     },
-    confirm: () => options.confirm !== false,
+    confirm: message => {
+      window.confirmations.push(message);
+      return options.confirm !== false;
+    },
+    confirmations: [],
+    Element: class Element {},
   });
   const classes = new Set();
   const document = events({
@@ -172,6 +177,7 @@ function createHubHarness(options = {}) {
     fetch,
     URL,
     URLSearchParams,
+    Element: window.Element,
     setInterval: () => ++timerId,
     clearInterval() {},
     CustomEvent: class {

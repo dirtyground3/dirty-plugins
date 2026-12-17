@@ -51,7 +51,9 @@ class DirtyTidyTests(unittest.TestCase):
         settings = dirty_tidy.normalize_settings({"moveEnabled": False, "renameEnabled": True,
             "renameRequireStashId": False, "renamePattern": "{title}-{original_name}"})
         self.assertEqual(dirty_tidy.snapshot_fields(settings), "id title files { id path basename }")
-        settings.update(moveEnabled=True, moveRequireStashId=True, hierarchyLevels=["{year}", "{first_performer}", "{parent_studio}"],
+        levels = ["{year}", "{first_performer}", "{parent_studio}"]
+        settings.update(moveEnabled=True, renameRequireStashId=True,
+                        moveRules=dirty_tidy.normalize_settings({"hierarchyLevels": levels})["moveRules"],
                         renamePattern="{group}-{grade}-{height}-{duration_bucket}-{video_codec}")
         fields = dirty_tidy.snapshot_fields(settings)
         for needed in ("date", "performers { name gender }", "studio { name parent_studio { name } }", "groups { scene_index group { name } }",
@@ -396,8 +398,9 @@ class DirtyTidyTests(unittest.TestCase):
                 [value],
                 dict(common, moveRequireStashId=True, renameRequireStashId=False),
             )["operations"][0]
+            # Moves require a Stash ID through their rule's Stash filter, which this scene does not match.
             self.assertEqual(rename_only["actions"], ["rename"])
-            self.assertIn("Skipped move because the scene has no Stash ID.", rename_only["warnings"])
+            self.assertEqual(rename_only["warnings"], [])
 
             move_only = dirty_tidy.build_plan(
                 [str(root)],
@@ -416,6 +419,7 @@ class DirtyTidyTests(unittest.TestCase):
             self.assertEqual(neither["actions"], [])
 
             value["stash_ids"] = [{"stash_id": "external-scene-id"}]
+            value["_destination_rule"] = 1  # Stash now matches the rule's "Stash ID is set" filter.
             both = dirty_tidy.build_plan(
                 [str(root)],
                 [value],
@@ -665,7 +669,7 @@ class DirtyTidyTests(unittest.TestCase):
             }
         )
 
-        self.assertEqual(settings["hierarchyLevels"], [])
+        self.assertEqual(settings["moveRules"][0]["hierarchyLevels"], [])
         self.assertEqual(settings["renamePattern"], "")
         self.assertEqual(
             settings["multiValueSeparator"],
@@ -690,15 +694,15 @@ class DirtyTidyTests(unittest.TestCase):
             }
         )
 
-        self.assertEqual(settings["hierarchyLevels"], ["{studio}", "{year}"])
+        self.assertEqual(settings["moveRules"][0]["hierarchyLevels"], ["{studio}", "{year}"])
         self.assertEqual(settings["renamePattern"], "{title}")
         self.assertEqual(settings["maxFilenameLength"], 250)
         self.assertEqual(settings["multiValueSeparator"], "abcdefghij")
         self.assertEqual(settings["automationMode"], "scan")
         self.assertIs(settings["moveEnabled"], True)
         self.assertEqual(
-            dirty_tidy.normalize_settings({"hierarchyLevels": None})["hierarchyLevels"],
-            list(dirty_tidy.DEFAULT_SETTINGS["hierarchyLevels"]),
+            dirty_tidy.normalize_settings({"hierarchyLevels": None})["moveRules"][0]["hierarchyLevels"],
+            list(dirty_tidy.DEFAULT_SETTINGS["moveRules"][0]["hierarchyLevels"]),
         )
 
     def test_empty_hierarchy_levels_move_files_to_the_source_root(self):

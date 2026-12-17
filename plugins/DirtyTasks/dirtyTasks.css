@@ -1,4 +1,10 @@
 .dirty-tasks { display: grid; gap: var(--dirty-ui-space-4, 1rem); min-width: 0; }
+.dirty-tasks .dirty-tasks-tabs { margin: 0; min-width: 0; }
+.dirty-tasks .dirty-tasks-unsaved {
+  display: inline-block; vertical-align: middle; width: .45rem; height: .45rem; margin-inline-start: .45rem;
+  border-radius: 50%; background: var(--dirty-ui-warning, currentColor);
+}
+.dirty-tasks [role="tabpanel"][hidden] { display: none; }
 .dirty-tasks-recovery {
   background: var(--dirty-ui-warning-surface);
   border: 1px solid var(--dirty-ui-warning);
@@ -45,12 +51,78 @@
 
 .dirty-tidy-template {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
 }
+
+.dirty-tidy-routes, .dirty-tidy-route, .dirty-tidy-override {
+  display: grid;
+  min-width: 0;
+  gap: var(--dirty-ui-space-2, .5rem);
+}
+.dirty-tidy-routes { margin-bottom: 1rem; }
+/* One card per move rule: a header band with its number and name, then filter and destination. */
+.dirty-tidy-route {
+  border: 1px solid var(--dirty-ui-border-strong, var(--dirty-ui-border));
+  border-radius: var(--dirty-ui-radius, .5rem);
+  gap: 0;
+}
+/* Round the header itself so the variable menu can extend beyond the rule. */
+.dirty-tidy-route-head {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid var(--dirty-ui-border);
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+  display: flex;
+  gap: .6rem;
+  min-width: 0;
+  padding: .5rem .75rem;
+}
+.dirty-tidy-route-number {
+  align-items: center;
+  background: var(--dirty-ui-accent);
+  border-radius: 50%;
+  color: var(--dirty-ui-accent-contrast, #fff);
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-weight: 700;
+  height: 1.9rem;
+  justify-content: center;
+  width: 1.9rem;
+}
+.dirty-tidy-route-head .dirty-tidy-route-name {
+  background: transparent;
+  border-color: transparent;
+  flex: 1 1 auto;
+  font-size: 1.15rem;
+  font-weight: 600;
+  min-width: 0;
+}
+.dirty-tidy-route-head .dirty-tidy-route-name:hover,
+.dirty-tidy-route-head .dirty-tidy-route-name:focus { border-color: var(--dirty-ui-border); }
+.dirty-tidy-route-body { display: grid; gap: .75rem; padding: .75rem; min-width: 0; }
+.dirty-tidy-scenes { display: grid; gap: .35rem; }
+.dirty-tidy-label { font-weight: 600; }
+.dirty-tidy-destination { display: grid; gap: .5rem; min-width: 0; }
+.dirty-tidy-reorder { display: inline-flex; flex: 0 0 auto; gap: .15rem; }
+.dirty-tidy-reorder .dirty-ui-icon-button { font-size: 1.1rem; font-weight: 700; height: 2.25rem; min-width: 2.25rem; }
+.dirty-tidy-level-row { display: grid; gap: .2rem; }
+.dirty-tidy-level-error { font-size: .85rem; margin-left: 2.2rem; }
+.dirty-tidy-info { color: var(--dirty-ui-muted); cursor: help; margin-left: .25rem; }
+.dirty-tidy-route-add { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.dirty-tidy-route-add .dirty-tidy-help { margin: 0; }
+.dirty-tidy-filter-summary { color: var(--dirty-ui-muted); overflow-wrap: anywhere; }
+.dirty-tidy-source { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.dirty-tidy-output { margin: 0; overflow-wrap: anywhere; }
+.dirty-tidy-output strong { margin-right: .5rem; }
+.dirty-tidy-output .dirty-tidy-template { color: var(--dirty-ui-accent); }
+.dirty-tidy-cross { color: var(--dirty-ui-warning); font-weight: 600; }
+.dirty-tidy-override { font: .85rem/1.35 system-ui, sans-serif; margin-top: .5rem; gap: .25rem; }
+.dirty-tidy-override .dirty-tidy-source { max-width: 21rem; font-size: .85rem; }
 
 .dirty-tidy-levels {
   display: grid;
   gap: 0.45rem;
-  margin-top: 0.5rem;
 }
 
 .dirty-tidy-level {
@@ -72,6 +144,12 @@
 .dirty-tidy-level .form-control {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+/* Leave room for the toggle when Stash opens the menu near mid-screen. */
+#root .dirty-ui-action-menu.dirty-tidy-variable-menu .dropdown-menu {
+  max-height: calc(50vh - 2rem);
+  max-width: calc(100vw - 1rem);
 }
 
 /* Stash themes may render menu items as flex rows; keep label and token on one baseline. */

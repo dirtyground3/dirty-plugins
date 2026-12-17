@@ -15,9 +15,11 @@ export function previewSlice(preview: Preview | null, filter: PreviewFilter, pag
     filter === "all"
       ? operations
       : operations.filter((operation: Operation) =>
-          filter === "move" || filter === "rename"
-            ? (operation.actions || []).includes(filter)
-            : operation.status === filter,
+          filter === "cross_source"
+            ? operation.cross_source && operation.status === "ready"
+            : filter === "move" || filter === "rename"
+              ? (operation.actions || []).includes(filter)
+              : operation.status === filter,
         );
   return {
     total: filtered.length,

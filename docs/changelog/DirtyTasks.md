@@ -3,6 +3,18 @@
 Newest first. Each GitHub Release of DirtyTasks uses the entry that names its version.
 
 - **DirtyTasks 1.0.17:** parallel encoding, WMA audio conversion and faster page loads.
+  - **Move into folders** now lets you name and reorder destination rules. A
+    single rule can match all scenes. With multiple rules, each needs a Stash
+    filter. The first match wins and unmatched files keep their current folder.
+    The old Stash ID requirement becomes a filter and existing approvals carry over.
+  - Each new rule starts blank. Use the arrows to reorder folder levels. The
+    editor rejects invalid characters and explains how to add a subfolder.
+    Preview highlights moves between sources and supports one-run overrides per file.
+  - File organization, Tags, Encoding and Backup have separate tabs. Use Ctrl+Z
+    and Ctrl+Y to undo and redo settings changes on the current tab. Tag settings
+    save independently of the file strategy.
+  - Changing file organization options back to their saved values restores the
+    existing automation approval, even when you change them back by hand.
   - **Performance & parallelism** adds four profiles and custom limits for processors,
     encoders, quality samples, disk space and validation. Sequential remains the default.
   - Limit simultaneous files per rule, drive or folder. See active files, processing

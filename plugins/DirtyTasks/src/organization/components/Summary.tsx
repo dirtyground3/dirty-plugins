@@ -12,6 +12,7 @@ export function Summary(props: {
     ["All", props.total || 0, "all"],
     ["Ready", summary.ready || 0, "ready"],
     ["Moves", summary.moves || 0, "move"],
+    ["Between sources", summary.cross_source || 0, "cross_source"],
     ["Renames", summary.renames || 0, "rename"],
     ["Warnings", summary.warnings || 0, "warning"],
     ["Unchanged", summary.unchanged || 0, "unchanged"],

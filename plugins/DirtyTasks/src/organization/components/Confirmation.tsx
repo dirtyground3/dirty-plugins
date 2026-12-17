@@ -4,7 +4,7 @@ export function Confirmation({ workflow }: { workflow: Workflow }) {
   const { draft, preview, busy, confirming, approve } = workflow.state;
   const summary = preview?.summary || {},
     readyCount = summary.ready || 0,
-    trigger = draft.automationMode !== "manual";
+    trigger = draft.automationMode !== "manual" && !workflow.hasOverrides();
   return (
     <ui.Dialog
       open={confirming && Boolean(preview)}
@@ -25,6 +25,17 @@ export function Confirmation({ workflow }: { workflow: Workflow }) {
           ) : (
             ""
           )}
+        </p>
+      )}
+      {Boolean(summary.cross_source) && (
+        <p className="dirty-tidy-cross">
+          {summary.cross_source} {summary.cross_source === 1 ? "file will move" : "files will move"} between Stash
+          sources.
+        </p>
+      )}
+      {workflow.hasOverrides() && (
+        <p>
+          Source overrides apply only to these files for this run. They do not approve or change automated destinations.
         </p>
       )}
       <p className="dirty-tidy-help">

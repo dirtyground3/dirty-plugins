@@ -150,6 +150,8 @@ export type Operation = <M extends OperationMode>(
 ) => Promise<OperationResults[M]>;
 export type Act = (mode: OperationMode, args?: Record<string, unknown>) => Promise<unknown>;
 export interface SettingsProps {
+  history?: import("../history").TaskHistory;
+  active?: boolean;
   configuration?: Partial<SettingsValue>;
   renderTrigger?(rule: Rule): ReactNode;
   onDirtyChange?(id: string, dirty: boolean): void;

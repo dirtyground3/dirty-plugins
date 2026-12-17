@@ -94,8 +94,13 @@ export function NativeSceneFilter(props: NativeSceneFilterProps) {
   );
 }
 
+function hasCriteria(value: SceneCondition) {
+  return Boolean(Object.keys(value.scene || {}).length || String(value.find?.q || "").trim());
+}
+
 export function SceneFilterEditor(props: FilterProps) {
   const [captured, setCaptured] = React.useState(false);
+  const [empty, setEmpty] = React.useState(false);
   const candidate = React.useRef(props.value || {});
   const closeRef = React.useRef<HTMLButtonElement | null>(null);
   const callback = React.useRef(props.onChange);
@@ -104,6 +109,7 @@ export function SceneFilterEditor(props: FilterProps) {
     if (!props.open) return;
     candidate.current = props.value || {};
     setCaptured(false);
+    setEmpty(!hasCriteria(candidate.current));
   }, [props.open]);
   function applyFilter() {
     callback.current(candidate.current);
@@ -127,8 +133,12 @@ export function SceneFilterEditor(props: FilterProps) {
           onChange={value => {
             candidate.current = value;
             setCaptured(true);
+            setEmpty(!hasCriteria(value));
           }}
         />
+      )}
+      {props.open && empty && (
+        <p className="dirty-ui-native-filter-empty">No criteria yet: this filter matches every scene.</p>
       )}
       <div className="dirty-ui-control-row">
         <Button onClick={props.onClose} buttonRef={closeRef}>
