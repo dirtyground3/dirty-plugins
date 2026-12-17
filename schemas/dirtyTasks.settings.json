@@ -188,6 +188,179 @@
       ]
     },
     "encoding": {
+      "performance": {
+        "defaultProfile": "sequential",
+        "profiles": [
+          {
+            "value": "sequential",
+            "label": "Sequential",
+            "files": 1,
+            "ffmpeg": 3,
+            "hardware": 3,
+            "software": 3,
+            "audio": 1,
+            "quality": 3,
+            "validation": 1,
+            "probes": 1,
+            "hashes": 1,
+            "perDrive": 1,
+            "percent": 100,
+            "priority": "normal"
+          },
+          {
+            "value": "conservative",
+            "label": "Conservative",
+            "files": 2,
+            "ffmpeg": 2,
+            "hardware": 1,
+            "software": 1,
+            "audio": 1,
+            "quality": 1,
+            "validation": 1,
+            "probes": 2,
+            "hashes": 1,
+            "perDrive": 1,
+            "percent": 50,
+            "priority": "low"
+          },
+          {
+            "value": "balanced",
+            "label": "Balanced",
+            "files": 3,
+            "ffmpeg": 4,
+            "hardware": 2,
+            "software": 1,
+            "audio": 2,
+            "quality": 2,
+            "validation": 2,
+            "probes": 3,
+            "hashes": 2,
+            "perDrive": 2,
+            "percent": 75,
+            "priority": "below"
+          },
+          {
+            "value": "maximum",
+            "label": "Maximum throughput",
+            "files": 6,
+            "ffmpeg": 8,
+            "hardware": 4,
+            "software": 2,
+            "audio": 4,
+            "quality": 3,
+            "validation": 3,
+            "probes": 6,
+            "hashes": 3,
+            "perDrive": 4,
+            "percent": 100,
+            "priority": "normal"
+          }
+        ],
+        "custom": "Custom",
+        "fields": {
+          "files": {
+            "label": "Simultaneous files",
+            "min": 1,
+            "max": 16
+          },
+          "ffmpeg": {
+            "label": "FFmpeg processes",
+            "min": 1,
+            "max": 32
+          },
+          "hardware": {
+            "label": "Hardware encoders",
+            "min": 1,
+            "max": 16
+          },
+          "software": {
+            "label": "Software encoders",
+            "min": 1,
+            "max": 16
+          },
+          "audio": {
+            "label": "Audio conversions",
+            "min": 1,
+            "max": 16
+          },
+          "quality": {
+            "label": "Quality samples",
+            "min": 1,
+            "max": 16
+          },
+          "validation": {
+            "label": "Validations",
+            "min": 1,
+            "max": 16
+          },
+          "probes": {
+            "label": "Metadata probes",
+            "min": 1,
+            "max": 32
+          },
+          "hashes": {
+            "label": "File hashes",
+            "min": 1,
+            "max": 8
+          },
+          "perDrive": {
+            "label": "Files per drive",
+            "min": 1,
+            "max": 16
+          },
+          "cpu": {
+            "label": "CPU thread budget",
+            "min": 1,
+            "max": 512
+          },
+          "threads": {
+            "label": "Threads per software encoder",
+            "min": 1,
+            "max": 512
+          },
+          "gpu": {
+            "label": "NVIDIA GPU index",
+            "min": 0,
+            "max": 255
+          },
+          "space": {
+            "label": "Free space to keep (GiB)",
+            "min": 0,
+            "max": 1048576
+          }
+        },
+        "priorities": [
+          {
+            "value": "normal",
+            "label": "Normal"
+          },
+          {
+            "value": "below",
+            "label": "Below normal"
+          },
+          {
+            "value": "low",
+            "label": "Low"
+          }
+        ],
+        "fallbacks": [
+          {
+            "value": "cpu",
+            "label": "Use CPU if hardware fails"
+          },
+          {
+            "value": "wait",
+            "label": "Wait and retry hardware"
+          },
+          {
+            "value": "fail",
+            "label": "Fail the file"
+          }
+        ],
+        "defaultFallback": "cpu",
+        "maxFolders": 32,
+        "ruleLabel": "Maximum simultaneous files for this rule"
+      },
       "qualityMbps1080p": {
         "h264": {
           "high": 8,

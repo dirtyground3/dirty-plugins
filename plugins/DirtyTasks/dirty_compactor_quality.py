@@ -20,6 +20,7 @@ from dirty_plugins_client import contain_child_process
 from dirty_tasks_metadata import CONSTANTS as ALL_CONSTANTS
 CONSTANTS = ALL_CONSTANTS["encoding"]
 from dirty_compactor_rules import PluginError, visual_preset
+import dirty_compactor_parallel as parallel
 
 # Constant-quality value per preset (generated; shared with the browser). Hardware
 # encoders use the same number on their own quality scale, which is close to but
@@ -84,7 +85,8 @@ def sample_windows(duration):
 
 def _run(command, stop=lambda: None, *, timeout=900):
     """Contain FFmpeg, bound diagnostics, and poll cancellation even with silent pipes."""
-    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=NO_WINDOW)
+    command, flags = parallel.process_options(command)
+    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=flags)
     cleanup = lambda: None
     reader = None
     diagnostic = bytearray()
@@ -133,7 +135,7 @@ def measure(ffmpeg, source, window, dimensions, encoder, value, clip, stop=lambd
                "-fps_mode", "passthrough", "-c:v:0", encoder] + quality_args(encoder, value) + keyframe_args(encoder)
     if encoder.startswith("lib"):
         command += ["-preset", "medium"]
-    _run(command + ["-threads:v:0", str(threads), "-f", "matroska", str(clip)], stop)
+    _run(command + parallel.gpu_args(encoder) + ["-threads:v:0", str(threads), "-f", "matroska", str(clip)], stop)
     # libvmaf takes [distorted][reference]; compare at the output resolution.
     # Pair frames by position, not timestamp: WMV/ASF timestamps are irregular
     # and timestamp pairing scored even a lossless copy at only ~91.
@@ -187,15 +189,27 @@ def search(ffmpeg, source, media, dimensions, codec, encoder, target, workdir, c
     seconds = sum(length for _start, length in windows)
     workers = min(len(windows), max(1, os.cpu_count() or 1))
     threads = max(1, (os.cpu_count() or 1) // workers)
+    work = parallel.current.get()
+    if work:
+        workers = min(workers, work.limits["quality"], work.limits["ffmpeg"], work.limits["cpu"])
+        threads = min(work.limits["threads"], max(1, work.limits["cpu"] // workers))
     scores = {}
+
+    def sample(item, value):
+        args = (ffmpeg, source, item[1], dimensions, encoder, value,
+                workdir / ("%d-%d.mkv" % (item[0], value)), stop, threads)
+        if not work:
+            return measure(*args)
+        # A sample runs its encoder then VMAF. Reserve one process for the pair.
+        resource = "software" if encoder.startswith("lib") else "hardware"
+        with work.bind(), work.budget.slots(quality=1, ffmpeg=1, cpu=threads, **{resource: 1}):
+            return measure(*args)
 
     def score(value):
         cancel()
         # The clips are independent: encode and score them at the same time.
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            results = list(pool.map(lambda item: measure(ffmpeg, source, item[1], dimensions, encoder, value,
-                                                         workdir / ("%d-%d.mkv" % (item[0], value)), stop, threads),
-                                    enumerate(windows)))
+            results = list(pool.map(lambda item: sample(item, value), enumerate(windows)))
         vmaf = sum(result[0] for result in results) / len(results)
         mbps = sum(result[1] for result in results) * 8 / seconds / 1e6
         scores[value] = (vmaf, mbps)

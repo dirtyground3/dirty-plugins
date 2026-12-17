@@ -1,10 +1,11 @@
-"""DirtyTasks: encoding: journaled, sequential media compaction through Stash."""
+"""DirtyTasks encoding: bounded media preparation and journaled publication through Stash."""
 from __future__ import annotations
 
 import json
 import math
 import os
 from fractions import Fraction
+from functools import cached_property
 from pathlib import Path
 import queue
 import shutil
@@ -13,6 +14,9 @@ import sys
 import threading
 import time
 import uuid
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor, wait, FIRST_COMPLETED
+from contextlib import nullcontext
 
 for folder in ("dirtyPlugins", "DirtyPlugins"):
     shared = Path(__file__).resolve().parent.parent / folder
@@ -28,6 +32,7 @@ from dirty_compactor_rules import (
     quick_hash, container_video_bitrate,
 )
 import dirty_compactor_quality as quality
+import dirty_compactor_parallel as parallel
 import dirty_compactor_store as records
 from dirty_compactor_workflow import Run, OperationJournal, transition_run
 from dirty_tasks_settings import get_section
@@ -127,8 +132,13 @@ class Client(BaseClient):
         })["findScenes"]
         return result["count"] > 0
 
+    @cached_property
+    def media_tools(self):
+        # A client lives for one plugin invocation. Reuse both paths across the file workers.
+        return stash_tools(self)
+
     def tool(self, name):
-        path = stash_tools(self)[name]
+        path = self.media_tools[name]
         if not path:
             raise PluginError(name + " is unavailable. Configure its path in Stash.")
         return path
@@ -144,9 +154,9 @@ class Client(BaseClient):
 
 def packet_video_bitrate(executable, path, duration, stop=lambda: None, *, timeout=120):
     """Sum packets without retaining output or blocking cancellation on a pipe read."""
-    process = subprocess.Popen([executable, "-v", "error", "-select_streams", "v:0", "-show_entries",
-                                "packet=size", "-of", "csv=p=0", str(path)],
-                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+    command, flags = parallel.process_options([executable, "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                               "packet=size", "-of", "csv=p=0", str(path)])
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=flags)
     total = 0
     cleanup = lambda: None
     reader = None
@@ -187,10 +197,33 @@ def packet_video_bitrate(executable, path, duration, stop=lambda: None, *, timeo
     return total * 8 / duration
 
 
+def capture_tool(command, stop, timeout):
+    command, flags = parallel.process_options(command)
+    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               creationflags=flags)
+    cleanup = lambda: None
+    try:
+        cleanup = contain_child_process(process)
+        deadline = time.monotonic() + timeout
+        while True:
+            stop()
+            try:
+                stdout, stderr = process.communicate(timeout=0.25)
+                return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+            except subprocess.TimeoutExpired:
+                if time.monotonic() >= deadline:
+                    raise PluginError("Media tool timed out")
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.communicate()
+        cleanup()
+
+
 def probe(executable, path, stop=lambda: None):
     stop()
-    result = subprocess.run([executable, "-v", "error", "-show_streams", "-show_format", "-show_chapters", "-of", "json", str(path)],
-                            capture_output=True, timeout=120, creationflags=NO_WINDOW)
+    result = capture_tool([executable, "-v", "error", "-show_streams", "-show_format", "-show_chapters", "-of", "json", str(path)],
+                          stop, 120)
     if result.returncode:
         raise PluginError("Could not probe media: " + result.stderr.decode(errors="replace")[-1000:])
     data = json.loads(result.stdout)
@@ -337,6 +370,10 @@ def get(kind, record_id):
 
 
 def report(run_id, stage, progress=0):
+    work = parallel.current.get()
+    if work:
+        work.report(stage, progress)
+        return
     previous = records.get("progress", run_id) or {}
     records.put("progress", run_id, {"id": run_id, "stage": stage, "progress": progress, "heartbeat": time.time(),
                                                "pid": os.getpid(), "started": previous.get("started") or time.time()})
@@ -361,7 +398,13 @@ def hash_with_progress(path, update):
 
 
 def hash_file(run_id, path, stage):
-    return hash_with_progress(path, lambda fraction: report(run_id, stage, fraction))
+    work = parallel.current.get()
+    def update(fraction):
+        if work:
+            work.budget.check()
+        report(run_id, stage, fraction)
+    with work.stage(stage, hashes=1) if work else nullcontext():
+        return hash_with_progress(path, update)
 
 
 def check_cancel(run_id):
@@ -371,6 +414,9 @@ def check_cancel(run_id):
 
 def check_stop(run_id):
     """Cancellation, or a pause that stops the current encode until resumed."""
+    work = parallel.current.get()
+    if work:
+        work.budget.check()
     check_cancel(run_id)
     if (records.get("pause", run_id) or {}).get("requested"):
         raise Paused("Paused; the interrupted file starts over when resumed")
@@ -382,7 +428,8 @@ def run_process(command, run_id, stage, duration=1):
     events = queue.Queue()
     try:
         with log_path.open("wb") as errors:
-            process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
+            command, flags = parallel.process_options(command)
+            process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors, stdin=subprocess.DEVNULL, creationflags=flags)
             close_job = contain_child_process(process)
             def read():
                 for line in process.stdout:
@@ -427,21 +474,68 @@ def encoder_usable(ffmpeg, codec, kind):
     # NVENC rejects frames below its minimum size (128x128 fails on RTX 40
     # cards), which silently sent every "Auto" encode to the CPU.
     command = [ffmpeg, "-hide_banner", "-v", "error", "-f", "lavfi", "-i", "color=size=320x240:rate=25",
-               "-t", "0.2", "-pix_fmt", "yuv420p", "-c:v", ENCODERS[codec][kind], "-b:v", "500000", "-f", "null", "-"]
+               "-t", "0.2", "-pix_fmt", "yuv420p", "-c:v", ENCODERS[codec][kind],
+               *parallel.gpu_args(ENCODERS[codec][kind]), "-b:v", "500000", "-threads:v:0", "1", "-f", "null", "-"]
     try:
-        result = subprocess.run(command, capture_output=True, timeout=20, creationflags=NO_WINDOW)
+        work = parallel.current.get()
+        if work:
+            resource = "software" if kind == "cpu" else "hardware"
+            with work.stage("Detecting encoder", ffmpeg=1, cpu=1, **{resource: 1}):
+                work.report("Detecting encoder")
+                result = capture_tool(command, work.budget.check, 20)
+        else:
+            result = subprocess.run(command, capture_output=True, timeout=20, creationflags=NO_WINDOW)
         return result.returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
+    except Cancelled:
+        raise
+    except (OSError, subprocess.TimeoutExpired, PluginError):
         return False
+
+
+def fallback_policy(preference, work):
+    # Auto always has a software fallback, even if a hardware probe succeeded.
+    return work.limits["fallback"] if work and preference not in ("auto", "cpu") else "cpu"
 
 
 def pick_encoder(ffmpeg, codec, preference):
     """First usable encoder kind for a rule's preference, CPU last."""
     kinds = ["nvenc", "qsv", "amf", "cpu"] if preference == "auto" else [preference] + (["cpu"] if preference != "cpu" else [])
-    selected = next((kind for kind in kinds if encoder_usable(ffmpeg, codec, kind)), None)
+    work = parallel.current.get()
+    policy = fallback_policy(preference, work)
+    if policy != "cpu":
+        kinds.remove("cpu")
+    retry = policy == "wait" and not work.preview
+    for _ in parallel.attempt_hardware(retry, lambda: work.budget.check()):
+        selected = next((kind for kind in kinds if encoder_usable(ffmpeg, codec, kind)), None)
+        if selected:
+            break
+        if retry:
+            work.report("Waiting for hardware")
     if selected is None:
         raise PluginError("No usable encoder for the selected codec")
     return selected
+
+
+def cached_encoder(ffmpeg, rule):
+    work = parallel.current.get()
+    key = (rule["codec"], rule["encoder"])
+    # Share a single detection (including a failed retry sequence) per key in
+    # this batch. Never hold the budget lock while probing or waiting.
+    with work.budget.condition:
+        result = work.budget.encoders.get(key)
+        owner = result is None
+        if owner:
+            result = work.budget.encoders[key] = Future()
+    if owner:
+        try:
+            result.set_result(pick_encoder(ffmpeg, *key))
+        except BaseException as error:
+            result.set_exception(error)
+            raise
+    elif not result.done():
+        work.report("Waiting for encoder detection")
+    work.budget.check()
+    return result.result()
 
 
 def capabilities(client):
@@ -450,6 +544,96 @@ def capabilities(client):
     for codec in ENCODERS:
         result["encoders"][codec] = [kind for kind in ENCODERS[codec] if encoder_usable(ffmpeg, codec, kind)]
     return result
+
+
+def plan_file(client, op, files, media):
+    rule = op["rule"]
+    audio_only = is_audio(rule)
+    op["media"] = media
+    op["dimensions"] = list(dimensions(media["width"], media["height"], rule))
+    if audio_only:
+        # Checked before the container: a file this action skips needs no format change.
+        if all(output_codec(s) == s.get("codec_name") for s in media["streams"]):
+            raise Skipped("No WMA audio to convert")
+        if media["codec"] not in BROWSER_VIDEO:
+            raise Skipped("Browsers cannot play this video; use Reencode")
+        # The video is copied; its rate only sizes the disk-space check and estimate.
+        op["mbps"] = round(media["bitrate"] / 1e6, 3)
+    else:
+        op["mbps"] = target_mbps(rule, op["dimensions"][0], op["dimensions"][1], media.get("fps"), media["bitrate"])
+    if rule.get("quality") in quality.CRF["h264"] and not audio_only:
+        op["crf"] = quality.CRF[rule["codec"]][rule["quality"]]
+    suffix, muxer = container_for(op["source"], rule, media)
+    # Video settings do not change an audio-only output.
+    action_key = digest({"action": "audio", "format": rule["format"]} if audio_only else
+                        {k: v for k, v in rule.items() if k not in ("id", "name", "mode", "trigger", "enabled", "condition", "maxFiles")})
+    op["actionKey"] = action_key
+    completed = records.get("completed", completed_key(op))
+    original = Path(op["source"])
+    variant = ".dirtytasks-" + ("aac" if audio_only else rule["codec"] + "-" + "x".join(map(str, op["dimensions"]))) + "-" + action_key[:12]
+    op.update(destination=str(original.with_name(original.stem[:140] + variant + suffix)), muxer=muxer)
+    if completed and completed.get("actionKey") == action_key and same_file(completed, op) and (completed.get("notSmaller") or any(str(f["id"]) == completed.get("outputFileId") for f in files)):
+        op.update(status="unchanged", reason="Would not get smaller with these settings" if completed.get("notSmaller")
+                  else "An encoded version already exists for these settings")
+    elif audio_only:
+        pass  # Copying the video, no bitrate or quality condition applies.
+    elif rule["action"] == "resize" and op["dimensions"] == [media["width"], media["height"]]:
+        op.update(status="unchanged", reason="Already within the requested resolution")
+    elif rule.get("quality") == "visual":
+        # Quality is measured during the run, right before encoding.
+        # Preview uses typical figures, or an earlier run's measurement.
+        # With retries enabled, an explicitly selected device may be busy during
+        # preview. Look up its measurement now and wait for it only in the worker.
+        kind = rule["encoder"]
+        if fallback_policy(kind, parallel.current.get()) != "wait":
+            kind = cached_encoder(client.tool("ffmpeg"), rule)
+        encoder = ENCODERS[rule["codec"]][kind]
+        choice = records.get("qualitySearch", search_key(op, rule, encoder))
+        if choice:
+            op.update(crf=choice["crf"], vmaf=choice["vmaf"], mbps=choice["mbps"], measuredWith=encoder)
+            skip = visual_skip_reason(choice, media, rule)
+            if skip:
+                op.update(status="unchanged", reason=skip)
+    elif rule.get("quality") == "source" and rule["action"] == "reencode" and media["codec"] == rule["codec"]:
+        op.update(status="unchanged", reason="Already uses " + {"h264": "H.264", "hevc": "H.265"}[rule["codec"]])
+    elif rule.get("quality") != "source" and media["bitrate"] and media["bitrate"] <= op["mbps"] * 1e6:
+        # Never raise a file's bitrate. A codec change still runs at
+        # the original rate; anything else could not save space.
+        if rule["action"] == "reencode" and media["codec"] != rule["codec"]:
+            op.update(mbps=round(media["bitrate"] / 1e6, 3), convert=True)
+        else:
+            op.update(status="unchanged", reason="Already at or below target bitrate")
+    elif rule["action"] == "reencode" and not media["bitrate"]:
+        raise PluginError("Video bitrate is unknown; cannot prove a bitrate reduction")
+    estimated = op["mbps"] * 1e6 * media["duration"] / 8
+    other = sum(aac_bitrate(s) if output_codec(s) != s.get("codec_name") else float(s.get("bit_rate") or 0)
+                for s in media["streams"] if s["codec_type"] != "video") * media["duration"] / 8
+    op["savings"] = max(0, op["identity"]["size"] - int((estimated + other) * 1.02))
+
+
+def inspect_file(client, preview_id, budget, op, files, ffprobe):
+    if op["status"] != "ready":
+        return op
+    def stop():
+        budget.check()
+        check_cancel(preview_id)
+    try:
+        stop()
+        op["identity"] = identity(op["source"])
+        with budget.preview_file(op), parallel.Work(budget, op, preview=True).bind():
+            with budget.slots(hashes=1):
+                op["quickHash"] = quick_hash(op["source"])
+            with budget.slots(probes=1):
+                media = probe(ffprobe, op["source"], stop)
+            plan_file(client, op, files, media)
+    except Cancelled as error:
+        budget.abort(error)
+        raise
+    except Skipped as skipped:
+        op.update(status="unchanged", reason=str(skipped))
+    except (OSError, ValueError, PluginError) as error:
+        op.update(status="blocked", reason=str(error))
+    return op
 
 
 def build_preview(client, preview):
@@ -461,8 +645,10 @@ def build_preview(client, preview):
             owners.setdefault(str(file["id"]), set()).add(str(scene["id"]))
     operations = []
     listed = {}
-    ffprobe = ffmpeg = None
-    kinds = {}
+    limits = parallel.limits_for(snapshot)
+    budget = parallel.Budget(limits)
+    width = min(limits["probes"], limits["files"])
+    ffprobe = None
     # Audio rules copy the video, so they never compete with resize or reencode
     # rules: they come after them and take the files those leave unchanged.
     enabled = sorted((rule for rule in snapshot["rules"] if rule.get("enabled")), key=is_audio)
@@ -470,28 +656,28 @@ def build_preview(client, preview):
     for rule_number, rule in enumerate(enabled, 1):
         audio_only = is_audio(rule)
         scenes = list(client.scenes(rule["condition"]))
-        for scene_number, scene in enumerate(scenes, 1):
-            check_cancel(preview["id"])
-            stage = ("Rule %d of %d · " % (rule_number, len(enabled)) if len(enabled) > 1 else "") + \
-                "scene %d of %d" % (scene_number, len(scenes))
-            def overall(within=0.0):
-                # One 0-100% across every rule, so Stash's ETA stays meaningful.
-                return (rule_number - 1 + (scene_number - 1 + within) / max(1, len(scenes))) / max(1, len(enabled))
-            report(preview["id"], "Checking files · " + stage, overall())
-            sid = str(scene["id"])
-            if sid in won[audio_only]:
-                continue
-            won[audio_only].add(sid)
-            files = scene.get("files") or []
-            base = {"sceneId": sid, "title": scene.get("title") or "Scene " + sid, "rule": rule,
-                    "sceneFiles": sorted(str(f["id"]) for f in files)}
-            for file in files:
-                earlier = listed.get(str(file["id"]))
-                if earlier is not None and operations[earlier]["status"] == "ready":
-                    # Resizing or reencoding converts WMA audio as well.
+        def candidates():
+            for scene_number, scene in enumerate(scenes, 1):
+                check_cancel(preview["id"])
+                stage = ("Rule %d of %d · " % (rule_number, len(enabled)) if len(enabled) > 1 else "") + \
+                    "scene %d of %d" % (scene_number, len(scenes))
+                def overall(within=0.0):
+                    # One 0-100% across every rule, so Stash's ETA stays meaningful.
+                    return (rule_number - 1 + (scene_number - 1 + within) / max(1, len(scenes))) / max(1, len(enabled))
+                report(preview["id"], "Checking files · " + stage, overall())
+                sid = str(scene["id"])
+                if sid in won[audio_only]:
                     continue
-                op = dict(base, id=uuid.uuid4().hex, fileId=str(file["id"]), source=file["path"], status="ready", savings=0)
-                try:
+                won[audio_only].add(sid)
+                files = scene.get("files") or []
+                base = {"sceneId": sid, "title": scene.get("title") or "Scene " + sid, "rule": rule,
+                        "sceneFiles": sorted(str(f["id"]) for f in files)}
+                for file in files:
+                    earlier = listed.get(str(file["id"]))
+                    if earlier is not None and operations[earlier]["status"] == "ready":
+                        # Resizing or reencoding converts WMA audio as well.
+                        continue
+                    op = dict(base, id=uuid.uuid4().hex, fileId=str(file["id"]), source=file["path"], status="ready", savings=0)
                     if preview.get("automatic") and rule.get("trigger", "manual") != preview.get("automationTrigger", "scan"):
                         op.update(status="manual", reason="Winning rule uses a different trigger")
                     elif preview.get("automationTrigger") == "schedule" and str(rule["id"]) not in preview.get("ruleIds", []):
@@ -500,82 +686,32 @@ def build_preview(client, preview):
                         # Converting audio copies the video, so an earlier output loses nothing.
                         op.update(status="unchanged", reason="Generated encoding; original files only")
                     elif any(len(owners.get(str(f["id"]), set())) > 1 for f in files):
-                        raise PluginError("Scene has files shared with another scene")
-                    else:
-                        if files:
-                            op["identity"] = identity(op["source"])
-                            # The full SHA-256 is taken when a run starts (revalidate).
-                            op["quickHash"] = quick_hash(op["source"])
-                        ffprobe = ffprobe or client.tool("ffprobe")
-                        media = probe(ffprobe, op["source"], lambda: check_cancel(preview["id"]))
-                        op["media"] = media
-                        op["dimensions"] = list(dimensions(media["width"], media["height"], rule))
-                        if audio_only:
-                            # Checked before the container: a file this action skips needs no format change.
-                            if all(output_codec(s) == s.get("codec_name") for s in media["streams"]):
-                                raise Skipped("No WMA audio to convert")
-                            if media["codec"] not in BROWSER_VIDEO:
-                                raise Skipped("Browsers cannot play this video; use Reencode")
-                            # The video is copied; its rate only sizes the disk-space check and estimate.
-                            op["mbps"] = round(media["bitrate"] / 1e6, 3)
-                        else:
-                            op["mbps"] = target_mbps(rule, op["dimensions"][0], op["dimensions"][1], media.get("fps"), media["bitrate"])
-                        if rule.get("quality") in quality.CRF["h264"] and not audio_only:
-                            op["crf"] = quality.CRF[rule["codec"]][rule["quality"]]
-                        suffix, muxer = container_for(op["source"], rule, media)
-                        # Video settings do not change an audio-only output.
-                        action_key = digest({"action": "audio", "format": rule["format"]} if audio_only else
-                                            {k: v for k, v in rule.items() if k not in ("id", "name", "mode", "trigger", "enabled", "condition")})
-                        op["actionKey"] = action_key
-                        completed = records.get("completed", completed_key(op))
-                        original = Path(op["source"])
-                        variant = ".dirtytasks-" + ("aac" if audio_only else rule["codec"] + "-" + "x".join(map(str, op["dimensions"]))) + "-" + action_key[:12]
-                        op.update(destination=str(original.with_name(original.stem[:140] + variant + suffix)), muxer=muxer)
-                        if completed and completed.get("actionKey") == action_key and same_file(completed, op) and (completed.get("notSmaller") or any(str(f["id"]) == completed.get("outputFileId") for f in files)):
-                            op.update(status="unchanged", reason="Would not get smaller with these settings" if completed.get("notSmaller")
-                                      else "An encoded version already exists for these settings")
-                        elif audio_only:
-                            pass  # Copying the video, no bitrate or quality condition applies.
-                        elif rule["action"] == "resize" and op["dimensions"] == [media["width"], media["height"]]:
-                            op.update(status="unchanged", reason="Already within the requested resolution")
-                        elif rule.get("quality") == "visual":
-                            # Quality is measured during the run, right before encoding.
-                            # Preview uses typical figures, or an earlier run's measurement.
-                            ffmpeg = ffmpeg or client.tool("ffmpeg")
-                            kinds.setdefault(rule["id"], pick_encoder(ffmpeg, rule["codec"], rule["encoder"]))
-                            choice = records.get("qualitySearch", search_key(op, rule, ENCODERS[rule["codec"]][kinds[rule["id"]]]))
-                            if choice:
-                                op.update(crf=choice["crf"], vmaf=choice["vmaf"], mbps=choice["mbps"])
-                                skip = visual_skip_reason(choice, media, rule)
-                                if skip:
-                                    op.update(status="unchanged", reason=skip)
-                        elif rule.get("quality") == "source" and rule["action"] == "reencode" and media["codec"] == rule["codec"]:
-                            op.update(status="unchanged", reason="Already uses " + {"h264": "H.264", "hevc": "H.265"}[rule["codec"]])
-                        elif rule.get("quality") != "source" and media["bitrate"] and media["bitrate"] <= op["mbps"] * 1e6:
-                            # Never raise a file's bitrate. A codec change still runs at
-                            # the original rate; anything else could not save space.
-                            if rule["action"] == "reencode" and media["codec"] != rule["codec"]:
-                                op.update(mbps=round(media["bitrate"] / 1e6, 3), convert=True)
-                            else:
-                                op.update(status="unchanged", reason="Already at or below target bitrate")
-                        elif rule["action"] == "reencode" and not media["bitrate"]:
-                            raise PluginError("Video bitrate is unknown; cannot prove a bitrate reduction")
-                        estimated = op["mbps"] * 1e6 * media["duration"] / 8
-                        other = sum(aac_bitrate(s) if output_codec(s) != s.get("codec_name") else float(s.get("bit_rate") or 0)
-                                    for s in media["streams"] if s["codec_type"] != "video") * media["duration"] / 8
-                        op["savings"] = max(0, op["identity"]["size"] - int((estimated + other) * 1.02))
-                except Cancelled:
-                    raise
-                except Skipped as skipped:
-                    op.update(status="unchanged", reason=str(skipped))
-                except (OSError, ValueError, PluginError) as error:
-                    op.update(status="blocked", reason=str(error))
-                if earlier is None:
-                    listed[op["fileId"]] = len(operations)
-                    operations.append(op)
-                elif op["status"] == "ready":
-                    # One row per file: the conversion replaces the earlier rule's reason to skip it.
-                    operations[earlier] = op
+                        op.update(status="blocked", reason="Scene has files shared with another scene")
+                    yield op, files
+
+        # Keep a bounded window in flight. Consume in library order before a later rule can win.
+        pending = deque()
+        def accept(op):
+            earlier = listed.get(op["fileId"])
+            if earlier is None:
+                listed[op["fileId"]] = len(operations)
+                operations.append(op)
+            elif op["status"] == "ready":
+                operations[earlier] = op
+        with ThreadPoolExecutor(max_workers=width) as pool:
+            try:
+                for op, files in candidates():
+                    if op["status"] == "ready" and not ffprobe:
+                        ffprobe = client.tool("ffprobe")
+                    pending.append(pool.submit(inspect_file, client, preview["id"], budget, op, files, ffprobe))
+                    if len(pending) >= width:
+                        accept(pending.popleft().result())
+                for future in pending:
+                    accept(future.result())
+            except BaseException as error:
+                budget.abort(error)
+                raise
+    check_cancel(preview["id"])
     preview.update(status="ready", operations=operations)
     save("preview", preview)
     return preview
@@ -619,8 +755,7 @@ def measure_quality(ffmpeg, run, op, encoder):
                                 PRIVATE / ("quality-" + op["id"]), step, lambda: check_stop(run["id"]))
         # Same file and settings give the same answer; later previews and runs reuse it.
         records.put("qualitySearch", key, {k: choice[k] for k in ("crf", "vmaf", "mbps", "reached")})
-    op.update(crf=choice["crf"], vmaf=choice["vmaf"], mbps=choice["mbps"])
-    save("run", run)
+    op.update(crf=choice["crf"], vmaf=choice["vmaf"], mbps=choice["mbps"], measuredWith=encoder)
     reason = visual_skip_reason(choice, media, rule)
     if reason:
         raise Skipped(reason)
@@ -631,16 +766,24 @@ def same_file(completed, op):
     return bool(completed.get("quickHash")) and completed["quickHash"] == op["quickHash"]
 
 
+def rules_digest(rules):
+    # Scheduling limits are fixed for the duration of a run and do not change output bytes.
+    return digest([{key: value for key, value in rule.items() if key != "maxFiles"} for rule in rules])
+
+
 def revalidate(client, run, op):
-    if digest(settings()["rules"]) != run["rulesDigest"]:
+    if rules_digest(settings()["rules"]) != run["rulesDigest"]:
         raise PluginError("Rules changed. Discard this output and generate a new preview.")
     scene = client.scene(op["sceneId"])
     if not scene or sorted(str(f["id"]) for f in scene["files"]) != op["sceneFiles"]:
         raise PluginError("Scene files changed since preview")
     current = next((f for f in scene["files"] if str(f["id"]) == op["fileId"]), None)
     if op["sceneFiles"]:
-        changed = (not current or current["path"] != op["source"] or identity(op["source"]) != op["identity"]
-                   or (op.get("quickHash") and quick_hash(op["source"]) != op["quickHash"]))
+        changed = not current or current["path"] != op["source"] or identity(op["source"]) != op["identity"]
+        if not changed and op.get("quickHash"):
+            work = parallel.current.get()
+            with work.budget.slots(hashes=1) if work else nullcontext():
+                changed = quick_hash(op["source"]) != op["quickHash"]
         if not changed and op.get("sourceHash"):
             changed = hash_file(run["id"], op["source"], "Checking original file contents") != op["sourceHash"]
         if changed:
@@ -649,7 +792,6 @@ def revalidate(client, run, op):
             # First check in a run: fingerprint the whole original now, before
             # anything is encoded or replaced; replacement and recovery use it.
             op["sourceHash"] = hash_file(run["id"], op["source"], "Checking original file contents")
-            save("run", run)
     rule = winning_rule(client, run["settings"]["rules"], op["sceneId"], is_audio(op["rule"]))
     if not rule:
         raise PluginError("Scene no longer matches its rule")
@@ -675,6 +817,15 @@ def command_for(ffmpeg, op, output, encoder):
         # MOV instead copies the original track through the normal -map 0.
         timecode, _ = mp4_timecode(media)
         command += ["-map", "-0:d", "-metadata:s:v:0", "timecode=" + timecode, "-write_tmcd", "1"]
+    work = parallel.current.get()
+    if work:
+        if work.limits["profile"] != "sequential":
+            decode = min(work.limits["decode"], work.limits["threads"]) if encoder.startswith("lib") else work.limits["decode"]
+            if encoder == "copy":
+                decode = 1
+            command[1:1] = ["-threads", str(decode), "-filter_threads", str(max(1, decode // 2))]
+            command += ["-threads:v:0", str(work.limits["threads"] if encoder.startswith("lib") else 1)]
+        command += parallel.gpu_args(encoder)
     if encoder != "copy":
         if op.get("crf") is not None:
             # Constant quality, capped at the source bitrate so it never grows.
@@ -700,37 +851,51 @@ def command_for(ffmpeg, op, output, encoder):
 
 
 def encode(client, run, op):
+    work = parallel.current.get()
+    limits = work.limits
     ffmpeg, ffprobe = client.tool("ffmpeg"), client.tool("ffprobe")
-    suffix = Path(op["destination"]).suffix
-    PRIVATE.mkdir(parents=True, exist_ok=True)
-    output = Path(op["source"]).with_name(".dirty-tasks-" + op["id"] + ".tmp")
-    codec, preference = op["rule"]["codec"], op["rule"]["encoder"]
-    audio_only = is_audio(op["rule"])
-    selected = "cpu" if audio_only else pick_encoder(ffmpeg, codec, preference)
-    if op["rule"].get("quality") == "visual" and op.get("crf") is None and not audio_only:
-        measure_quality(ffmpeg, run, op, ENCODERS[codec][selected])
-    needed = max(op["identity"]["size"], int(op_mbps(op) * 1e6 * op["media"]["duration"] / 8 * 1.2))
-    if shutil.disk_usage(output.parent).free < needed + 64 * 1024 * 1024:
-        raise PluginError("Insufficient temporary disk space")
-    op.update(output=str(output), status="encoding")
-    save("run", run)
-    op["encoder"] = "copy" if audio_only else ENCODERS[codec][selected]
+    output = Path(op["output"])
+    rule = op["rule"]
+    codec, preference = rule["codec"], rule["encoder"]
+    audio_only = is_audio(rule)
+    selected = "cpu" if audio_only else cached_encoder(ffmpeg, rule)
+    policy = fallback_policy(preference, work)
     op["fallback"] = not audio_only and preference not in ("cpu", "auto") and selected == "cpu"
-    try:
-        run_process(command_for(ffmpeg, op, output, op["encoder"]), run["id"],
-                    "Converting audio" if audio_only else "Encoding", op["media"]["duration"])
-    except Cancelled:
-        raise
-    except PluginError as error:
-        message = str(error).lower()
-        hardware_failure = any(word in message for word in ("device", "nvenc", "cuda", "amf", "mfx", "qsv", "encoder"))
-        if selected == "cpu" or not hardware_failure or any(word in message for word in ("no space", "permission denied", "invalid data")):
+    duration = op["media"]["duration"]
+    for attempt in parallel.attempt_hardware(policy == "wait" and selected != "cpu", lambda: check_stop(run["id"])):
+        try:
+            op["encoder"] = "copy" if audio_only else ENCODERS[codec][selected]
+            if rule.get("quality") == "visual" and op.get("measuredWith") != op["encoder"] and not audio_only:
+                measure_quality(ffmpeg, run, op, op["encoder"])
+            resource = "audio" if audio_only else "software" if selected == "cpu" else "hardware"
+            threads = 1 if audio_only else limits["threads"] if selected == "cpu" else limits["decode"]
+            stage = "Converting audio" if audio_only else "Encoding (CPU fallback)" if op["fallback"] else "Encoding"
+            with work.stage(stage, ffmpeg=1, cpu=threads, **{resource: 1}):
+                run_process(command_for(ffmpeg, op, output, op["encoder"]), run["id"], stage, duration)
+            break
+        except (Cancelled, Skipped):
             raise
-        output.unlink(missing_ok=True)
-        op.update(encoder=ENCODERS[codec]["cpu"], fallback=True)
-        run_process(command_for(ffmpeg, op, output, op["encoder"]), run["id"], "Encoding (CPU fallback)", op["media"]["duration"])
-    report(run["id"], "Checking encoded file details", None)
-    result = probe(ffprobe, output, lambda: check_stop(run["id"]))
+        except PluginError as error:
+            message = str(error).lower()
+            hardware_failure = any(word in message for word in ("device", "nvenc", "cuda", "amf", "mfx", "qsv", "encoder"))
+            if (selected == "cpu" or policy == "fail" or not hardware_failure or
+                    any(word in message for word in ("no space", "permission denied", "invalid data"))):
+                raise
+            output.unlink(missing_ok=True)
+            if policy == "wait":
+                work.report("Waiting for hardware")
+                continue
+            op.update(encoder=ENCODERS[codec]["cpu"], fallback=True)
+            if rule.get("quality") == "visual":
+                measure_quality(ffmpeg, run, op, op["encoder"])
+            with work.stage("CPU fallback", ffmpeg=1, cpu=limits["threads"], software=1):
+                run_process(command_for(ffmpeg, op, output, op["encoder"]), run["id"], "Encoding (CPU fallback)", duration)
+            break
+    else:
+        raise PluginError("Hardware encoder still unavailable after one minute")
+    with work.stage("Checking encoded file details", probes=1):
+        report(run["id"], "Checking encoded file details", None)
+        result = probe(ffprobe, output, lambda: check_stop(run["id"]))
     original = op["media"]
     if [result["width"], result["height"]] != op["dimensions"] or abs(result["duration"] - original["duration"]) > max(0.25, original["duration"] * 0.001):
         raise PluginError("Output dimensions or duration failed validation")
@@ -757,11 +922,13 @@ def encode(client, run, op):
         raise PluginError("Output is not smaller; original retained")
     if not converting and op["rule"]["action"] == "reencode" and (not result["bitrate"] or result["bitrate"] >= original["bitrate"]):
         raise PluginError("Could not validate a lower video bitrate")
-    run_process([ffmpeg, "-v", "error", "-xerror", "-nostdin", "-i", str(output), "-map", "0:v", "-map", "0:a?",
-                 "-progress", "pipe:1", "-f", "null", "-"], run["id"], "Validating", original["duration"])
+    threads = limits["decode"]
+    decode = [] if limits["profile"] == "sequential" else ["-threads", str(threads), "-filter_threads", "1"]
+    with work.stage("Validating", validation=1, ffmpeg=1, cpu=threads):
+        run_process([ffmpeg, "-v", "error", "-xerror", "-nostdin", *decode, "-i", str(output), "-map", "0:v", "-map", "0:a?",
+                     "-progress", "pipe:1", "-f", "null", "-"], run["id"], "Validating", original["duration"])
     op.update(outputHash=hash_file(run["id"], output, "Checking encoded file contents"),
               outputMedia=result, outputSize=output.stat().st_size, status="validated")
-    save("run", run)
 
 def cleanup_output(op):
     if not op.get("output"):
@@ -773,7 +940,14 @@ def cleanup_output(op):
 
 
 def discard_outputs(op):
-    cleanup_output(op)
+    """Keep the journaled path until deletion succeeds, even for failed encodes."""
+    try:
+        cleanup_output(op)
+    except OSError:
+        op["cleanupPending"] = True
+        return False
+    op.pop("cleanupPending", None)
+    return True
 
 
 def commit(client, run, op):
@@ -782,6 +956,7 @@ def commit(client, run, op):
     output, destination = Path(op["output"]), Path(op["destination"])
     if hash_file(run["id"], output, "Rechecking encoded file contents") != op["outputHash"]:
         raise PluginError("Encoded output changed; original retained")
+    check_stop(run["id"])
     op["status"] = "publishing"
     save("run", run)
     # Windows rename is atomic and refuses an occupied destination. On POSIX,
@@ -798,13 +973,6 @@ def commit(client, run, op):
     op["scanJob"] = str(client.scan(destination))
     save("run", run)
     client.queue(PLUGIN_ID, {"mode": "finalize", "id": run["id"]}, "DirtyTasks: encoding: attach encoded file")
-
-
-def complete_run(client, run, status="completed"):
-    transition_run(run, status, save)
-    reservation.release("encoding", run["id"])
-    reservation.queue_pending(client)
-    queue_pending(client)
 
 
 def automatic_rules(kind, rule_ids=None):
@@ -825,53 +993,194 @@ def queue_pending(client):
             records.put("control", key, {"trigger": None}, expected=pending["_revision"])
 
 
+def prepare_file(client, run, op, budget):
+    # This private copy is never written to the run journal by a file thread.
+    work = parallel.Work(budget, op)
+    with work.bind():
+        try:
+            check_stop(run["id"])
+            work.report("Checking source")
+            revalidate(client, run, op)
+            encode(client, run, op)
+        except Cancelled as error:
+            budget.abort(error)
+            raise
+        except Skipped as skipped:
+            op.update(status="unchanged", reason=str(skipped))
+        except Exception as error:
+            op.update(status="failed", reason=str(error))
+        if op["status"] in ("failed", "unchanged"):
+            discard_outputs(op)
+        return op
+
+
+def prepare_batch(client, run, batch, limits):
+    # Persist every temporary name before starting any children. After interruption
+    # recovery knows exactly which unpublished files it may discard.
+    budget = parallel.Budget(limits)
+    available = []
+    for op in batch:
+        path = Path(op["source"]).with_name(".dirty-tasks-" + op["id"] + ".tmp")
+        if os.path.lexists(path):
+            op.update(status="failed", reason="Temporary output is occupied")
+            continue
+        op.update(status="encoding", output=str(path))
+        available.append(op)
+    save("run", run)
+    batch = available
+    if not batch:
+        return
+    with ThreadPoolExecutor(max_workers=len(batch)) as pool:
+        pending = {pool.submit(prepare_file, client, run, dict(op), budget): op for op in batch}
+        last = 0
+        try:
+            while pending:
+                done, _ = wait(pending, timeout=0.25, return_when=FIRST_COMPLETED)
+                if budget.error:
+                    raise budget.error
+                check_stop(run["id"])
+                for future in done:
+                    target = pending.pop(future)
+                    target.update(future.result())
+                    with budget.condition:
+                        budget.active.pop(target["id"], None)
+                if done:
+                    save("run", run)
+                if pending and (done or time.monotonic() - last >= 0.75):
+                    snapshot = budget.snapshot()
+                    # Preserve Stash's progress channel. Only the coordinator writes to stderr.
+                    fractions = sum(item["progress"] or 0 for item in snapshot["active"])
+                    fraction = min(1, (len(batch) - len(pending) + fractions) / len(batch))
+                    print("\x01p\x02" + str(fraction), file=sys.stderr, flush=True)
+                    records.put("progress", run["id"], dict(snapshot, stage="Preparing files",
+                                progress=fraction, heartbeat=time.time(), pid=os.getpid()))
+                    last = time.monotonic()
+        except BaseException as error:
+            budget.abort(error)
+            raise
+
+
+def check_trigger(run, op):
+    if run["automatic"] and get_section("execution")["encoding"].get(str(op["rule"]["id"]), "manual") != run.get("automationTrigger", "scan"):
+        raise Cancelled("Rule trigger changed")
+
+
+def save_run_outcome(run, status, reason):
+    run_id = run["id"]
+    if records.get("cancel", run_id):
+        status = "cancelled"
+    if status == "paused":
+        run.setdefault("pausedAt", time.time())
+    locked = 0
+    for op in run["operations"]:
+        unfinished = op["status"] in ("encoding", "validated")
+        # A failed or skipped file can also have a locked partial output.
+        # Keep its outcome and let successful neighbours finish attaching.
+        if unfinished or op.get("cleanupPending"):
+            if not discard_outputs(op):
+                locked += 1
+                continue
+        if unfinished:
+            op["status"] = "ready"
+        if status == "cancelled" and op["status"] == "ready":
+            op.update(status="cancelled", reason=reason or "Cancelled; original retained")
+    if locked:
+        run["pendingStop"] = {"status": status, "reason": reason}
+        run["error"] = ("Could not remove temporary files (%d). Close any applications using them, "
+                        "then choose Retry recovery to finish cleanup." % locked)
+        transition_run(run, "recovery", save)
+    else:
+        run.pop("pendingStop", None)
+        run.pop("error", None)
+        if status == "failed":
+            run["error"] = reason
+        transition_run(run, status, save)
+
+
+def finish_run(client, run, status, reason=None):
+    """Finish only after workers have exited and there is no publication to complete."""
+    run_id = run["id"]
+    if run.get("pendingStop"):
+        # Another tab may already have completed cleanup and resumed the run.
+        # Check the revision under an exclusive reservation before touching any path.
+        reservation.acquire("encoding", run_id, exclusive=True)
+        try:
+            if get("run", run_id)["_revision"] != run["_revision"]:
+                raise PluginError("This operation changed in another session. Refresh and retry.")
+            save_run_outcome(run, status, reason)
+        finally:
+            reservation.release("encoding", run_id)
+    else:
+        save_run_outcome(run, status, reason)
+        reservation.release("encoding", run_id)
+    records.put("pause", run_id, {"requested": False})
+    reservation.queue_pending(client)
+    if run["status"] in TERMINAL:
+        queue_pending(client)
+
+
 def worker(client, run_id):
     run = get("run", run_id)
+    run.setdefault("started", time.time())
     if not transition_run(run, "running", save, expected="queued"):
         return run
     reservation.acquire("encoding", run_id)
     try:
-        for op in run["operations"]:
-            if op["status"] != "ready":
-                continue
+        try:
+            limits = parallel.limits_for(run["settings"])
+        except PluginError as error:
+            finish_run(client, run, "failed", str(error))
+            return run
+        while True:
             check_stop(run_id)
-            if run["automatic"] and get_section("execution")["encoding"].get(str(op["rule"]["id"]), "manual") != run.get("automationTrigger", "scan"):
-                raise Cancelled("Rule trigger changed")
-            try:
-                revalidate(client, run, op)
-                encode(client, run, op)
-                commit(client, run, op)
-                return run
-            except Cancelled:
-                raise
-            except Skipped as skipped:
-                op.update(status="unchanged", reason=str(skipped))
-                save("run", run)
-            except Exception as error:
-                op["reason"] = str(error)
-                if op["status"] in ("publishing", "reconciling", "attaching"):
+            # Finish each validated batch through Stash's existing scan/finalize
+            # hand-off, with at most one published but unattached output.
+            op = next((item for item in run["operations"] if item["status"] == "validated"), None)
+            if op:
+                check_trigger(run, op)
+                try:
+                    commit(client, run, op)
+                    return run
+                except Cancelled:
+                    raise
+                except Exception as error:
+                    op["reason"] = str(error)
+                    if op["status"] in ("publishing", "reconciling", "attaching"):
+                        transition_run(run, "recovery", save)
+                        return run
+                    discard_outputs(op)
+                    op["status"] = "failed"
+                    save("run", run)
+                    continue
+            batch, blocked = parallel.select_batch(run["operations"], limits)
+            if batch:
+                for item in batch:
+                    check_trigger(run, item)
+                try:
+                    prepare_batch(client, run, batch, limits)
+                except OSError as error:
+                    run["error"] = str(error)
                     transition_run(run, "recovery", save)
                     return run
-                discard_outputs(op)
-                op["status"] = "failed"
-                save("run", run)
-        complete_run(client, run)
+                continue
+            if blocked and limits["waitForSpace"]:
+                for item in blocked:
+                    check_trigger(run, item)
+                if rules_digest(settings()["rules"]) != run["rulesDigest"]:
+                    raise Cancelled("Rules changed while waiting for disk space")
+                report(run_id, "Waiting for free disk space", None)
+                for _ in range(10):
+                    check_stop(run_id)
+                    time.sleep(0.5)
+                continue
+            for item in blocked:
+                item.update(status="failed", reason="Insufficient temporary disk space")
+            finish_run(client, run, "completed")
+            break
     except Paused:
-        # Nothing was published; the interrupted file is encoded again on resume.
-        for op in run["operations"]:
-            if op["status"] in ("encoding", "validated"):
-                discard_outputs(op)
-                op["status"] = "ready"
-        transition_run(run, "paused", save)
-        records.put("pause", run_id, {"requested": False})
-        # Organization may run meanwhile; resuming revalidates every file.
-        reservation.release("encoding", run_id)
+        finish_run(client, run, "paused")
     except Cancelled as error:
-        for op in run["operations"]:
-            if op["status"] in ("ready", "encoding", "validated"):
-                discard_outputs(op)
-                op.update(status="cancelled", reason=str(error))
-        complete_run(client, run, "cancelled")
+        finish_run(client, run, "cancelled", str(error))
     return run
 
 
@@ -926,8 +1235,8 @@ def skip_reasons(operations):
 def eta(progress, now=None):
     """Seconds left in a preview from its pace so far, once there is enough to go on.
 
-    Preview progress is one 0-1 fraction for the whole plan. Run progress
-    restarts for every file, so runs do not get an overall estimate.
+    Preview progress is one 0-1 fraction for the whole plan. Runs instead
+    estimate the remaining time from the number of files processed.
     """
     fraction, started = progress.get("progress") or 0, progress.get("started")
     elapsed = (now or time.time()) - (started or 0)
@@ -951,6 +1260,15 @@ def public_record(record, page=1):
                   skipReasons=skip_reasons(operations),
                   operations=[{k: o.get(k) for k in ("id", "sceneId", "title", "fileId", "source", "destination", "status", "reason", "savings", "dimensions", "mbps", "crf", "vmaf", "convert", "identity", "media", "rule", "actualSavings", "outputSize", "addedBytes")} for o in operations[(page - 1) * 25:page * 25]])
     result["progress"] = records.get("progress", record["id"]) if record["status"] in ("running", "planning", "reconciling", "finalizing") else None
+    if "rulesDigest" in record and record["status"] not in TERMINAL:
+        elapsed = (record.get("pausedAt") or time.time()) - record.get("started", time.time()) - record.get("pausedSeconds", 0)
+        completed = result["counts"].get("completed", 0)
+        processed = completed + result["counts"].get("failed", 0) + result["counts"].get("unchanged", 0)
+        if elapsed > 0 and processed:
+            result["filesPerHour"] = round(3600 * processed / elapsed, 2)
+            result["remainingSeconds"] = round(elapsed * (len(operations) - processed) / processed)
+        if result["progress"] and result["progress"].get("limits"):
+            result["parallelism"] = result["progress"]["limits"]["files"]
     if result["progress"] and "rulesDigest" not in record:
         result["progress"]["eta"] = eta(result["progress"])
     if "rulesDigest" not in record and record["status"] in ("queued", "planning"):
@@ -966,13 +1284,16 @@ def original_bytes(operations):
 
 
 def start_run(client, preview, args, automatic=False, trigger=None):
-    if preview["status"] != "ready" or digest(settings()["rules"]) != digest(preview["settings"]["rules"]):
+    current = settings()
+    if preview["status"] != "ready" or rules_digest(current["rules"]) != rules_digest(preview["settings"]["rules"]):
         raise PluginError("Preview is not ready or rules changed")
     excluded = set(str(x) for x in args.get("excludedScenes", []))
-    run = {"id": uuid.uuid4().hex, "status": "queued", "created": time.time(), "settings": preview["settings"],
-           "rulesDigest": digest(preview["settings"]["rules"]), "automatic": automatic,
+    rules = {rule["id"]: rule for rule in current["rules"]}
+    run = {"id": uuid.uuid4().hex, "status": "queued", "created": time.time(), "settings": current,
+           "rulesDigest": rules_digest(current["rules"]), "automatic": automatic,
            "automationTrigger": preview.get("automationTrigger"),
-           "operations": [dict(o) for o in preview["operations"] if o["status"] == "ready" and o["sceneId"] not in excluded]}
+           "operations": [dict(o, rule=rules[o["rule"]["id"]]) for o in preview["operations"]
+                          if o["status"] == "ready" and o["sceneId"] not in excluded]}
     reservation.acquire("encoding", run["id"])
     try:
         result = records.claim_run(run, trigger)
@@ -1020,13 +1341,7 @@ def park_stranded(client, run):
         return False
     if tasks_active(client):
         return False
-    for op in run["operations"]:
-        if op["status"] in ("encoding", "validated"):
-            discard_outputs(op)
-            op["status"] = "ready"
-    transition_run(run, "paused", save)
-    records.put("pause", run["id"], {"requested": False})
-    reservation.release("encoding", run["id"])
+    finish_run(client, run, "paused")
     return True
 
 
@@ -1045,23 +1360,36 @@ def recover(client, run):
         raise PluginError("This run does not need recovery")
     if tasks_active(client):
         raise PluginError("Encoding tasks are still queued or running")
+    if run.get("pendingStop"):
+        finish_run(client, run, **run["pendingStop"])
+        return run
     reservation.acquire("encoding", run["id"])
-    op = next((o for o in run["operations"] if o["status"] in ("publishing", "reconciling", "attaching", "encoding", "validated")), None)
-    if op and op["status"] in ("publishing", "reconciling", "attaching"):
+    run.pop("error", None)
+    # A pending publication always takes precedence over prepared neighbours.
+    op = next((o for o in run["operations"] if o["status"] in ("publishing", "reconciling", "attaching")), None)
+    if op:
         destination = Path(op["destination"])
         if destination.exists():
             if file_hash(destination) != op.get("outputHash"):
                 raise PluginError("Destination is occupied by another file; it has been retained")
-            cleanup_output(op)
+            if not discard_outputs(op):
+                raise PluginError("Temporary output is in use. Close the application using it and retry attachment.")
             op["status"] = "reconciling"
             transition_run(run, "reconciling", save)
             op["scanJob"] = str(client.scan(destination))
             save("run", run)
             client.queue(PLUGIN_ID, {"mode": "finalize", "id": run["id"]}, "DirtyTasks: encoding: retry attachment")
             return run
-    if op:
-        cleanup_output(op)
-        op["status"] = "ready"
+        # Publication did not leave a destination. Treat its temp as interrupted.
+        op["status"] = "encoding"
+    for item in run["operations"]:
+        if item["status"] == "encoding":
+            if not discard_outputs(item):
+                # No publication is pending. Release the files while the user
+                # closes the application holding the interrupted output.
+                finish_run(client, run, "paused")
+                return run
+            item["status"] = "ready"
     transition_run(run, "queued", save)
     client.queue(PLUGIN_ID, {"mode": "worker", "id": run["id"]}, "DirtyTasks: encoding: resume")
     return run
@@ -1106,7 +1434,7 @@ def latest_preview(client, args):
             continue
         if preview.get("runId") or preview.get("status") in ("discarded", "cancelled", "failed"):
             return None
-        return {"id": preview["id"]} if digest(preview["settings"]["rules"]) == digest(settings()["rules"]) else None
+        return {"id": preview["id"]} if rules_digest(preview["settings"]["rules"]) == rules_digest(settings()["rules"]) else None
     return None
 
 
@@ -1234,23 +1562,21 @@ def cancel_run(client, args):
     if run["status"] in TERMINAL:
         return {"requested": False}
     records.put("cancel", run["id"], {"requested": True})
-    # Without a Stash task nothing would see the request, so a stranded run is paused first.
-    park_stranded(client, run)
+    # Without a Stash task nothing would see the request, so stop a stranded run here.
+    if park_stranded(client, run):
+        return {"requested": True}
     if run["status"] == "paused":
-        for item in run["operations"]:
-            if item["status"] == "ready":
-                item.update(status="cancelled", reason="Cancelled; original retained")
-        complete_run(client, run, "cancelled")
+        finish_run(client, run, "cancelled")
     elif run["status"] == "recovery" and not tasks_active(client):
         op = next((o for o in run["operations"] if o["status"] in ("publishing", "reconciling", "attaching")), None)
-        if op and Path(op["destination"]).is_file() and file_hash(op["destination"]) == op.get("outputHash"):
+        if run.get("pendingStop") or (op and Path(op["destination"]).is_file() and file_hash(op["destination"]) == op.get("outputHash")):
             recover(client, run)
         else:
-            for item in run["operations"]:
-                if item["status"] != "completed":
-                    cleanup_output(item)
-                    item["status"] = "cancelled"
-            complete_run(client, run, "cancelled")
+            if op:
+                # Publication failed or the destination belongs to someone else.
+                # Only the journaled temporary file may be discarded.
+                op["status"] = "encoding"
+            finish_run(client, run, "cancelled")
     # Published files are retained and attachment finishes before stopping.
     return {"requested": True}
 
@@ -1265,8 +1591,7 @@ def pause_run(client, args):
     records.put("pause", run["id"], {"requested": True})
     # Without a Stash task nothing would see the request, so a stranded run pauses now
     # and organization that waited for the files starts.
-    if park_stranded(client, run):
-        reservation.queue_pending(client)
+    park_stranded(client, run)
     return {"requested": True}
 
 
@@ -1276,6 +1601,9 @@ def resume_run(client, args):
         raise PluginError("This run is not paused")
     reservation.acquire("encoding", run["id"])
     records.put("pause", run["id"], {"requested": False})
+    if "pausedAt" in run and "started" in run:
+        run["pausedSeconds"] = run.get("pausedSeconds", 0) + max(0, time.time() - run.pop("pausedAt"))
+    run.pop("pausedAt", None)
     transition_run(run, "queued", save)
     client.queue(PLUGIN_ID, {"mode": "worker", "id": run["id"]}, "DirtyTasks: encoding: resume")
     return {"id": run["id"]}

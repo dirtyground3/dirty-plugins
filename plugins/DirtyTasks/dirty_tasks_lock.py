@@ -5,12 +5,12 @@ import dirty_plugins_storage as storage
 NAMESPACE = "dirtyTasks.work"
 
 
-def acquire(kind, owner):
+def acquire(kind, owner, *, exclusive=False):
     with storage.transaction() as connection:
         raw = storage.get_metadata(NAMESPACE, "active", connection=connection)
         current = json.loads(raw) if raw else None
         wanted = {"kind": kind, "owner": owner}
-        if current and (current["kind"], current["owner"]) != (kind, owner):
+        if current and (exclusive or (current["kind"], current["owner"]) != (kind, owner)):
             raise RuntimeError("Another file task is active. Finish, cancel, or recover it before starting this task.")
         storage._put_metadata(connection, NAMESPACE, "active", json.dumps(wanted))
 

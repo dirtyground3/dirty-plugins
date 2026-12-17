@@ -38,8 +38,13 @@ def acquire_organization(client, owner, reporter):
     if not parked:
         return False
     started = time.strftime("%Y-%m-%d %H:%M", time.localtime(parked.get("created", 0)))
-    reporter.info(f"DirtyTasks paused the encoding run started {started}, which no Stash task was running, "
-                  "so organization can use the files. Resume or cancel it under Encoding.")
+    if parked["status"] == "recovery":
+        reporter.info(f"DirtyTasks stopped the encoding run started {started}. Retry temporary file cleanup under Encoding.")
+    elif parked["status"] == "cancelled":
+        reporter.info(f"DirtyTasks cancelled the interrupted encoding run started {started}.")
+    else:
+        reporter.info(f"DirtyTasks paused the encoding run started {started}, which no Stash task was running, "
+                      "so organization can use the files. Resume or cancel it under Encoding.")
     try:
         reservation.acquire("organization", owner)
         return True

@@ -101,6 +101,61 @@ encoded again while its output remains attached.
 Validation shows progress through the full decode. Content checks show progress
 through the file's bytes, and indexing/attachment have their own activity labels.
 
+### Performance & parallelism
+
+Open **Encoding → Performance & parallelism**. Settings save automatically
+and apply to new previews and runs, including automatic runs. Active and
+paused runs keep the limits they started with.
+
+| Profile | Files at once | Files per drive | FFmpeg processes | Hardware / software encoders | CPU thread budget |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sequential (default) | 1 | 1 | 3 | 3 / 3 | 100% |
+| Conservative | 2 | 1 | 2 | 1 / 1 | 50% |
+| Balanced | 3 | 2 | 4 | 2 / 1 | 75% |
+| Maximum throughput | 6 | 4 | 8 | 4 / 2 | 100% |
+
+These are ceilings. Sequential can still measure three short quality samples
+from one file together. Start with Balanced for a fast drive. Compare files
+per hour on similar material before increasing the limits. Concurrent reads can
+slow a mechanical drive or a busy network share.
+
+**Custom** starts from Balanced. Clear a number to restore its automatic value.
+
+- Set limits for files, FFmpeg processes, hardware and software encoders, audio
+  conversions, quality samples and validations. Metadata probes and file hashes
+  have separate limits. Quality samples share the encoder and FFmpeg limits.
+- The CPU budget divides logical processors among simultaneous media jobs.
+  A software encoder can request a specific number of threads within that budget.
+  FFmpeg and codecs may create additional helper threads. Process priority applies
+  to child tools. On Unix it uses `nice` when available.
+- **NVIDIA GPU index** chooses the NVENC device, starting at 0. Other hardware
+  encoders use their default device. Auto falls back to CPU even if the device
+  fails after detection. **Hardware fallback** applies when a rule names a
+  specific hardware encoder. Choose CPU fallback, hardware retries at five-second
+  intervals (up to twelve retries), or failure of just that file. Files in one
+  batch share the detection result for the same codec and encoder choice.
+  Other encoders can start during retries if their resource slots are available.
+- **Free space to keep** sets a reserve on each output filesystem. DirtyTasks
+  checks the estimated space for the whole batch plus at least 64 MiB before
+  starting work. Actual file sizes can vary. If no remaining file fits, the
+  default is to fail those files. **Wait for disk space** keeps the Stash task
+  and file reservation active and rechecks every five seconds until space is
+  available. Pause or cancel to release the reservation.
+
+Use **Add folder…** to cap a drive root or library folder. Files share
+the limits of all their parent folders. Drives are identified by the filesystem
+reported to Stash. Under a rule's **Advanced** options, set **Maximum simultaneous
+files for this rule** to lower its limit. The tightest applicable limit wins.
+
+DirtyTasks prepares a batch together, then rechecks, publishes, scans and
+attaches one file at a time. The next batch waits for those attachments.
+The run shows each active file and its stage, plus occupied slots against
+the configured limits. Speed and remaining time use the average pace of
+processed files, including skips and failures. Large differences in file
+length can make early estimates inaccurate.
+
+### Finished jobs and recovery
+
 Finished job details offer **Make all new files primary** and **Delete all old
 files…**, covering successful encodes across every page of that job. Making
 primary skips scenes where a new file is already primary. If several originals
@@ -120,11 +175,18 @@ failed counts. During deletion, job details show the current file and verificati
 progress, and the Stash queue shows overall progress. Use **Recover interrupted file action**
 in the details' file action menu if its Stash task stopped before finishing.
 
-Pause stops the encoder at once and discards its unfinished temporary output;
-Resume revalidates and encodes that file again, then continues with the rest.
+Pause stops active encoders and discards unpublished temporary outputs.
+Resume revalidates and encodes those files again, then continues with the rest.
 While paused, the run releases its file reservation so organization can run.
-Cancel stops the encoder and cleans its unfinished temporary output. Once an
-output is published, attachment finishes before cancellation. An interrupted
+Cancel stops active encoders and cleans their unfinished temporary outputs.
+If another application locks a temporary file during pause or cancellation,
+DirtyTasks cleans up the other files and releases the reservation. Close the
+application and choose **Retry recovery** to finish the original pause or
+cancellation. This cleanup does not restart encoding.
+If an encode fails and its partial output is locked, other files can still
+finish. DirtyTasks retries removal when the run ends and offers the same
+cleanup action if the file is still locked.
+Once an output is published, attachment finishes before cancellation. An interrupted
 publication or failed attachment keeps the output and offers Retry recovery;
 recovery never replaces or deletes the original. File organization and encoding
 reserve file work through shared SQLite so they cannot run concurrently.

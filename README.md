@@ -215,6 +215,9 @@ capture.
 - Quality presets, visual-quality measurement, custom bitrate, H.264/H.265 and
   hardware encoding with CPU fallback remain available. Preview and run results
   compare each new file with its original, for example **Created a 40% smaller file**.
+- **Performance & parallelism** defaults to one file at a time. Choose a profile
+  or set limits for encoders, CPU threads, validation, individual rules and
+  drives. Active runs show each file's progress and resource use.
 - Optional tag updates merge tags from a selected stash-box source after the selected Scan or Generate job,
   with bounded lookups, a one-day successful-check cache and **Refresh tags now**.
 - Organization settings save explicitly; encoding rules autosave. Each action and encoding rule selects its own Manual, after Scan or after Generate trigger

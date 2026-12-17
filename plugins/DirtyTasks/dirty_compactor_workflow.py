@@ -20,13 +20,13 @@ class Run(TypedDict):
     operations: list[OperationJournal]
 
 RUN_TRANSITIONS = {
-    # A queued run whose Stash task is gone is paused so it stops holding the file lock.
-    "queued": {"running", "failed", "queued", "reconciling", "paused"},
-    "running": {"reconciling", "recovery", "completed", "cancelled", "queued", "paused"},
+    # A queued run whose Stash task is gone can stop and release the file reservation.
+    "queued": {"running", "failed", "queued", "reconciling", "paused", "cancelled", "recovery"},
+    "running": {"reconciling", "recovery", "completed", "failed", "cancelled", "queued", "paused"},
     "paused": {"queued", "cancelled"},
-    "reconciling": {"finalizing", "recovery", "reconciling", "queued"},
-    "finalizing": {"queued", "recovery", "reconciling"},
-    "recovery": {"queued", "reconciling", "cancelled"},
+    "reconciling": {"finalizing", "recovery", "reconciling", "queued", "paused", "cancelled"},
+    "finalizing": {"queued", "recovery", "reconciling", "paused", "cancelled"},
+    "recovery": {"queued", "reconciling", "cancelled", "paused", "recovery", "completed", "failed"},
     "completed": set(), "cancelled": set(), "failed": set(),
 }
 

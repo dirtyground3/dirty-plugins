@@ -1,6 +1,14 @@
 import { constants as allConstants } from "@generated/dirtyTasks.settings";
 const constants = allConstants.encoding;
-import type { Condition, Rule, SettingsValue, MediaFile, Sample, Option } from "../types";
+import type { Condition, Rule, SettingsValue, MediaFile, Sample, Option, LimitKey } from "../types";
+export const performanceSpec = constants.performance;
+export const limitKeys = Object.keys(performanceSpec.fields) as LimitKey[];
+export function limitError(key: LimitKey, value?: number) {
+  const { min, max, label } = performanceSpec.fields[key];
+  return value == null || (Number.isInteger(value) && value >= min && value <= max)
+    ? ""
+    : label + " must be a whole number from " + min + " to " + max + ".";
+}
 // Quality tables are generated from schemas/dirtyCompactor.settings.json and shared with the
 // Python backend. QUALITY_MBPS_1080P is the typical video Mbps of each constant-quality preset
 // for a 1080p, 30 fps output.
@@ -72,6 +80,7 @@ export function normalize(value: Partial<SettingsValue>): SettingsValue {
   let list = Array.isArray(value.rules) ? value.rules : [];
   return {
     schemaVersion: 1,
+    performance: { profile: performanceSpec.defaultProfile, ...value.performance },
     rules: list.map(({ trigger: _trigger, ...rule }) => fitQuality(rule)),
     automationPaused: value.automationPaused !== false,
   };
@@ -92,12 +101,35 @@ export function quality(rule: Pick<Rule, "quality">): string {
 }
 
 export function validation(value: SettingsValue): string {
+  const performance = value.performance;
+  if (performance) {
+    if (performance.profile !== "custom" && !performanceSpec.profiles.some(p => p.value === performance.profile))
+      return "Choose a performance profile.";
+    if (performance.priority != null && !performanceSpec.priorities.some(p => p.value === performance.priority))
+      return "Choose a process priority.";
+    if (performance.fallback != null && !performanceSpec.fallbacks.some(p => p.value === performance.fallback))
+      return "Choose a hardware fallback.";
+    if (performance.waitForSpace != null && typeof performance.waitForSpace !== "boolean")
+      return "Choose whether to wait for disk space.";
+    for (const key of limitKeys) {
+      const error = limitError(key, performance[key]);
+      if (error) return error;
+    }
+    const folders = performance.folders || [];
+    if (folders.length > performanceSpec.maxFolders) return "Too many folder limits.";
+    if (new Set(folders.map(item => item.path)).size !== folders.length) return "Choose each folder only once.";
+    for (const folder of folders) {
+      if (!folder.path || folder.files == null || limitError("files", folder.files))
+        return "Choose a folder and a valid file limit.";
+    }
+  }
   let ids: Record<string, boolean> = {};
   for (let i = 0; i < value.rules.length; i++) {
     let r = value.rules[i],
       condition = r.condition || {};
     if (!["resize", "reencode", "audio"].includes(r.action)) return "Choose an action.";
     if (!r.id || ids[r.id]) return "Rules need unique IDs.";
+    if (limitError("files", r.maxFiles)) return "Check the file limit for “" + r.name + "”.";
     ids[r.id] = true;
     if (r.enabled && !r.name.trim()) return "Name each enabled rule.";
     if (r.enabled && !condition.all && !Object.keys(condition.scene || {}).length && !(condition.find || {}).q)

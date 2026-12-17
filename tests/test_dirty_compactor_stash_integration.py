@@ -102,12 +102,13 @@ class Fixture:
                 break
         return value
 
-    def settings(self, rules, paused=True):
+    def settings(self, rules, paused=True, performance=None):
         execution = self.op("getTaskSettings", section="execution")
-        self.op("saveTaskSettings", section="execution", expectedRevision=execution["revision"], settings={"move": "manual", "rename": "manual", "tags": "manual", "encoding": {str(r["id"]): "manual" if paused else "scan" for r in rules}})
+        self.op("saveTaskSettings", section="execution", expectedRevision=execution["revision"],
+                settings={**execution["settings"], "encoding": {str(r["id"]): "manual" if paused else "scan" for r in rules}})
         revision = self.op("getTaskSettings", section="encoding")["revision"]
         return self.op("saveTaskSettings", section="encoding", expectedRevision=revision,
-                       settings={"rules": rules, "automationPaused": paused})
+                       settings={"rules": rules, "automationPaused": paused, "performance": performance or {}})
 
     def scan(self):
         self.gql("mutation($input:ScanMetadataInput!){metadataScan(input:$input)}", {"input": {"paths": [str(self.root / "media")], "scanGenerateCovers": False}})
@@ -279,7 +280,7 @@ def exercise(fixture):
     rule.update(width=160, height=90)
     fixture.settings([rule])
     execution = fixture.op("getTaskSettings", section="execution")
-    fixture.op("saveTaskSettings", section="execution", settings={"move": "manual", "rename": "manual", "tags": "manual", "encoding": {rule["id"]: "generate"}}, expectedRevision=execution["revision"])
+    fixture.op("saveTaskSettings", section="execution", settings={**execution["settings"], "encoding": {rule["id"]: "generate"}}, expectedRevision=execution["revision"])
     trigger = {"automationTrigger": "generate", "jobId": "synthetic-generate", "startTime": datetime.now(timezone.utc).isoformat()}
     fixture.op("startAutomaticRun", **trigger)
     automatic = wait_for(lambda: next((r for r in fixture.op("listRuns") if r["automatic"]), None))
@@ -288,7 +289,7 @@ def exercise(fixture):
     assert fixture.op("startAutomaticRun", **trigger)["duplicate"]
     assert len(fixture.gql("query($id:ID!){findScene(id:$id){files{id}}}", {"id": scene["id"]})["findScene"]["files"]) == 3
     execution = fixture.op("getTaskSettings", section="execution")
-    fixture.op("saveTaskSettings", section="execution", settings={"move": "manual", "rename": "manual", "tags": "manual", "encoding": {rule["id"]: "manual"}}, expectedRevision=execution["revision"])
+    fixture.op("saveTaskSettings", section="execution", settings={**execution["settings"], "encoding": {rule["id"]: "manual"}}, expectedRevision=execution["revision"])
     assert fixture.op("startAutomaticRun", **dict(trigger, jobId="manual-skip"))["paused"]
     assert source.read_bytes() == original
     print("PASS: per-rule Generate trigger runs encoding, deduplicates events and Manual blocks automation", flush=True)
@@ -327,6 +328,35 @@ def exercise(fixture):
     except RuntimeError as error:
         assert "No eligible files" in str(error)
     print("PASS: job-scoped primary changes, already-primary skip, changed-original retention and native old-file deletion", flush=True)
+    exercise_parallel(fixture, dict(rule, width=320, height=180))
+
+
+def exercise_parallel(fixture, rule):
+    # Two distinct videos avoid Stash's duplicate detection. The earlier scene
+    # has only generated files and must not participate in this batch.
+    originals = {}
+    for angle in (90, 180):
+        source = fixture.root / "media" / ("parallel-%d.mp4" % angle)
+        subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25",
+                        "-vf", "hue=h=%d" % angle, "-t", "4", "-c:v", "libx264", "-crf", "5", str(source)], check=True)
+        originals[str(source)] = source.read_bytes()
+    fixture.scan()
+    fixture.settings([rule], performance={"profile": "custom", "files": 2, "perDrive": 2, "ffmpeg": 2,
+                                          "software": 2, "cpu": 4, "threads": 1})
+    preview = fixture.wait_record("getPreview", fixture.op("preview")["id"], {"ready"})
+    assert preview["counts"].get("ready") == 2, preview
+    run = fixture.wait_record("getRun", fixture.op("startRun", id=preview["id"])["id"], {"completed"})
+    assert run["counts"].get("completed") == 2, run
+    scenes = fixture.gql("{findScenes{scenes{id files{id path width height}}}}")["findScenes"]["scenes"]
+    assert len(scenes) == 3, scenes
+    for path, contents in originals.items():
+        scene, = [s for s in scenes if s["files"][0]["path"] == path]
+        original, output = scene["files"]
+        assert Path(original["path"]).read_bytes() == contents
+        assert (output["width"], output["height"]) == (320, 180) and Path(output["path"]).exists()
+    preview = fixture.wait_record("getPreview", fixture.op("preview")["id"], {"ready"})
+    assert preview["counts"].get("unchanged") == 6, preview
+    print("PASS: two-file batch attached both outputs, preserved primary originals and skipped repeat work", flush=True)
 
 
 def main():

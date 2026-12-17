@@ -113,7 +113,7 @@ async function main() {
   assert.equal(h.folderPickers[0].initialPath(), "");
   assert.equal(h.folderPickers[0].opener, "browse-button");
   h.folderPickers[0].onSelect("D:/Backups");
-  h.nodes(node => node.type === "input" && node.props.type === "number")[0].props.onChange({ target: { value: "7" } });
+  await h.field("Keep newest backups", "7");
   h.nodes(node => node.type === "SettingsToggle" && node.props.label === "Scrapers folder")[0].props.onChange(false);
   await h.advance(500);
   assert.deepEqual(h.backupWrites.at(-1), {

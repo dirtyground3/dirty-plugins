@@ -1,5 +1,13 @@
 import type { ReactNode } from "react";
 export type NumericDraft = number | string;
+export type LimitKey = keyof typeof import("@generated/dirtyTasks.settings").constants.encoding.performance.fields;
+export interface PerformanceSettings extends Partial<Record<LimitKey, number>> {
+  profile: string;
+  priority?: string;
+  fallback?: string;
+  waitForSpace?: boolean;
+  folders?: { path: string; files: number }[];
+}
 export type Option = [string, string];
 export type Quality = "high" | "balanced" | "small" | "visual" | "source" | "custom";
 export interface Condition {
@@ -24,11 +32,13 @@ export interface Rule {
   codec: "h264" | "hevc";
   encoder: string;
   format: "keep" | "allow";
+  maxFiles?: number;
 }
 export interface SettingsValue extends Record<string, unknown> {
   schemaVersion: number;
   rules: Rule[];
   automationPaused: boolean;
+  performance: PerformanceSettings;
 }
 export interface MediaFile {
   size: number;
@@ -85,7 +95,17 @@ export interface WorkflowRecord {
   created?: number;
   automatic?: boolean;
   error?: string;
-  progress?: { stage: string; progress: number | null; eta?: number | null };
+  filesPerHour?: number;
+  remainingSeconds?: number;
+  parallelism?: number;
+  progress?: {
+    stage: string;
+    progress: number | null;
+    eta?: number | null;
+    active?: { id: string; fileId: string; name?: string; stage: string; progress: number | null; encoder?: string }[];
+    limits?: Partial<Record<LimitKey, number>>;
+    used?: Partial<Record<LimitKey, number>>;
+  };
   skipReasons?: [string, number][];
   cancelRequested?: boolean;
   pauseRequested?: boolean;

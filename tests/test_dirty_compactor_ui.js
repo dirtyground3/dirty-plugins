@@ -457,7 +457,84 @@ async function viewFilteredScenes() {
   captured.unmount();
 }
 
+async function performanceAndProgress() {
+  const h = createCompactorHarness({ settings, combined: true });
+  h.load();
+  await h.flush();
+  assert(text(h.tree).includes("Performance & parallelism · Sequential"));
+  await h.field("Performance profile", "balanced");
+  await h.advance(500);
+  assert.equal(h.writes.at(-1).performance.profile, "balanced");
+  await h.field("Performance profile", "custom");
+  await h.field("Simultaneous files", "17");
+  await h.advance(500);
+  assert.equal(h.writes.length, 1, "invalid limits cannot be saved");
+  assert(h.nodes(n => n.type === "Button" && text(n) === "Preview" && n.props.disabled).length);
+  await h.field("Simultaneous files", "4");
+  await h.field("FFmpeg processes", "2");
+  await h.field("NVIDIA GPU index", "0");
+  await h.field("Process priority", "low");
+  await h.field("Hardware fallback", "wait");
+  h.button("Add folder…").props.onClick({ currentTarget: "folder" });
+  h.folderPickers[0].onSelect("/mnt/archive");
+  await h.flush();
+  await h.field("Files", "2");
+  h.nodes(n => n.type === "ActionMenu" && /^Actions for/.test(n.props.ariaLabel))[0].props.items[0].onSelect();
+  await h.flush();
+  await h.field("Maximum simultaneous files for this rule", "2");
+  await h.advance(500);
+  assert.deepEqual(h.writes.at(-1).performance, {
+    profile: "custom",
+    files: 4,
+    ffmpeg: 2,
+    gpu: 0,
+    priority: "low",
+    fallback: "wait",
+    folders: [{ path: "/mnt/archive", files: 2 }],
+  });
+  assert.equal(h.writes.at(-1).rules[0].maxFiles, 2);
+  await h.field("Maximum simultaneous files for this rule", "");
+  await h.field("FFmpeg processes", "");
+  await h.advance(500);
+  assert.equal(h.writes.at(-1).rules[0].maxFiles, undefined);
+  assert.equal(h.writes.at(-1).performance.ffmpeg, undefined);
+  h.unmount();
+  const live = {
+    ...run,
+    status: "running",
+    parallelism: 3,
+    filesPerHour: 6,
+    remainingSeconds: 1800,
+    progress: {
+      stage: "Preparing",
+      progress: null,
+      active: [
+        { id: "1", fileId: "10", name: "private.mp4", stage: "Encoding", progress: 0.6, encoder: "libx264" },
+        { id: "2", fileId: "11", name: "private.mkv", stage: "Validating", progress: 0.3 },
+      ],
+      limits: { ffmpeg: 3, software: 1 },
+      used: { ffmpeg: 2, software: 1 },
+    },
+  };
+  for (const capture of [false, true]) {
+    const view = createCompactorHarness({
+      settings: { ...settings, performance: { profile: "balanced", folders: [{ path: "/mnt/archive", files: 1 }] } },
+      run: live,
+      capture,
+    });
+    view.load();
+    await view.flush();
+    const visible = text(view.tree);
+    assert(visible.includes("Processing 2 / 3 files") && visible.includes("6 files/hour"));
+    assert(visible.includes("30 min left") && visible.includes("Validating") && visible.includes("60%"));
+    assert.equal(visible.includes("private.mp4"), !capture);
+    assert.equal(visible.includes("/mnt/archive"), !capture);
+    view.unmount();
+  }
+}
+
 async function main() {
+  await performanceAndProgress();
   await registration();
   await editingAndSaving();
   await serializedSavesAndFailures();

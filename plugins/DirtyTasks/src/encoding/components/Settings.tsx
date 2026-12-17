@@ -2,6 +2,7 @@ import { React, hub, ui, ID, operation } from "../runtime";
 import { copy, newRule, normalize, validation } from "../domain/rules";
 import { FINISHED, PLANNING, RECOVERABLE, previewDescription, runDescription } from "../domain/workflow";
 import { RuleRow } from "./RuleRow";
+import { Performance } from "./Performance";
 import { Results } from "./Results";
 import { RunHistory } from "./RunHistory";
 import { WorkflowDialogs } from "./WorkflowDialogs";
@@ -100,16 +101,18 @@ export function Settings(props: SettingsProps) {
       clearInterval(timer);
     };
   }, [previewId, runId, page]);
-  function changed(next: SettingsValue) {
+  function changed(next: SettingsValue, affectsPreview = true) {
     setDraft(next);
+    if (!affectsPreview) return;
     setPreviewId("");
     setPreview(null);
     setExcluded([]);
   }
   function updateRule(index: number, value: Rule) {
     let next = copy(draft);
+    const previous = next.rules[index];
     next.rules[index] = value;
-    changed(next);
+    changed(next, previous.maxFiles === value.maxFiles);
   }
   function act(mode: OperationMode, args?: Record<string, unknown>) {
     setBusy(mode);
@@ -235,6 +238,11 @@ export function Settings(props: SettingsProps) {
           })}
         </div>
       )}
+      <Performance
+        value={draft.performance}
+        capture={capture}
+        onChange={performance => changed({ ...draft, performance }, false)}
+      />
       {preview && (
         <Results
           kind="preview"

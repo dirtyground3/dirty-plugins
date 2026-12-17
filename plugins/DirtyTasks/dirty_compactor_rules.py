@@ -10,6 +10,7 @@ from pathlib import Path
 # Quality tables are generated from schemas/dirtyCompactor.settings.json and shared with the browser.
 from dirty_tasks_metadata import CONSTANTS as ALL_CONSTANTS
 CONSTANTS = ALL_CONSTANTS["encoding"]
+PERFORMANCE = CONSTANTS["performance"]
 
 ENCODERS = {"h264": {"cpu": "libx264", "nvenc": "h264_nvenc", "qsv": "h264_qsv", "amf": "h264_amf"},
             "hevc": {"cpu": "libx265", "nvenc": "hevc_nvenc", "qsv": "hevc_qsv", "amf": "hevc_amf"}}
@@ -109,6 +110,48 @@ def identity(path):
     return {"size": info.st_size, "mtime": info.st_mtime_ns, "device": info.st_dev, "inode": info.st_ino}
 
 
+def limit(key, number):
+    field = PERFORMANCE["fields"][key]
+    if type(number) is not int or not field["min"] <= number <= field["max"]:
+        raise PluginError(f'{field["label"]} must be a whole number from {field["min"]} to {field["max"]}')
+    return number
+
+
+def performance_settings(value):
+    if not isinstance(value, dict):
+        raise PluginError("Invalid performance settings")
+    profile = value.get("profile", PERFORMANCE["defaultProfile"])
+    if profile != "custom" and not any(p["value"] == profile for p in PERFORMANCE["profiles"]):
+        raise PluginError("Choose a performance profile")
+    result = {"profile": profile}
+    for key in PERFORMANCE["fields"]:
+        if key in value:
+            result[key] = limit(key, value[key])
+    for key in ("priority", "fallback"):
+        if key in value:
+            options = PERFORMANCE["priorities" if key == "priority" else "fallbacks"]
+            if not any(item["value"] == value[key] for item in options):
+                raise PluginError("Invalid " + key)
+            result[key] = value[key]
+    if "waitForSpace" in value:
+        if not isinstance(value["waitForSpace"], bool):
+            raise PluginError("Invalid free space policy")
+        result["waitForSpace"] = value["waitForSpace"]
+    folders = value.get("folders", [])
+    if not isinstance(folders, list) or len(folders) > PERFORMANCE["maxFolders"]:
+        raise PluginError("Invalid folder limits")
+    seen = set()
+    for folder in folders:
+        path = folder.get("path") if isinstance(folder, dict) else None
+        if not isinstance(path, str) or not Path(path).is_absolute() or "\x00" in path or ".." in Path(path).parts:
+            raise PluginError("Choose a full folder path")
+        if Path(path) in seen:
+            raise PluginError("Choose each folder only once")
+        seen.add(Path(path))
+        result.setdefault("folders", []).append({"path": path, "files": limit("files", folder.get("files"))})
+    return result
+
+
 def validate_settings(value):
     if not isinstance(value, dict) or not isinstance(value.get("rules", []), list):
         raise PluginError("Rules must be a list")
@@ -120,6 +163,8 @@ def validate_settings(value):
         if not isinstance(rule, dict) or not rule.get("id") or rule["id"] in ids:
             raise PluginError("Each rule needs a unique ID")
         ids.add(rule["id"])
+        if "maxFiles" in rule:
+            limit("files", rule["maxFiles"])
         if rule.get("action") not in ("resize", "reencode", "audio"):
             raise PluginError("Invalid rule action")
         condition = rule.get("condition") or {}
@@ -152,7 +197,8 @@ def validate_settings(value):
         if not math.isfinite(rate) or not 0.05 <= rate <= 1000 or any(not math.isfinite(v) or not 2 <= v <= 16384 or v != int(v) for v in sizes):
             raise PluginError("Bitrate must be 0.05–1000 Mbps; dimensions must be 2–16384")
         rules.append(rule)
-    return {"schemaVersion": 1, "rules": rules, "automationPaused": bool(value.get("automationPaused", True))}
+    return {"schemaVersion": 1, "rules": rules, "automationPaused": bool(value.get("automationPaused", True)),
+            "performance": performance_settings(value.get("performance", {}))}
 
 
 def dimensions(width, height, rule):

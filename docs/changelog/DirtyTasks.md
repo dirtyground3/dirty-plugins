@@ -2,7 +2,11 @@
 
 Newest first. Each GitHub Release of DirtyTasks uses the entry that names its version.
 
-- **DirtyTasks 1.0.17:** WMA audio conversion and faster page loads.
+- **DirtyTasks 1.0.17:** parallel encoding, WMA audio conversion and faster page loads.
+  - **Performance & parallelism** adds four profiles and custom limits for processors,
+    encoders, quality samples, disk space and validation. Sequential remains the default.
+  - Limit simultaneous files per rule, drive or folder. See active files, processing
+    rates, time estimates and resource use during a run. Stash attaches one output at a time.
   - Encoding converts WMA audio to AAC. The new **Convert WMA audio (copy video)** action
     keeps the video unchanged for files with browser-compatible video.
   - Stash loads the DirtyTasks settings panel only when you open it.

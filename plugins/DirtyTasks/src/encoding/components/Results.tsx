@@ -2,6 +2,7 @@ import { React, ui } from "../runtime";
 import { bytes, sizeComparison, timeLeft } from "../domain/rules";
 import { OperationTable } from "./OperationTable";
 import { RunFileActions } from "./RunFileActions";
+import { LiveProgress } from "./LiveProgress";
 import { FINISHED } from "../domain/workflow";
 import type { ReactNode } from "react";
 import type { Act, WorkflowRecord } from "../types";
@@ -39,9 +40,13 @@ export function Results(props: ResultsProps) {
   return (
     <ui.SettingsSection className="dirty-compactor-results" title={props.title} description={props.description}>
       {record.error && (
-        <ui.StateView title="Planning failed" detail={props.capture ? "Details hidden" : record.error} />
+        <ui.StateView
+          title={props.kind === "preview" ? "Planning failed" : "Encoding needs attention"}
+          detail={props.capture ? "Details hidden" : record.error}
+        />
       )}
-      {record.progress && (
+      {props.kind === "run" && <LiveProgress record={record} capture={props.capture} />}
+      {record.progress && !record.progress.active && (
         <div className="dirty-compactor-progress" role="status">
           <span>{record.progress.stage}</span>
           <progress max="1" value={record.progress.progress ?? undefined} />

@@ -93,10 +93,14 @@ Rebuild after changing plugin source, schemas or scripts: tests read
 - `test_dirty_compactor.py` also checks MP4/M4V timecode regeneration and MOV
   timecode copying with synthetic video and audio, including packet contents,
   rejection of changed output timecodes, and blocking of unknown data tracks.
-- `test_dirty_compactor_stash_integration.py` now tests additive encoding in an
+- `test_dirty_parallel.py` checks resource limits, concurrent encoding and preview,
+  low disk space, shared hardware retries, CPU fallback after detection, cancellation
+  and recovery of multi-file batches with locked temporary files.
+- `test_dirty_compactor_stash_integration.py` tests additive encoding in an
   isolated Stash with synthetic media: same scene, two files, retained original
   bytes/metadata/primary file, no duplicate encoding, and explicit job-wide primary
-  changes and old-file deletion. The organization fixture
+  changes and old-file deletion. A two-file batch checks that both outputs attach
+  to the right scenes and that the next preview skips them. The organization fixture
   also checks confirmed native moves and cached tag updates through DirtyTasks.
   Neither fixture uses port 9999 or changes the normal library.
 - Every opt-in Stash fixture shares `verify_served_bundle`. By default it checks

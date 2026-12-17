@@ -2,6 +2,7 @@ import { React, hub, ui } from "../runtime";
 import * as rules from "../domain/rules";
 import { copy, bytes, filterSummary } from "../domain/rules";
 import { field, hidden } from "./RuleField";
+import { LimitField } from "./Performance";
 import type { ReactNode } from "react";
 import type { Rule, Sample, Capabilities, Option } from "../types";
 export interface RuleRowProps {
@@ -346,6 +347,14 @@ export function RuleRow(props: RuleRowProps) {
                     ["allow", "Allow MP4 or MKV if needed"],
                   ],
                 )}
+                <LimitField
+                  name="files"
+                  id={r.id + "-limit"}
+                  label={rules.performanceSpec.ruleLabel}
+                  help="Leave empty to use the profile. A rule can only lower the overall limit."
+                  value={r.maxFiles}
+                  onChange={value => change("maxFiles", value)}
+                />
               </div>
             </details>
           }
