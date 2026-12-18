@@ -1,12 +1,14 @@
 name: Go hub install check
 
 # Step 1 of docs/dirtyplugins-go-migration.md on real macOS and Linux: Stash's own release binary
-# installs, updates and downgrades the Go hub probe from a local package source. Runs for pushes
-# to go-hub-* branches or by hand; it never builds or deploys the package source.
+# installs, updates and downgrades the Go hub probe from a local package source. Runs beside
+# deploy.yml for pushes to prerelease and main, or by hand; it never builds or deploys the
+# package source.
 on:
   push:
     branches:
-      - "go-hub-**"
+      - main
+      - prerelease
   workflow_dispatch:
 
 permissions: {}

@@ -556,7 +556,8 @@ scripts/                 # staged build, settings generator and plugin registry
 schemas/                 # authored settings metadata shared by manifests, TS and Python
 .build/plugins/          # generated installable output (ignored)
 build_site.sh            # packages staged plugins for GitHub Pages
-.github/workflows/       # deploy.yml publishes main and prerelease; release.yml releases prerelease
+.github/workflows/       # deploy.yml publishes main and prerelease; release.yml releases prerelease;
+                         # go-hub-install.yml checks the Go hub install on macOS and Linux
 docs/images/             # censored screenshots used by the documentation
 docs/changelog/          # release notes, one <plugin directory>.md per plugin
 ```

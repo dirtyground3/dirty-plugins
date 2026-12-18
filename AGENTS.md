@@ -26,7 +26,8 @@ schemas/                 # authored settings metadata, one <pluginId>.settings.j
 types/                   # the only global TypeScript declarations
 .build/plugins/          # ignored installable output, never authored source
 build_site.sh            # packages staged plugins for GitHub Pages
-.github/workflows/       # deploy.yml publishes main and prerelease; release.yml releases prerelease
+.github/workflows/       # deploy.yml publishes main and prerelease; release.yml releases prerelease;
+                         # go-hub-install.yml checks the Go hub install on macOS and Linux
 docs/images/             # censored screenshots used by the README
 docs/*.md                # help pages the plugins link to, served from GitHub's main branch
 docs/changelog/          # release notes, one <plugin directory>.md per plugin
