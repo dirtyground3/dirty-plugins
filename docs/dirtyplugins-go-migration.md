@@ -5,6 +5,36 @@ Windows x64, Linux x64/arm64 and macOS Intel and Apple silicon.
 Keep the current Python package
 as the default until installation, data compatibility and rollback all pass.
 
+### Resume step 3 at commit `3ccd021` on `go-hub-macos-check`
+
+The four operations are implemented alongside Python. The public manifest
+still runs Python. The Go unit tests and all six paired contract tests passed
+on Windows. The earlier hashed-name install probe passed 21 checks. Verify
+the extended probe again with real reads, writes, backups and downgrade.
+
+From the repository root in PowerShell, after `npm ci` and `npm run build`:
+
+```powershell
+$env:Path = "C:\Program Files\Go\bin;$env:Path"
+$env:GOCACHE = Join-Path $PWD '.build/go-cache'
+Push-Location native/dirtyplugins
+go test ./...
+go build -o ../../.build/hub.exe ./cmd/dirty-plugins-hub
+Pop-Location
+$env:DIRTY_GO_HUB = (Resolve-Path .build/hub.exe).Path
+python -B tests/test_dirty_plugins_contract.py -v
+Remove-Item Env:DIRTY_GO_HUB
+python -B tests/go_hub_install_probe.py --binary "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\stash.exe" --versioned
+```
+
+Before packaging, follow up on Antigravity's review. Isolate the native
+package identity from the shipped Python package until the switch, exclude
+test and build artifacts, and cover Unix launch errors. Review the Go
+implementation with Antigravity, check generated IDs for drift
+(`node scripts/generate-settings.mjs --go`), add focused storage and discovery
+tests, run `npm test`, and continue with the interoperability matrix below.
+Keep this on the development branch. No release or local install yet.
+
 ## What users get
 
 Users install **DirtyPlugins** from the same Stash source and keep their
