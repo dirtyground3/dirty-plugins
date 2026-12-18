@@ -89,6 +89,70 @@ class RoutingTests(unittest.TestCase):
         self.assertNotEqual(plan["strategy_hash"], reordered["strategy_hash"])
         self.assertEqual(reordered["operations"][0]["destination_root"], self.roots[2])
 
+    def test_variable_filter_falls_through_per_file_and_affects_approvals(self):
+        second = Path(self.roots[0], "extra.mp4")
+        second.write_bytes(b"second")
+        self.scenes[0]["files"][0]["height"] = 720
+        self.scenes[0]["files"].append({"path": str(second), "id": "11", "basename": second.name})
+        first = dict(self.rules[0], hierarchyLevels=["{studio}-{resolution}"], requireVariables=True)
+        rename = {"pattern": "{year} - {video_codec}", "condition": first["condition"], "requireVariables": True}
+        self.settings.update(moveRules=[first, self.rules[1]], renameEnabled=True, renameRules=[
+            rename, {"pattern": "fallback-{scene_id}", "condition": self.rules[1]["condition"]}])
+        ops = self.preview()["operations"]
+        self.assertEqual([op.get("destination_rule") for op in ops], [1, 2, 2, None])
+        self.assertEqual([op.get("rename_rule") for op in ops], [1, 2, 2, None])
+        self.assertTrue(ops[0]["destination_folder"].endswith("Demo-720p"))
+        for key, rule in (("moveRules", first), ("renameRules", rename)):
+            legacy = {key: [dict(rule, name="", condition={}, requireVariables=False)]}
+            self.assertNotEqual(tidy.strategy_hash(legacy), tidy.strategy_hash(
+                {key: [dict(legacy[key][0], requireVariables=True)]}))
+
+    def test_rule_summary_counts_first_matches_and_unmatched_without_reviewing(self):
+        self.settings.update(renameEnabled=True, renamePattern="example-{scene_id}")
+        with mock.patch.object(tidy, "save_reviewed_plan", side_effect=AssertionError):
+            result = tidy.rule_summary(self.client, self.settings, "move", 12)
+        self.assertEqual((result["total"], result["unmatched"]), (3, 1))
+        self.assertEqual([r["count"] for r in result["rules"]], [1, 1])
+        self.assertEqual(result["rules"][1]["example"], {
+            "scene_id": "2", "source_path": str(Path(self.roots[0], "2.mp4")),
+            "destination_path": str(Path(self.roots[2], "example-2.mp4"))})
+        self.rules.reverse()
+        result = tidy.rule_summary(self.client, self.settings, "move", 12)
+        self.assertEqual([r["count"] for r in result["rules"]], [2, 0])
+        self.assertIsNone(result["rules"][1]["example"])
+        self.assertFalse(self.moves)
+
+    def test_rule_summary_counts_each_scene_once_per_winning_rule_and_respects_required_values(self):
+        self.scenes[0]["files"].append(dict(self.scenes[0]["files"][0], id="11"))
+        self.scenes[0]["files"].append(dict(self.scenes[0]["files"][0], id="12", height=None))
+        self.settings["renameRules"] = [
+            {"pattern": "{resolution}", "condition": self.rules[0]["condition"], "requireVariables": True},
+            {"pattern": "{title}", "condition": self.rules[1]["condition"], "requireVariables": True}]
+        self.scenes[1]["title"] = ""
+        result = tidy.rule_summary(self.client, self.settings, "rename", 42)
+        self.assertEqual([r["count"] for r in result["rules"]], [1, 1])
+        self.assertEqual([r["example"]["scene_id"] for r in result["rules"]], ["1", "1"])
+        self.assertEqual(result["unmatched"], 2)
+        self.assertNotIn("renameEnabled", self.settings, "trying a disabled action must not enable it")
+
+    def test_rule_summary_can_use_another_version_when_the_first_is_offline(self):
+        files = self.scenes[0]["files"]
+        files.insert(0, dict(files[0], id="99", path=str(Path(self.roots[0], "offline.mp4"))))
+        result = tidy.rule_summary(self.client, self.settings, "move", 12)
+        self.assertEqual(result["rules"][0]["count"], 1)
+        self.assertEqual(result["rules"][0]["example"]["source_path"], files[1]["path"])
+
+    def test_counts_only_stat_example_files_and_keep_the_same_scene_during_edits(self):
+        self.matches["A"] = ["1", "2", "3"]
+        with mock.patch.object(tidy, "source_fingerprint", wraps=tidy.source_fingerprint) as fingerprint:
+            result = tidy.rule_summary(self.client, self.settings, "move", 12)
+            self.assertEqual(fingerprint.call_count, 1)
+        self.assertEqual(result["unmatched"], 0)
+        self.rules[0]["hierarchyLevels"].append("Updated")
+        changed = tidy.rule_summary(self.client, self.settings, "move", 12)
+        self.assertEqual(result["rules"][0]["example"]["scene_id"], changed["rules"][0]["example"]["scene_id"])
+        self.assertIn("Updated", changed["rules"][0]["example"]["destination_path"])
+
     def test_single_filter_only_moves_matches_and_folder_levels_reject_invalid_characters(self):
         self.settings["moveRules"] = self.rules[:1]
         plan = self.preview()
@@ -191,17 +255,31 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(len(tidy.normalize_settings({"moveRules": [dict(self.rules[0], condition={})]})["moveRules"]), 1)
 
     def test_saved_single_destinations_keep_their_approval_and_rename_only_ignores_routing(self):
+        def legacy_hash(move_stash_id, rename_stash_id, pattern):
+            """The strategy hash before move and filename rules existed."""
+            legacy = {"strategyVersion": 7, "settings": {
+                "moveEnabled": True, "renameEnabled": True, "renameRequireStashId": rename_stash_id,
+                "renamePattern": pattern, "maxFilenameLength": 180, "multiValueSeparator": ", ",
+                "moveRequireStashId": move_stash_id, "hierarchyLevels": ["{year}"]}}
+            return hashlib.sha256(json.dumps(legacy, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
         for stash_id in (False, True):
-            settings = tidy.normalize_settings({"hierarchyLevels": ["{year}"], "moveRequireStashId": stash_id})
-            rule = settings["moveRules"][0]
+            old = {"hierarchyLevels": ["{year}"], "moveRequireStashId": stash_id, "renameEnabled": True,
+                   "renamePattern": "{grade}-{title}", "renameRequireStashId": not stash_id}
+            settings = tidy.normalize_settings(old)
+            rule, rename = settings["moveRules"][0], settings["renameRules"][0]
             self.assertEqual(bool(rule["condition"]["scene"]), stash_id)
-            legacy = {"strategyVersion": 7, "settings": {key: settings[key] for key in tidy.STRATEGY_SETTING_KEYS}}
-            legacy["settings"].update(moveRequireStashId=stash_id, hierarchyLevels=["{year}"])
-            encoded = json.dumps(legacy, sort_keys=True, separators=(",", ":")).encode()
-            # The panel saves the converted rule; the approval made before rules stays valid until it changes.
-            saved = tidy.normalize_settings({"moveRules": [dict(rule, condition=dict(rule["condition"], find={"sort": "date"}))]})
-            self.assertEqual(tidy.strategy_hash(saved), hashlib.sha256(encoded).hexdigest())
-            self.assertNotEqual(tidy.strategy_hash({"moveRules": [dict(rule, name="Year")]}), tidy.strategy_hash(saved))
+            self.assertEqual((bool(rename["condition"]["scene"]), rename["pattern"]), (not stash_id, "{grade}-{title}"))
+            expected = legacy_hash(stash_id, not stash_id, "{grade}-{title}")
+            self.assertEqual(tidy.strategy_hash(old), expected)
+            # The panel saves the converted rules; the approval made before rules stays valid until they change.
+            saved = tidy.normalize_settings(dict(
+                settings, moveRules=[dict(rule, condition=dict(rule["condition"], find={"sort": "date"}))]))
+            self.assertEqual(tidy.strategy_hash(saved), expected)
+            self.assertNotEqual(tidy.strategy_hash(dict(saved, moveRules=[dict(rule, name="Year")])), expected)
+            self.assertNotEqual(tidy.strategy_hash(dict(saved, renameRules=[dict(rename, name="Mine")])), expected)
+            self.assertNotEqual(tidy.strategy_hash(dict(saved, renameRules=[dict(rename, condition={
+                "scene": {"organized": True}})])), expected)
         self.settings.update(moveEnabled=False, renameEnabled=True, renamePattern="clip-{scene_id}-{studio}")
         plan = self.preview()
         self.assertFalse(self.queries)

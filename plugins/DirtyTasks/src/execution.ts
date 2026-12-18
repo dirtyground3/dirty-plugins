@@ -1,7 +1,7 @@
 import { constants } from "@generated/dirtyTasks.settings";
 import { asObject } from "../../DirtyPlugins/src/shared/values";
 export type RunMode = "manual" | "scan" | "generate" | "schedule";
-export type OrganizationAction = "move" | "rename" | "tags";
+export type OrganizationAction = "move" | "rename" | "tags" | "performers";
 export type ScheduledAction = OrganizationAction | "backup";
 /** A time ("HH:MM", Stash server time) on the chosen weekdays, 0 = Monday. */
 export interface Schedule {
@@ -9,18 +9,22 @@ export interface Schedule {
   days: number[];
 }
 export interface ExecutionSettings extends Record<string, unknown> {
+  /** Existing installations use the browser unless explicitly opted in. */
+  listener?: "python";
   move: RunMode;
   rename: RunMode;
   tags: RunMode;
+  performers: RunMode;
   backup: RunMode;
   encoding: Record<string, RunMode>;
   /** Keyed by action, or "encoding:<rule id>"; kept while the action uses another trigger. */
   schedules: Record<string, Schedule>;
 }
+export const GRACE_MINUTES = constants.execution.graceMinutes;
 export const RUN_MODES = constants.execution.modes;
 export const DEFAULT_SCHEDULE: Schedule = constants.execution.defaultSchedule;
 export const WEEKDAYS = constants.execution.weekdays;
-export const ACTIONS: ScheduledAction[] = ["move", "rename", "tags", "backup"];
+export const ACTIONS: ScheduledAction[] = ["move", "rename", "tags", "performers", "backup"];
 
 export function normalizeSchedule(value: unknown): Schedule | null {
   const source = asObject(value);
@@ -42,9 +46,11 @@ export function normalizeExecution(value: Record<string, unknown>): ExecutionSet
     if (schedule) schedules[key] = schedule;
   }
   return {
+    ...(value.listener === "python" ? { listener: "python" as const } : {}),
     move: mode(value.move),
     rename: mode(value.rename),
     tags: mode(value.tags),
+    performers: mode(value.performers),
     backup: mode(value.backup),
     encoding: Object.fromEntries(Object.entries(asObject(value.encoding)).map(([key, value]) => [key, mode(value)])),
     schedules,

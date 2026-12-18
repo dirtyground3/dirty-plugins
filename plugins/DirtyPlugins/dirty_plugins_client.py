@@ -73,7 +73,10 @@ class StashClient:
         self.url = "{}://{}:{}/graphql".format(connection.get("Scheme") or "http", host, connection.get("Port") or 9999)
         self.headers = {"Content-Type": "application/json"}
         cookie = connection.get("SessionCookie") or {}
-        if cookie.get("Name") and cookie.get("Value"):
+        self.cookie_name = cookie.get("Name") if cookie.get("Value") else None
+        # Seconds the session lasts after the latest request, once Stash has said so.
+        self.session_age = None
+        if self.cookie_name:
             self.headers["Cookie"] = cookie["Name"] + "=" + cookie["Value"]
         if connection.get("ApiKey"):
             self.headers["ApiKey"] = str(connection["ApiKey"])
@@ -84,9 +87,14 @@ class StashClient:
         import urllib.request
 
         body = json.dumps({"query": query, "variables": variables or {}}, ensure_ascii=False).encode("utf-8")
-        request = urllib.request.Request(self.url, body, self.headers)
+        request = urllib.request.Request(self.url, body)
+        for name, value in self.headers.items():
+            # Never carry a plugin session or API key to a redirect destination.
+            request.add_unredirected_header(name, value)
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                if self.cookie_name and response.geturl() == self.url:
+                    self._renew(response.headers.get_all("Set-Cookie") or ())
                 result = json.load(response)
         except (urllib.error.URLError, OSError, ValueError) as exc:
             raise self.error_type(f"Could not contact Stash GraphQL: {exc}") from exc
@@ -94,6 +102,16 @@ class StashClient:
             message = "; ".join(str(error.get("message", error)) for error in result["errors"])
             raise self.error_type(f"Stash GraphQL returned an error: {message}")
         return result.get("data") or {}
+
+    def _renew(self, headers):
+        """Stash renews the session on each request. Long-lived clients adopt it to stay signed in."""
+        for header in headers:
+            parts = [part.strip() for part in header.split(";")]
+            name, _, value = parts[0].partition("=")
+            age = next((part.split("=", 1)[1] for part in parts[1:] if part.lower().startswith("max-age=")), "")
+            if self.cookie_name and name == self.cookie_name and value and age.isdigit() and int(age) > 0:
+                self.headers["Cookie"] = name + "=" + value
+                self.session_age = int(age)
 
     def queue(self, plugin_id, args, description):
         return self.call("mutation($id:ID!,$args:Map,$description:String){runPluginTask(plugin_id:$id,args_map:$args,description:$description)}",

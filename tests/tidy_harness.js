@@ -98,7 +98,16 @@ function createTidyHarness(options = {}) {
       options.register?.();
     },
   };
+  const timers = new Map();
+  let nextTimer = 0;
   const window = {
+    setTimeout(fn) {
+      timers.set(++nextTimer, fn);
+      return nextTimer;
+    },
+    clearTimeout(id) {
+      timers.delete(id);
+    },
     location: { search: options.capture ? "?docsCapture=1" : "" },
     DirtyPlugins: hub,
     PluginApi: {
@@ -136,6 +145,13 @@ function createTidyHarness(options = {}) {
     hub,
     load,
     flush,
+    async tick() {
+      await flush();
+      for (const [id, fn] of [...timers]) {
+        if (timers.delete(id)) fn();
+      }
+      await flush();
+    },
     writes,
     calls,
     requests,

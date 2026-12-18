@@ -65,7 +65,7 @@ class TagSource:
                 result = json.load(response)
         except (urllib.error.URLError, OSError, ValueError) as exc:
             # urllib exceptions can contain credential-bearing URLs. Keep them private.
-            raise TaggerError("Could not fetch tags from the selected source.") from None
+            raise TaggerError("Could not fetch data from the selected source.") from None
         if not isinstance(result, dict) or not isinstance(result.get("data"), dict):
             raise TaggerError("The tagger returned an invalid or unsuccessful response.")
         return result

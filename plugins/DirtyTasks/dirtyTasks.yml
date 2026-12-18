@@ -1,5 +1,5 @@
 name: DirtyTasks
-description: Organize scene files, create additional encoded versions, update tags from a selected tagger, and back up library data.
+description: Organize scene files, create additional encoded versions, update scene tags and performer details from a stash-box source, and back up library data.
 version: 1.0.17-rc
 ui:
   requires:

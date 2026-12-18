@@ -9,9 +9,8 @@ assert.equal(rule.format, "keep");
 assert.equal(rule.quality, "balanced", "new rules use a quality preset instead of a raw bitrate");
 assert.equal(a.validation({ rules: [rule] }), "");
 rule.enabled = true;
-assert.match(a.validation({ rules: [rule] }), /filter/);
-rule.condition.all = true;
-assert.equal(a.validation({ rules: [rule] }), "");
+assert.equal(a.validation({ rules: [rule] }), "", "an empty filter takes every scene");
+assert.equal(a.filterSummary(rule.condition), "All scenes");
 rule.mbps = "bad";
 assert.equal(a.validation({ rules: [rule] }), "", "presets ignore the hidden custom bitrate");
 rule.quality = "custom";
@@ -61,10 +60,41 @@ assert.equal(
   "conversions are not counted as savings",
 );
 assert.match(a.validation({ rules: [{ ...a.newRule(), action: "delete" }] }), /Choose an action/);
-const audio = { ...a.newRule(), action: "audio", quality: "custom", mbps: "bad", condition: { all: true } };
-assert.equal(a.validation({ rules: [audio] }), "", "converting audio copies the video, so video settings are hidden");
+const legacyAudio = { ...a.newRule(), action: "audio", quality: "custom", mbps: "bad", condition: { all: true } };
+const audio = a.normalize({ rules: [legacyAudio] }).rules[0];
+assert.equal(audio.action, "reencode", "the audio action became a Reencode audio choice");
+assert.equal(audio.audio, "only");
+const reencode = { ...a.newRule(), action: "reencode" };
+assert.deepEqual(
+  a.normalize({ rules: [{ ...reencode, audio: "aac" }] }),
+  a.normalize({ rules: [reencode] }),
+  "explicit AAC and the default have the same stored form",
+);
+assert.equal(a.normalize({ rules: [{ ...reencode, audio: "keep" }] }).rules[0].audio, "keep");
+assert.equal(JSON.stringify(audio.condition), JSON.stringify({}), "All scenes became an empty filter");
+assert.equal(
+  a.validation({ rules: [audio] }),
+  "",
+  "converting only audio copies the video, so video settings are hidden",
+);
 assert.equal(a.actionSummary(audio), "Convert WMA audio to AAC · video copied");
+assert.equal(a.actionSummary(legacyAudio), "Convert WMA audio to AAC · video copied", "stored runs keep their label");
 assert.equal(rulesApi.fileSaving(audio, hd), 0, "audio conversions are not counted as savings");
+assert.match(a.validation({ rules: [{ ...audio, audio: "loud" }] }), /audio/);
+assert.match(
+  a.validation({ rules: [{ ...a.newRule(), audio: "keep" }] }),
+  /audio/,
+  "only Reencode has an audio choice",
+);
+assert.equal(
+  a.normalize({ rules: [{ ...a.newRule(), action: "resize", audio: "keep" }] }).rules[0].audio,
+  undefined,
+  "switching to Resize drops the audio choice",
+);
+assert.equal(
+  a.actionSummary({ action: "reencode", codec: "h264", quality: "custom", mbps: 3, audio: "keep" }),
+  "Reencode · H.264 · 3 Mbps · audio kept",
+);
 assert.equal(
   JSON.stringify(rulesApi.outputSize(1080, 1920, { action: "resize", width: 1280, height: 720 })),
   "[720,1280]",
@@ -98,7 +128,6 @@ const visual = Object.assign(a.newRule(), {
   action: "reencode",
   quality: "visual",
   vmaf: 95,
-  condition: { all: true },
 });
 assert.equal(a.validation({ rules: [visual] }), "");
 assert.match(a.validation({ rules: [Object.assign({}, visual, { vmaf: 80 })] }), /visual quality target/);
@@ -135,7 +164,7 @@ rule.width = "";
 assert.match(a.validation({ rules: [rule] }), /Dimensions/);
 rule.action = "reencode";
 assert.equal(a.validation({ rules: [rule] }), "", "reencode does not use hidden resize dimensions");
-assert.equal(a.filterSummary({ all: true }), "All scenes");
+assert.equal(a.filterSummary({ scene: {}, find: {} }), "All scenes");
 // Mirrors Stash's ListFilterModel.getEncodedParams: braces become parentheses
 // outside strings, then the criterion is URI-encoded as one c= parameter.
 function stashQuery(criteria) {

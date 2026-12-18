@@ -14,13 +14,16 @@ const defaults = {
     },
   ],
   renameEnabled: false,
-  renameRequireStashId: false,
-  renamePattern: "{date} - {studio} - {title}",
+  renameRules: [{ name: "", condition: { scene: {}, find: {}, query: "" }, pattern: "{date} - {studio} - {title}" }],
   maxFilenameLength: 180,
   multiValueSeparator: ", ",
   automationMode: "manual",
   tagUpdateEnabled: false,
   taggerEndpoint: "",
+  tagUpdateMode: "merge",
+  performerUpdateEnabled: false,
+  performerEndpoint: "",
+  performerUpdateMode: "merge",
   approvedStrategyHash: "",
   approvedPlanDigest: "",
 };
@@ -39,15 +42,23 @@ const canonical = a.settingsFromConfiguration({
   moveEnabled: "yes",
   tagUpdateEnabled: "yes",
   taggerEndpoint: " https://stashdb.org/graphql ",
+  tagUpdateMode: "replace",
+  performerUpdateEnabled: "yes",
+  performerEndpoint: " https://stashdb.org/graphql ",
+  performerUpdateMode: "everything",
 });
 assert.deepEqual(clean(canonical.moveRules[0].hierarchyLevels), ["{studio}", "{year}"]);
-assert.equal(canonical.renamePattern, "{title}");
+assert.equal(canonical.renameRules[0].pattern, "{title}");
 assert.equal(canonical.maxFilenameLength, 250);
 assert.equal(canonical.multiValueSeparator, "abcdefghij");
 assert.equal(canonical.automationMode, "scan");
 assert.equal(canonical.moveEnabled, true);
 assert.equal(canonical.tagUpdateEnabled, true);
 assert.equal(canonical.taggerEndpoint, "https://stashdb.org/graphql");
+assert.equal(canonical.tagUpdateMode, "replace");
+assert.equal(canonical.performerUpdateEnabled, true);
+assert.equal(canonical.performerEndpoint, "https://stashdb.org/graphql");
+assert.equal(canonical.performerUpdateMode, "merge", "unknown modes fall back to Merge");
 assert.equal(a.settingsFromConfiguration({ taggerEndpoint: [] }).taggerEndpoint, "");
 
 // The backend must never see different values than the panel shows: an explicit
@@ -59,7 +70,7 @@ const empties = a.settingsFromConfiguration({
   maxFilenameLength: null,
 });
 assert.deepEqual(clean(empties.moveRules[0].hierarchyLevels), []);
-assert.equal(empties.renamePattern, "");
+assert.equal(empties.renameRules[0].pattern, "");
 assert.equal(empties.multiValueSeparator, ", ");
 assert.equal(empties.maxFilenameLength, 180);
 
@@ -131,7 +142,28 @@ assert.deepEqual(clean(legacy.moveRules), [
   },
 ]);
 assert.equal(a.settingsFromConfiguration({ moveRules: [], hierarchyLevels: ["{year}"] }).moveRules.length, 0);
-const unfiltered = a.newRule();
+// The former rename pattern and "only scenes with a Stash ID" become the lone filename rule.
+const legacyRename = a.settingsFromConfiguration({ renamePattern: " {title} ", renameRequireStashId: true });
+assert.deepEqual(clean(legacyRename.renameRules), [
+  { name: "", condition: clean(legacy.moveRules[0].condition), pattern: "{title}" },
+]);
+const renameRules = a.settingsFromConfiguration({
+  renamePattern: "ignored",
+  renameRules: [{ name: " Mine ", condition: { scene: { organized: true } }, pattern: " {date} " }, null],
+}).renameRules;
+assert.deepEqual(clean(renameRules), [
+  { name: "Mine", condition: { scene: { organized: true }, find: {}, query: "" }, pattern: "{date}" },
+  { name: "", condition: { scene: {}, find: {}, query: "" }, pattern: "" },
+]);
+assert.equal(a.renameRuleError(a.newRenameRule(), 1), "", "a lone filename rule may take every scene");
+assert.equal(a.renameRuleError(a.newRenameRule(), 2), "");
+assert.deepEqual(a.newRenameRule().condition.scene, { stash_id_endpoint: { modifier: "NOT_NULL" }, organized: true });
+assert.equal(a.newRenameRule().requireVariables, true);
+assert.equal(a.newRule().requireVariables, true);
+assert.match(a.renameRuleError({ ...a.newRenameRule(), condition: {} }, 2), /each needs a scene filter/);
+assert.match(a.renameRuleError({ ...a.newRenameRule(), pattern: " " }, 1), /filename pattern/);
+assert.equal(a.patternError({ ...a.newRenameRule(), pattern: "{title}" }), "");
+const unfiltered = { ...a.newRule(), condition: {} };
 assert.equal(a.ruleError(unfiltered, 1), "", "a lone rule may take every scene");
 assert.match(a.ruleError(unfiltered, 2), /each needs a scene filter/);
 assert.match(a.ruleError({ ...legacy.moveRules[0], hierarchyLevels: ["{studio}/{year}"] }, 2), /instead of “\/”/);

@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import random
 import re
 import stat
 import sys
@@ -29,6 +30,7 @@ PLUGIN_ID = "dirtyTasks"
 REVIEW_NAMESPACE = "dirtyTidy.reviewedPlans"
 AUTOMATION_NAMESPACE = "dirtyTidy.automationJobs"
 TAG_AUTOMATION_NAMESPACE = "dirtyTidy.tagUpdateJobs"
+PERFORMER_AUTOMATION_NAMESPACE = "dirtyTidy.performerUpdateJobs"
 STRATEGY_VERSION = 7
 DEFAULT_SETTINGS = CONSTANTS["defaultSettings"]
 AUTOMATION_MODES = {"manual", "scan", "generate", "schedule"}
@@ -36,11 +38,10 @@ TRIGGERS = {"scan", "generate", "schedule"}
 STRATEGY_SETTING_KEYS = (
     "moveEnabled",
     "renameEnabled",
-    "renameRequireStashId",
-    "renamePattern",
     "maxFilenameLength",
     "multiValueSeparator",
 )
+TAG_MODES = ("merge", "replace")
 
 
 for folder in ("dirtyPlugins", "DirtyPlugins"):  # installed plugin ID, then source directory
@@ -63,7 +64,7 @@ def snapshot_fields(settings: dict[str, Any]) -> str:
     templates = [level for rule in settings["moveRules"] for level in rule["hierarchyLevels"]] \
         if settings["moveEnabled"] else []
     if settings["renameEnabled"]:
-        templates = [*templates, settings["renamePattern"]]
+        templates = [*templates, *(rule["pattern"] for rule in settings["renameRules"])]
     names = {name for template in templates for name in template_variable_names(template)}
     scene_fields = ["id title"]
     for tokens, fields in (
@@ -78,7 +79,7 @@ def snapshot_fields(settings: dict[str, Any]) -> str:
     ):
         if names & tokens:
             scene_fields.append(fields)
-    if "stash_id" in names or (settings["renameEnabled"] and settings["renameRequireStashId"]):
+    if "stash_id" in names:
         scene_fields.append("stash_ids { stash_id }")
     file_fields = ["id path basename"]
     for tokens, fields in (
@@ -129,6 +130,8 @@ class StashClient(BaseClient):
             page += 1
         if settings["moveEnabled"]:
             routes.match_scenes(self, scenes, settings["moveRules"])
+        if settings["renameEnabled"]:
+            routes.match_scenes(self, scenes, settings["renameRules"], routes.RENAME)
         return roots, scenes
 
     def file_path(self, file_id: str) -> str:
@@ -198,18 +201,28 @@ def normalize_settings(raw: Any) -> dict[str, Any]:
     approved_digest = str(source.get("approvedPlanDigest") or "").strip().lower()
     if not re.fullmatch(r"[0-9a-f]{64}", approved_digest):
         approved_digest = ""
+
+    def endpoint(key):
+        return source[key].strip() if isinstance(source.get(key), str) else ""
+
+    def tag_mode(key):
+        return source.get(key) if source.get(key) in TAG_MODES else "merge"
     return {
         "moveEnabled": as_bool(source.get("moveEnabled"), True),
         "moveRules": (routes.normalize_rules(source["moveRules"]) if "moveRules" in source else
                       routes.legacy_rules(source, DEFAULT_SETTINGS["moveRules"][0]["hierarchyLevels"])),
         "renameEnabled": as_bool(source.get("renameEnabled"), False),
-        "renameRequireStashId": as_bool(source.get("renameRequireStashId"), False),
-        "renamePattern": str(source.get("renamePattern", DEFAULT_SETTINGS["renamePattern"]) or "").strip(),
+        "renameRules": (routes.normalize_rename_rules(source["renameRules"]) if "renameRules" in source else
+                        routes.legacy_rename_rules(source, DEFAULT_SETTINGS["renameRules"][0]["pattern"])),
         "maxFilenameLength": max(16, min(255, max_length)),
         "multiValueSeparator": separator[:10],
         "automationMode": automation_mode,
         "tagUpdateEnabled": as_bool(source.get("tagUpdateEnabled"), DEFAULT_SETTINGS["tagUpdateEnabled"]),
-        "taggerEndpoint": source.get("taggerEndpoint", "").strip() if isinstance(source.get("taggerEndpoint"), str) else "",
+        "taggerEndpoint": endpoint("taggerEndpoint"),
+        "tagUpdateMode": tag_mode("tagUpdateMode"),
+        "performerUpdateEnabled": as_bool(source.get("performerUpdateEnabled"), False),
+        "performerEndpoint": endpoint("performerEndpoint"),
+        "performerUpdateMode": tag_mode("performerUpdateMode"),
         "approvedStrategyHash": approved_hash,
         "approvedPlanDigest": approved_digest,
     }
@@ -230,6 +243,11 @@ def strategy_hash(settings: dict[str, Any]) -> str:
                                     hierarchyLevels=legacy["hierarchyLevels"])
         if legacy["destinationRoot"]:
             strategy["settings"]["destinationRoot"] = legacy["destinationRoot"]
+    renames = routes.legacy_rename_form(normalized["renameRules"])
+    if renames is None:
+        strategy["settings"]["renameRules"] = normalized["renameRules"]
+    else:
+        strategy["settings"].update(renames)
     encoded = json.dumps(strategy, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
@@ -343,13 +361,6 @@ def load_reviewed_plan(preview_digest: str, strategy_digest: str, *, overrides=N
     }
 
 
-def scene_has_stash_id(scene: dict[str, Any]) -> bool:
-    stash_ids = scene.get("stash_ids")
-    if not isinstance(stash_ids, list):
-        return False
-    return any(isinstance(stash_id, dict) and bool(str(stash_id.get("stash_id") or "").strip()) for stash_id in stash_ids)
-
-
 def build_operation(scene: dict[str, Any], file_info: dict[str, Any], roots: list[str], settings: dict[str, Any], *,
                     normalize=None, scene_values=None, override=None, check_target=None) -> dict[str, Any]:
     source_path = str(file_info.get("path") or "")
@@ -388,18 +399,17 @@ def build_operation(scene: dict[str, Any], file_info: dict[str, Any], roots: lis
     operation["source_fingerprint"] = fingerprint
 
     variables = scene_variables(scene, file_info, source_root, settings["multiValueSeparator"], scene_values=scene_values)
-    has_stash_id = scene_has_stash_id(scene)
-    # A scene that matches no move rule keeps its folder, like any scene outside a filter.
-    move_allowed = settings["moveEnabled"] and bool(routes.matched_rule(settings, scene))
-    rename_allowed = settings["renameEnabled"] and (not settings["renameRequireStashId"] or has_stash_id)
-    if settings["renameEnabled"] and not rename_allowed:
-        warnings.append("Skipped rename because the scene has no Stash ID.")
+    # A scene that matches no rule keeps its folder or filename, like any scene outside a filter.
+    move_rule = routes.matched_rule(settings, scene, variables) if settings["moveEnabled"] else 0
+    rename_rule = routes.matched_rule(settings, scene, variables, routes.RENAME) if settings["renameEnabled"] else 0
 
     destination_folder = str(Path(source_path).parent)
     destination_root = source_root
-    if move_allowed:
-        destination_root, levels, rule = routes.destination(settings, scene, source_root, override)
-        operation.update(can_route=True, destination_root=destination_root, destination_rule=rule,
+    if move_rule:
+        rule = settings["moveRules"][move_rule - 1]
+        destination_root = override or rule["destinationRoot"] or source_root
+        levels = rule["hierarchyLevels"]
+        operation.update(can_route=True, destination_root=destination_root, destination_rule=move_rule,
                          cross_source=destination_root != source_root)
         folder = render_destination_folder(destination_root, levels, variables)
         if folder.error:
@@ -419,8 +429,10 @@ def build_operation(scene: dict[str, Any], file_info: dict[str, Any], roots: lis
         invalid_tokens.update(folder.invalid)
 
     destination_basename = source_basename
-    if rename_allowed:
-        filename = render_destination_filename(source_basename, settings["renamePattern"], variables, settings["maxFilenameLength"])
+    if rename_rule:
+        operation["rename_rule"] = rename_rule
+        pattern = settings["renameRules"][rename_rule - 1]["pattern"]
+        filename = render_destination_filename(source_basename, pattern, variables, settings["maxFilenameLength"])
         warnings.extend(filename.warnings)
         if filename.error:
             operation["status"] = "blocked"
@@ -527,6 +539,62 @@ def build_plan(roots: list[str], scenes: list[dict[str, Any]], raw_settings: dic
         },
         "operations": operations,
     }
+
+
+def _matching_files(scene, roots, settings, rules, key):
+    candidates = scene[key]
+    if not candidates:
+        return
+    files = scene.get("files") or []
+    first = candidates[0]
+    if not rules[first - 1].get("requireVariables"):
+        for file in files:
+            yield first, file
+        return
+    separator = settings["multiValueSeparator"]
+    values = scene_template_variables(scene, separator)
+    for file in files:
+        # Count from Stash metadata without resolving every path on a network drive.
+        root = find_source_root(file.get("path") or "", roots, normalize=os.path.normcase) or ""
+        variables = scene_variables(scene, file, root, separator, scene_values=values)
+        index = routes.matched_rule(settings, scene, variables, key)
+        if index:
+            yield index, file
+
+
+def rule_summary(client, raw_settings, action, seed=None):
+    """Count first matches from Stash metadata. Only sample files need filesystem checks."""
+    if action not in ("move", "rename"):
+        raise PluginError("Choose folder or filename rules.")
+    settings = normalize_settings(raw_settings)
+    settings[action + "Enabled"] = True  # Let the user try a strategy before enabling it.
+    rules = settings[action + "Rules"]
+    key = routes.DESTINATION if action == "move" else routes.RENAME
+    roots, scenes = client.library_snapshot(settings)
+    # A stable random order keeps the example comparable while editing a template.
+    random.Random(seed).shuffle(scenes)
+    results = [{"count": 0, "example": None} for _ in rules]
+    # Limit filesystem work even if an entire source is offline.
+    rule_field = "destination_rule" if action == "move" else "rename_rule"
+    attempts_left = [5] * len(rules)
+    unmatched = 0
+    normalize = lru_cache(maxsize=None)(_normalized_path)
+    for scene in scenes:
+        seen = set()
+        for index, file in _matching_files(scene, roots, settings, rules, key):
+            row = results[index - 1]
+            if index not in seen:
+                row["count"] += 1
+                seen.add(index)
+            if row["example"] or not attempts_left[index - 1]:
+                continue
+            attempts_left[index - 1] -= 1
+            op = build_operation(scene, file, roots, settings, normalize=normalize)
+            if op["status"] in ("ready", "unchanged") and op.get(rule_field) == index:
+                row["example"] = {field: op[field] for field in ("scene_id", "source_path", "destination_path")}
+        if not seen:
+            unmatched += 1
+    return {"rules": results, "unmatched": unmatched, "total": len(scenes)}
 
 
 def preview_plan(client: StashClient, raw_settings: dict[str, Any], record_review: bool = False, *, overrides=None) -> dict[str, Any]:
@@ -709,7 +777,20 @@ def queue_tag_update(client, args, reporter):
     if shared_storage.internal_scan_check(job_id, start_time):
         return {"skipped": True, "reason": "internal"}
     return claim_automation_job(client, reporter, trigger, job_id, start_time, TAG_AUTOMATION_NAMESPACE,
-                                "updateTags", "merge scene tags from the selected tagger")
+                                "updateTags", "update scene tags from the selected tagger")
+
+
+def queue_performer_update(client, args, reporter):
+    settings = normalize_settings(get_section("organization"))
+    trigger = str(args.get("automationTrigger") or "").strip().lower()
+    if (trigger not in TRIGGERS or trigger != get_section("execution")["performers"]
+            or not settings["performerUpdateEnabled"] or not settings["performerEndpoint"]):
+        return {"skipped": True, "reason": "disabled"}
+    job_id, start_time = str(args["sourceJobId"]).strip(), str(args["sourceStartTime"]).strip()
+    if shared_storage.internal_scan_check(job_id, start_time):
+        return {"skipped": True, "reason": "internal"}
+    return claim_automation_job(client, reporter, trigger, job_id, start_time, PERFORMER_AUTOMATION_NAMESPACE,
+                                "updatePerformers", "update performer details from the selected source")
 
 
 def run(payload: dict[str, Any], reporter: Reporter | None = None) -> dict[str, Any]:
@@ -727,7 +808,8 @@ def run(payload: dict[str, Any], reporter: Reporter | None = None) -> dict[str, 
         # Tag merging is separately enabled and needs no approval to move files.
         files = queue_automation(client, args, reporter)
         tags = queue_tag_update(client, args, reporter)
-        jobs = [result["queuedJobId"] for result in (files, tags) if result.get("queuedJobId")]
+        performers = queue_performer_update(client, args, reporter)
+        jobs = [result["queuedJobId"] for result in (files, tags, performers) if result.get("queuedJobId")]
         return {"queuedJobId": jobs[0], "queuedJobIds": jobs} if jobs else files
     if mode == "updateTags":
         settings = normalize_settings(get_section("organization"))
@@ -735,7 +817,20 @@ def run(payload: dict[str, Any], reporter: Reporter | None = None) -> dict[str, 
             return {"skipped": True, "reason": "Running strategy changed before the task started."}
         if not settings["tagUpdateEnabled"] or not settings["taggerEndpoint"]:
             return {"skipped": True, "reason": "Tag updates are disabled or no source is selected."}
-        return update_scene_tags(client, settings["taggerEndpoint"], reporter, force=as_bool(args.get("force"), False))
+        return update_scene_tags(client, settings["taggerEndpoint"], reporter, force=as_bool(args.get("force"), False),
+                                 mode=settings["tagUpdateMode"])
+    if mode == "updatePerformers":
+        from dirty_tidy_performers import update_performers
+
+        settings = normalize_settings(get_section("organization"))
+        if args.get("automationTrigger") and args["automationTrigger"] != get_section("execution")["performers"]:
+            return {"skipped": True, "reason": "Running strategy changed before the task started."}
+        if not settings["performerUpdateEnabled"] or not settings["performerEndpoint"]:
+            return {"skipped": True, "reason": "Performer updates are disabled or no source is selected."}
+        return update_performers(client, settings["performerEndpoint"], reporter, force=as_bool(args.get("force"), False),
+                                 mode=settings["performerUpdateMode"])
+    if mode == "ruleSummary":
+        return rule_summary(client, args.get("settings"), args.get("action"), args.get("seed"))
     if mode == "preview":
         settings = args.get("settings")
         if not isinstance(settings, dict):
@@ -762,7 +857,8 @@ def run(payload: dict[str, Any], reporter: Reporter | None = None) -> dict[str, 
         approved_hash = settings["approvedStrategyHash"]
         if not approved_hash:
             return skip("DirtyTasks organization skipped automation because this strategy has not been approved.")
-        roots, scenes = client.library_snapshot(settings if "move" in actions else dict(settings, moveEnabled=False))
+        roots, scenes = client.library_snapshot(dict(settings, moveEnabled=settings["moveEnabled"] and "move" in actions,
+                                                     renameEnabled=settings["renameEnabled"] and "rename" in actions))
         plan = build_plan(roots, scenes, settings, actions=actions)
         if approved_hash != plan["strategy_hash"]:
             return skip("DirtyTasks organization skipped automation because the saved settings no longer match the approved strategy.")

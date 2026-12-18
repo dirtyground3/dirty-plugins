@@ -14,7 +14,7 @@ async function main() {
   assert.deepEqual(h.patches, ["App"]);
   assert.deepEqual(
     h.nodes(node => node.type === "SettingsSection").map(node => node.props.title),
-    ["File organization", "Tags", "Encoding", "Backup"],
+    ["File organization", "Catalogue", "Encoding", "Backup", "Settings"],
   );
   assert.equal(
     h.nodes(node => node.type === "select" && node.props["aria-label"] === "Move into folders trigger").length,
@@ -44,7 +44,15 @@ async function main() {
   await h.advance(500);
   assert.deepEqual(
     h.writes[1],
-    { move: "generate", rename: "manual", tags: "manual", backup: "manual", encoding: {}, schedules: {} },
+    {
+      move: "generate",
+      rename: "manual",
+      tags: "manual",
+      performers: "manual",
+      backup: "manual",
+      encoding: {},
+      schedules: {},
+    },
     "action triggers save in their own section",
   );
   assert.equal(h.dirty.at(-1), true, "saving triggers preserves an unsaved organization draft");
@@ -58,6 +66,8 @@ async function main() {
   assert.equal(h.writes[2].rules, undefined);
   assert.equal(h.dirty.at(-1), false);
   assert.equal(h.nodes(node => node.props["aria-label"] === "Running strategy").length, 0);
+  const encodingText = () => text(h.nodes(node => node.props.id === "dirty-tasks-panel-encoding")[0]);
+  assert.doesNotMatch(encodingText(), /Keep a Stash tab open/);
   const changeTrigger = (label, value) =>
     h
       .nodes(node => node.type === "select" && node.props["aria-label"] === label + " trigger")[0]
@@ -72,15 +82,18 @@ async function main() {
     move: "generate",
     rename: "scan",
     tags: "generate",
+    performers: "manual",
     backup: "manual",
     encoding: { [rule.id]: "scan" },
     schedules: {},
   });
+  assert.doesNotMatch(encodingText(), /Keep a Stash tab open/);
+  assert.doesNotMatch(encodingText(), /Missed schedules/);
   // A schedule starts every day at 03:00; days and time then change in place.
   changeTrigger("Back up library data", "schedule");
   await h.flush();
   assert.equal(h.nodes(node => node.props["aria-label"] === "Back up library data time")[0].props.value, "03:00");
-  h.nodes(node => node.props["aria-label"] === "Back up library data on Sun")[0].props.onClick();
+  h.nodes(node => node.props.ariaLabel === "Back up library data on Sun")[0].props.onClick();
   await h.flush();
   h.nodes(node => node.props["aria-label"] === "Back up library data time")[0].props.onChange({
     target: { value: "04:30" },
@@ -92,9 +105,9 @@ async function main() {
     backup: { time: "04:30", days: [0, 1, 2, 3, 4, 5] },
     ["encoding:" + rule.id]: { time: "03:00", days: [0, 1, 2, 3, 4, 5, 6] },
   });
-  const lastDay = () => h.nodes(node => node.props["aria-label"] === "Back up library data on " + "Mon")[0];
+  const lastDay = () => h.nodes(node => node.props.ariaLabel === "Back up library data on " + "Mon")[0];
   for (const day of ["Tue", "Wed", "Thu", "Fri", "Sat"]) {
-    h.nodes(node => node.props["aria-label"] === "Back up library data on " + day)[0].props.onClick();
+    h.nodes(node => node.props.ariaLabel === "Back up library data on " + day)[0].props.onClick();
     await h.flush();
   }
   assert.equal(lastDay().props.disabled, true, "a schedule keeps at least one day");
@@ -112,6 +125,11 @@ async function main() {
   assert.equal(h.folderPickers[0].title, "Choose backup folder");
   assert.equal(h.folderPickers[0].initialPath(), "");
   assert.equal(h.folderPickers[0].opener, "browse-button");
+  const backupWarning = () => h.nodes(node => node.props.className === "dirty-tasks-backup-warning");
+  assert.equal(backupWarning().length, 1, "an empty choice uses Stash's folder");
+  h.folderPickers[0].onSelect("/");
+  await h.flush();
+  assert.equal(backupWarning().length, 0, "root does not match an unknown Stash folder");
   h.folderPickers[0].onSelect("D:/Backups");
   await h.field("Keep newest backups", "7");
   h.nodes(node => node.type === "SettingsToggle" && node.props.label === "Scrapers folder")[0].props.onChange(false);
@@ -132,6 +150,7 @@ async function main() {
   assert.equal(selectors.length, 2);
   assert.equal(selectors[1].props.value, "manual", "new rules start with a Manual trigger");
   assert.equal(h.dirty.at(-1), false, "all trigger saves leave the content editors clean");
+  assert.equal(h.nodes(n => n.props.role === "img" && n.props.title?.includes("10 minutes late")).length, 1);
   const failed = createCompactorHarness({
     combined: true,
     saveExecution: async () => {
@@ -144,9 +163,9 @@ async function main() {
     .nodes(node => node.type === "select" && node.props["aria-label"] === "Move into folders trigger")[0]
     .props.onChange({ target: { value: "scan" } });
   await failed.advance(500);
-  assert(failed.button("Reload triggers"));
+  assert(failed.button("Reload automation settings"));
   assert.equal(failed.dirty.at(-1), true);
-  await failed.click("Reload triggers");
+  await failed.click("Reload automation settings");
   assert.equal(
     failed.nodes(node => node.type === "select" && node.props["aria-label"] === "Move into folders trigger")[0].props
       .value,

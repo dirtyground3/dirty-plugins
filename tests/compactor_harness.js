@@ -158,6 +158,12 @@ function createCompactorHarness(options = {}) {
         if (value !== undefined) return value;
       }
       switch (args.mode) {
+        case "ruleSummary":
+          return {
+            rules: args.settings[args.action + "Rules"].map(() => ({ count: 0, example: null })),
+            total: 0,
+            unmatched: 0,
+          };
         case "organizationRecoveryStatus":
           return { required: false };
         case "listRuns":

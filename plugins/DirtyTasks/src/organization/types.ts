@@ -5,21 +5,33 @@ export type AutomationMode = "manual" | "scan" | "generate" | "schedule";
 export interface MoveRule {
   name: string;
   condition: SceneCondition;
+  requireVariables?: boolean;
   destinationRoot: string;
   hierarchyLevels: string[];
 }
+export interface RenameRule {
+  name: string;
+  condition: SceneCondition;
+  requireVariables?: boolean;
+  pattern: string;
+}
+/** Merge keeps every existing value; Replace lets the source's values win. */
+export type UpdateMode = "merge" | "replace";
 export type DestinationOverrides = Record<string, string>;
 export interface Settings extends Record<string, unknown> {
   moveEnabled: boolean;
   moveRules: MoveRule[];
   renameEnabled: boolean;
-  renameRequireStashId: boolean;
-  renamePattern: string;
+  renameRules: RenameRule[];
   maxFilenameLength: number;
   multiValueSeparator: string;
   automationMode: AutomationMode;
   tagUpdateEnabled: boolean;
   taggerEndpoint: string;
+  tagUpdateMode: UpdateMode;
+  performerUpdateEnabled: boolean;
+  performerEndpoint: string;
+  performerUpdateMode: UpdateMode;
   approvedStrategyHash: string;
   approvedPlanDigest: string;
 }
@@ -30,6 +42,7 @@ export interface Operation {
   source?: string;
   destination_root?: string;
   destination_rule?: number;
+  rename_rule?: number;
   cross_source?: boolean;
   can_route?: boolean;
   source_path: string;
@@ -66,5 +79,5 @@ export interface SettingsProps extends PanelProps {
   recovery?: ReactNode;
   onTagsDirtyChange?(dirty: boolean): void;
   executionMode?: AutomationMode;
-  triggers?: Partial<Record<"move" | "rename" | "tags", ReactNode>>;
+  triggers?: Partial<Record<"move" | "rename" | "tags" | "performers", ReactNode>>;
 }

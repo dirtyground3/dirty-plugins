@@ -1,15 +1,14 @@
 # DirtyTasks
 
-DirtyTasks combines file organization, encoding, optional scene tag updates and
-library backups.
+DirtyTasks combines file organization, encoding, optional scene tag and
+performer detail updates and library backups.
 It depends on DirtyPlugins, Python 3.9+, and (for encoding) FFmpeg/FFprobe.
 Open **Dirty Plugins → DirtyTasks**.
 
-Switch between **File organization**, **Tags**, **Encoding** and **Backup**.
+Switch between **File organization**, **Catalogue**, **Encoding**, **Backup** and **Settings**.
 DirtyTasks remembers your last tab. A dot marks tabs with unsaved edits.
 Switching tabs keeps your drafts and previews open. Use **Save** for the file
-strategy and **Save tags** for tag settings. Each saves only its own changes.
-Encoding, backup options and triggers save automatically.
+strategy. Catalogue, Encoding, Backup and trigger settings save automatically.
 
 Press **Ctrl+Z** to undo and **Ctrl+Y** or **Ctrl+Shift+Z** to redo settings
 edits on the current tab, including autosaved changes. On Mac, use Command instead of
@@ -21,12 +20,87 @@ operations or changes completed backups.
 
 ## Action triggers
 
-Move into folders, Rename files, Update scene tags, each encoding rule and
-Back up library data have an independent **Manual only**, **Run after Scan**,
-**Run after Generate** or **Run on a schedule** selector. Triggers autosave. A
-Stash tab must remain open to observe successful job completion; queued work
-continues without the browser. Changing a trigger does not launch work. Manual
-Preview/Run, Refresh tags now and Back up now remain available.
+Move into folders, Rename files, Update scene tags, Update performer details,
+each encoding rule and Back up library data have an independent **Manual only**,
+**Run after Scan**, **Run after Generate** or **Run on a schedule** selector.
+Triggers autosave. Queued work continues without the browser.
+Point to the ⓘ beside a trigger for details. Changing a trigger does not
+launch work. Manual Preview/Run, the Refresh buttons and Back up now remain
+available.
+
+## Settings
+
+**Automation listener** applies to all automatic triggers on this Stash server.
+The choice saves automatically and leaves the triggers and approvals unchanged.
+
+- **Browser** (default) listens on any open Stash page. Keep one tab connected
+  when a Scan or Generate job finishes or a scheduled task is due.
+- **Python (background)** starts a Python process alongside Stash. Wait for
+  **Connected**, then close the browser. The process uses the connection Stash
+  provides in memory, without saving a password or API key. It reconnects
+  after a Stash restart and keeps a signed-in session renewed. After a machine
+  or container restart, open Stash once to relaunch the listener, or
+  [start it with the container](#start-with-the-container). No operating system
+  startup service is installed.
+
+**Restart listener** reconnects using the current Stash session, for example
+after changing credentials. An open tab takes over when the Python process
+ends or reconnects. On filesystems without file locking, detecting an
+unexpected exit can take up to 50 seconds.
+A Scan or Generate completion missed by both listeners cannot be replayed.
+Switching to Browser stops the Python listener and leaves queued jobs running.
+
+### Server requirements
+
+Both modes need Python 3.9 or newer on the Stash server. The background listener
+reuses the interpreter that runs DirtyTasks, including a virtual environment.
+It needs no extra packages. A phone or computer used to browse a remote Stash
+server needs no Python installation.
+
+| Installation | What to check |
+| --- | --- |
+| Windows, macOS or Linux | If Stash cannot find Python, set **Settings → System → Python Executable Path** to the interpreter on that machine. |
+| Service or NAS | The Stash service account needs permission to run Python and write to the DirtyPlugins database. Choose Browser if the service blocks background processes. |
+| Docker | The official `stashapp/stash` image includes Python. Store the plugins and their database on persistent storage. The listener uses Stash's internal connection and needs no additional published port. |
+| HTTPS or reverse proxy | Python must trust the certificate on the connection Stash supplies. If a proxy handles that connection, allow WebSocket upgrades for the GraphQL endpoint. |
+
+If the job feed is unavailable, an open tab can handle job completions.
+Python can still check schedules while the regular Stash API remains reachable.
+The status in Settings distinguishes launch, certificate, authentication and
+connection errors. Selecting Browser always stops the background listener.
+
+### Start with the container
+
+Stash has no plugin hook for server startup, so a restarted container waits for
+a Stash page before the Python listener runs. To start it without a browser,
+launch the included helper beside Stash. In Docker Compose:
+
+```yaml
+services:
+  stash:
+    image: stashapp/stash:latest
+    init: true
+    command: ["sh", "-c", "(python3 /root/.stash/plugins/dirtyTasks/dirty_tasks_autostart.py &); exec stash"]
+```
+
+With `docker run`, add `--init` and put
+`sh -c "(python3 /root/.stash/plugins/dirtyTasks/dirty_tasks_autostart.py &); exec stash"`
+after the image name. Recreate the container to apply it.
+
+- Use the DirtyTasks folder inside the container. `/root/.stash/plugins` is the
+  official image's default plugins folder.
+- The helper waits for Stash, starts the listener only when **Python
+  (background)** is selected, writes one `DirtyTasks startup:` line to the
+  container log and exits. `init: true` lets Docker clean up after it.
+- If Stash requires a login, generate an API key under **Settings → Security**.
+  The helper reads it from the `config.yml` that Stash uses (`STASH_CONFIG_FILE`)
+  and sends it only to Stash on this container. It never stores, prints or passes
+  the key on a command line.
+- It finds Stash through `STASH_PORT` or the `port` in `config.yml`. It connects
+  directly to the local server and refuses redirects. For HTTPS, the certificate
+  must match the configured local host and Python must trust it.
+- Stash still starts if the helper is missing. To undo, remove the `command`
+  and `init` lines and recreate the container.
 
 ## Schedules
 
@@ -34,9 +108,9 @@ Preview/Run, Refresh tags now and Back up now remain available.
 03:00. Times are the Stash server's local time. A schedule keeps its time and
 days while its action uses another trigger.
 
-An open Stash tab runs a scheduled action at its time, through the same queued
-tasks as Scan and Generate automation. If no tab was open then, the next page
-load shows **Missed scheduled tasks**: run the selected ones now or skip them
+The selected listener queues each action at its scheduled time. If the listener
+reconnects within ten minutes of a missed time, the task runs automatically. Later, **Missed scheduled tasks**
+lets you run the selected ones now or skip them
 until their next time. Closing the card asks again on the next page load. Each
 action offers only its latest missed time, and each time runs or is skipped
 once, whichever tab answers. A new or changed schedule starts from the moment
@@ -46,7 +120,7 @@ the card.
 
 Move and Rename run only their scheduled action, using the approved file
 strategy. For example, Scan can move files and Generate can rename them. Tag
-updates use their own trigger and do not need file-organization approval.
+and performer updates use their own triggers and do not need file-organization approval.
 Queued work rechecks its trigger before starting. Deferred Scan, Generate and
 scheduled work are retained separately; waiting scheduled slots add up to one run.
 
@@ -54,7 +128,7 @@ On upgrade from the shared running strategy, its selection is copied to every
 existing action and encoding rule. Templates, approvals, rule order and enabled
 states are preserved. New and duplicated encoding rules start with Manual.
 
-## File organization and tags
+## File organization
 
 ### Choose where files go
 
@@ -64,8 +138,21 @@ For example, with `D:\Media` configured as the source, a single `{year}` level
 and renaming off, `D:\Media\Inbox\clip.mp4` becomes `D:\Media\2025\clip.mp4`
 for a scene dated 2025. Removing all levels places files directly in the source.
 
-1. Give the first rule a name if you like. A single rule applies to all scenes
-   unless you select **Choose filter**. Combine criteria, search, or load a saved
+New folder and filename rules start with **Stash ID is set**, **Organized**
+and **Require all variables used by this rule**. Existing rules keep their
+filters. If a variable is missing for a file, DirtyTasks tries the next rule.
+With the requirement off, missing values become `Unknown` in folder names
+and are skipped in filenames.
+
+Each rule shows the number and percentage of library scenes it matches after
+earlier rules, plus a random example of the current and proposed paths. The
+example stays on the same scene while you edit if it still matches. **No match**
+counts scenes with no file assigned to any rule in this list. A scene with
+multiple versions counts once per rule that handles one or more of its files.
+Preview checks conflicts and free space for the whole plan.
+
+1. Give the first rule a name if you like. Use **Edit filter** or **Choose filter**
+   to combine criteria, search, or load a saved
    filter in Stash's Scenes dialog, then select **Use filter**. **View scenes**
    opens the matches in a new tab. If you previously required a Stash ID for
    moves, your rule already has that filter.
@@ -74,7 +161,7 @@ for a scene dated 2025. Removing all levels places files directly in the source.
    Use **+ Add folder level** for each subfolder. Use the up and down arrows
    to reorder levels and **×** to remove a level.
    **Final folder** shows the template. Missing values become `Unknown`.
-3. **+ Add destination rule** starts a blank rule. With multiple rules, each
+3. **+ Add destination rule** starts a rule with the default filters. With multiple rules, each
    needs a filter. Use the arrows in each rule's header to change the order.
    The first match decides where the scene's files go. Files that match no
    rule keep their current folder. Renaming works independently.
@@ -86,6 +173,17 @@ for a scene dated 2025. Removing all levels places files directly in the source.
 For example, put a 4K scene filter first and send those scenes to your archive
 by year. Put a studio filter second and use `{studio}` then `{year}` on another
 source. All other files stay in their current folders.
+
+### Choose how files are named
+
+**Rename files** uses the same kind of ordered rules. Each rule has a name, a
+Stash scene filter and a **Filename pattern**; **+ Insert variable** adds
+values such as `{date}` or `{studio}`. A single rule applies to all scenes
+unless it has a filter, and with multiple rules each needs one. The first
+matching rule names the scene's files; scenes that match no rule keep their
+names. If you previously renamed only scenes with a Stash ID, your rule
+already has that filter, and existing approvals stay valid. **Advanced** sets
+the maximum filename length and the separator for multiple values for all rules.
 
 Stash performs the moves. DirtyTasks blocks conflicting paths, unavailable
 targets and transfers that exceed the space available on the receiving volume.
@@ -99,12 +197,32 @@ Folder and filename strategies retain explicit Save and Preview/Confirm/Run.
 If you change options and then restore all saved values before saving, the
 existing automation approval returns. To run manually after an edit, generate
 and confirm a fresh preview. Automation applies the
-approved strategy after a successful Scan or Generate observed by an open Stash
-tab. Multiple files in a scene receive stable file-ID suffixes when renamed.
+approved strategy after a successful Scan or Generate observed by the
+selected listener. Multiple files in a scene receive stable file-ID suffixes when renamed.
 
-Optional tag updates merge tags from a selected configured stash-box source
-using its selected trigger. Existing tags and other metadata stay intact. Successful checks
-are cached for one day; Refresh tags now bypasses that cache.
+## Catalogue
+
+The **Catalogue** tab updates scenes and performers from a configured stash-box
+source, each with its own source, trigger and **Existing values** choice:
+
+- **Update scene tags** matches scenes by their stash ID, or else by file
+  fingerprints. **Merge** adds the source's tags and keeps the others.
+  **Replace** sets exactly the source's tags; a scene whose source has no
+  tags, after Stash's tag exclusions, is left unchanged.
+- **Update performer details** updates performers linked to the source by a
+  stash ID: gender, birth and death dates, country, ethnicity, eye and hair
+  colour, height, measurements, breast type, career, tattoos, piercings,
+  aliases and URLs, converted as Stash converts them when scraping.
+  **Merge** fills in empty details and adds missing aliases and URLs.
+  **Replace** lets the source's values win; details it leaves empty are kept.
+  Names, disambiguations and images never change. Performers linked more than
+  once, or whose source entry is missing, deleted or merged, are skipped.
+
+Successful checks are cached for one day; **Refresh tags now** and **Refresh
+performers now** bypass that cache. Changing Merge or Replace checks
+everything again. Each action saves independently once it has a source.
+Reopening Catalogue refreshes the available sources. If your saved source
+is unavailable, select **Reload sources**.
 
 An interrupted organization task shows a warning and **Recover organization
 task** button only when its saved reservation remains and Stash has no active
@@ -115,13 +233,16 @@ page opens, organization jobs change, and the Stash tab regains focus.
 
 ## Encoding
 
-Ordered rules choose scenes through native Stash filters and resize them,
-reencode them or convert their audio. Among resize and reencode rules, the first
-enabled matching rule wins, for both manual and automatic evaluations.
+In **Run history**, select **View run** beside a date to reopen the run details.
+
+Ordered rules choose scenes through native Stash filters and resize or
+reencode them. A rule without a filter takes every scene. The first enabled
+matching rule wins, for both manual and automatic evaluations.
 If that rule uses a different trigger, the scene is skipped instead of falling
-through to a later rule. Audio rules follow the same order among themselves, but
-never compete with the others: wherever they are in the list, they take the
-files that resize and reencode rules leave unchanged. Rules autosave; new rules are disabled.
+through to a later rule. Rules that only convert audio (see below) follow the
+same order among themselves, but never compete with the others: wherever they
+are in the list, they take the files that the other rules leave unchanged.
+Rules autosave; new rules are disabled.
 Quality presets, visual-quality measurement, custom bitrate, codec, hardware
 encoder detection/CPU fallback and container preservation remain available.
 MP4/M4V files with a single continuous embedded timecode track are supported;
@@ -133,14 +254,19 @@ only stream the file through a live conversion. WMA audio becomes AAC
 (96 kbps per channel), and a WMV with **Allow MP4 or MKV if needed** becomes
 an MP4 that Stash plays directly. Every encode has a keyframe every two seconds, so
 seeking starts close to the chosen time.
-The **Convert WMA audio (copy video)** action fixes files whose video already
-plays in browsers, such as H.265 MKVs that still carry WMA audio: it converts
-only the audio and copies the video unchanged. Filter by **Audio codec** =
-`wmav2` to find them. Unlike the other actions, it also accepts files that an
-earlier rule created; files without WMA audio, or with video that browsers cannot
-play (such as VC-1 in a WMV), are skipped.
+Reencode's **Audio** choice changes this:
+
+- **Convert WMA audio to AAC** is the default described above.
+- **Keep all audio as it is** copies WMA audio as well.
+- **Only convert WMA audio · keep the video** fixes files whose video already
+  plays in browsers, such as H.265 MKVs that still carry WMA audio: it
+  converts only the audio and copies the video unchanged. Filter by **Audio
+  codec** = `wmav2` to find them. It also accepts files that an earlier rule
+  created; files without WMA audio, or with video that browsers cannot play
+  (such as VC-1 in a WMV), are skipped.
+
 **View scenes** beside the filter selector opens the matching scene list in a
-new tab, with the selected filters applied. **All scenes** opens the unfiltered list.
+new tab, with the selected filters applied.
 
 Preview and confirm a manual run. Each validated output is saved beside its
 source with a distinct name, scanned, and attached to the **same scene**.
@@ -197,8 +323,10 @@ slow a mechanical drive or a busy network share.
 
 Use **Add folder…** to cap a drive root or library folder. Files share
 the limits of all their parent folders. Drives are identified by the filesystem
-reported to Stash. Under a rule's **Advanced** options, set **Maximum simultaneous
-files for this rule** to lower its limit. The tightest applicable limit wins.
+reported to Stash. Under a rule's **Advanced** options, **Files at once for this
+rule** caps how many of that rule's files are processed together, for example
+to keep a 4K or visual-quality rule from taking every slot. Empty uses
+**Simultaneous files**. The tightest applicable limit wins.
 
 DirtyTasks prepares a batch together, then rechecks, publishes, scans and
 attaches one file at a time. The next batch waits for those attachments.
@@ -257,7 +385,9 @@ The **Backup** section's **Back up now**, its trigger, and **Settings → Tasks 
 Plugin Tasks → Back up library data** all write one
 `dirty-backup-YYYYMMDD_HHMMSS.zip`. It goes to the **Backup folder** chosen
 with **Browse…**, or, after **Use Stash's folder**, to Stash's backup folder
-(the database's folder unless **Backup directory path** is set). It holds:
+(the database's folder unless **Backup directory path** is set). While backups go
+to Stash's folder, the section suggests another folder, ideally on an external
+disk, so a backup survives the loss of Stash's drive. It holds:
 
 - the Stash database (`stash-go.sqlite`), copied through SQLite while Stash runs;
 - blobs (covers and images), when Stash stores them on the filesystem;

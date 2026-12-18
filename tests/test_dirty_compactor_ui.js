@@ -144,7 +144,12 @@ async function editingAndSaving() {
   filter.props.onClose();
   await h.flush();
   await h.advance(500);
-  assert.deepEqual(h.writes.at(-1).rules[0].condition, condition, "native filter payload remains untouched");
+  const { all: _all, ...saved } = condition;
+  assert.deepEqual(
+    h.writes.at(-1).rules[0].condition,
+    saved,
+    "native filter payload remains untouched, without the All flag",
+  );
   const updatedMenu = h.nodes(node => node.type === "ActionMenu" && /^Actions for/.test(node.props.ariaLabel))[0];
   updatedMenu.props.items[3].onSelect();
   await h.flush();
@@ -273,6 +278,11 @@ async function jobsReviewAndCleanup() {
   assert.equal(rules.createdFiles(1100, 1000, 3), "Created 10% larger files");
   assert.equal(rules.sizeComparison(1000, 1000), "the same size");
   await h.click("Close");
+  const historyButton = h.nodes(node => node.type === "Button" && text(node).startsWith("View run · "))[0];
+  assert(historyButton);
+  historyButton.props.onClick();
+  await h.flush();
+  assert.equal(h.calls.filter(call => call.mode === "getRun").at(-1).id, run.id);
   // Failed/incomplete/generation events never queue compaction.
   const event = {
     type: "REMOVE",
@@ -422,7 +432,13 @@ async function viewFilteredScenes() {
   const menu = h.nodes(node => node.type === "ActionMenu" && /^Actions for/.test(node.props.ariaLabel))[0];
   menu.props.items[0].onSelect();
   await h.flush();
-  assert.equal(h.button("View scenes").props.disabled, true, "choose scenes before opening the list");
+  assert.equal(h.button("View scenes").props.disabled, true, "an empty filter takes every scene");
+  assert(text(h.tree).includes("All scenes"));
+  assert.equal(
+    h.nodes(node => node.type === "SettingsToggle" && node.props.label === "All scenes").length,
+    0,
+    "an empty filter replaces the All scenes switch",
+  );
   const query =
     'q=beach%20%26%20sun&c=("type":"tags","value":("items":[("id":"1","label":"A%2BB")]))' +
     '&c=("type":"rating100","value":("value":50))&sortby=date&p=9';
@@ -437,10 +453,8 @@ async function viewFilteredScenes() {
     node => node.props.className === "dirty-ui-control-row" && text(node).includes("Edit filter"),
   )[0];
   assert(text(controls).includes("View scenes"), "the link is beside the filter selector");
-  const allScenes = h.nodes(node => node.type === "SettingsToggle" && node.props.label === "All scenes")[0];
-  allScenes.props.onChange(true);
-  await h.flush();
-  assert.equal(h.nodes(node => node.type === "a" && text(node) === "View scenes")[0].props.href, "/scenes?sortby=date");
+  await h.advance(500);
+  assert.equal("all" in h.writes.at(-1).rules[0].condition, false, "the editor's All scenes flag is not saved");
   h.unmount();
   const captured = createCompactorHarness({ settings, capture: true });
   captured.load();
@@ -449,9 +463,11 @@ async function viewFilteredScenes() {
     .nodes(node => node.type === "ActionMenu" && /^Actions for/.test(node.props.ariaLabel))[0]
     .props.items[0].onSelect();
   await captured.flush();
+  captured.nodes(node => node.type === "SceneFilterEditor")[0].props.onChange({ scene: { tags: {} }, find: {}, query });
+  await captured.flush();
   assert.equal(
     captured.nodes(node => node.type === "a" && text(node) === "View scenes")[0].props.href,
-    "/scenes?sortby=date&docsCapture=1",
+    "/scenes?" + query.replace("&p=9", "") + "&docsCapture=1",
     "the scene list retains documentation capture mode",
   );
   captured.unmount();
@@ -481,7 +497,7 @@ async function performanceAndProgress() {
   await h.field("Files", "2");
   h.nodes(n => n.type === "ActionMenu" && /^Actions for/.test(n.props.ariaLabel))[0].props.items[0].onSelect();
   await h.flush();
-  await h.field("Maximum simultaneous files for this rule", "2");
+  await h.field("Files at once for this rule", "2");
   await h.advance(500);
   assert.deepEqual(h.writes.at(-1).performance, {
     profile: "custom",
@@ -493,7 +509,7 @@ async function performanceAndProgress() {
     folders: [{ path: "/mnt/archive", files: 2 }],
   });
   assert.equal(h.writes.at(-1).rules[0].maxFiles, 2);
-  await h.field("Maximum simultaneous files for this rule", "");
+  await h.field("Files at once for this rule", "");
   await h.field("FFmpeg processes", "");
   await h.advance(500);
   assert.equal(h.writes.at(-1).rules[0].maxFiles, undefined);

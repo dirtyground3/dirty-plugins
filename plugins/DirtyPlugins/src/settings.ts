@@ -159,7 +159,19 @@ export function loadSettingsSnapshot(): Promise<Snapshot> {
     graphql<{ plugins: Plugin[] }>(
       "query DirtyPluginsSettings{plugins{id name description version enabled settings{name display_name description type}}}",
     ),
-    runSharedOperation({ mode: "getAllSettings" }),
+    runSharedOperation({ mode: "getAllSettings" }).catch(error => {
+      // Stash cannot start the shared backend, so no individual settings panel can explain this.
+      const message = error instanceof Error ? error.message : String(error);
+      if (
+        /fork\/exec|exec:|executable file not found|cannot find|not found|not installed|not available/i.test(message) &&
+        /python(?:3(?:\.\d+)?)?(?:\.exe)?\b/i.test(message)
+      ) {
+        throw new Error(
+          "Stash could not start Python. Install Python 3.9 or newer where Stash runs (inside the container for Docker). Check Python Executable Path in Stash Settings → System, then retry.",
+        );
+      }
+      throw error;
+    }),
   ]).then(([data, payload]) => {
     const settingsPayload = asObject(payload);
     const definitions = asObject(settingsPayload.settingsDefinitions);

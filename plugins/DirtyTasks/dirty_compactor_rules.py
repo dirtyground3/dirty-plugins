@@ -24,6 +24,28 @@ QUALITY_MBPS_1080P = CONSTANTS["qualityMbps1080p"]
 # is not required to shrink the file.
 QUALITIES = tuple(item["value"] for item in CONSTANTS["qualities"])
 VMAF_TARGETS = tuple(sorted(item["value"] for item in CONSTANTS["vmafTargets"]))
+# Reencode only: "aac" converts WMA audio (the default, stored as no value), "keep" copies every
+# audio stream and "only" converts WMA audio while copying the video.
+AUDIO_MODES = ("aac", "keep", "only")
+
+
+def fit_rule(rule):
+    """The audio action and the All scenes switch became a Reencode audio choice and an empty filter."""
+    if not isinstance(rule, dict):
+        return rule
+    rule = dict(rule)
+    if rule.get("action") == "audio":
+        rule.update(action="reencode", audio="only")
+    if isinstance(rule.get("condition"), dict) and "all" in rule["condition"]:
+        rule["condition"] = {key: value for key, value in rule["condition"].items() if key != "all"}
+    if rule.get("action") != "reencode" or rule.get("audio") == "aac":
+        rule.pop("audio", None)
+    return rule
+
+
+def audio_only(rule):
+    """Rules that only convert WMA audio copy the video. Earlier previews and runs store a separate action."""
+    return rule["action"] == "audio" or (rule["action"] == "reencode" and rule.get("audio") == "only")
 
 
 def visual_preset(vmaf):
@@ -159,30 +181,30 @@ def validate_settings(value):
         raise PluginError("Unsupported rule schema version")
     ids = set()
     rules = []
-    for rule in value.get("rules", []):
+    for rule in map(fit_rule, value.get("rules", [])):
         if not isinstance(rule, dict) or not rule.get("id") or rule["id"] in ids:
             raise PluginError("Each rule needs a unique ID")
         ids.add(rule["id"])
         if "maxFiles" in rule:
             limit("files", rule["maxFiles"])
-        if rule.get("action") not in ("resize", "reencode", "audio"):
+        if rule.get("action") not in ("resize", "reencode"):
             raise PluginError("Invalid rule action")
+        if rule.get("audio", "aac") not in AUDIO_MODES:
+            raise PluginError("Invalid audio choice")
         condition = rule.get("condition") or {}
         if not isinstance(condition.get("scene", {}), dict) or not isinstance(condition.get("find", {}), dict):
             raise PluginError("Invalid native scene filter")
-        if rule.get("enabled"):
-            if not str(rule.get("name", "")).strip():
-                raise PluginError("Enabled rules need a name")
-            if not condition.get("all") and not condition.get("scene") and not condition.get("find", {}).get("q"):
-                raise PluginError("Choose a scene filter or explicitly select All scenes")
+        # An empty filter takes every scene.
+        if rule.get("enabled") and not str(rule.get("name", "")).strip():
+            raise PluginError("Enabled rules need a name")
         if rule.get("codec") not in ENCODERS or rule.get("encoder") not in ("auto", "cpu", "nvenc", "qsv", "amf"):
             raise PluginError("Invalid codec or encoder")
         if rule.get("format") not in ("keep", "allow"):
             raise PluginError("Invalid format policy")
         if rule.get("quality", "custom") not in QUALITIES:
             raise PluginError("Invalid quality preset")
-        # Converting audio copies the video, so its video settings are not used.
-        video = rule["action"] != "audio"
+        # Converting only the audio copies the video, so its video settings are not used.
+        video = not audio_only(rule)
         if video and rule.get("quality") == "visual" and rule.get("vmaf") not in VMAF_TARGETS:
             raise PluginError("Choose a visual quality target")
         if rule["action"] == "resize" and rule.get("quality") == "source":

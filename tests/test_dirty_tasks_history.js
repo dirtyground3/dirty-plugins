@@ -55,10 +55,10 @@ test("task tabs keep unsaved drafts, group typing, and scope shortcuts to the ac
   assert.equal(await h.shortcut("y"), false);
   h.tab("organization").props.onKeyDown({ key: "ArrowLeft", preventDefault() {} });
   await h.flush();
-  assert.deepEqual(h.visible(), ["dirty-tasks-panel-backup"]);
-  assert.equal(h.focused.at(-1), "dirty-tasks-tab-backup");
-  assert.equal(h.window.localStorage.getItem("dirtyTasks.settings.tab"), "backup");
-  h.tab("backup").props.onKeyDown({ key: "Home", preventDefault() {} });
+  assert.deepEqual(h.visible(), ["dirty-tasks-panel-settings"]);
+  assert.equal(h.focused.at(-1), "dirty-tasks-tab-settings");
+  assert.equal(h.window.localStorage.getItem("dirtyTasks.settings.tab"), "settings");
+  h.tab("settings").props.onKeyDown({ key: "Home", preventDefault() {} });
   await h.flush();
   assert.equal(h.tab("organization").props.tabIndex, 0);
   h.nodes(n => n.type === "button" && text(n).startsWith("Move into folders"))[0].props.onClick();
@@ -150,7 +150,7 @@ test("tag and strategy saves and their histories never overwrite the other tab's
   const tags = () => h.nodes(n => n.type === "SettingsToggle" && text(n.props.label) === "Update scene tags")[0];
   tags().props.onChange(true);
   await h.flush();
-  await h.click("Save tags");
+  await h.advance(500);
   assert.deepEqual(h.writes.at(-1).moveRules[0].hierarchyLevels, ["{studio}"]);
   assert.equal(h.writes.at(-1).tagUpdateEnabled, true);
   assert.equal(h.dirty.at(-1), true);
@@ -198,6 +198,15 @@ test("rule edits, performance, backup and trigger undo/redo use existing seriali
   await h.shortcut("y");
   await h.advance(500);
   assert.equal(h.writes.at(-1).schedules["encoding:" + rule.id].time, "03:00");
+  const scheduleTips = () => h.nodes(n => n.props.role === "img" && n.props.title?.includes("10 minutes late")).length;
+  assert.equal(scheduleTips(), 1);
+  const menu = h.nodes(node => node.type === "ActionMenu" && node.props.ariaLabel === "Actions for " + rule.name)[0];
+  menu.props.items.find(item => item.label === "Delete rule").onSelect();
+  await h.flush();
+  await h.click("Delete rule");
+  assert.equal(scheduleTips(), 0, "a deleted rule loses its tooltip");
+  await h.shortcut("z");
+  assert.equal(scheduleTips(), 1, "undo restores the scheduled rule and its tooltip");
   await h.field("Performance profile", "balanced");
   await h.shortcut("z");
   assert(text(h.tree).includes("Performance & parallelism · Sequential"));
@@ -265,5 +274,62 @@ test("undo during an in-flight encoding write saves the reversal after that writ
     [1, 0],
   );
   assert.equal(h.dirty.at(-1), false);
+  h.unmount();
+});
+
+test("Settings opts in to Python, reports its health and restores Browser through undo", async () => {
+  let starts = 0,
+    checks = 0;
+  const h = await settings({
+    operation(args) {
+      if (args.mode === "listenerStatus") {
+        checks++;
+        return { state: "connected" };
+      }
+      if (args.mode === "restartListener") {
+        starts++;
+        return { state: "starting" };
+      }
+    },
+  });
+  await h.select("settings");
+  const listener = () => h.input("Automation listener");
+  assert.equal(listener().props.value, "browser");
+  assert.equal(h.button("Restart listener"), undefined);
+  assert.equal(checks, 0);
+  listener().props.onChange({ target: { value: "python" } });
+  await h.advance(500);
+  assert.equal(h.writes.at(-1).listener, "python");
+  assert.equal(checks, 1);
+  assert.match(text(h.tree), /You can close the browser/);
+  await h.click("Restart listener");
+  assert.equal(starts, 1);
+  assert.match(text(h.tree), /Connecting to Stash/);
+  await h.advance(1500);
+  assert.equal(checks, 2);
+  await h.select("backup");
+  await h.advance(16000);
+  assert.equal(checks, 2, "status polling stops outside the Settings tab");
+  await h.select("settings");
+  await h.shortcut("z");
+  await h.advance(500);
+  assert.equal(h.writes.at(-1).listener, undefined);
+  assert.equal(listener().props.value, "browser");
+  assert.equal(h.button("Restart listener"), undefined);
+});
+
+test("listener status explains a blocked WebSocket and the browser fallback", async () => {
+  const h = await settings({
+    operation(args) {
+      if (args.mode === "listenerStatus") return { state: "reconnecting", issue: "websocket", python: "3.12.1" };
+    },
+  });
+  await h.select("settings");
+  h.input("Automation listener").props.onChange({ target: { value: "python" } });
+  await h.advance(500);
+  assert.match(text(h.tree), /Python 3\.12\.1/);
+  assert.match(text(h.tree), /WebSocket support/);
+  assert.match(text(h.tree), /Keep a Stash tab open for automatic tasks/);
+  assert.doesNotMatch(text(h.tree), /You can close the browser/);
   h.unmount();
 });

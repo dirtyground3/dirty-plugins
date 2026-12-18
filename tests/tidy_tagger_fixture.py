@@ -6,6 +6,8 @@ import sqlite3
 import threading
 import time
 
+from test_dirty_compactor_stash_integration import wait_for
+
 
 REMOTE_SCENE = "10000000-0000-4000-8000-000000000001"
 
@@ -23,7 +25,10 @@ def exercise_tag_updates(fixture, operation, settings):
             assert self.headers.get("ApiKey") == "fixture"
             assert "images" not in payload["query"] and "performers" not in payload["query"]
             requests.append(payload)
-            if "fingerprints" in payload["variables"]:
+            if "findPerformer(" in payload["query"]:
+                data = {"p" + key.removeprefix("id"): {"id": value, "name": "Remote", "height": 171}
+                        for key, value in payload["variables"].items()}
+            elif "fingerprints" in payload["variables"]:
                 values = [[{"id": REMOTE_SCENE, "tags": remote_tags}] for _ in payload["variables"]["fingerprints"]]
                 data = {"matches": values}
             else:
@@ -93,6 +98,22 @@ def exercise_tag_updates(fixture, operation, settings):
         assert result["cached"] == len(rows) - 1 and result["unchanged"] == 1, result
         assert "fingerprints" in requests[-1]["variables"], "unlinked scenes must use stored fingerprint batches"
         print(f"PASS: tag-only batch read for {len(rows)} distinct scenes; cold {cold_duration:.3f}s / cached {warm_duration:.3f}s; no cached source requests or scene writes; forced/expired refresh and fingerprint matching verified", flush=True)
+        # Queue both actions exactly as the Catalogue buttons do, without a page reload.
+        performer = fixture.gql("mutation($input:PerformerCreateInput!){performerCreate(input:$input){id}}",
+                                {"input": {"name": "Fixture performer", "stash_ids": [
+                                    {"endpoint": endpoint, "stash_id": "30000000-0000-4000-8000-000000000001"}]}})
+        settings(fixture, dict(values, performerUpdateEnabled=True, performerEndpoint=endpoint))
+        remote_tags.append({"id": "20000000-0000-4000-8000-000000000004", "name": "Queued refresh"})
+        for mode in ("updateTags", "updatePerformers"):
+            job = fixture.gql('mutation($args:Map!){runPluginTask(plugin_id:"dirtyTasks",args_map:$args)}',
+                              {"args": {"task": "organization", "mode": mode, "force": True}})
+            assert job["runPluginTask"]
+        wait_for(lambda: not fixture.gql("{jobQueue{id}}")["jobQueue"], timeout=30)
+        assert all("Queued refresh" in {tag["name"] for tag in value["tags"]} for value in read())
+        row = fixture.gql("query($id:ID!){findPerformer(id:$id){name height_cm}}",
+                          {"id": performer["performerCreate"]["id"]})["findPerformer"]
+        assert row == {"name": "Fixture performer", "height_cm": 171}, row
+        print("PASS: Catalogue queued both forced refreshes and updated synthetic tags and performer details", flush=True)
     finally:
         settings(fixture, saved)
         server.shutdown()

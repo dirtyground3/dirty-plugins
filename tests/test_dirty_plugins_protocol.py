@@ -104,17 +104,38 @@ class SharedProtocolTests(unittest.TestCase):
         self.assertEqual(client.url, "http://[::1]:9999/graphql")
         self.assertEqual(client.headers["ApiKey"], "123")
         self.assertEqual(client.headers["Cookie"], "session=value")
+        from email.message import Message
+        response = io.BytesIO(b'{"data":{"ok":true}}')
+        response.geturl = lambda: client.url
+        response.headers = Message()
+        response.headers["Set-Cookie"] = "session=renewed; Path=/; Max-Age=3600"
         with patch("urllib.request.urlopen") as opened:
-            opened.return_value.__enter__.return_value = io.BytesIO(b'{"data":{"ok":true}}')
+            opened.return_value.__enter__.return_value = response
             self.assertEqual(client.call("query", {"name": "été"}), {"ok": True})
             request = opened.call_args.args[0]
+            self.assertEqual(request.get_header("Cookie"), "session=value")
+            self.assertEqual(request.get_header("Apikey"), "123")
+            self.assertNotIn("Cookie", request.headers)
+            self.assertNotIn("Apikey", request.headers)
             self.assertEqual(json.loads(request.data.decode("utf-8"))["variables"], {"name": "été"})
             self.assertEqual(opened.call_args.kwargs["timeout"], 60)
+        self.assertEqual(client.headers["Cookie"], "session=renewed")
+        with patch("urllib.request.urlopen") as opened:
+            redirected = io.BytesIO(b'{"data":{"ok":true}}')
+            redirected.geturl = lambda: "https://another.invalid/graphql"
+            redirected.headers = Message()
+            redirected.headers["Set-Cookie"] = "session=foreign; Max-Age=60"
+            opened.return_value.__enter__.return_value = redirected
+            client.call("query")
+            self.assertEqual(client.headers["Cookie"], "session=renewed")
         with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("offline")):
             with self.assertRaisesRegex(RuntimeError, "Could not contact Stash GraphQL"):
                 client.call("query")
         with patch("urllib.request.urlopen") as opened:
-            opened.return_value.__enter__.return_value = io.BytesIO(b'{"errors":[{"message":"denied"}]}')
+            denied = io.BytesIO(b'{"errors":[{"message":"denied"}]}')
+            denied.geturl = lambda: client.url
+            denied.headers = Message()
+            opened.return_value.__enter__.return_value = denied
             with self.assertRaisesRegex(RuntimeError, "denied"):
                 client.call("query")
 

@@ -155,15 +155,34 @@ const assert = require("node:assert/strict"),
   assert.equal(tags.sourceRequests.length, 1);
   await tags.toggle("Update scene tags", true);
   assert.match(text(tags.tree), /stash-box: stashdb/);
-  await tags.click("Save tags");
+  await tags.tick();
   assert.equal(tags.writes.length, 0, "enabling tags requires a source");
-  assert.match(text(tags.tree), /Choose a tagger source before saving/);
-  const source = tags.nodes(node => node.type === "select" && node.props["aria-label"] === "Tagger source")[0];
-  source.props.onChange({ target: { value: "https://stashdb.org/graphql" } });
+  assert.equal(tags.button("Save tags"), undefined);
+  const select = label => tags.nodes(node => node.type === "select" && node.props["aria-label"] === label)[0];
+  select("Update scene tags source").props.onChange({ target: { value: "https://stashdb.org/graphql" } });
+  select("Update scene tags existing values").props.onChange({ target: { value: "replace" } });
   await tags.flush();
-  await tags.click("Save tags");
+  assert.match(
+    tags.nodes(node => node.type === "Field" && node.props.id === "dirty-tidy-updateTags-mode")[0].props.help,
+    /Tags the source does not have are removed/,
+  );
+  await tags.toggle("Update performer details", true);
+  await tags.tick();
+  assert.equal(tags.writes.length, 1, "an incomplete performer action does not block saving scene settings");
+  assert.equal(tags.writes[0].performerUpdateEnabled, false);
+  assert.equal(tags.button("Refresh tags now").props.disabled, false);
+  assert.equal(tags.button("Refresh performers now").props.disabled, true);
+  select("Update performer details source").props.onChange({ target: { value: "https://stashdb.org/graphql" } });
+  await tags.flush();
+  assert.match(text(tags.tree), /stash-box: stashdb · merge/);
+  await tags.tick();
   assert.equal(tags.writes[0].tagUpdateEnabled, true);
   assert.equal(tags.writes[0].taggerEndpoint, "https://stashdb.org/graphql");
+  assert.equal(tags.writes[0].tagUpdateMode, "replace");
+  assert.equal(tags.writes[1].performerUpdateEnabled, true);
+  assert.equal(tags.writes[1].performerEndpoint, "https://stashdb.org/graphql");
+  assert.equal(tags.writes[1].performerUpdateMode, "merge");
+  assert.equal(tags.sourceRequests.length, 1, "both actions share one source list");
   assert.equal(
     tags.writes[0].automationMode,
     "manual",
@@ -175,12 +194,45 @@ const assert = require("node:assert/strict"),
   await tags.click("Refresh tags now");
   assert.equal(tags.requests[0].variables.args.mode, "updateTags");
   assert.equal(tags.requests[0].variables.args.force, true);
-  assert.match(tags.notifications.at(-1), /tag refresh queued/);
+  assert.match(tags.notifications.at(-1), /refresh queued/);
+  await tags.click("Refresh performers now");
+  assert.equal(tags.requests[1].variables.args.mode, "updatePerformers");
+  assert.equal(tags.requests[1].variables.args.force, true);
+  assert.match(tags.requests[1].variables.description, /performer details/);
   await tags.toggle("Update scene tags", false);
   assert.equal(tags.button("Refresh tags now").props.disabled, true);
   await tags.button("Refresh tags now").props.onClick();
   await tags.flush();
-  assert.equal(tags.requests.length, 1, "disabled or unsaved settings cannot queue a refresh");
+  assert.equal(tags.requests.length, 2, "disabled or unsaved settings cannot queue a refresh");
+  let release;
+  const pendingWrite = new Promise(resolve => {
+    release = resolve;
+  });
+  let saves = 0;
+  const serial = createTidyHarness({
+    settings: { taggerEndpoint: "local", approvedStrategyHash: "a".repeat(64) },
+    save: async () => {
+      if (++saves === 1) await pendingWrite;
+      else if (saves === 2) throw Error("offline");
+    },
+  });
+  serial.load();
+  await serial.flush();
+  await serial.toggle("Update scene tags", true);
+  await serial.tick();
+  await serial.toggle("Update scene tags", false);
+  await serial.tick();
+  assert.equal(serial.writes.length, 1);
+  assert.equal(serial.dirty.at(-1), true, "undo while saving still protects navigation");
+  release();
+  await serial.tick();
+  await serial.tick();
+  assert.equal(serial.writes.length, 2, "failed writes wait for retry");
+  assert.equal(serial.writes[1].tagUpdateEnabled, false);
+  await serial.click("Retry save");
+  assert.equal(serial.writes[2].approvedStrategyHash, "a".repeat(64));
+  assert.equal(serial.dirty.at(-1), false);
+  await serial.unmount();
   let sourceAttempts = 0;
   const unavailable = createTidyHarness({
     sources: async () => {
@@ -192,8 +244,8 @@ const assert = require("node:assert/strict"),
   await unavailable.flush();
   await unavailable.toggle("Update scene tags", true);
   assert.equal(
-    unavailable.nodes(node => node.type === "Field" && node.props.label === "Tagger source")[0].props.error,
-    "Could not load tagger sources.",
+    unavailable.nodes(node => node.type === "Field" && node.props.label === "Source")[0].props.error,
+    "Could not load stash-box sources.",
   );
   await unavailable.click("Retry sources");
   assert.match(text(unavailable.tree), /Add a stash-box source/);

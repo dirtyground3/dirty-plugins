@@ -29,6 +29,7 @@ from dirty_plugins_protocol import StashReporter
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from dirty_compactor_rules import (
     ENCODERS, PluginError, Cancelled, Paused, Skipped, digest, file_hash, identity, validate_settings, dimensions, target_mbps,
+    audio_only as is_audio, fit_rule,
     quick_hash, container_video_bitrate,
 )
 import dirty_compactor_quality as quality
@@ -303,22 +304,20 @@ def mp4_timecode(media):
 # through a live conversion. Encodes convert it to AAC; other streams are copied.
 WMA = {"wmav1", "wmav2", "wmapro", "wmalossless", "wmavoice"}
 AAC_BPS_PER_CHANNEL = 96_000
-# The "Convert WMA audio" action copies the video, so it only helps video browsers play.
+# Converting only the audio copies the video, so it only helps video browsers play.
 BROWSER_VIDEO = {"h264", "hevc", "vp8", "vp9", "av1"}
 
 
-def output_codec(stream):
-    """The codec a stream has after encoding."""
-    return "aac" if stream.get("codec_type") == "audio" and stream.get("codec_name") in WMA else stream.get("codec_name")
+def output_codec(stream, rule=None):
+    """The codec a stream has after encoding. Reencode can keep every audio stream as it is."""
+    keep = rule is not None and rule.get("audio") == "keep" and not is_audio(rule)
+    if stream.get("codec_type") == "audio" and stream.get("codec_name") in WMA and not keep:
+        return "aac"
+    return stream.get("codec_name")
 
 
 def aac_bitrate(stream):
     return AAC_BPS_PER_CHANNEL * max(1, int(stream.get("channels") or 2))
-
-
-def is_audio(rule):
-    """Audio rules and video rules each choose scenes in their own order."""
-    return rule["action"] == "audio"
 
 
 def winning_rule(client, rules, scene_id, audio):
@@ -335,7 +334,7 @@ def container_for(path, rule, media):
     if unsupported:
         details = ", ".join(sorted({str(s.get("codec_tag_string") or s.get("codec_name") or s.get("codec_type") or "unknown") for s in unsupported}))
         raise PluginError("Unsupported data streams (" + details + "); no streams will be silently discarded")
-    audio = {output_codec(s) for s in media["streams"] if s.get("codec_type") == "audio"}
+    audio = {output_codec(s, rule) for s in media["streams"] if s.get("codec_type") == "audio"}
     subtitles = {s.get("codec_name") for s in media["streams"] if s.get("codec_type") == "subtitle"}
     mp4 = audio.issubset({"aac", "mp3", "ac3", "eac3", "alac"}) and subtitles.issubset({"mov_text"}) and "attachment" not in types
     if timecode_streams(media):
@@ -556,7 +555,7 @@ def plan_file(client, op, files, media):
         if all(output_codec(s) == s.get("codec_name") for s in media["streams"]):
             raise Skipped("No WMA audio to convert")
         if media["codec"] not in BROWSER_VIDEO:
-            raise Skipped("Browsers cannot play this video; use Reencode")
+            raise Skipped("Browsers cannot play this video; reencode the video instead")
         # The video is copied; its rate only sizes the disk-space check and estimate.
         op["mbps"] = round(media["bitrate"] / 1e6, 3)
     else:
@@ -564,9 +563,11 @@ def plan_file(client, op, files, media):
     if rule.get("quality") in quality.CRF["h264"] and not audio_only:
         op["crf"] = quality.CRF[rule["codec"]][rule["quality"]]
     suffix, muxer = container_for(op["source"], rule, media)
-    # Video settings do not change an audio-only output.
+    # Video settings do not change an audio-only output. The default audio choice is not stored,
+    # so outputs made before the choice existed keep their key.
     action_key = digest({"action": "audio", "format": rule["format"]} if audio_only else
-                        {k: v for k, v in rule.items() if k not in ("id", "name", "mode", "trigger", "enabled", "condition", "maxFiles")})
+                        {k: v for k, v in rule.items() if k not in ("id", "name", "mode", "trigger", "enabled", "condition", "maxFiles")
+                         and not (k == "audio" and v == "aac")})
     op["actionKey"] = action_key
     completed = records.get("completed", completed_key(op))
     original = Path(op["source"])
@@ -606,7 +607,7 @@ def plan_file(client, op, files, media):
     elif rule["action"] == "reencode" and not media["bitrate"]:
         raise PluginError("Video bitrate is unknown; cannot prove a bitrate reduction")
     estimated = op["mbps"] * 1e6 * media["duration"] / 8
-    other = sum(aac_bitrate(s) if output_codec(s) != s.get("codec_name") else float(s.get("bit_rate") or 0)
+    other = sum(aac_bitrate(s) if output_codec(s, rule) != s.get("codec_name") else float(s.get("bit_rate") or 0)
                 for s in media["streams"] if s["codec_type"] != "video") * media["duration"] / 8
     op["savings"] = max(0, op["identity"]["size"] - int((estimated + other) * 1.02))
 
@@ -768,11 +769,18 @@ def same_file(completed, op):
 
 def rules_digest(rules):
     # Scheduling limits are fixed for the duration of a run and do not change output bytes.
-    return digest([{key: value for key, value in rule.items() if key != "maxFiles"} for rule in rules])
+    # Rules saved with the audio action or All scenes compare in their current form.
+    return digest([{key: value for key, value in rule.items() if key != "maxFiles"} for rule in map(fit_rule, rules)])
+
+
+def rules_changed(run):
+    """A run started before rules were converted stored its digest of the old form; its rules still compare."""
+    current = rules_digest(settings()["rules"])
+    return current != run["rulesDigest"] and current != rules_digest(run["settings"]["rules"])
 
 
 def revalidate(client, run, op):
-    if rules_digest(settings()["rules"]) != run["rulesDigest"]:
+    if rules_changed(run):
         raise PluginError("Rules changed. Discard this output and generate a new preview.")
     scene = client.scene(op["sceneId"])
     if not scene or sorted(str(f["id"]) for f in scene["files"]) != op["sceneFiles"]:
@@ -840,7 +848,7 @@ def command_for(ffmpeg, op, output, encoder):
     # few milliseconds, so aresample keeps the converted audio's clock steady.
     audio = [s for s in media["streams"] if s.get("codec_type") == "audio"]
     for number, stream in enumerate(audio):
-        if output_codec(stream) != stream.get("codec_name"):
+        if output_codec(stream, rule) != stream.get("codec_name"):
             command += ["-c:a:%d" % number, "aac", "-b:a:%d" % number, str(aac_bitrate(stream)),
                         "-filter:a:%d" % number, "aresample=async=1"]
     if encoder.startswith("lib"):
@@ -906,7 +914,7 @@ def encode(client, run, op):
         data = [(s["codec_type"], s.get("codec_name"), s.get("codec_tag_string"), s.get("tags", {}).get("timecode"))
                 for s in media["streams"] if s["codec_type"] == "data"]
         return ordinary + data
-    if streams(result) != streams(original, output_codec) or len(result["chapters"]) != len(original["chapters"]):
+    if streams(result) != streams(original, lambda s: output_codec(s, rule)) or len(result["chapters"]) != len(original["chapters"]):
         raise PluginError("Output stream/chapters preservation failed validation")
     if op["muxer"] == "mp4" and timecode_streams(original):
         if mp4_timecode(result) != mp4_timecode(original):
@@ -1166,7 +1174,7 @@ def worker(client, run_id):
             if blocked and limits["waitForSpace"]:
                 for item in blocked:
                     check_trigger(run, item)
-                if rules_digest(settings()["rules"]) != run["rulesDigest"]:
+                if rules_changed(run):
                     raise Cancelled("Rules changed while waiting for disk space")
                 report(run_id, "Waiting for free disk space", None)
                 for _ in range(10):
@@ -1253,7 +1261,9 @@ def public_record(record, page=1):
     result.update(total=len(operations), page=page, pages=max(1, math.ceil(len(operations) / 25)),
                   counts={state: sum(o["status"] == state for o in operations) for state in set(o["status"] for o in operations)},
                   estimatedSavings=sum(o.get("savings", 0) for o in operations if o["status"] == "ready"),
-                  readyActions={action: sum(o["status"] == "ready" and o["rule"]["action"] == action for o in operations) for action in ("resize", "reencode", "audio")},
+                  readyActions={action: sum(o["status"] == "ready" and (action == "audio") == is_audio(o["rule"]) and
+                                            (action == "audio" or o["rule"]["action"] == action) for o in operations)
+                                for action in ("resize", "reencode", "audio")},
                   actualSavings=sum(o.get("actualSavings", 0) for o in operations),
                   addedBytes=sum(o.get("addedBytes", 0) for o in operations),
                   originalBytes=original_bytes(operations),

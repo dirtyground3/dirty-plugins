@@ -1,4 +1,4 @@
-"""Fetch only scene tags in bounded batches and merge them through native ADD."""
+"""Fetch only scene tags in bounded batches; merge them through native ADD or replace them through SET."""
 from __future__ import annotations
 
 import hashlib
@@ -39,10 +39,11 @@ def scene_inputs(scene, endpoint):
     return links, [{"algorithm": algorithm, "hash": value} for algorithm, value in fingerprints]
 
 
-def check_identity(inputs, patterns):
+def check_identity(inputs, patterns, mode="merge"):
     links, fingerprints = inputs
-    # Moving files and unrelated metadata edits do not invalidate a check.
-    value = [links, [] if links else fingerprints, patterns]
+    # Moving files and unrelated metadata edits do not invalidate a check. Merge keeps the identity
+    # checks had before Replace existed.
+    value = [links, [] if links else fingerprints, patterns] + ([mode] if mode != "merge" else [])
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -152,16 +153,16 @@ def exclusion_patterns(patterns, reporter):
     return compiled
 
 
-def update_scene_tags(client, endpoint, reporter, *, force=False):
+def update_scene_tags(client, endpoint, reporter, *, force=False, mode="merge"):
     source, patterns = load_source(client, endpoint)
     exclusions = exclusion_patterns(patterns, reporter)
     checks = TagCheckCache(endpoint)
     local_tags = None
-    result = {"completed": 0, "failed": 0, "skipped": 0, "unchanged": 0, "cached": 0, "tags_added": 0}
+    result = {"completed": 0, "failed": 0, "skipped": 0, "unchanged": 0, "cached": 0, "tags_added": 0, "tags_removed": 0}
     processed = 0
     for scenes, total in scene_pages(client):
         inputs = {str(scene["id"]): scene_inputs(scene, endpoint) for scene in scenes}
-        identities = {scene_id: check_identity(value, patterns) for scene_id, value in inputs.items()}
+        identities = {scene_id: check_identity(value, patterns, mode) for scene_id, value in inputs.items()}
         fresh = set() if force else checks.fresh(identities)
         pending = [scene for scene in scenes if str(scene["id"]) not in fresh]
         fetched = fetch_page(source, pending, inputs)
@@ -182,16 +183,21 @@ def update_scene_tags(client, endpoint, reporter, *, force=False):
                         if tags and local_tags is None:
                             local_tags = LocalTags(client, endpoint)
                         existing = {str(tag["id"]) for tag in scene.get("tags") or []}
-                        additions = sorted({local_tags.resolve(tag) for tag in tags} - existing)
-                        if additions:
+                        wanted = {local_tags.resolve(tag) for tag in tags}
+                        additions = sorted(wanted - existing)
+                        # Replace never clears a scene whose source has no tags.
+                        removals = sorted(existing - wanted) if mode == "replace" and wanted else []
+                        if additions or removals:
+                            change = {"ids": sorted(wanted), "mode": "SET"} if removals else {"ids": additions, "mode": "ADD"}
                             updated = client.call(
                                 "mutation DirtyTidyMergeTags($input:BulkSceneUpdateInput!) { bulkSceneUpdate(input:$input) { id } }",
-                                {"input": {"ids": [scene_id], "tag_ids": {"ids": additions, "mode": "ADD"}}},
+                                {"input": {"ids": [scene_id], "tag_ids": change}},
                             ).get("bulkSceneUpdate") or []
                             if not any(str(item.get("id")) == scene_id for item in updated):
                                 raise TaggerError("Stash did not confirm the scene tag update.")
                             result["completed"] += 1
                             result["tags_added"] += len(additions)
+                            result["tags_removed"] += len(removals)
                         else:
                             result["unchanged"] += 1
                     successful.append((scene_id, identities[scene_id], time.time()))
@@ -204,5 +210,5 @@ def update_scene_tags(client, endpoint, reporter, *, force=False):
         checks.save(successful)
     result["requests"] = source.requests
     reporter.progress(1)
-    reporter.info("DirtyTidy tag merge finished: " + ", ".join(f"{key}={value}" for key, value in result.items()))
+    reporter.info(f"DirtyTidy tag {mode} finished: " + ", ".join(f"{key}={value}" for key, value in result.items()))
     return result

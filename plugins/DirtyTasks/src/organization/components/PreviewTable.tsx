@@ -59,6 +59,12 @@ export function PreviewTable({ operations, workflow }: { operations: Operation[]
                   : overrides[operation.file_id] !== preview?.overrides?.[operation.file_id]
                     ? "Update preview to see the new path"
                     : operation.destination_path}
+                {!docsCapture && operation.rename_rule && workflow.state.draft.renameRules.length > 1 && (
+                  <div className="dirty-tidy-help">
+                    {"Filename: " +
+                      ruleLabel(workflow.state.draft.renameRules[operation.rename_rule - 1], operation.rename_rule - 1)}
+                  </div>
+                )}
                 {!docsCapture && operation.can_route && (
                   <div className="dirty-tidy-override">
                     <span>

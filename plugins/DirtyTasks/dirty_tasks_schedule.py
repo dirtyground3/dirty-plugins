@@ -1,7 +1,7 @@
-"""Time schedules: open Stash tabs ask what is due; missed slots wait for the user's answer.
+"""Time schedules: the browser or Python listener checks what is due; missed slots wait for the user's answer.
 
-Each scheduled action keeps the last slot it handled. A slot is handled once across tabs:
-it runs automatically when a tab notices it within GRACE_SECONDS, otherwise it is listed as
+Each scheduled action keeps the last slot it handled. A slot is handled once across listeners:
+it runs automatically when a listener notices it within GRACE_SECONDS, otherwise it is listed as
 missed until someone runs or skips it. Changing a schedule starts it afresh from now.
 """
 from __future__ import annotations
@@ -15,9 +15,9 @@ import dirty_plugins_storage as storage
 import dirty_tasks_settings as settings
 
 NAMESPACE = "dirtyTasks.schedule"
-GRACE_SECONDS = 600
+GRACE_SECONDS = settings.CONSTANTS["execution"]["graceMinutes"] * 60
 LABELS = {"move": "Move into folders", "rename": "Rename files", "tags": "Update scene tags",
-          "backup": "Back up library data"}
+          "performers": "Update performer details", "backup": "Back up library data"}
 
 
 def _slots(schedule, now, step):
@@ -43,7 +43,9 @@ def scheduled():
     execution = settings.get_section("execution")
     organization = settings.get_section("organization")
     enabled = {"move": organization.get("moveEnabled", True), "rename": organization.get("renameEnabled", False),
-               "tags": organization.get("tagUpdateEnabled") and organization.get("taggerEndpoint"), "backup": True}
+               "tags": organization.get("tagUpdateEnabled") and organization.get("taggerEndpoint"),
+               "performers": organization.get("performerUpdateEnabled") and organization.get("performerEndpoint"),
+               "backup": True}
     result = {key: (LABELS[key], execution["schedules"][key]) for key in settings.ACTIONS
               if execution[key] == "schedule" and enabled[key] and key in execution["schedules"]}
     for rule in settings.get_section("encoding").get("rules", []):
@@ -66,7 +68,7 @@ def _state(key, schedule, now):
 
 
 def _claim(key, schedule, slot):
-    """Mark slot handled; only one tab gets True for each slot."""
+    """Mark slot handled; only one listener gets True for each slot."""
     token = uuid.uuid4().hex
     fingerprint = _fingerprint(schedule)
 

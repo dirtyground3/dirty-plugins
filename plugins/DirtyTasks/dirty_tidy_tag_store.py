@@ -10,11 +10,16 @@ CONSTANTS = ALL_CONSTANTS["organization"]
 CACHE_SECONDS = CONSTANTS["tagUpdate"]["cacheSeconds"]
 
 
+# Scene tag checks predate performer checks, so each kind keeps its own table.
+TABLES = {"scene": "dirty_tidy_tag_checks", "performer": "dirty_tidy_performer_checks"}
+
+
 class TagCheckCache:
-    def __init__(self, endpoint):
+    def __init__(self, endpoint, kind="scene"):
         self.endpoint = endpoint
+        self.table = TABLES[kind]
         with storage.transaction() as connection:
-            connection.execute("""CREATE TABLE IF NOT EXISTS dirty_tidy_tag_checks (
+            connection.execute(f"""CREATE TABLE IF NOT EXISTS {self.table} (
                 endpoint TEXT NOT NULL, scene_id TEXT NOT NULL,
                 identity TEXT NOT NULL, checked_at REAL NOT NULL,
                 PRIMARY KEY(endpoint, scene_id)
@@ -27,7 +32,7 @@ class TagCheckCache:
         ids = list(identities)
         with storage.transaction(immediate=False) as connection:
             rows = connection.execute(
-                "SELECT scene_id, identity FROM dirty_tidy_tag_checks WHERE endpoint=? "
+                f"SELECT scene_id, identity FROM {self.table} WHERE endpoint=? "
                 "AND checked_at>? AND checked_at<=? AND scene_id IN (" + ",".join("?" for _ in ids) + ")",
                 [self.endpoint, now - CACHE_SECONDS, now, *ids],
             )
@@ -38,8 +43,8 @@ class TagCheckCache:
             return
         with storage.transaction() as connection:
             connection.executemany(
-                """INSERT INTO dirty_tidy_tag_checks(endpoint, scene_id, identity, checked_at) VALUES (?, ?, ?, ?)
+                f"""INSERT INTO {self.table}(endpoint, scene_id, identity, checked_at) VALUES (?, ?, ?, ?)
                    ON CONFLICT(endpoint, scene_id) DO UPDATE SET identity=excluded.identity, checked_at=excluded.checked_at
-                   WHERE excluded.checked_at >= dirty_tidy_tag_checks.checked_at""",
+                   WHERE excluded.checked_at >= {self.table}.checked_at""",
                 [(self.endpoint, scene_id, identity, checked_at) for scene_id, identity, checked_at in checks],
             )

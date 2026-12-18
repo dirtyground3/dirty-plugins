@@ -501,3 +501,28 @@ test("reset to defaults asks first, then saves every setting at its schema defau
     h.unmount();
   }
 });
+
+test("settings give setup help for missing Python without exposing server paths", async () => {
+  for (const message of [
+    "error running plugin: fork/exec C:\\private\\WindowsApps\\python3.exe: The file cannot be accessed by the system.",
+    'exec: "python3": executable file not found in $PATH',
+    "Database is busy",
+  ]) {
+    const h = createHubHarness({
+      fetch: request =>
+        request.variables?.args?.mode === "getAllSettings"
+          ? { ok: true, json: async () => ({ errors: [{ message }] }) }
+          : undefined,
+    });
+    h.load();
+    await h.settle();
+    const detail =
+      h.nodes(node => node.props.title === "Could not load Dirty Plugins settings")[0]?.props.detail || h.text();
+    if (message.includes("python")) {
+      assert.match(detail, /Python 3\.9/);
+      assert.match(detail, /container/);
+      assert.doesNotMatch(detail, /private/);
+    } else assert.match(detail, /Database is busy/);
+    h.unmount();
+  }
+});

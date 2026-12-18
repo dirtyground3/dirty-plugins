@@ -9,12 +9,12 @@ export interface PerformanceSettings extends Partial<Record<LimitKey, number>> {
   folders?: { path: string; files: number }[];
 }
 export type Option = [string, string];
+export type AudioMode = "aac" | "keep" | "only";
 export type Quality = "high" | "balanced" | "small" | "visual" | "source" | "custom";
 export interface Condition {
   scene?: Record<string, unknown>;
   find?: { q?: string; [key: string]: unknown };
   query?: string;
-  all?: boolean;
 }
 export interface Rule {
   id: string;
@@ -22,7 +22,9 @@ export interface Rule {
   enabled: boolean;
   trigger?: import("../execution").RunMode;
   condition: Condition;
-  action: "resize" | "reencode" | "audio";
+  action: "resize" | "reencode";
+  /** Reencode only: "aac" converts WMA audio (default), "keep" copies all audio, "only" copies the video. */
+  audio?: AudioMode;
   // Keep raw field text until validation/save, including empty and invalid input.
   width: NumericDraft;
   height: NumericDraft;

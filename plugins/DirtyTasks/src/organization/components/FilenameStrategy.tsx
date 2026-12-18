@@ -1,47 +1,72 @@
 import { React, ui } from "../runtime";
 import { StrategyRow } from "./StrategyRow";
 import { VariableMenu } from "./VariableMenu";
+import { RuleList, rulesDetail } from "./RuleList";
+import { newRenameRule, patternError } from "../domain/settings";
 import type { ReactNode } from "react";
 import type { Workflow } from "../workflow";
+import type { RenameRule } from "../types";
+
+function PatternField({ workflow, rule, index }: { workflow: Workflow; rule: RenameRule; index: number }) {
+  const { draft } = workflow.state;
+  const id = "dirty-tidy-rename-pattern-" + index;
+  const prefix = draft.renameRules.length > 1 ? "Filename rule " + (index + 1) + " · " : "";
+  const error = draft.renameEnabled ? patternError(rule) : "";
+  const set = (pattern: string) =>
+    workflow.changed({
+      renameRules: draft.renameRules.map((item, i) => (i === index ? { ...item, pattern } : item)),
+    });
+  return (
+    <ui.Field
+      id={id}
+      label="Filename pattern"
+      className="dirty-tidy-field"
+      help={
+        rule.requireVariables
+          ? "The extension is kept. Files with missing variables skip this rule."
+          : "The extension is kept. Missing variables are skipped and invalid characters removed."
+      }
+      error={error}
+      action={
+        <VariableMenu
+          ariaLabel={"Insert variable into " + (prefix ? prefix.toLowerCase() : "") + "filename pattern"}
+          onInsert={token => set(rule.pattern + token)}
+        />
+      }
+    >
+      <input
+        aria-label={prefix + "Filename pattern"}
+        className="form-control"
+        onChange={event => set(event.target.value)}
+        type="text"
+        value={rule.pattern}
+      />
+    </ui.Field>
+  );
+}
+
 export function FilenameStrategy({ workflow, trigger }: { workflow: Workflow; trigger?: ReactNode }) {
-  const { draft, openRow } = workflow.state;
+  const { draft, savedSettings, openRow } = workflow.state;
   return (
     <StrategyRow
       trigger={trigger}
       title="Rename files"
-      detail={
-        (draft.renamePattern || "No pattern") +
-        ".ext" +
-        (draft.renameRequireStashId ? " · only scenes with a Stash ID" : "")
-      }
+      detail={rulesDetail(draft.renameRules, rule => (rule.pattern || "No pattern") + ".ext")}
       enabled={draft.renameEnabled}
       onEnabled={value => workflow.changed({ renameEnabled: value })}
       open={openRow === "rename"}
       onToggle={() => workflow.view({ openRow: openRow === "rename" ? "" : "rename" })}
     >
-      <ui.Field
-        id="dirty-tidy-rename-pattern"
-        label="Filename pattern"
-        className="dirty-tidy-field"
-        help="The extension is kept. Missing variables are skipped and invalid characters removed."
-        action={
-          <VariableMenu
-            ariaLabel="Insert variable into filename pattern"
-            onInsert={token => workflow.changed({ renamePattern: draft.renamePattern + token })}
-          />
-        }
-      >
-        <input
-          className="form-control"
-          onChange={event => workflow.changed({ renamePattern: event.target.value })}
-          type="text"
-          value={draft.renamePattern}
-        />
-      </ui.Field>
-      <ui.SettingsToggle
-        checked={draft.renameRequireStashId}
-        label="Only scenes with a Stash ID"
-        onChange={value => workflow.changed({ renameRequireStashId: value })}
+      <RuleList
+        workflow={workflow}
+        action="rename"
+        rules={draft.renameRules}
+        saved={savedSettings.renameRules}
+        noun="filename rule"
+        addLabel="+ Add filename rule"
+        newRule={newRenameRule}
+        onChange={renameRules => workflow.changed({ renameRules })}
+        render={(rule, index) => <PatternField workflow={workflow} rule={rule} index={index} />}
       />
       <details className="dirty-tidy-advanced">
         <summary>

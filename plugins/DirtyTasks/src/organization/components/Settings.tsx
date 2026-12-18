@@ -9,9 +9,10 @@ import { TaskPanel } from "../../TaskTabs";
 import type { SettingsProps } from "../types";
 export function Settings(props: SettingsProps) {
   const workflow = useWorkflow(props);
-  const { draft, busy, status, error, destroyed } = workflow.state;
+  const { draft, busy, status, error, destroyed, catalogueError } = workflow.state;
   const dirty = workflow.strategyDirty(),
-    tagsDirty = workflow.tagsDirty(),
+    tagsDirty = workflow.tagsDirty() || busy === "tags",
+    savingCatalogue = workflow.pendingCatalogue() || busy === "tags",
     trigger = draft.automationMode !== "manual",
     approved = Boolean(draft.approvedStrategyHash);
   if (destroyed) return null;
@@ -65,10 +66,10 @@ export function Settings(props: SettingsProps) {
               Preview
             </ui.Button>
           </div>
-          {workflow.state.feedback === "organization" && feedback}
+          {feedback}
           {workflow.invalidRules() && !workflow.state.rejectedLevel && (
             <div role="alert" className="dirty-ui-text-error">
-              Complete the destination rules in Move into folders before saving or previewing.
+              Complete the rules in Move into folders and Rename files before saving or previewing.
             </div>
           )}
           <div className="dirty-ui-row-list">
@@ -82,19 +83,29 @@ export function Settings(props: SettingsProps) {
       <TaskPanel
         tab="tags"
         active={props.active || "organization"}
-        description="Add scene tags from a selected tagger and keep existing tags."
+        description="Update scene tags and performer details from a stash-box source."
       >
         <div className="dirty-tidy">
           <div className="dirty-ui-toolbar">
-            <ui.SaveStatus state={tagsDirty ? "pending" : "saved"} message={tagsDirty ? "Unsaved changes" : "Saved"} />
-            <span className="dirty-ui-spacer" />
-            <ui.Button disabled={Boolean(busy) || !tagsDirty} busy={busy === "tags"} onClick={workflow.saveTags}>
-              Save tags
-            </ui.Button>
+            <ui.SaveStatus
+              state={catalogueError ? "error" : tagsDirty ? (savingCatalogue ? "pending" : "invalid") : "saved"}
+              message={
+                catalogueError ||
+                (tagsDirty ? (savingCatalogue ? "Saving…" : "Choose a source to save changes") : "Saved")
+              }
+            />
+            {catalogueError && workflow.pendingCatalogue() && (
+              <ui.Button disabled={Boolean(busy)} onClick={workflow.saveTags}>
+                Retry save
+              </ui.Button>
+            )}
           </div>
-          {workflow.state.feedback === "tags" && feedback}
           <div className="dirty-ui-row-list">
-            <TagUpdate workflow={workflow} trigger={props.triggers?.tags} />
+            <TagUpdate
+              active={!props.active || props.active === "tags"}
+              workflow={workflow}
+              triggers={props.triggers}
+            />
           </div>
         </div>
       </TaskPanel>

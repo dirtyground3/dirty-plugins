@@ -3,16 +3,23 @@ import { constants } from "@generated/dirtyTasks.settings";
 import { hub, PluginApi, React, ui } from "../../DirtyPlugins/src/shared/host";
 import { asObject } from "../../DirtyPlugins/src/shared/values";
 import { loadSettings, saveSettings, useSaveError } from "./settings";
+import { Info } from "./Info";
 import type { TaskHistory } from "./history";
 
 const DEFAULTS = constants.backup.defaultSettings;
 const KEEP_MAX = constants.backup.keepMax;
 const PARTS = [
-  ["blobs", "Blobs: covers and images, when Stash stores them as files"],
-  ["configuration", "Stash configuration with custom CSS, JavaScript and locales"],
-  ["scrapers", "Scrapers folder"],
-  ["dirtyPlugins", "DirtyPlugins database: plugin settings, DirtyRank ratings, caption index and task journals"],
+  ["blobs", "Blobs: covers and images, when Stash stores them as files", ""],
+  [
+    "configuration",
+    "Stash configuration with custom CSS, JavaScript and locales",
+    "The configuration holds Stash's API key, password hash and stash-box keys. Keep backups that include it private.",
+  ],
+  ["scrapers", "Scrapers folder", ""],
+  ["dirtyPlugins", "DirtyPlugins database: plugin settings, DirtyRank ratings, caption index and task journals", ""],
 ] as const;
+const KEEP_HELP =
+  "After a successful backup, older DirtyTasks backups in that folder are deleted. 0 keeps all of them.";
 type Part = (typeof PARTS)[number][0];
 /** The number of backups stays text while edited so an invalid entry is visible instead of replaced. */
 export interface BackupDraft extends Record<Part, boolean> {
@@ -39,8 +46,39 @@ export function normalizeBackup(value: Record<string, unknown>): BackupDraft {
 
 const folderProblem = (value: BackupDraft) =>
   value.folder.trim() && !/^([a-zA-Z]:[\\/]|[\\/])/.test(value.folder.trim())
-    ? "Enter a full folder path, or leave it empty for Stash's backup folder."
+    ? "Enter a full folder path, or use Stash's backup folder."
     : "";
+const samePath = (a: string, b: string) => {
+  const key = (path: string) =>
+    path
+      .trim()
+      .replace(/[\\/]+$/, "")
+      .replace(/\\/g, "/")
+      .toLowerCase();
+  return Boolean(a.trim()) && Boolean(b.trim()) && key(a) === key(b);
+};
+
+/** Stash's own backup folder: Backup directory path in its settings, or the database's folder. */
+function useStashFolder() {
+  const [folder, setFolder] = React.useState("");
+  React.useEffect(() => {
+    let active = true;
+    hub
+      .graphql<{ configuration: { general: { backupDirectoryPath?: string | null; databasePath?: string | null } } }>(
+        "query DirtyTasksBackupFolder { configuration { general { backupDirectoryPath databasePath } } }",
+      )
+      .then(({ configuration: { general } }) => {
+        if (active) setFolder(general.backupDirectoryPath || (general.databasePath || "").replace(/[\\/][^\\/]*$/, ""));
+      })
+      .catch(() => {
+        // The placeholder then names the folder without its path.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  return folder;
+}
 const keepProblem = (value: BackupDraft) =>
   !/^\d+$/.test(value.keep) || Number(value.keep) > KEEP_MAX ? "Keep between 0 and " + KEEP_MAX + " backups." : "";
 
@@ -127,6 +165,8 @@ export function Backup(props: {
   }
   const success = status.success;
   const failure = status.failure;
+  const stashFolder = useStashFolder();
+  const inStash = !draft.folder.trim() || samePath(draft.folder, stashFolder);
   return (
     <div className="dirty-tasks-backup">
       <div className="dirty-ui-row-main dirty-tasks-backup-row">
@@ -158,7 +198,6 @@ export function Backup(props: {
         <ui.Field
           id="dirty-tasks-backup-folder"
           label="Backup folder"
-          help="Without a chosen folder, backups go to Stash's backup folder: Backup directory path in Stash's settings, or the database's folder."
           error={folderProblem(draft)}
           action={
             <span className="dirty-tasks-folder-actions">
@@ -167,7 +206,7 @@ export function Backup(props: {
                   hub.ui.pickFolder({
                     title: "Choose backup folder",
                     opener: event.currentTarget,
-                    initialPath: () => draft.folder,
+                    initialPath: () => draft.folder || stashFolder,
                     onSelect: folder => {
                       if (mounted.current) set({ folder });
                     },
@@ -188,15 +227,21 @@ export function Backup(props: {
             type="text"
             readOnly
             className={"form-control" + (capture ? " dirty-tasks-capture-blur" : "")}
-            placeholder="Stash's backup folder"
+            placeholder={stashFolder && !capture ? stashFolder + " (Stash's backup folder)" : "Stash's backup folder"}
             value={draft.folder}
           />
         </ui.Field>
+        {inStash && !folderProblem(draft) && (
+          <p className="dirty-tasks-backup-warning" role="note">
+            Backups are saved in Stash's own folder and are lost with it. Choose a different folder, ideally on an
+            external disk.
+          </p>
+        )}
         <ui.Field
           id="dirty-tasks-backup-keep"
           label="Keep newest backups"
-          help="After a successful backup, older DirtyTasks backups in that folder are deleted. 0 keeps all of them."
           error={keepProblem(draft)}
+          action={<Info text={KEEP_HELP} />}
         >
           <input
             type="number"
@@ -209,16 +254,16 @@ export function Backup(props: {
           />
         </ui.Field>
         <div className="dirty-tasks-backup-parts" role="group" aria-label="Included in each backup">
-          <span className="dirty-ui-field-help">The Stash database is always included. Also include:</span>
-          {PARTS.map(([key, label]) => (
-            <ui.SettingsToggle key={key} checked={draft[key]} label={label} onChange={value => set({ [key]: value })} />
+          <span className="dirty-ui-field-help">Also include:</span>
+          {PARTS.map(([key, label, note]) => (
+            <span key={key} className="dirty-tasks-backup-part">
+              <ui.SettingsToggle checked={draft[key]} label={label} onChange={value => set({ [key]: value })} />
+              {note && <Info text={note} />}
+            </span>
           ))}
         </div>
       </div>
       <div className="dirty-ui-toolbar">
-        <span className="dirty-ui-field-help">
-          Backups contain Stash's API key, password hash and stash-box keys; keep them private.
-        </span>
         <span className="dirty-ui-spacer" />
         <ui.SaveStatus
           state={saveError || backup.invalid ? "error" : backup.dirty ? "pending" : "saved"}

@@ -7,6 +7,19 @@
         "batchSize": 20
       },
       "ruleNameLength": 60,
+      "defaultFilters": {
+        "condition": {
+          "scene": {
+            "stash_id_endpoint": {
+              "modifier": "NOT_NULL"
+            },
+            "organized": true
+          },
+          "find": {},
+          "query": "c=%28%22type%22%3A%22stash_id_endpoint%22%2C%22modifier%22%3A%22NOT_NULL%22%29&c=%28%22type%22%3A%22organized%22%2C%22value%22%3A%22true%22%29"
+        },
+        "requireVariables": true
+      },
       "stashIdCondition": {
         "scene": {
           "stash_id_endpoint": {
@@ -34,13 +47,26 @@
           }
         ],
         "renameEnabled": false,
-        "renameRequireStashId": false,
-        "renamePattern": "{date} - {studio} - {title}",
+        "renameRules": [
+          {
+            "name": "",
+            "condition": {
+              "scene": {},
+              "find": {},
+              "query": ""
+            },
+            "pattern": "{date} - {studio} - {title}"
+          }
+        ],
         "maxFilenameLength": 180,
         "multiValueSeparator": ", ",
         "automationMode": "manual",
         "tagUpdateEnabled": false,
         "taggerEndpoint": "",
+        "tagUpdateMode": "merge",
+        "performerUpdateEnabled": false,
+        "performerEndpoint": "",
+        "performerUpdateMode": "merge",
         "approvedStrategyHash": "",
         "approvedPlanDigest": ""
       },
@@ -379,7 +405,7 @@
         ],
         "defaultFallback": "cpu",
         "maxFolders": 32,
-        "ruleLabel": "Maximum simultaneous files for this rule"
+        "ruleLabel": "Files at once for this rule"
       },
       "qualityMbps1080p": {
         "h264": {
@@ -451,10 +477,12 @@
       ]
     },
     "execution": {
+      "graceMinutes": 10,
       "defaultSettings": {
         "move": "manual",
         "rename": "manual",
         "tags": "manual",
+        "performers": "manual",
         "backup": "manual",
         "encoding": {},
         "schedules": {}

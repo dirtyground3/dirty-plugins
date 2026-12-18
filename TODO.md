@@ -90,6 +90,9 @@ implementing them. Completed work is recorded in Git history and release notes.
 
 ## Data and maintenance decisions
 
+- [ ] Prove that Stash can install and update a single Python-free hub package
+  across platforms. Follow the [DirtyPlugins Go migration plan](docs/dirtyplugins-go-migration.md)
+  before switching the public package.
 - [ ] **R3. Unused persisted settings and battle IDs.**
   Assess removing Rank's write-only `enabledCohorts` and Stats' persisted theme
   copy. `plugins/DirtyRank/dirty_rank.py` persists `recentBattleIds`, but browser

@@ -199,10 +199,10 @@ class CompactorRulesTests(unittest.TestCase):
         self.assertEqual(compactor.dimensions(160, 90, rule()), (160, 90))
         self.assertEqual(compactor.dimensions(1920, 1080, rule(action="reencode")), (1920, 1080))
 
-    def test_empty_filter_needs_explicit_all_scenes(self):
-        with self.assertRaisesRegex(compactor.PluginError, "explicitly"):
-            compactor.validate_settings({"rules": [rule(condition={})]})
-        compactor.validate_settings({"rules": [rule(enabled=False, condition={})]})
+    def test_empty_filter_takes_every_scene(self):
+        compactor.validate_settings({"rules": [rule(condition={})]})
+        [converted] = compactor.validate_settings({"rules": [rule(condition={"all": True, "scene": {}})]})["rules"]
+        self.assertEqual(converted["condition"], {"scene": {}}, "the former All scenes switch is dropped")
 
     def test_nan_bitrate_and_duplicate_rule_ids_rejected(self):
         for rules in ([rule(mbps=float("nan"))], [rule(), rule()]):
@@ -358,8 +358,21 @@ class CompactorRulesTests(unittest.TestCase):
         self.assertEqual(compactor.container_for("a.avi", rule(format="allow"), media), (".mkv", "matroska"))
 
     def test_audio_rules_ignore_their_hidden_video_settings(self):
-        settings = compactor.validate_settings({"rules": [rule(action="audio", quality="custom", mbps="bad")]})
-        self.assertEqual(settings["rules"][0]["action"], "audio")
+        # The former audio action is now Reencode's "only" audio choice.
+        legacy = rule(action="audio", quality="custom", mbps="bad", condition={"all": True})
+        [converted] = compactor.validate_settings({"rules": [legacy]})["rules"]
+        self.assertEqual((converted["action"], converted["audio"], converted["condition"]), ("reencode", "only", {}))
+        self.assertTrue(compactor.is_audio(converted) and compactor.is_audio(legacy))
+        self.assertEqual(compactor.rules_digest([legacy]), compactor.rules_digest([converted]),
+                         "a run started before the conversion still matches its rules")
+        [kept] = compactor.validate_settings({"rules": [rule(action="reencode", audio="keep")]})["rules"]
+        self.assertEqual(kept["audio"], "keep")
+        [default] = compactor.validate_settings({"rules": [rule(action="reencode", audio="aac")]})["rules"]
+        self.assertNotIn("audio", default, "the default choice is not stored, so existing outputs keep their key")
+        [resize] = compactor.validate_settings({"rules": [rule(audio="keep")]})["rules"]
+        self.assertNotIn("audio", resize, "only Reencode has an audio choice")
+        with self.assertRaisesRegex(compactor.PluginError, "audio"):
+            compactor.validate_settings({"rules": [rule(action="reencode", audio="loud")]})
 
     def test_wma_audio_becomes_aac_so_wmv_can_become_mp4(self):
         video = {"codec_type": "video"}
@@ -368,6 +381,10 @@ class CompactorRulesTests(unittest.TestCase):
         self.assertEqual(compactor.container_for("a.mkv", rule(), media), (".mkv", "matroska"))
         with self.assertRaisesRegex(compactor.PluginError, "allow format change"):
             compactor.container_for("a.wmv", rule(), media)
+        keep = rule(action="reencode", audio="keep", format="allow")
+        self.assertEqual(compactor.container_for("a.wmv", keep, media), (".mkv", "matroska"),
+                         "kept WMA audio cannot go into MP4")
+        self.assertEqual(compactor.output_codec(media["streams"][1], keep), "wmav2")
         media["streams"].append({"codec_type": "audio", "codec_name": "flac"})
         self.assertEqual(compactor.container_for("a.wmv", rule(format="allow"), media), (".mkv", "matroska"))
 
@@ -720,7 +737,8 @@ class CompactorPipelineTests(unittest.TestCase):
             # The reason holds whatever the format: a WMV this action skips needs no format change.
             self.set_rules([rule(action="audio", format=format)])
             op = self.preview()["operations"][0]
-            self.assertEqual((op["status"], op["reason"]), ("unchanged", "Browsers cannot play this video; use Reencode"))
+            self.assertEqual((op["status"], op["reason"]),
+                             ("unchanged", "Browsers cannot play this video; reencode the video instead"))
 
     def test_audio_rule_converts_files_an_earlier_video_rule_leaves_unchanged(self):
         # A WMV and the MKV an earlier run made from it while WMA was still copied.

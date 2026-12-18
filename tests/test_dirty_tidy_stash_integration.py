@@ -112,7 +112,7 @@ def exercise(fixture):
               "renameEnabled": True, "renameRequireStashId": False, "renamePattern": "{title}",
               "maxFilenameLength": 180, "multiValueSeparator": ", ", "automationMode": "manual",
               "approvedStrategyHash": "", "approvedPlanDigest": "", "tagUpdateEnabled": False, "taggerEndpoint": ""}
-    settings(fixture, values)
+    saved = settings(fixture, values)["settings"]
     measure_snapshot_payload(fixture, values)
     destination = fixture.root / "media" / "Organized" / "Unknown" / "Unknown"
     destination.mkdir(parents=True)
@@ -123,7 +123,7 @@ def exercise(fixture):
     missing.rename(held)
     plan = preview(fixture, values)
     assert plan["summary"]["ready"] == 2 and plan["summary"]["blocked"] == 1 and plan["summary"]["warnings"] == 1, plan
-    assert settings(fixture) == values
+    assert settings(fixture) == saved
     assert all(path.exists() for path in originals if path != missing)
     assert not (destination / "Manual.mp4").exists()
     unknown = next(item for item in plan["operations"] if Path(item["source_path"]).stem == "unknown")
@@ -245,7 +245,10 @@ def exercise_destinations(fixture):
               "moveRules": [{"name": "Unorganized", "condition": {"scene": {"organized": False}, "find": {}, "query": ""},
                              "destinationRoot": str(target), "hierarchyLevels": ["By height", "{height}"]}]}
     settings(fixture, values)
+    summary = operation(fixture, "dirtyTasks", mode="ruleSummary", settings=values, action="move", seed=1)
     planned = preview(fixture, values)
+    assert (summary["total"], summary["unmatched"], summary["rules"][0]["count"]) == (2, 0, 2)
+    assert summary["rules"][0]["example"]["destination_path"] in {op["destination_path"] for op in planned["operations"]}
     assert planned["summary"]["cross_source"] == 2, planned
     override = {planned["operations"][0]["file_id"]: str(alternate)}
     revised = operation(fixture, "dirtyTasks", mode="preview", settings=values, overrides=override)

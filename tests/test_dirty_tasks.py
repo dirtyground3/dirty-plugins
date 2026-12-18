@@ -23,7 +23,9 @@ encoding = tasks.encoding
 
 
 def triggers(mode="manual", rule_ids=("rule-1",), backup="manual", schedules=None):
-    return {"move": mode, "rename": mode, "tags": mode, "backup": backup, "encoding": {key: mode for key in rule_ids},
+    # Performer details arrived after these triggers were migrated, so they start Manual.
+    return {"move": mode, "rename": mode, "tags": mode, "performers": "manual", "backup": backup,
+            "encoding": {key: mode for key in rule_ids},
             "schedules": schedules or {}}
 
 
@@ -36,6 +38,15 @@ class TaskSettingsTests(unittest.TestCase):
         environment = patch.dict(os.environ, {"DIRTY_PLUGINS_DATABASE_PATH": str(self.folder / "shared.sqlite3")})
         environment.start()
         self.addCleanup(environment.stop)
+
+    def test_fresh_folder_and_filename_rules_start_with_all_three_filters(self):
+        tasks.settings.migrate()
+        settings = tasks.settings.get_section("organization")
+        for key in ("moveRules", "renameRules"):
+            rule = settings[key][0]
+            self.assertTrue(rule["requireVariables"])
+            self.assertEqual(rule["condition"]["scene"], {"organized": True, "stash_id_endpoint": {"modifier": "NOT_NULL"}})
+        self.assertNotIn("moveRules", tasks.settings.project("organization", {"organization": {"hierarchyLevels": []}}))
 
     def test_migration_preserves_settings_retires_delete_and_is_idempotent(self):
         organization = dirty_tidy.normalize_settings({"renameEnabled": True})
@@ -107,7 +118,7 @@ class TaskSettingsTests(unittest.TestCase):
             "encoding": {"automationPaused": False, "rules": [encoding_tests.rule(mode="automatic")]},
         })
         tasks.settings.migrate_triggers()
-        self.assertEqual(tasks.settings.get_section("execution"), {"move": "manual", "rename": "manual", "tags": "scan", "backup": "manual",
+        self.assertEqual(tasks.settings.get_section("execution"), {"move": "manual", "rename": "manual", "tags": "scan", "performers": "manual", "backup": "manual",
                                                                    "encoding": {"rule-1": "scan"}, "schedules": {}})
 
     def test_simultaneous_first_requests_all_observe_the_migrated_action_triggers(self):
@@ -201,9 +212,11 @@ class TaskSettingsTests(unittest.TestCase):
         draft = dirty_tidy.normalize_settings({"renamePattern": "{title}"})
         tasks.settings.save_section("organization", draft, organization["revision"])
         self.assertEqual(len(tasks.settings.get_section("encoding")["rules"]), 1)
+        stale = [dict(draft["renameRules"][0], pattern="stale")]
         with self.assertRaisesRegex(RuntimeError, "another session"):
-            tasks.settings.save_section("organization", {**draft, "renamePattern": "stale"}, organization["revision"])
-        self.assertEqual(tasks.settings.get_section("organization")["renamePattern"], "{title}")
+            tasks.settings.save_section("organization", {**draft, "renameRules": stale}, organization["revision"])
+        self.assertEqual(tasks.settings.get_section("organization")["renameRules"][0]["pattern"], "{title}")
+        self.assertNotIn("renamePattern", tasks.settings.get_section("organization"), "saving stores the filename rules")
 
     def test_delete_actions_are_rejected_even_when_disabled(self):
         with self.assertRaisesRegex(encoding.PluginError, "action"):
@@ -1118,6 +1131,19 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(dirty_tidy.organization_actions(organization, "schedule", ["move", "rename"]), {"move"})
         tasks.queue_scheduled(client, tasks.protocol.Reporter(), "backup", ["backup"], self.at(10, 3))
         self.assertEqual(client.queue.call_args.args[1], {"task": "backup", "automationTrigger": "schedule"})
+        # Performer details follow their own trigger and need a source, like scene tags.
+        self.assertTrue(tasks.queue_scheduled(client, tasks.protocol.Reporter(), "performers", ["performers"],
+                                              self.at(10, 3))["skipped"])
+        current = tasks.settings.snapshot("organization")
+        tasks.settings.save_section("organization", {**current["settings"], "performerUpdateEnabled": True,
+                                                     "performerEndpoint": "https://stashdb.org/graphql"},
+                                    current["revision"])
+        self.save(move="schedule", rename="scan", performers="schedule", schedules={"move": daily, "performers": daily})
+        self.assertIn("performers", tasks.schedule.scheduled())
+        tasks.queue_scheduled(client, tasks.protocol.Reporter(), "performers", ["performers"], self.at(10, 3))
+        queued = client.call.call_args.args[1]
+        self.assertEqual(queued["args"]["mode"], "updatePerformers")
+        self.assertIn("performer details", queued["description"])
         tasks.reservation.defer_organization({"automationTrigger": "schedule", "actions": ["move"]})
         tasks.reservation.defer_organization({"automationTrigger": "schedule", "actions": ["rename"]})
         deferred = json.loads(storage.get_metadata(tasks.reservation.NAMESPACE, "pendingOrganization:schedule"))

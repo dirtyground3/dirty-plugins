@@ -1,6 +1,6 @@
 import { constants as allConstants } from "@generated/dirtyTasks.settings";
 const constants = allConstants.encoding;
-import type { Condition, Rule, SettingsValue, MediaFile, Sample, Option, LimitKey } from "../types";
+import type { AudioMode, Condition, Rule, SettingsValue, MediaFile, Sample, Option, LimitKey } from "../types";
 export const performanceSpec = constants.performance;
 export const limitKeys = Object.keys(performanceSpec.fields) as LimitKey[];
 export function limitError(key: LimitKey, value?: number) {
@@ -26,7 +26,22 @@ export const RESOLUTIONS: Option[] = [
   ["2560x1440", "1440p"],
   ["3840x2160", "2160p (4K)"],
 ];
-export const ACTIONS: Record<string, string> = { resize: "Resize", reencode: "Reencode", audio: "Convert WMA audio" };
+export const ACTIONS: Record<string, string> = { resize: "Resize", reencode: "Reencode" };
+export const AUDIO_MODES: Option[] = [
+  ["aac", "Convert WMA audio to AAC"],
+  ["keep", "Keep all audio as it is"],
+  ["only", "Only convert WMA audio · keep the video"],
+];
+export const AUDIO_HELP: Record<AudioMode, string> = {
+  aac: "Browsers cannot play WMA audio, so it becomes AAC. Other audio tracks are copied unchanged.",
+  keep: "Every audio track is copied unchanged. Files with WMA audio still need Stash's live conversion to play.",
+  only: "Copies the video unchanged and converts only WMA audio to AAC, so Stash can play the file directly. Skips files without WMA audio or with video browsers cannot play. Also takes files that the other rules leave unchanged.",
+};
+
+/** Rules that only convert WMA audio copy the video. Earlier previews and runs store a separate action. */
+export function audioOnly(rule: { action: string; audio?: string }) {
+  return rule.action === "audio" || (rule.action === "reencode" && rule.audio === "only");
+}
 export const CODECS: Record<string, string> = { h264: "H.264", hevc: "H.265" };
 
 export function copy<T>(value: T): T {
@@ -63,7 +78,7 @@ export function newRule(): Rule {
     id: "rule-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2),
     name: "New rule",
     enabled: false,
-    condition: { scene: {}, find: {}, query: "", all: false },
+    condition: { scene: {}, find: {}, query: "" },
     action: "resize",
     width: 1920,
     height: 1080,
@@ -81,9 +96,28 @@ export function normalize(value: Partial<SettingsValue>): SettingsValue {
   return {
     schemaVersion: 1,
     performance: { profile: performanceSpec.defaultProfile, ...value.performance },
-    rules: list.map(({ trigger: _trigger, ...rule }) => fitQuality(rule)),
+    rules: list.map(({ trigger: _trigger, ...rule }) => fitQuality(fitAction(rule))),
     automationPaused: value.automationPaused !== false,
   };
+}
+
+/** The audio action and the All scenes switch became a Reencode audio choice and an empty filter. */
+export function fitAction(rule: Rule): Rule {
+  const stored = rule as Omit<Rule, "action" | "condition"> & {
+    action: string;
+    condition?: Condition & { all?: boolean };
+  };
+  let next = rule;
+  if (stored.action === "audio") next = { ...next, action: "reencode", audio: "only" };
+  if (stored.condition && "all" in stored.condition) {
+    const { all: _all, ...condition } = stored.condition;
+    next = { ...next, condition };
+  }
+  if ("audio" in next && (next.action !== "reencode" || next.audio === "aac")) {
+    const { audio: _audio, ...rest } = next;
+    next = rest;
+  }
+  return next;
 }
 
 export function fitQuality(rule: Rule): Rule {
@@ -125,17 +159,16 @@ export function validation(value: SettingsValue): string {
   }
   let ids: Record<string, boolean> = {};
   for (let i = 0; i < value.rules.length; i++) {
-    let r = value.rules[i],
-      condition = r.condition || {};
-    if (!["resize", "reencode", "audio"].includes(r.action)) return "Choose an action.";
+    let r = value.rules[i];
+    if (!["resize", "reencode"].includes(r.action)) return "Choose an action.";
+    if (r.audio != null && (r.action !== "reencode" || !AUDIO_MODES.some(item => item[0] === r.audio)))
+      return "Choose what happens to the audio for “" + r.name + "”.";
     if (!r.id || ids[r.id]) return "Rules need unique IDs.";
     if (limitError("files", r.maxFiles)) return "Check the file limit for “" + r.name + "”.";
     ids[r.id] = true;
     if (r.enabled && !r.name.trim()) return "Name each enabled rule.";
-    if (r.enabled && !condition.all && !Object.keys(condition.scene || {}).length && !(condition.find || {}).q)
-      return "Choose a filter or All scenes for “" + r.name + "”.";
-    // Converting audio copies the video, so the video settings stay hidden and unchecked.
-    let video = r.action !== "audio";
+    // Converting only the audio copies the video, so the video settings stay hidden and unchecked.
+    let video = !audioOnly(r);
     if (video && r.quality === "visual" && !VMAF_TARGETS.some(item => Number(item[0]) === r.vmaf))
       return "Choose a visual quality target for “" + r.name + "”.";
     if (
@@ -185,7 +218,7 @@ export function outputSize(width: number, height: number, rule: Rule): [number, 
 
 export function fileBitrates(rule: Rule, file: MediaFile): { source: number; target: number } | null {
   if (
-    rule.action === "audio" ||
+    audioOnly(rule) ||
     quality(rule) === "source" ||
     !Number(file.size) ||
     !Number(file.duration) ||
@@ -245,7 +278,10 @@ export function estimate(rule: Rule, sample: Sample) {
 
 export function qualityHint(rule: Rule): string {
   if (quality(rule) === "custom")
-    return "Video bitrate for every file, never above its original bitrate. Audio and subtitles are kept as they are, except WMA audio, which becomes AAC.";
+    return (
+      "Video bitrate for every file, never above its original bitrate. Audio and subtitles are kept as they are" +
+      (rule.audio === "keep" ? "." : ", except WMA audio, which becomes AAC.")
+    );
   if (rule.quality === "visual")
     return "When the run reaches each video, it test-encodes three short clips and keeps the smallest setting that still looks this close to the original, measured with VMAF. That adds about half a minute per video; Preview stays quick and shows typical estimates.";
   if (rule.quality === "source")
@@ -446,7 +482,6 @@ export function queryCriteria(query?: string): Criterion[] {
 }
 
 export function filterSummary(condition: Condition, hideNames?: boolean): string {
-  if (condition.all) return "All scenes";
   let labels = queryCriteria(condition.query).map(c =>
     describeCriterion(c.type, c.modifier, c.value, Boolean(hideNames)),
   );
@@ -462,11 +497,11 @@ export function filterSummary(condition: Condition, hideNames?: boolean): string
       );
     });
   if (condition.find?.q) labels.unshift("Search “" + condition.find.q + "”");
-  return labels.join(" · ") || "No condition selected";
+  return labels.join(" · ") || "All scenes";
 }
 
 export function actionSummary(rule: Rule): string {
-  if (rule.action === "audio") return "Convert WMA audio to AAC · video copied";
+  if (audioOnly(rule)) return "Convert WMA audio to AAC · video copied";
   let parts = [ACTIONS[rule.action]];
   if (rule.action === "resize")
     parts.push(
@@ -486,6 +521,7 @@ export function actionSummary(rule: Rule): string {
           ? "visual match VMAF " + rule.vmaf
           : (QUALITIES.find(item => item[0] === rule.quality) || ["", rule.quality || ""])[1].toLowerCase(),
   );
+  if (rule.audio === "keep") parts.push("audio kept");
   return parts.join(" · ");
 }
 

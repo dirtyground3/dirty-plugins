@@ -1843,6 +1843,45 @@ body.dirty-ui-modal-open {
   color: var(--dirty-theme-primary-strong) !important;
 }
 
+/* Themes without their own tab style get folder tabs: every tab is outlined, and the active one
+   covers the strip's line with an accent edge. De Stijl and StockStash keep their own tabs.
+   The line is an inset shadow because the strip scrolls and would clip an overlapping tab. */
+html:not(.dirty-ui-theme-destijl):not(.dirty-ui-theme-destijl-dark):not(.dirty-ui-theme-stockstash)
+  #root
+  .dirty-plugins-tabs {
+  border-bottom: 0 !important;
+  box-shadow: inset 0 -1px 0 var(--dirty-theme-border);
+  gap: 0.25rem;
+  /* Tabs sit on the line; Stash themes may pad the strip. */
+  padding-bottom: 0 !important;
+}
+
+html:not(.dirty-ui-theme-destijl):not(.dirty-ui-theme-destijl-dark):not(.dirty-ui-theme-stockstash)
+  #root
+  .dirty-plugins-tab {
+  background: var(--dirty-ui-surface) !important;
+  border: 1px solid var(--dirty-ui-border) !important;
+  border-bottom-color: transparent !important;
+  border-radius: var(--dirty-theme-radius) var(--dirty-theme-radius) 0 0 !important;
+  margin-bottom: 0;
+}
+
+html:not(.dirty-ui-theme-destijl):not(.dirty-ui-theme-destijl-dark):not(.dirty-ui-theme-stockstash)
+  #root
+  .dirty-plugins-tab:hover {
+  background: var(--dirty-theme-softer) !important;
+}
+
+html:not(.dirty-ui-theme-destijl):not(.dirty-ui-theme-destijl-dark):not(.dirty-ui-theme-stockstash)
+  #root
+  .dirty-plugins-tab.active {
+  background: var(--dirty-theme-panel-alt) !important;
+  border-color: var(--dirty-theme-border) !important;
+  border-bottom-color: var(--dirty-theme-panel-alt) !important;
+  box-shadow: inset 0 3px 0 var(--dirty-theme-primary) !important;
+  font-weight: 600;
+}
+
 .dirty-plugins-tab-panel {
   outline: none;
 }

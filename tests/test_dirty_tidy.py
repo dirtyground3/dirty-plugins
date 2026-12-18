@@ -52,13 +52,18 @@ class DirtyTidyTests(unittest.TestCase):
             "renameRequireStashId": False, "renamePattern": "{title}-{original_name}"})
         self.assertEqual(dirty_tidy.snapshot_fields(settings), "id title files { id path basename }")
         levels = ["{year}", "{first_performer}", "{parent_studio}"]
-        settings.update(moveEnabled=True, renameRequireStashId=True,
+        settings.update(moveEnabled=True,
                         moveRules=dirty_tidy.normalize_settings({"hierarchyLevels": levels})["moveRules"],
-                        renamePattern="{group}-{grade}-{height}-{duration_bucket}-{video_codec}")
+                        renameRules=[dict(settings["renameRules"][0], pattern="{group}-{grade}"),
+                                     dict(settings["renameRules"][0], pattern="{height}-{duration_bucket}-{video_codec}")])
         fields = dirty_tidy.snapshot_fields(settings)
         for needed in ("date", "performers { name gender }", "studio { name parent_studio { name } }", "groups { scene_index group { name } }",
-                       "rating100", "stash_ids { stash_id }", "height", "duration", "video_codec"):
+                       "rating100", "height", "duration", "video_codec"):
             self.assertIn(needed, fields)
+        # Stash evaluates rule filters, including the former Stash ID requirement; scenes only fetch stash_ids for {stash_id}.
+        self.assertNotIn("stash_ids", fields)
+        settings["renameRules"][1]["pattern"] = "{stash_id}"
+        self.assertIn("stash_ids { stash_id }", dirty_tidy.snapshot_fields(settings))
         self.assertNotIn("tags", fields)
         self.assertNotIn("width", fields)
         self.assertNotIn("organized", fields)
@@ -408,7 +413,8 @@ class DirtyTidyTests(unittest.TestCase):
                 dict(common, moveRequireStashId=False, renameRequireStashId=True),
             )["operations"][0]
             self.assertEqual(move_only["actions"], ["move"])
-            self.assertIn("Skipped rename because the scene has no Stash ID.", move_only["warnings"])
+            # Like moves, a scene outside the filename rule's Stash ID filter keeps its name without a warning.
+            self.assertEqual(move_only["warnings"], [])
 
             neither = dirty_tidy.build_plan(
                 [str(root)],
@@ -419,7 +425,8 @@ class DirtyTidyTests(unittest.TestCase):
             self.assertEqual(neither["actions"], [])
 
             value["stash_ids"] = [{"stash_id": "external-scene-id"}]
-            value["_destination_rule"] = 1  # Stash now matches the rule's "Stash ID is set" filter.
+            # Stash now matches both rules' "Stash ID is set" filters.
+            value.update(_destination_rule=[1], _rename_rule=[1])
             both = dirty_tidy.build_plan(
                 [str(root)],
                 [value],
@@ -670,7 +677,7 @@ class DirtyTidyTests(unittest.TestCase):
         )
 
         self.assertEqual(settings["moveRules"][0]["hierarchyLevels"], [])
-        self.assertEqual(settings["renamePattern"], "")
+        self.assertEqual(settings["renameRules"][0]["pattern"], "")
         self.assertEqual(
             settings["multiValueSeparator"],
             dirty_tidy.DEFAULT_SETTINGS["multiValueSeparator"],
@@ -679,6 +686,32 @@ class DirtyTidyTests(unittest.TestCase):
             settings["maxFilenameLength"],
             dirty_tidy.DEFAULT_SETTINGS["maxFilenameLength"],
         )
+
+    def test_filename_rules_rename_each_scene_by_its_first_matching_rule(self):
+        # An empty pattern still saves, so a disabled rename never blocks other settings.
+        self.assertEqual(dirty_tidy.normalize_settings({"renameRules": [{"pattern": " "}]})["renameRules"][0]["pattern"], "")
+        with self.assertRaisesRegex(ValueError, "filename pattern"):
+            dirty_tidy.normalize_settings({"renameRules": [{"pattern": 7}]})
+        with self.assertRaisesRegex(ValueError, "scene filter for filename rule 1"):
+            dirty_tidy.normalize_settings({"renameRules": [{"pattern": "a"}, {"pattern": "b"}]})
+        organized = {"scene": {"organized": True}}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            scenes = []
+            for index, matched in ((1, 1), (2, 2), (3, 0)):
+                path = root / f"scene{index}.mp4"
+                path.write_bytes(b"x")
+                scenes.append(scene(path, id=str(index), title=f"Title {index}",
+                                    files=[{"id": str(10 + index), "path": str(path), "basename": path.name}],
+                                    _rename_rule=[matched] if matched else []))
+            plan = dirty_tidy.build_plan([str(root)], scenes, {
+                "moveEnabled": False, "renameEnabled": True,
+                "renameRules": [{"name": "First", "condition": organized, "pattern": "first-{title}"},
+                                {"condition": {"find": {"q": "x"}}, "pattern": "second-{scene_id}"}]})
+        self.assertEqual([Path(op["destination_path"]).name for op in plan["operations"]],
+                         ["first-Title 1.mp4", "second-2.mp4", "scene3.mp4"])
+        self.assertEqual([op.get("rename_rule") for op in plan["operations"]], [1, 2, None])
+        self.assertEqual(plan["operations"][2]["warnings"], [], "scenes outside every rule keep their names quietly")
 
     def test_normalize_settings_is_the_canonical_ui_contract(self):
         # Mirrored by dirtyTidy.js settingsFromConfiguration; keep both sides in
@@ -695,8 +728,11 @@ class DirtyTidyTests(unittest.TestCase):
         )
 
         self.assertEqual(settings["moveRules"][0]["hierarchyLevels"], ["{studio}", "{year}"])
-        self.assertEqual(settings["renamePattern"], "{title}")
+        self.assertEqual(settings["renameRules"][0]["pattern"], "{title}")
         self.assertEqual(settings["maxFilenameLength"], 250)
+        self.assertEqual((settings["tagUpdateMode"], settings["performerUpdateMode"]), ("merge", "merge"))
+        self.assertEqual(dirty_tidy.normalize_settings({"tagUpdateMode": "replace", "performerUpdateMode": "x"})
+                         ["tagUpdateMode"], "replace")
         self.assertEqual(settings["multiValueSeparator"], "abcdefghij")
         self.assertEqual(settings["automationMode"], "scan")
         self.assertIs(settings["moveEnabled"], True)
@@ -1354,7 +1390,7 @@ class DirtyTidyAutomationQueueTests(unittest.TestCase):
         self.assertEqual(self.client.call.call_count, 1)
         values = self.client.call.call_args.args[1]
         self.assertEqual(values["args"]["mode"], "updateTags")
-        self.assertIn("merge scene tags", values["description"])
+        self.assertIn("update scene tags", values["description"])
         self.assertEqual(self.queue(automationTrigger="generate")["reason"], "disabled")
         self.assertEqual(self.client.call.call_count, 1)
         self.assertEqual(self.queue(sourceStartTime="2026-10-03T20:42:00Z")["queuedJobId"], "100")

@@ -1,6 +1,8 @@
-import { React } from "../../DirtyPlugins/src/shared/host";
-import { RUN_MODES, WEEKDAYS, normalizeSchedule, type RunMode, type Schedule } from "./execution";
+import { React, ui } from "../../DirtyPlugins/src/shared/host";
+import { Info } from "./Info";
+import { GRACE_MINUTES, RUN_MODES, WEEKDAYS, normalizeSchedule, type RunMode, type Schedule } from "./execution";
 export function TriggerSelect({
+  python,
   label,
   value,
   schedule,
@@ -8,6 +10,7 @@ export function TriggerSelect({
   onChange,
   onSchedule,
 }: {
+  python?: boolean;
   label: string;
   value: RunMode;
   schedule?: Schedule;
@@ -15,6 +18,13 @@ export function TriggerSelect({
   onChange(value: RunMode): void;
   onSchedule?(value: Schedule): void;
 }) {
+  const scheduleHelp =
+    (python
+      ? "Python runs this with the browser closed. "
+      : "If Stash is closed, the task runs when you next open Stash. ") +
+    "If it’s more than " +
+    GRACE_MINUTES +
+    " minutes late, you’ll be asked first.";
   const [time, setTime] = React.useState(schedule?.time || "");
   React.useEffect(() => setTime(schedule?.time || ""), [schedule?.time]);
   const days = schedule?.days || [];
@@ -32,11 +42,22 @@ export function TriggerSelect({
         onChange={event => onChange(event.target.value as RunMode)}
       >
         {RUN_MODES.map(item => (
-          <option key={item.value} value={item.value}>
+          <option key={item.value} value={item.value} title={item.value === "schedule" ? scheduleHelp : undefined}>
             {item.label}
           </option>
         ))}
       </select>
+      {value !== "manual" && (
+        <Info
+          text={
+            value === "schedule"
+              ? scheduleHelp
+              : python
+                ? "Check that Python is connected in Settings when the job finishes."
+                : "Keep a Stash tab open when the job finishes, or choose Python in Settings."
+          }
+        />
+      )}
       {value === "schedule" && schedule && (
         <span className="dirty-tasks-schedule" role="group" aria-label={label + " schedule"}>
           <input
@@ -55,12 +76,13 @@ export function TriggerSelect({
           {WEEKDAYS.map((name, day) => {
             const selected = days.includes(day);
             return (
-              <button
+              <ui.Button
                 key={name}
-                type="button"
+                compact
+                tone={selected ? "primary" : "secondary"}
                 className="dirty-tasks-schedule-day"
-                aria-label={label + " on " + name}
-                aria-pressed={selected}
+                ariaLabel={label + " on " + name}
+                pressed={selected}
                 title={selected && days.length === 1 ? "Keep at least one day" : name}
                 disabled={disabled || (selected && days.length === 1)}
                 onClick={() =>
@@ -68,7 +90,7 @@ export function TriggerSelect({
                 }
               >
                 {name.slice(0, 2)}
-              </button>
+              </ui.Button>
             );
           })}
         </span>

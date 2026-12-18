@@ -1,5 +1,5 @@
 import { React, ui } from "../runtime";
-import { bytes, createdFiles, sizeComparison } from "../domain/rules";
+import { audioOnly, bytes, createdFiles, sizeComparison } from "../domain/rules";
 import { hidden } from "./RuleField";
 import type { ResultsProps } from "./Results";
 export function OperationTable(props: Pick<ResultsProps, "record" | "capture" | "excluded" | "onExclude" | "onPage">) {
@@ -54,7 +54,7 @@ export function OperationTable(props: Pick<ResultsProps, "record" | "capture" | 
                     </details>
                   </td>
                   <td>
-                    {op.rule.action === "audio" ? (
+                    {audioOnly(op.rule) ? (
                       "WMA audio → AAC · video copied"
                     ) : op.dimensions ? (
                       op.dimensions.join(" × ") +

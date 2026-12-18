@@ -87,9 +87,11 @@ class TagClient:
             if self.fail_save:
                 raise RuntimeError("Save unavailable.")
             values = variables["input"]
-            assert set(values) == {"ids", "tag_ids"} and values["tag_ids"]["mode"] == "ADD"
+            assert set(values) == {"ids", "tag_ids"} and values["tag_ids"]["mode"] in ("ADD", "SET")
             row = next(row for row in self.scenes if row["id"] == values["ids"][0])
             current = {tag["id"] for tag in row.get("tags", [])} | {"concurrent"}
+            if values["tag_ids"]["mode"] == "SET":
+                current = set()
             current.update(values["tag_ids"]["ids"])
             row["tags"] = [{"id": tag_id} for tag_id in sorted(current)]
             self.writes.append(values)
@@ -133,6 +135,25 @@ class DirtyTidyTagTests(unittest.TestCase):
         self.assertEqual(len(client.writes), 1)
         self.assertEqual(self.update(client, force=True)["unchanged"], 2)
         self.assertEqual(len(client.writes), 1)
+
+    def test_replace_sets_the_source_tags_but_never_clears_a_scene(self):
+        client = self.prepare([scene("1", ["old"]), scene("2", ["new"]), scene("3", ["old"]), scene("4", ["old"])])
+        self.remote.scenes["remote-3"] = remote_scene("remote-3")
+        self.remote.scenes["remote-4"] = remote_scene("remote-4", {"id": "r-hidden", "name": "Hidden"})
+        client.patterns = ["^hidden"]
+        result = self.update(client, mode="replace")
+        self.assertEqual(client.writes, [{"ids": ["1"], "tag_ids": {"ids": ["new"], "mode": "SET"}}])
+        self.assertEqual((result["completed"], result["unchanged"], result["tags_removed"]), (1, 3, 1))
+        self.assertEqual([[tag["id"] for tag in row["tags"]] for row in client.scenes],
+                         [["new"], ["new"], ["old"], ["old"]],
+                         "matching tags stay; a source without (unexcluded) tags leaves the scene alone")
+        client.scenes[1]["tags"].append({"id": "manual"})
+        self.assertEqual(self.update(client, mode="replace")["cached"], 4)
+        merged = self.update(client)
+        self.assertEqual(merged["cached"], 0, "changing between Merge and Replace checks every scene again")
+        self.assertEqual(merged["completed"], 0)
+        self.update(client, mode="replace", force=True)
+        self.assertEqual(client.writes[-1], {"ids": ["2"], "tag_ids": {"ids": ["new"], "mode": "SET"}})
 
     def test_different_scene_tags_are_fetched_together_without_cross_assignment(self):
         client = self.prepare([scene("1"), scene("2")])

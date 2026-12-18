@@ -1,0 +1,172 @@
+# Migrate the DirtyPlugins backend to Go
+
+**Status — proposed.** Start by proving that Stash can install, update and
+launch the Go executable from one package. Keep the current Python package
+as the default until installation, data compatibility and rollback all pass.
+
+## What users get
+
+Users install **DirtyPlugins** from the same Stash source and keep their
+settings. On supported systems the hub loads settings, saves changes and
+backs up its database without Python. Users never select an executable,
+install Go or download code on first use.
+
+| Component | After the hub migration |
+| --- | --- |
+| DirtyPlugins settings page and shared UI | Existing TypeScript, React components and public API |
+| DirtyPlugins settings and database operations | A Go executable launched by Stash for each request |
+| DirtyCaptions, DirtyFileExtractor, DirtyMultiscreen, DirtyRank, DirtyStats and DirtyTasks | Existing Python backends, still requiring Python for those operations |
+| Shared data | The same `dirty_plugins.sqlite3`, accessible to both languages |
+
+**DirtyTasks becomes Python-free only after a separate port.** Its background
+listener and startup helper stay as they are during this migration. Changing
+the hub language does not give Stash a startup hook or restart a listener.
+
+## 1. Prove installation before porting the backend
+
+Build a minimal Go executable that returns a known result through Stash's
+[raw plugin interface](https://docs.stashapp.cc/in-app-manual/plugins/externalplugins/).
+Use a temporary package source and disposable Stash installations. Exercise
+the actual ZIP installer, including an upgrade from today's Python hub.
+
+Stash v0.32.0 has [one ZIP path per package entry](https://github.com/stashapp/stash/blob/v0.32.0/pkg/pkg/pkg.go#L70-L95).
+Its [command resolution](https://github.com/stashapp/stash/blob/v0.32.0/pkg/plugin/config.go#L280-L306)
+tries executable lookup before falling back to the plugin directory and
+expands `{pluginDir}` only in arguments. Recheck this on each supported Stash
+version. A successful direct launch from a terminal proves too little.
+
+Prototype a single manifest with a package-relative command such as
+`./dirty-plugins-hub`. Test whether Windows resolves the adjacent
+`dirty-plugins-hub.exe` and Unix runs a bundled POSIX shell script of the
+same stem. The script selects a bundled binary by OS and CPU and uses
+`exec` to preserve stdin, stdout and exit status. Pass the plugin root as
+a separate `{pluginDir}` argument. Treat this layout as an experiment.
+
+| Initial target | Required checks |
+| --- | --- |
+| Windows x64 | Extension lookup, paths with spaces and Unicode, replacement of an active executable |
+| Linux x64 and arm64 | Standard distributions, Alpine-based Stash Docker, persistent plugin volumes and a NAS-style restricted account |
+| macOS Intel and Apple silicon | Native launch, signing and quarantine behavior after a real install |
+
+On each target, test install, reload, restart, update and downgrade with
+Python unavailable for the Go calls. Check ZIP execute permissions after
+both install and update. Put harmless lookalikes on `PATH` and in Stash's
+working directory and verify only the packaged executable runs. Exercise
+missing shell, unsupported CPU, missing binary and denied execution. Record
+archive size, download time and cold-start latency against the Python build.
+
+**Decision gate.** Proceed with one package only if every advertised target
+launches the intended binary automatically and upgrades safely. If it fails,
+keep the Python hub on the public source. Evaluate separate opt-in platform
+sources and their update behavior before asking users to choose a source.
+Avoid a hidden Python fallback and runtime binary downloads.
+
+## 2. Capture the existing contract
+
+Use [the Python entry point](../plugins/DirtyPlugins/dirty_plugins.py) as
+the reference. Build a test harness that runs the same JSON requests against
+each backend on independent copies of a synthetic database. Compare decoded
+responses, exit codes and database effects. Normalize only generated paths,
+timestamps and other deliberately variable values.
+
+| Operation | Behavior to preserve |
+| --- | --- |
+| `getAllSettings` | Default operation. Return one snapshot of `settings`, `pluginRevisions` and the maximum `revision`. Unless `definitions` is exactly false, include `settingsDefinitions`. When false, skip discovery entirely. |
+| `getSettings` | Validate the managed plugin ID. Read settings and revision in one transaction, including empty settings at revision zero for a new plugin. |
+| `setSettings` | Validate the settings object and optional `expectedRevision`. Replace the complete settings object atomically, increment once and return the plugin ID, revision and settings. Preserve conflict messages and leave stale writes unapplied. |
+| `backupDatabase` | Return the path of a new, consistent SQLite backup. Never overwrite an existing file or leave a partial backup on failure. |
+
+Follow [the current protocol](../plugins/DirtyPlugins/dirty_plugins_protocol.py).
+Read one request from stdin. Write one JSON envelope to stdout with a JSON
+string in `output` on success or an `error` string on failure. Preserve exit
+codes 0 and 1 and send diagnostics to stderr. Keep credentials and settings
+out of logs. Cover malformed requests, unknown modes and IDs, revision
+coercion, nulls, empty objects and arrays, Unicode and large integers.
+
+## 3. Implement the Go hub alongside Python
+
+- Add a Go module under `native/dirtyplugins/` with a thin command and
+  separate protocol, settings, definition discovery and SQLite code. Keep
+  one process per request. No service, open port or Python bridge is needed.
+- Generate managed IDs from [the existing schema](../schemas/dirtyPlugins.settings.json)
+  through the settings generator. Preserve the existing TypeScript and Python
+  outputs. Keep the plugin ID, manifest name, UI dependencies and browser API.
+- Match [definition discovery](../plugins/DirtyPlugins/dirty_plugins_definitions.py).
+  Use the supplied Stash connection and authentication to request
+  `pluginsPath` with the existing five-second timeout and parent-directory
+  fallback. Handle nested installs. Ignore duplicate manifests, malformed
+  definitions, ID mismatches and paths escaping the package. Keep the UI's
+  legacy definition fallback for independently updated plugins.
+- Update hub launch errors so a missing executable or denied permission
+  gives actionable guidance. Keep Python installation guidance for plugins
+  that still require it.
+
+### One database and two compatible clients
+
+Ship `dirty_plugins_storage.py`, `dirty_plugins_protocol.py`,
+`dirty_plugins_client.py` and the generated Python metadata in DirtyPlugins.
+Existing plugins import these files directly. Some perform settings writes
+inside larger SQLite transactions. Preserve those imports and transactions
+so users can upgrade the hub independently.
+
+Use [the shared storage code](../plugins/DirtyPlugins/dirty_plugins_storage.py)
+as the schema reference. Resolve the database beside the installed hub
+manifest, even when the binary lives under `bin/`. Honor
+`DIRTY_PLUGINS_DATABASE_PATH`. Keep schema version 1 and its initialization
+rules, reject newer schemas and preserve all plugin-owned tables and metadata.
+There is no data import, schema conversion or second settings store.
+
+Evaluate [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite) first.
+Before selecting it, verify target builds, licensing, binary size, mixed
+Python/Go locking and [online backup](https://www.sqlite.org/backup.html).
+Pin the chosen toolchain and dependencies and inventory their licenses.
+
+Match WAL initialization, foreign keys, the five-second busy timeout and
+`synchronous=NORMAL`. Apply connection settings on every connection. Keep
+each snapshot or write on one connection. Use `BEGIN IMMEDIATE` for the
+revision check, full replacement and revision increment together. Retain
+the `dirtyPlugins.settings` namespace and `plugin-revision:<id>` keys.
+Use SQLite's backup API so committed WAL changes are included.
+
+## 4. Verify interoperability and package the release
+
+| Test | Pass condition |
+| --- | --- |
+| Paired contract tests | Both backends give equivalent results on fresh, populated, locked and newer-schema databases. |
+| Concurrent writers | Race Go and Python with the same expected revision. Exactly one succeeds, the other reports a conflict and readers always see matching settings and revisions. |
+| Interrupted write and live backup | Kill a writer mid-transaction. Reopen from both languages. Verify backup integrity, committed data and plugin-owned tables while WAL is active. |
+| Mixed-version suite | Install the Go hub with released Python plugins and current staged plugins. Exercise all six backends, including Rank writes, saved grids, Tasks approvals and listener activity. |
+| Python-free hub | With Python absent, load the settings page and run all four operations through real Stash. Verify a missing Python dependency in a child plugin is reported separately. |
+| Downgrade | Save with Go, reinstall the previous Python hub with Python available, read the latest values and successfully save again. |
+
+Extend the [Stash fixture](../tests/test_dirty_plugins_stash_integration.py),
+storage and protocol tests, and [staged backend checks](../tests/test_staged_backends.py).
+Use disposable data throughout. Run `go test ./...` in the Go module,
+`npm ci` and `npm test` at the repository root, and the platform installation
+matrix against the actual release archives.
+
+Update the plugin registry, build scripts, `build_site.sh`, package checks
+and CI together. Stage generated binaries only in build output. Verify the
+expected binaries, licenses, permissions, ZIP checksums and exclusion of
+runtime data. Include Go sources and dependency changes in the hub's package
+update identity. Document the Go exception in the repository conventions.
+
+## 5. Roll out and rehearse rollback
+
+1. Retain the previous Python package and take a verified online backup
+   outside the plugin directory. Check that the installer preserves the
+   live database and its sidecars on upgrade and downgrade.
+2. Switch only the DirtyPlugins manifest after all gates pass. Follow the
+   repository's prerelease process, update the hub version and release
+   notes, and run `node scripts/release.mjs check prerelease`. Publish to
+   `prerelease` for testing and leave promotion to the user's approval.
+3. Stop rollout for a launch failure, broken Python import, revision mismatch,
+   missing data or invalid backup. Pause automation and wait for writers to
+   exit. Restore the previous package files with Python available, preserve
+   the live database, reload Stash and verify the latest settings and a write.
+   Restore a backup only for confirmed corruption after preserving the current
+   files and accounting for changes since the backup.
+4. Once the hub is stable, plan DirtyTasks separately. Reuse the proven
+   packaging and storage approach. Include its listener, startup helper,
+   scheduling, file operations and FFmpeg integration in that decision.
+   The remaining plugins can stay on Python indefinitely.

@@ -1,7 +1,7 @@
 import { constants as allConstants } from "@generated/dirtyTasks.settings";
 const constants = allConstants.organization;
 import type { SceneCondition } from "../../../../DirtyPlugins/src/types";
-import type { AutomationMode, MoveRule, Settings, Variable } from "../types";
+import type { AutomationMode, MoveRule, RenameRule, Settings, UpdateMode, Variable } from "../types";
 
 export const NAME_LENGTH = constants.ruleNameLength;
 
@@ -27,9 +27,20 @@ export function sameSceneSelection(a: SceneCondition, b: SceneCondition) {
 }
 
 /** Only a lone rule may leave its filter empty to take every scene. */
+export function filterError(rule: { condition: SceneCondition }, count: number) {
+  return count > 1 && !hasFilter(rule.condition) ? "With several rules, each needs a scene filter." : "";
+}
+
 export function ruleError(rule: MoveRule, count: number) {
-  if (count > 1 && !hasFilter(rule.condition)) return "With several rules, each needs a scene filter.";
-  return rule.hierarchyLevels.map(levelError).find(Boolean) || "";
+  return filterError(rule, count) || rule.hierarchyLevels.map(levelError).find(Boolean) || "";
+}
+
+export function patternError(rule: RenameRule) {
+  return rule.pattern.trim() ? "" : "Enter a filename pattern.";
+}
+
+export function renameRuleError(rule: RenameRule, count: number) {
+  return filterError(rule, count) || patternError(rule);
 }
 
 /** Folder levels are single names; Stash sources and variables cannot add separators. */
@@ -39,18 +50,56 @@ export function levelError(level: string) {
   return "";
 }
 
-export function newRule(): MoveRule {
-  return { name: "", condition: { scene: {}, find: {}, query: "" }, destinationRoot: "", hierarchyLevels: [] };
+function defaultFilters(): { condition: SceneCondition; requireVariables: true } {
+  return JSON.parse(JSON.stringify(constants.defaultFilters));
 }
 
-function parseRule(rule: Record<string, unknown> | null): MoveRule {
+export function newRule(): MoveRule {
+  return { name: "", ...defaultFilters(), destinationRoot: "", hierarchyLevels: [] };
+}
+
+export function newRenameRule(): RenameRule {
+  return { name: "", ...defaultFilters(), pattern: "{title}" };
+}
+
+function parseBase(rule: Record<string, unknown> | null) {
   const condition = (rule?.condition || {}) as SceneCondition;
   return {
     name: typeof rule?.name === "string" ? rule.name.trim().slice(0, NAME_LENGTH) : "",
     condition: { scene: condition.scene || {}, find: condition.find || {}, query: condition.query || "" },
+    ...(rule?.requireVariables === true ? { requireVariables: true } : {}),
+  };
+}
+
+function parseRule(rule: Record<string, unknown> | null): MoveRule {
+  return {
+    ...parseBase(rule),
     destinationRoot: typeof rule?.destinationRoot === "string" ? rule.destinationRoot : "",
     hierarchyLevels: parseLevels(rule?.hierarchyLevels),
   };
+}
+
+function parseRenameRule(rule: Record<string, unknown> | null): RenameRule {
+  return { ...parseBase(rule), pattern: typeof rule?.pattern === "string" ? rule.pattern.trim() : "" };
+}
+
+/** Settings saved before filename rules held one pattern and an optional Stash ID requirement. */
+function parseRenameRules(source: Record<string, unknown>): RenameRule[] {
+  if (Object.prototype.hasOwnProperty.call(source, "renameRules"))
+    return Array.isArray(source.renameRules) ? source.renameRules.map(parseRenameRule) : [];
+  return [
+    {
+      name: "",
+      condition: parseBoolean(source.renameRequireStashId, false)
+        ? JSON.parse(JSON.stringify(constants.stashIdCondition))
+        : { scene: {}, find: {}, query: "" },
+      pattern: parseRenamePattern(source),
+    },
+  ];
+}
+
+export function parseUpdateMode(value: unknown): UpdateMode {
+  return value === "replace" ? "replace" : "merge";
 }
 
 /** Settings saved before move rules held one destination and an optional Stash ID requirement. */
@@ -104,9 +153,9 @@ export function parseSeparator(value: unknown): string {
   return separator.slice(0, 10);
 }
 
-export function parseRenamePattern(source: Record<string, unknown>): string {
+function parseRenamePattern(source: Record<string, unknown>): string {
   if (!Object.prototype.hasOwnProperty.call(source, "renamePattern")) {
-    return DEFAULT_SETTINGS.renamePattern;
+    return DEFAULT_SETTINGS.renameRules[0].pattern;
   }
   return source.renamePattern ? String(source.renamePattern).trim() : "";
 }
@@ -150,13 +199,16 @@ export function settingsFromConfiguration(configuration: unknown): Settings {
     moveEnabled: parseBoolean(source.moveEnabled, true),
     moveRules: parseMoveRules(source),
     renameEnabled: parseBoolean(source.renameEnabled, false),
-    renameRequireStashId: parseBoolean(source.renameRequireStashId, false),
-    renamePattern: parseRenamePattern(source),
+    renameRules: parseRenameRules(source),
     maxFilenameLength: parseMaxFilenameLength(source.maxFilenameLength),
     multiValueSeparator: parseSeparator(source.multiValueSeparator),
     automationMode: parseAutomationMode(source.automationMode),
     tagUpdateEnabled: parseBoolean(source.tagUpdateEnabled, DEFAULT_SETTINGS.tagUpdateEnabled),
     taggerEndpoint: typeof source.taggerEndpoint === "string" ? source.taggerEndpoint.trim() : "",
+    tagUpdateMode: parseUpdateMode(source.tagUpdateMode),
+    performerUpdateEnabled: parseBoolean(source.performerUpdateEnabled, false),
+    performerEndpoint: typeof source.performerEndpoint === "string" ? source.performerEndpoint.trim() : "",
+    performerUpdateMode: parseUpdateMode(source.performerUpdateMode),
     approvedStrategyHash: parseApprovalHash(source.approvedStrategyHash),
     approvedPlanDigest: parseApprovalHash(source.approvedPlanDigest),
   };

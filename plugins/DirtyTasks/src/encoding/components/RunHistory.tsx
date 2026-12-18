@@ -20,13 +20,13 @@ export function RunHistory({ history, onSelect }: { history: WorkflowRecord[]; o
           return (
             <li key={item.id}>
               <ui.Button
-                tone="quiet"
+                tone="secondary"
                 compact
                 onClick={() => {
                   onSelect(item.id);
                 }}
               >
-                {new Date((item.created || 0) * 1000).toLocaleString()}
+                View run · {new Date((item.created || 0) * 1000).toLocaleString()}
               </ui.Button>
               <span className="dirty-compactor-muted">
                 {(item.automatic ? "Automatic" : "Manual") + " · " + item.status + outcome(item)}

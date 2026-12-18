@@ -10,7 +10,7 @@ from dirty_tasks_metadata import CONSTANTS
 PLUGIN_ID = "dirtyTasks"
 NAMESPACE = "dirtyTasks.settings"
 SECTIONS = ("organization", "encoding", "execution", "backup")
-ACTIONS = ("move", "rename", "tags", "backup")
+ACTIONS = ("move", "rename", "tags", "performers", "backup")
 
 
 def schedule_value(value):
@@ -34,6 +34,7 @@ def execution_settings(value):
     schedules = value.get("schedules") if isinstance(value.get("schedules"), dict) else {}
     # Keys are the actions and "encoding:<rule id>"; a schedule is kept while its action uses another trigger.
     return {**{key: mode(value.get(key)) for key in ACTIONS},
+            **({"listener": "python"} if value.get("listener") == "python" else {}),
             "encoding": {str(key): mode(item) for key, item in rules.items()},
             "schedules": {str(key): schedule for key, schedule in
                           ((key, schedule_value(item)) for key, item in schedules.items()) if schedule}}
@@ -92,6 +93,12 @@ def project(section, values):
     current = dict(values.get(section) or {})
     # Approval context for the organization editor; scheduling uses each action.
     if section == "organization":
+        # Fresh installations have no strategy yet. Never narrow an existing strategy on upgrade.
+        if not any(key not in ("approvedStrategyHash", "approvedPlanDigest", "automationMode") or value
+                   for key, value in current.items()):
+            defaults = CONSTANTS["organization"]
+            for key in ("moveRules", "renameRules"):
+                current[key] = [{**defaults["defaultSettings"][key][0], **defaults["defaultFilters"]}]
         current["automationMode"] = next((execution[key] for key in ("move", "rename")
                                           if current.get(key + "Enabled", True) and execution[key] != "manual"), "manual")
     elif section == "encoding":
@@ -200,7 +207,10 @@ def save_section(section, values, expected):
         values = backup_settings(values)
     else:
         modes = {item["value"] for item in CONSTANTS["execution"]["modes"]}
-        if (any(values.get(key) not in modes for key in ACTIONS)
+        if values.get("listener", "browser") not in ("browser", "python"):
+            raise ValueError("Choose Browser or Python for automatic tasks")
+        # An action added later is Manual for a tab that does not know it yet.
+        if (any(values.get(key, "manual") not in modes for key in ACTIONS)
                 or not isinstance(values.get("encoding"), dict)
                 or any(item not in modes for item in values["encoding"].values())):
             raise ValueError("Choose Manual, Scan, Generate, or a schedule")
@@ -218,6 +228,9 @@ def save_section(section, values, expected):
         if expected is None or isinstance(expected, bool) or expected != revision:
             raise RuntimeError("These task settings changed in another session. Reload saved settings and retry.")
         settings = storage.get_plugin_settings(PLUGIN_ID, connection=connection)
+        if section == "execution" and not values.get("listener"):
+            # Revoke any in-flight worker before a later switch back to Python.
+            storage._put_metadata(connection, NAMESPACE, "listener", "{}")
         settings[section] = values
         storage.set_plugin_settings_on_connection(PLUGIN_ID, settings, connection)
         storage._put_metadata(connection, NAMESPACE, section, str(revision + 1))

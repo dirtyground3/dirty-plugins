@@ -1,4 +1,4 @@
-import { SceneFilterPicker, hasSceneFilter } from "../../SceneFilterPicker";
+import { SceneFilterPicker } from "../../SceneFilterPicker";
 import { React, hub, ui } from "../runtime";
 import * as rules from "../domain/rules";
 import { copy, bytes, filterSummary } from "../domain/rules";
@@ -37,7 +37,6 @@ export function RuleRow(props: RuleRowProps) {
     setSample(null);
     let timer = setTimeout(() => {
       let condition = r.condition || {};
-      if (!condition.all && !Object.keys(condition.scene || {}).length && !(condition.find || {}).q) return;
       // A fixed-seed random sample keeps the estimate stable while editing.
       hub
         .graphql<{ findScenes: Sample }>(
@@ -85,9 +84,8 @@ export function RuleRow(props: RuleRowProps) {
   let guess = matches && sample && typeof sample === "object" ? rules.estimate(r, sample) : null;
   let saving = guess && guess.saved > 0 ? "≈ " + bytes(guess.saved) + " smaller output" : "";
   let condition = r.condition || {};
-  const hasFilter = hasSceneFilter(condition);
-  // Converting audio copies the video: only the container choice applies.
-  let video = r.action !== "audio";
+  // Converting only the audio copies the video: only the container choice applies.
+  let video = !rules.audioOnly(r);
   let quality = rules.quality(r),
     advanced = (
       video
@@ -107,11 +105,7 @@ export function RuleRow(props: RuleRowProps) {
         <button type="button" className="dirty-ui-row-summary" aria-expanded={props.open} onClick={props.onToggle}>
           <span className="dirty-ui-row-title">{props.index + 1 + ". " + r.name}</span>
           <span className="dirty-ui-row-detail">
-            {hasFilter ? (
-              filterSummary(condition, props.capture)
-            ) : (
-              <span className="dirty-compactor-warning">Choose scenes</span>
-            )}
+            {filterSummary(condition, props.capture)}
             {scenes && " (" + scenes + (saving ? " · " + saving : "") + ")"}
             {" → "}
             <span>{rules.actionSummary(r)}</span>
@@ -150,15 +144,11 @@ export function RuleRow(props: RuleRowProps) {
             <div className="dirty-ui-field">
               <span className="dirty-compactor-label">Scenes</span>
               <SceneFilterPicker condition={condition} onChange={v => change("condition", v)}>
-                <ui.SettingsToggle
-                  checked={condition.all}
-                  label="All scenes"
-                  onChange={value => {
-                    change("condition", { all: value, scene: {}, find: {}, query: "" });
-                  }}
-                />
-                {scenes && <span className="dirty-compactor-muted">{scenes}</span>}
+                <span className="dirty-compactor-muted">
+                  {filterSummary(condition, props.capture) + (scenes ? " · " + scenes : "")}
+                </span>
               </SceneFilterPicker>
+              <p className="dirty-ui-field-help">Without a filter, the rule takes every scene.</p>
             </div>
           </div>
           <div className="dirty-compactor-grid">
@@ -169,17 +159,27 @@ export function RuleRow(props: RuleRowProps) {
               v => {
                 let next = copy(r);
                 next.action = v as Rule["action"];
-                props.onChange(rules.fitQuality(next));
+                props.onChange(rules.fitQuality(rules.fitAction(next)));
               },
               [
                 ["resize", "Resize"],
                 ["reencode", "Reencode (keep resolution)"],
-                ["audio", "Convert WMA audio (copy video)"],
               ],
-              video
-                ? undefined
-                : "Browsers cannot play WMA audio. Converts it to AAC and copies the video unchanged, so Stash can play the file directly. Also works on files created by earlier rules, and on files that resize or reencode rules leave unchanged, wherever it is in the list.",
             )}
+            {r.action === "reencode" &&
+              field(
+                r.id + "-audio",
+                "Audio",
+                r.audio || "aac",
+                v => {
+                  let next = copy(r);
+                  if (v === "aac") delete next.audio;
+                  else next.audio = v as Rule["audio"];
+                  props.onChange(next);
+                },
+                rules.AUDIO_MODES,
+                rules.AUDIO_HELP[r.audio || "aac"],
+              )}
             {r.action === "resize" &&
               field(
                 r.id + "-preset",
@@ -314,7 +314,11 @@ export function RuleRow(props: RuleRowProps) {
                   name="files"
                   id={r.id + "-limit"}
                   label={rules.performanceSpec.ruleLabel}
-                  help="Leave empty to use the profile. A rule can only lower the overall limit."
+                  help={
+                    "How many of this rule's files are processed at the same time. Empty uses Simultaneous files " +
+                    "under Performance & parallelism. A lower number keeps a heavy rule, such as 4K or Match visual " +
+                    "quality, from taking every slot; it cannot raise the overall limit."
+                  }
                   value={r.maxFiles}
                   onChange={value => change("maxFiles", value)}
                 />

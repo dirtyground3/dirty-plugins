@@ -52,8 +52,15 @@ export function useWorkflow(props: SettingsProps): Workflow {
   React.useEffect(() => {
     if (props.executionMode) workflow.setRunMode(props.executionMode);
   }, [props.executionMode]);
-  const dirty = props.onTagsDirtyChange ? workflow.strategyDirty() : workflow.dirty();
-  const tagsDirty = workflow.tagsDirty();
+  const { busy, draft, catalogueError } = workflow.state;
+  const tagsDirty = workflow.tagsDirty() || busy === "tags";
+  const dirty = workflow.strategyDirty() || (!props.onTagsDirtyChange && tagsDirty);
+  // Share the workflow's single writer and revision with Save and approval.
+  React.useEffect(() => {
+    if (busy || catalogueError || !workflow.pendingCatalogue()) return;
+    const timer = window.setTimeout(() => workflow.saveTags(), 500);
+    return () => window.clearTimeout(timer);
+  }, [workflow, busy, draft, catalogueError]);
   React.useEffect(() => {
     props.onDirtyChange?.(PLUGIN_ID, dirty);
     props.onTagsDirtyChange?.(tagsDirty);

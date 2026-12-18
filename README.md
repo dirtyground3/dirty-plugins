@@ -19,7 +19,7 @@ a shared SQLite database, and is installed automatically as a dependency.
 | [DirtyRank](plugins/DirtyRank/) | Ranks performers in boxes chosen by Stash filters through category battles: one editable verdict from -3 to 3 per pair, ratings fitted to every verdict, battles ordered by the information they add, Gauntlet mode and leaderboards. | 1.1.7 |
 | [DirtyMultiscreen](plugins/DirtyMultiscreen/) | Plays scenes or markers in a configurable, immersive multi-pane grid. | 1.1.7 |
 | [DirtyFileExtractor](plugins/DirtyFileExtractor/) | Copies selected scene or image files and extracts selected markers as precisely bounded MP4 clips without changing the originals. | 1.0.11 |
-| [DirtyTasks](plugins/DirtyTasks/) | Organizes files, creates additional encoded versions on the same scene, updates tags with independent action triggers, and backs up library data. | 1.0.17 |
+| [DirtyTasks](plugins/DirtyTasks/) | Organizes files, creates additional encoded versions on the same scene, updates scene tags and performer details with independent action triggers, and backs up library data. | 1.0.17 |
 | [DirtyCaptions](plugins/DirtyCaptions/) | Displays embedded text subtitles and filters scenes by embedded caption tracks without separate subtitle files or video re-encoding. | 1.0.13 |
 | [DirtyPlugins](plugins/DirtyPlugins/) | Required shared runtime, settings hub, suite theme, and database owner. Installed automatically. | 1.0.28 |
 
@@ -209,30 +209,39 @@ capture.
 
 - File organization uses metadata templates for folders and filenames, with an
   immutable preview and explicit confirmation. Multiple versions keep distinct names.
-  Use Stash scene filters to route files to different sources and folder layouts.
-  The first matching rule wins. Preview lets you change a single file's destination
-  for one run and shows the full paths before you confirm.
+  Use Stash scene filters to route files to different sources and folder layouts,
+  and to give scenes different filename patterns. The first matching rule wins.
+  New rules require a Stash ID, an organized scene and values for all variables.
+  Each rule shows its share of the library and a sample path. The footer counts unmatched scenes.
+  Preview lets you change a single file's destination for one run and shows the
+  full paths before you confirm.
 - Ordered **Resize** and **Reencode** rules create additional validated files on
   the same scene. Original files stay on disk and remain primary until you use
   the finished job's actions to make new files primary or delete old files.
+  A rule without a filter takes every scene. Reencode can convert WMA audio
+  (the default), keep all audio, or convert only WMA audio and copy the video.
 - Quality presets, visual-quality measurement, custom bitrate, H.264/H.265 and
   hardware encoding with CPU fallback remain available. Preview and run results
   compare each new file with its original, for example **Created a 40% smaller file**.
 - **Performance & parallelism** defaults to one file at a time. Choose a profile
   or set limits for encoders, CPU threads, validation, individual rules and
   drives. Active runs show each file's progress and resource use.
-- Optional tag updates merge tags from a selected stash-box source after the selected Scan or Generate job,
-  with bounded lookups, a one-day successful-check cache and **Refresh tags now**.
-- File organization, Tags, Encoding and Backup each have a tab with independent
+- Optional updates of scene tags and performer details from a selected stash-box source,
+  each merging with or replacing existing values, with bounded lookups, a one-day
+  successful-check cache and **Refresh** buttons.
+- File organization, Catalogue, Encoding, Backup and Settings each have a tab with independent
   settings history. Use Ctrl+Z to undo and Ctrl+Y to redo edits on the current tab.
-  File strategies and tags save separately. Encoding rules and backup options autosave.
+  Catalogue, Encoding and Backup settings autosave. File strategies keep explicit approval.
   Each action and encoding rule selects its own Manual, after Scan or after Generate trigger
   and autosaves that choice. Shared reservations prevent concurrent
   organization and encoding; internal scans never start another automation cycle.
 - Encoding runs can be paused and resumed. Cancellation and a small recovery
   journal handle interrupted encoding and attachment. There is no media Delete action or output-review stage.
+- **Settings** selects the default browser listener or a background Python listener
+  for automatic tasks with the browser closed. After a machine or container restart,
+  open Stash once to relaunch the Python listener, or add the optional Docker startup helper.
 - Each action can also **Run on a schedule** at a time on chosen weekdays. A schedule missed
-  while Stash was closed asks on the next page load whether to run it now.
+  while Stash was closed runs when you reopen it within ten minutes. Later, Stash asks first.
 - **Back up library data** writes one zip with the Stash database and, by choice, blobs,
   `config.yml`, custom CSS/JS/locales, scrapers and DirtyPlugins' database. It has its own
   folder, keeps the newest backups you choose, and runs manually, after Scan/Generate or on a schedule.

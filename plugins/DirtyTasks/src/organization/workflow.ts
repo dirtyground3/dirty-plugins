@@ -1,9 +1,7 @@
-import { levelError, ruleError, settingsFromConfiguration } from "./domain/settings";
+import { filterError, levelError, renameRuleError, ruleError, settingsFromConfiguration } from "./domain/settings";
 import type { DestinationOverrides, Preview, PreviewFilter, Settings } from "./types";
 import type { TaskHistory } from "../history";
 export const TRIGGER_LABELS = { manual: "", scan: "Scan", generate: "Generate", schedule: "Schedule" };
-export const AUTOMATION_HELP =
-  "Automation applies the approved folder and filename rules to the current library, including new scenes and updated metadata. The Stash UI must stay open until the Scan or Generate job finishes, or at the scheduled time.";
 export interface WorkflowDependencies {
   history?: TaskHistory;
   getSettings(): Promise<Record<string, unknown>>;
@@ -18,7 +16,7 @@ export interface WorkflowState {
   preview: Preview | null;
   overrides: DestinationOverrides;
   busy: "" | "save" | "tags" | "preview" | "apply";
-  feedback: "organization" | "tags";
+  catalogueError: string;
   status: string;
   error: string;
   previewFilter: PreviewFilter;
@@ -39,7 +37,7 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
     preview: null,
     overrides: {},
     busy: "",
-    feedback: "organization",
+    catalogueError: "",
     status: "",
     error: "",
     previewFilter: "all",
@@ -63,14 +61,52 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
   }: Settings) => JSON.stringify(settings);
   const dirty = () => signature(state.draft) !== signature(state.savedSettings);
   // Both editors share a server revision. Only include saved values from the other tab.
-  const tags = ({ tagUpdateEnabled, taggerEndpoint }: Settings) => ({ tagUpdateEnabled, taggerEndpoint });
+  const tags = ({
+    tagUpdateEnabled,
+    taggerEndpoint,
+    tagUpdateMode,
+    performerUpdateEnabled,
+    performerEndpoint,
+    performerUpdateMode,
+  }: Settings) => ({
+    tagUpdateEnabled,
+    taggerEndpoint,
+    tagUpdateMode,
+    performerUpdateEnabled,
+    performerEndpoint,
+    performerUpdateMode,
+  });
+  // Both actions share storage with the strategy. Save each complete action even
+  // while the other one is waiting for its source.
+  function catalogueDraft() {
+    const { draft, savedSettings } = state;
+    const scene = draft.tagUpdateEnabled && !draft.taggerEndpoint ? savedSettings : draft;
+    const performer = draft.performerUpdateEnabled && !draft.performerEndpoint ? savedSettings : draft;
+    return {
+      ...savedSettings,
+      tagUpdateEnabled: scene.tagUpdateEnabled,
+      taggerEndpoint: scene.taggerEndpoint,
+      tagUpdateMode: scene.tagUpdateMode,
+      performerUpdateEnabled: performer.performerUpdateEnabled,
+      performerEndpoint: performer.performerEndpoint,
+      performerUpdateMode: performer.performerUpdateMode,
+    };
+  }
+  const pendingCatalogue = () => signature(catalogueDraft()) !== signature(state.savedSettings);
   const strategyDraft = () => ({ ...state.draft, ...tags(state.savedSettings) });
   const strategyDirty = () => signature(strategyDraft()) !== signature(state.savedSettings);
   const tagsDirty = () => JSON.stringify(tags(state.draft)) !== JSON.stringify(tags(state.savedSettings));
   const invalidRules = () =>
     Boolean(state.rejectedLevel) ||
     (state.draft.moveEnabled && !state.draft.moveRules.length) ||
-    state.draft.moveRules.some(rule => ruleError(rule, state.draft.moveRules.length));
+    state.draft.moveRules.some(rule => ruleError(rule, state.draft.moveRules.length)) ||
+    // Patterns are needed only while renaming is on; filters always, like the move rules.
+    (state.draft.renameEnabled && !state.draft.renameRules.length) ||
+    state.draft.renameRules.some(rule =>
+      state.draft.renameEnabled
+        ? renameRuleError(rule, state.draft.renameRules.length)
+        : filterError(rule, state.draft.renameRules.length),
+    );
   const overridesPending = () => {
     const saved = state.preview?.overrides || {};
     return (
@@ -126,11 +162,9 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
       state.previewFilter = "all";
       state.previewPage = 1;
       state.showFiles = false;
-    }
-    if (state.feedback === (affectsStrategy ? "organization" : "tags")) {
       state.status = "";
       state.error = "";
-    }
+    } else state.catalogueError = "";
     publish();
   }
   function layout(rule: number) {
@@ -203,9 +237,11 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
     if (state.destroyed || state.busy) return false;
     interacted = true;
     state.busy = kind;
-    state.feedback = kind === "tags" ? "tags" : "organization";
-    state.status = "";
-    state.error = "";
+    if (kind === "tags") state.catalogueError = "";
+    else {
+      state.status = "";
+      state.error = "";
+    }
     publish();
     return true;
   }
@@ -225,16 +261,16 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
   }
   async function savePart(part: "save" | "tags") {
     if ((part === "save" && invalidRules()) || !begin(part)) return;
-    const draft = part === "tags" ? { ...state.savedSettings, ...tags(state.draft) } : strategyDraft();
+    const draft = part === "tags" ? catalogueDraft() : strategyDraft();
     try {
-      if (draft.tagUpdateEnabled && !draft.taggerEndpoint) throw new Error("Choose a tagger source before saving.");
       await dependencies.configurePlugin(draft);
       if (!state.destroyed) {
         state.savedSettings = { ...draft, automationMode: state.draft.automationMode };
-        state.status = part === "tags" ? "Tag settings saved." : "Strategy saved.";
+        if (part === "save") state.status = "Strategy saved.";
       }
     } catch (failure) {
-      failed(failure);
+      if (part === "tags") state.catalogueError = failure instanceof Error ? failure.message : String(failure);
+      else failed(failure);
     } finally {
       finished();
     }
@@ -301,7 +337,6 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
       ? { ...draft, approvedStrategyHash: preview.strategy_hash, approvedPlanDigest: preview.plan_digest }
       : draft;
     try {
-      if (draft.tagUpdateEnabled && !draft.taggerEndpoint) throw new Error("Choose a tagger source before saving.");
       await dependencies.configurePlugin(approvedSettings);
       if (state.destroyed) return;
       state.savedSettings = { ...approvedSettings, automationMode: state.draft.automationMode };
@@ -348,7 +383,8 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
     addLevel,
     load,
     saveStrategy: () => savePart("save"),
-    saveTags: () => savePart("tags"),
+    pendingCatalogue,
+    saveTags: () => pendingCatalogue() && savePart("tags"),
     generatePreview,
     changePreviewFilter,
     openConfirmation,
