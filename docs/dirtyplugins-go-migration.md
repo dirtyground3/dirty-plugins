@@ -1,6 +1,6 @@
 # Migrate the DirtyPlugins backend to Go
 
-**Status — step 1 complete.** The installation prototype passes on
+**Status — steps 1 and 2 complete.** The installation prototype passes on
 Windows x64, Linux x64/arm64 and macOS Intel and Apple silicon.
 Keep the current Python package
 as the default until installation, data compatibility and rollback all pass.
@@ -154,13 +154,21 @@ and keep private server paths out of the message.
 The release build
 must also set Unix modes in the ZIP and keep the launcher LF; the probe's
 `zipfile` packaging does both, `build_site.sh`'s `zip -qr` relies on the
-checkout. Step 2 must settle request details the probe leaves loose, such
-as a non-object `args` or a non-string `mode`. The stale-executable rule
+checkout. The stale-executable rule
 relies on Stash writing files with the current time, which it does today.
 A candidate that adds, edits or removes `go-hub-install.yml` must be released
 by hand (README, Releases): the workflow token cannot push workflow changes.
 
 ## 2. Capture the existing contract
+
+[`tests/test_dirty_plugins_contract.py`](../tests/test_dirty_plugins_contract.py)
+passes against the staged Python entry point. Empty or false-valued `args`
+behave like an empty object. Other non-objects fail. A false-valued `mode`
+selects the default, and other values become strings. Only the boolean
+`false` skips definition discovery. Revision checks accept integer strings,
+booleans and numbers truncated toward zero. The test compares decoded JSON,
+table structure and rows, accounting for generated timestamps, backup names
+and parser-specific syntax diagnostics. Set `DIRTY_GO_HUB` to run both backends.
 
 Use [the Python entry point](../plugins/DirtyPlugins/dirty_plugins.py) as
 the reference. Build a test harness that runs the same JSON requests against

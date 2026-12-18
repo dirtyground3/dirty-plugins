@@ -34,6 +34,11 @@ plain scripts built on `node:assert`, so `node tests/<suite>.js` runs one
 directly. Helper files must use a different filename prefix.
 
 Python discovery runs only Python tests; it no longer starts JavaScript suites.
+The hub contract suite runs the staged Python entry point on disposable data.
+Set `DIRTY_GO_HUB` to an absolute path to a native hub executable to repeat
+the same requests on an independent database and compare both implementations.
+Run `python -B tests/test_dirty_plugins_contract.py -v` after staging.
+The locked-writer case waits for SQLite's five-second timeout per backend.
 `npm run test:packages` honors the `PYTHON` environment variable for its
 package-content check.
 
