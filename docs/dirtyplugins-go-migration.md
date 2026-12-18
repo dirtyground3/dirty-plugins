@@ -1,8 +1,8 @@
 # Migrate the DirtyPlugins backend to Go
 
-**Status — step 1 in progress.** The installation prototype passes on
-Windows x64, Linux x64/arm64 and macOS Intel and Apple silicon; three
-layout decisions remain (see [Results](#results-on-stash-v0320)). Keep the current Python package
+**Status — step 1 complete.** The installation prototype passes on
+Windows x64, Linux x64/arm64 and macOS Intel and Apple silicon.
+Keep the current Python package
 as the default until installation, data compatibility and rollback all pass.
 
 ## What users get
@@ -80,7 +80,9 @@ and `main` or by hand. Approved releases reach `main` through the workflow
 token, which triggers no push workflows, so `main` runs it only for a
 release pushed by hand or when started by hand. On native Unix, Stash's PATH
 holds only the tools the launcher uses, since macOS keeps `python3` in
-`/usr/bin`.
+`/usr/bin`. Keep development on `go-hub-macos-check`. GitHub enables
+[manual runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
+once the workflow is on the default branch.
 
 - **Launch works without Python.** Windows resolves `./dirty-plugins-hub`
   to the adjacent `.exe` and never runs the extensionless launcher. Unix runs
@@ -132,10 +134,24 @@ holds only the tools the launcher uses, since macOS keeps `python3` in
   `CGO_ENABLED=0`. The linker ad-hoc signs darwin/arm64. Linked modules
   are MIT or BSD licensed; SQLite is public domain.
 
-The 15 MB package for every platform is accepted, since users must not pick
-a platform. Still open before the gate: whether to adopt per-build
-executable names, and whether to accept the same-name-program risk or ask
-Stash upstream. The release build
+### Selected layout
+
+Ship one universal archive. Name the launcher and adjacent Windows executable
+`dirty-plugins-hub-<commit>-<digest>` and the same name with `.exe`. Use the
+hub package identity (last relevant short Git commit or `local`, plus 12 hex
+digits of the input SHA-256). This covers repeated release candidates and
+local edits. The probe mixes each simulated release label into the digest.
+All 21 Windows checks passed with this layout, including the busy update.
+Cleanup considers only older regular files matching the generated name.
+
+Use `./` and keep both location checks. The hash makes accidental collisions
+unlikely. We accept the remaining risk that Stash can start an unrelated
+program placed under the exact name in its working directory. The name
+does not authenticate the executable. If Stash reports a launch failure,
+show the filename, suggest checking permissions and antivirus quarantine,
+and keep private server paths out of the message.
+
+The release build
 must also set Unix modes in the ZIP and keep the launcher LF; the probe's
 `zipfile` packaging does both, `build_site.sh`'s `zip -qr` relies on the
 checkout. Step 2 must settle request details the probe leaves loose, such

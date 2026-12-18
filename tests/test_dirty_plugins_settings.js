@@ -502,8 +502,10 @@ test("reset to defaults asks first, then saves every setting at its schema defau
   }
 });
 
-test("settings give setup help for missing Python without exposing server paths", async () => {
+test("settings distinguish Python and native launch failures without exposing server paths", async () => {
   for (const message of [
+    "error running plugin: fork/exec C:\\private\\dirty-plugins-hub-996ab06-cfab87e70b3e.exe: Access is denied.",
+    'error running plugin: exec: "C:\\private\\dirty-plugins-hub-local-cfab87e70b3e": executable file not found in %PATH%',
     "error running plugin: fork/exec C:\\private\\WindowsApps\\python3.exe: The file cannot be accessed by the system.",
     'exec: "python3": executable file not found in $PATH',
     "Database is busy",
@@ -518,7 +520,13 @@ test("settings give setup help for missing Python without exposing server paths"
     await h.settle();
     const detail =
       h.nodes(node => node.props.title === "Could not load Dirty Plugins settings")[0]?.props.detail || h.text();
-    if (message.includes("python")) {
+    if (message.includes("dirty-plugins-hub")) {
+      assert.match(detail, /dirty-plugins-hub-.*cfab87e70b3e/);
+      assert.match(detail, /antivirus quarantine/);
+      assert.match(detail, /permissions/);
+      assert.match(detail, /Reinstall DirtyPlugins/);
+      assert.doesNotMatch(detail, /private|Python/);
+    } else if (message.includes("python")) {
       assert.match(detail, /Python 3\.9/);
       assert.match(detail, /container/);
       assert.doesNotMatch(detail, /private/);

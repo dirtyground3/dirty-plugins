@@ -38,13 +38,14 @@ func TestRemoveStaleExecutablesKeepsNewerBuilds(t *testing.T) {
 	directory := t.TempDir()
 	now := time.Now()
 	files := map[string]time.Duration{
-		"dirty-plugins-hub-go-1.exe": -2 * time.Hour,
-		"dirty-plugins-hub-go-2.EXE": -time.Hour,
-		"dirty-plugins-hub-go-3.exe": 0,
-		"dirty-plugins-hub-go-4.exe": time.Hour, // written by an update while go-3 runs
-		"dirty-plugins-hub.exe":      -time.Hour,
-		"dirty-plugins-hub-go-0":     -time.Hour,
-		"other.exe":                  -time.Hour,
+		"dirty-plugins-hub-local-000000000001.exe":   -2 * time.Hour,
+		"dirty-plugins-hub-abc1234-000000000002.EXE": -time.Hour,
+		"dirty-plugins-hub-abc1234-000000000003.exe": 0,
+		"dirty-plugins-hub-abc1234-000000000004.exe": time.Hour, // mid-update
+		"dirty-plugins-hub-my-backup.exe":            -time.Hour,
+		"dirty-plugins-hub.exe":                      -time.Hour,
+		"dirty-plugins-hub-go-0":                     -time.Hour,
+		"other.exe":                                  -time.Hour,
 	}
 	for name, age := range files {
 		path := filepath.Join(directory, name)
@@ -55,13 +56,14 @@ func TestRemoveStaleExecutablesKeepsNewerBuilds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	removeStaleExecutables(filepath.Join(directory, "dirty-plugins-hub-go-3.exe"))
+	removeStaleExecutables(filepath.Join(directory, "dirty-plugins-hub-abc1234-000000000003.exe"))
 	var left []string
 	entries, _ := os.ReadDir(directory)
 	for _, entry := range entries {
 		left = append(left, entry.Name())
 	}
-	want := "dirty-plugins-hub-go-0 dirty-plugins-hub-go-3.exe dirty-plugins-hub-go-4.exe dirty-plugins-hub.exe other.exe"
+	want := "dirty-plugins-hub-abc1234-000000000003.exe dirty-plugins-hub-abc1234-000000000004.exe " +
+		"dirty-plugins-hub-go-0 dirty-plugins-hub-my-backup.exe dirty-plugins-hub.exe other.exe"
 	if strings.Join(left, " ") != want {
 		t.Fatalf("left %v, want %s", left, want)
 	}

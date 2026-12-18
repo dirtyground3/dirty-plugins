@@ -7,6 +7,8 @@ Newest first. Each GitHub Release of DirtyPlugins uses the entry that names its 
     you when an empty filter matches every scene.
   - Choosing a saved filter no longer triggers the warning about leaving with
     unsaved settings.
+  - If Stash cannot start a packaged native hub, the settings page names the
+    launcher and suggests checking permissions and antivirus quarantine.
 
 - **DirtyPlugins 1.0.27:** Dirty plugins read their settings with one shared request.
   - Plugins share one settings read without the package definitions that only the settings page needs. It is read

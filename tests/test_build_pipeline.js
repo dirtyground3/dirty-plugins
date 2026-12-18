@@ -162,6 +162,12 @@ try {
   assert(metadata.identity.startsWith(sharedCommit + "-"));
   assert.equal(metadata.date, "2020-01-02 00:00:00");
 
+  // Only the hub's package and launcher identity depend on the Go module.
+  write("native/dirtyplugins/go.sum", "fixture");
+  assert.notEqual(identity("DirtyPlugins"), sharedIdentities[lib.registry.findIndex(p => p.id === "dirtyPlugins")]);
+  assert.equal(identity("DirtyRank"), metadata.identity);
+  fs.unlinkSync(path.join(fixture, "native/dirtyplugins/go.sum"));
+
   // An installed hub should work with new plugin definitions without a new hub package or update date.
   const hubBeforeSchemaChange = snapshot(path.join(fixture, ".build/plugins/DirtyPlugins"));
   const multiscreenSchemaPath = "schemas/multiscreen.settings.json";

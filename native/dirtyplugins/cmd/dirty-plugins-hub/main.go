@@ -10,9 +10,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
@@ -86,11 +86,17 @@ func sameDirectory(a, b string) bool {
 	return err == nil && os.SameFile(first, second)
 }
 
+// Only generated package names are eligible, never an arbitrary user-named copy.
+var packagedExecutable = regexp.MustCompile(`(?i)^dirty-plugins-hub-(local|[0-9a-f]{4,64})-[0-9a-f]{12}\.exe$`)
+
 // removeStaleExecutables deletes per-build executables older than this one. Stash cannot
 // delete an .exe that a running call holds open and ignores that failure, so an update
 // leaves the old one behind. An old build that runs while Stash writes the new package
 // sees a newer file and keeps it; one still running stays until a later call.
 func removeStaleExecutables(executable string) {
+	if !packagedExecutable.MatchString(filepath.Base(executable)) {
+		return
+	}
 	own, err := os.Stat(executable)
 	if err != nil {
 		return
@@ -102,11 +108,11 @@ func removeStaleExecutables(executable string) {
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasPrefix(strings.ToLower(name), "dirty-plugins-hub-") || !strings.EqualFold(filepath.Ext(name), ".exe") {
+		if !entry.Type().IsRegular() || !packagedExecutable.MatchString(name) {
 			continue
 		}
 		path := filepath.Join(directory, name)
-		if info, err := os.Stat(path); err == nil && !os.SameFile(info, own) && info.ModTime().Before(own.ModTime()) {
+		if info, err := entry.Info(); err == nil && info.Mode().IsRegular() && !os.SameFile(info, own) && info.ModTime().Before(own.ModTime()) {
 			os.Remove(path)
 		}
 	}

@@ -115,7 +115,15 @@ class Source:
         if kind == "go":
             # --versioned names the launcher and the Windows executable per build, so an update
             # never has to overwrite the executable a running call holds open.
-            self.hub = "dirty-plugins-hub" + ("-" + label if self.versioned else "")
+            self.hub = "dirty-plugins-hub"
+            if self.versioned:
+                # All three simulated releases share a checkout. Include the label in the
+                # content digest to model the different package identities of real releases.
+                identity = subprocess.check_output(["node", "scripts/package-metadata.mjs", "dirtyPlugins"],
+                                                   cwd=ROOT, encoding="utf-8").splitlines()[0]
+                commit, digest = identity.split("-")
+                digest = hashlib.sha256((digest + ":" + label).encode()).hexdigest()[:12]
+                self.hub += "-" + commit + "-" + digest
             files["dirtyPlugins.yml"] = (manifest.replace(PYTHON_EXEC, GO_EXEC % self.command()).encode(), 0o644)
             launcher = LAUNCHER.read_bytes()
             assert b"\r" not in launcher, "the launcher must keep LF line endings"

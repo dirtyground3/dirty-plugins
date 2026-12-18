@@ -173,6 +173,7 @@ function sourceMetadata(plugin) {
     id => "schemas/" + id + ".settings.json",
   );
   const buildInputs = [...sharedInputs, ...schemaInputs];
+  if (plugin.id === "dirtyPlugins") buildInputs.push("native/dirtyplugins");
   const inputs = Array.from(
     new Set([...walkFiles(pluginDirectory(plugin)), ...buildInputs.flatMap(file => walkFiles(path.join(root, file)))]),
   )

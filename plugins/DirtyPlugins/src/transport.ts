@@ -88,7 +88,19 @@ export function runPluginOperation<T = Record<string, unknown>>(
 }
 
 export function runSharedOperation<T = Record<string, unknown>>(args: Record<string, unknown>): Promise<T> {
-  return runPluginOperation<T>("dirtyPlugins", args);
+  return runPluginOperation<T>("dirtyPlugins", args).catch(error => {
+    // Stash reports a failed launch with the full server path. Show only the generated filename.
+    const message = error instanceof Error ? error.message : String(error);
+    const hub = message.match(/\bdirty-plugins-hub-(?:local|[0-9a-f]{4,64})-[0-9a-f]{12}(?:\.exe)?\b/i);
+    if (hub && /fork\/exec|exec:/i.test(message)) {
+      throw new Error(
+        "Stash could not start " +
+          hub[0] +
+          ". Check execution permissions and your antivirus quarantine on the Stash server. The filename changes with each update. Reinstall DirtyPlugins if the file is missing.",
+      );
+    }
+    throw error;
+  });
 }
 
 /** The next read loads every plugin's settings again; a load already under way is not kept. */
