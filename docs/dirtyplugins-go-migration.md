@@ -1,8 +1,8 @@
 # Migrate the DirtyPlugins backend to Go
 
 **Status — step 1 in progress.** The installation prototype passes on
-Windows x64 and Linux x64/arm64; macOS and three layout decisions remain
-(see [Results](#results-on-stash-v0320)). Keep the current Python package
+Windows x64, Linux x64/arm64 and macOS Intel and Apple silicon; three
+layout decisions remain (see [Results](#results-on-stash-v0320)). Keep the current Python package
 as the default until installation, data compatibility and rollback all pass.
 
 ## What users get
@@ -72,7 +72,12 @@ updates the same package to probe builds for all five targets. It then checks
 update, reload, restart, lookalikes, failure modes, an update during a call and
 a downgrade. The checks ran on 2026-12-18 on Windows x64 (plugin path with a
 space and `ü`), Stash's Alpine image on linux/amd64 and on emulated
-linux/arm64 as `nobody`, with a named volume.
+linux/arm64 as `nobody`, with a named volume. The `Go hub install check`
+workflow (`.github/workflows/go-hub-install.yml`, for `go-hub-*` branches)
+runs the same test with Stash's own release binaries on `macos-26` (Apple
+silicon), `macos-26-intel` and `ubuntu-24.04`. Without Docker, Stash's PATH
+holds only the tools the launcher uses, since macOS keeps `python3` in
+`/usr/bin`.
 
 - **Launch works without Python.** Windows resolves `./dirty-plugins-hub`
   to the adjacent `.exe` and never runs the extensionless launcher. Unix runs
@@ -99,6 +104,13 @@ linux/arm64 as `nobody`, with a named volume.
   also invalidates path-based antivirus exclusions, and a stale `.exe` left
   if Python replaces the hub first. Linux replaces the running binary
   without trouble.
+- **macOS.** Stash's universal `stash-macos` runs its native slice, and
+  every check passed on both architectures, including paths under
+  `/var -> /private/var`. Files written by Stash's installer carry no
+  quarantine. A launcher and hub marked with `com.apple.quarantine`, as a
+  browser download would be, were rejected by `spctl` ("no usable
+  signature") yet still ran from a non-GUI process. A manual install from a
+  desktop browser, which also adds provenance, is still unchecked.
 - **Restricted accounts.** Stash itself calls `user.Current()` and crashes
   for a uid without a passwd entry, before any plugin runs. As `nobody`, the
   Go hub behaved like it did as root.
@@ -109,19 +121,22 @@ linux/arm64 as `nobody`, with a named volume.
   per binary, most of it modernc.org/sqlite (SQLite 3.54.1). That is about
   13 s at 10 Mbit/s. Warm median calls through Stash: Python `getSettings`
   100–170 ms and the Go probe (in-memory SQLite) 15–30 ms on Windows;
-  60–70 ms against 10–12 ms on linux/amd64.
+  60–70 ms against 10–12 ms on linux/amd64; 55–90 ms against 25–60 ms on
+  the macOS runners.
 - **Toolchain.** Go 1.27.5 cross-builds all five targets with
   `CGO_ENABLED=0`. The linker ad-hoc signs darwin/arm64. Linked modules
   are MIT or BSD licensed; SQLite is public domain.
 
-Still open before the gate: macOS Intel and Apple silicon (no machine here),
-whether to adopt per-build executable names, whether to accept the
+Still open before the gate: whether to adopt per-build executable names, whether to accept the
 same-name-program risk or ask Stash upstream, and whether 15 MB for every
 platform is acceptable or calls for per-platform packages. The release build
 must also set Unix modes in the ZIP and keep the launcher LF; the probe's
 `zipfile` packaging does both, `build_site.sh`'s `zip -qr` relies on the
 checkout. Step 2 must settle request details the probe leaves loose, such
-as a non-object `args` or a non-string `mode`.
+as a non-object `args` or a non-string `mode`. The stale-executable rule
+relies on Stash writing files with the current time, which it does today.
+Remove `go-hub-install.yml` before this work reaches `prerelease`, or release
+that candidate by hand: the workflow token cannot push workflow changes.
 
 ## 2. Capture the existing contract
 
