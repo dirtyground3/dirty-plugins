@@ -58,9 +58,10 @@ archive size, download time and cold-start latency against the Python build.
 
 **Decision gate.** Proceed with one package only if every advertised target
 launches the intended binary automatically and upgrades safely. If it fails,
-keep the Python hub on the public source. Evaluate separate opt-in platform
-sources and their update behavior before asking users to choose a source.
-Avoid a hidden Python fallback and runtime binary downloads.
+keep the Python hub on the public source. Users never choose a platform:
+one package carries every binary, with no per-platform packages or sources
+(decided 2026-12-18). Avoid a hidden Python fallback and runtime binary
+downloads.
 
 ### Results on Stash v0.32.0
 
@@ -131,9 +132,10 @@ holds only the tools the launcher uses, since macOS keeps `python3` in
   `CGO_ENABLED=0`. The linker ad-hoc signs darwin/arm64. Linked modules
   are MIT or BSD licensed; SQLite is public domain.
 
-Still open before the gate: whether to adopt per-build executable names, whether to accept the
-same-name-program risk or ask Stash upstream, and whether 15 MB for every
-platform is acceptable or calls for per-platform packages. The release build
+The 15 MB package for every platform is accepted, since users must not pick
+a platform. Still open before the gate: whether to adopt per-build
+executable names, and whether to accept the same-name-program risk or ask
+Stash upstream. The release build
 must also set Unix modes in the ZIP and keep the launcher LF; the probe's
 `zipfile` packaging does both, `build_site.sh`'s `zip -qr` relies on the
 checkout. Step 2 must settle request details the probe leaves loose, such
