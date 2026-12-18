@@ -1,7 +1,8 @@
 # Migrate the DirtyPlugins backend to Go
 
-**Status — proposed.** Start by proving that Stash can install, update and
-launch the Go executable from one package. Keep the current Python package
+**Status — step 1 in progress.** The installation prototype passes on
+Windows x64 and Linux x64/arm64; macOS and three layout decisions remain
+(see [Results](#results-on-stash-v0320)). Keep the current Python package
 as the default until installation, data compatibility and rollback all pass.
 
 ## What users get
@@ -60,6 +61,67 @@ launches the intended binary automatically and upgrades safely. If it fails,
 keep the Python hub on the public source. Evaluate separate opt-in platform
 sources and their update behavior before asking users to choose a source.
 Avoid a hidden Python fallback and runtime binary downloads.
+
+### Results on Stash v0.32.0
+
+`native/dirtyplugins` holds the probe hub (`cmd/dirty-plugins-hub`, the
+`internal/protocol` envelope and the POSIX `launcher`).
+`tests/go_hub_install_probe.py` installs the staged Python hub from a local
+package source into a disposable Stash, saves a setting, removes Python and
+updates the same package to probe builds for all five targets. It then checks
+update, reload, restart, lookalikes, failure modes, an update during a call and
+a downgrade. The checks ran on 2026-12-18 on Windows x64 (plugin path with a
+space and `ü`), Stash's Alpine image on linux/amd64 and on emulated
+linux/arm64 as `nobody`, with a named volume.
+
+- **Launch works without Python.** Windows resolves `./dirty-plugins-hub`
+  to the adjacent `.exe` and never runs the extensionless launcher. Unix runs
+  the launcher, which execs `bin/dirty-plugins-hub-<os>-<arch>`. ZIP entries
+  need Unix modes (`create_system` 3): Stash keeps them on install and
+  update. The launcher's messages for a missing or non-executable binary and
+  an unsupported CPU reach the caller. A missing `/bin/sh` or a launcher
+  without its execute bit gives only Stash's `fork/exec` error.
+- **Stash prefers lookalikes.** It resolves `./dirty-plugins-hub` in its
+  working directory and a bare `dirty-plugins-hub` on its PATH before the
+  plugin folder. The Go binary therefore refuses to answer unless it runs
+  from `{pluginDir}` (`bin/` on Unix), and so does the launcher. A stray hub
+  copy can never shadow updates. An unrelated program with the same name
+  still runs; only Stash can fix that, by preferring the plugin folder or
+  expanding `{pluginDir}` in the command.
+- **Windows cannot update a running executable.** Stash deletes the
+  package's files and record first, ignores the failed delete of the open
+  `.exe`, then fails to overwrite it. The hub disappears and
+  `runPluginOperation` panics until it is reinstalled. Naming the launcher
+  and `.exe` per build (`--versioned`) avoids the overwrite. The new hub
+  deletes older `dirty-plugins-hub-*.exe` files on its next call, but only
+  files older than itself, so an old build running mid-update keeps the
+  new one. The cost is a manifest command that changes every release, which
+  also invalidates path-based antivirus exclusions, and a stale `.exe` left
+  if Python replaces the hub first. Linux replaces the running binary
+  without trouble.
+- **Restricted accounts.** Stash itself calls `user.Current()` and crashes
+  for a uid without a passwd entry, before any plugin runs. As `nobody`, the
+  Go hub behaved like it did as root.
+- **Data and downgrade.** The update keeps `dirty_plugins.sqlite3`. The
+  downgrade removes the Go files, and Python then reads the setting saved
+  before the switch and saves again.
+- **Cost.** The ZIP grows from 52 KB to 15.1 MB, 36 MB unpacked: about 7 MB
+  per binary, most of it modernc.org/sqlite (SQLite 3.54.1). That is about
+  13 s at 10 Mbit/s. Warm median calls through Stash: Python `getSettings`
+  100–170 ms and the Go probe (in-memory SQLite) 15–30 ms on Windows;
+  60–70 ms against 10–12 ms on linux/amd64.
+- **Toolchain.** Go 1.27.5 cross-builds all five targets with
+  `CGO_ENABLED=0`. The linker ad-hoc signs darwin/arm64. Linked modules
+  are MIT or BSD licensed; SQLite is public domain.
+
+Still open before the gate: macOS Intel and Apple silicon (no machine here),
+whether to adopt per-build executable names, whether to accept the
+same-name-program risk or ask Stash upstream, and whether 15 MB for every
+platform is acceptable or calls for per-platform packages. The release build
+must also set Unix modes in the ZIP and keep the launcher LF; the probe's
+`zipfile` packaging does both, `build_site.sh`'s `zip -qr` relies on the
+checkout. Step 2 must settle request details the probe leaves loose, such
+as a non-object `args` or a non-string `mode`.
 
 ## 2. Capture the existing contract
 

@@ -1,0 +1,93 @@
+name: Go hub install check
+
+# Step 1 of docs/dirtyplugins-go-migration.md on real macOS and Linux: Stash's own release binary
+# installs, updates and downgrades the Go hub probe from a local package source. Runs for pushes
+# to go-hub-* branches or by hand; it never builds or deploys the package source.
+on:
+  push:
+    branches:
+      - "go-hub-**"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            stash: stash-macos
+          - runner: macos-26-intel
+            stash: stash-macos
+          - runner: ubuntu-24.04
+            stash: stash-linux
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    env:
+      STASH_VERSION: v0.32.0
+      STASH_ASSET: ${{ matrix.stash }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24.13.0"
+          cache: npm
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: native/dirtyplugins/go.mod
+          cache-dependency-path: native/dirtyplugins/go.sum
+
+      - name: Stage plugins
+        run: |
+          npm ci
+          npm run build
+
+      - name: Download Stash
+        run: |
+          base="https://github.com/stashapp/stash/releases/download/$STASH_VERSION"
+          curl -fsSL -o "$STASH_ASSET" "$base/$STASH_ASSET"
+          curl -fsSL -o CHECKSUMS_SHA1 "$base/CHECKSUMS_SHA1"
+          grep " $STASH_ASSET\$" CHECKSUMS_SHA1 | shasum -a 1 -c -
+          chmod +x "$STASH_ASSET"
+          file "$STASH_ASSET"
+          uname -a
+
+      - name: Go unit tests
+        working-directory: native/dirtyplugins
+        run: go test ./...
+
+      - name: Install check, ./dirty-plugins-hub
+        run: python -B tests/go_hub_install_probe.py --binary "./$STASH_ASSET"
+
+      - name: Install check, per-build names
+        if: always()
+        run: python -B tests/go_hub_install_probe.py --binary "./$STASH_ASSET" --versioned
+
+      # A browser download is quarantined, unlike files Stash's installer writes. Record whether
+      # Gatekeeper lets a quarantined, ad-hoc signed hub run from a non-GUI process.
+      - name: Quarantined binary (informational)
+        if: always() && runner.os == 'macOS'
+        working-directory: native/dirtyplugins
+        run: |
+          arch=$(uname -m); [ "$arch" = x86_64 ] && arch=amd64
+          mkdir -p "$RUNNER_TEMP/quarantine/bin"
+          hub="$RUNNER_TEMP/quarantine/bin/dirty-plugins-hub-darwin-$arch"
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$hub" ./cmd/dirty-plugins-hub
+          codesign -dv "$hub" 2>&1 || true
+          xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");Safari;" "$hub"
+          xattr -l "$hub"
+          spctl --assess --type execute -v "$hub" 2>&1 || true
+          echo '{"args":{"mode":"probe"}}' | "$hub" "$RUNNER_TEMP/quarantine" && echo "quarantined hub ran" || echo "quarantined hub was blocked: exit $?"

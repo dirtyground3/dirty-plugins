@@ -1,0 +1,114 @@
+// Package protocol implements Stash's raw plugin interface as the Python hub does:
+// one JSON request on stdin, one ASCII JSON envelope on stdout and log lines on stderr.
+package protocol
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"unicode/utf8"
+)
+
+// Request is the part of Stash's raw input the hub reads.
+type Request struct {
+	ServerConnection map[string]any `json:"server_connection"`
+	Args             map[string]any `json:"args"`
+}
+
+// ReadRequest decodes the single JSON object Stash writes to stdin.
+func ReadRequest(r io.Reader) (Request, error) {
+	raw, err := io.ReadAll(r)
+	if err != nil {
+		return Request{}, fmt.Errorf("Could not read plugin input: %w", err)
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return Request{}, errors.New("Stash did not provide plugin input")
+	}
+	var value any
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&value); err != nil {
+		return Request{}, fmt.Errorf("Invalid plugin input: %w", err)
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return Request{}, errors.New("Invalid plugin input: extra data after the JSON object")
+	}
+	object, ok := value.(map[string]any)
+	if !ok {
+		return Request{}, errors.New("Plugin input must be a JSON object")
+	}
+	request := Request{}
+	request.ServerConnection, _ = object["server_connection"].(map[string]any)
+	request.Args, _ = object["args"].(map[string]any)
+	return request, nil
+}
+
+// Mode returns the requested mode, or fallback when the request names none.
+func (r Request) Mode(fallback string) string {
+	if mode, ok := r.Args["mode"].(string); ok && mode != "" {
+		return mode
+	}
+	return fallback
+}
+
+// WriteOutput writes the success envelope. Like the Python hub, the result travels as a
+// JSON string so Stash's Go maps cannot reorder its keys.
+func WriteOutput(w io.Writer, output any) error {
+	inner, err := asciiJSON(output)
+	if err != nil {
+		return err
+	}
+	envelope, err := asciiJSON(map[string]string{"output": string(inner)})
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(append(envelope, '\n'))
+	return err
+}
+
+// WriteError writes the failure envelope.
+func WriteError(w io.Writer, message string) error {
+	envelope, err := asciiJSON(map[string]string{"error": message})
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(append(envelope, '\n'))
+	return err
+}
+
+// Log writes one Stash log line per message line: "\x01<level>\x02<text>" on stderr.
+func Log(w io.Writer, level byte, message string) {
+	for _, line := range strings.Split(message, "\n") {
+		fmt.Fprintf(w, "\x01%c\x02%s\n", level, strings.TrimRight(line, "\r"))
+	}
+}
+
+// asciiJSON encodes value as JSON that contains only ASCII, matching Python's json.dumps.
+func asciiJSON(value any) ([]byte, error) {
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err != nil {
+		return nil, err
+	}
+	encoded := bytes.TrimRight(buffer.Bytes(), "\n")
+	var out bytes.Buffer
+	out.Grow(len(encoded))
+	for len(encoded) > 0 {
+		r, size := utf8.DecodeRune(encoded)
+		encoded = encoded[size:]
+		switch {
+		case r < utf8.RuneSelf:
+			out.WriteRune(r)
+		case r > 0xFFFF:
+			r -= 0x10000
+			fmt.Fprintf(&out, `\u%04x\u%04x`, 0xD800+(r>>10), 0xDC00+(r&0x3FF))
+		default:
+			fmt.Fprintf(&out, `\u%04x`, r)
+		}
+	}
+	return out.Bytes(), nil
+}

@@ -1,0 +1,68 @@
+package protocol
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestReadRequestRejectsMalformedInput(t *testing.T) {
+	for input, message := range map[string]string{
+		"":       "Stash did not provide plugin input",
+		"  \n":   "Stash did not provide plugin input",
+		"{":      "Invalid plugin input",
+		"[1, 2]": "Plugin input must be a JSON object",
+		"{}{}":   "Invalid plugin input: extra data",
+		"{} x":   "Invalid plugin input: extra data",
+	} {
+		_, err := ReadRequest(strings.NewReader(input))
+		if err == nil || !strings.HasPrefix(err.Error(), message) {
+			t.Errorf("ReadRequest(%q) = %v, want %q", input, err, message)
+		}
+	}
+}
+
+func TestReadRequestKeepsLargeIntegers(t *testing.T) {
+	request, err := ReadRequest(strings.NewReader(`{"args":{"mode":"probe","revision":9007199254740993}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if request.Mode("x") != "probe" || request.Args["revision"].(json.Number).String() != "9007199254740993" {
+		t.Fatalf("unexpected request %#v", request.Args)
+	}
+	if (Request{}).Mode("getAllSettings") != "getAllSettings" {
+		t.Fatal("missing mode must fall back")
+	}
+}
+
+func TestOutputIsAnASCIIStringEnvelope(t *testing.T) {
+	var buffer bytes.Buffer
+	if err := WriteOutput(&buffer, map[string]any{"name": "Zoë 🎬 <&>"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range buffer.Bytes() {
+		if b >= 0x80 {
+			t.Fatalf("non-ASCII byte in %q", buffer.String())
+		}
+	}
+	var envelope map[string]string
+	if err := json.Unmarshal(buffer.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	var output map[string]string
+	if err := json.Unmarshal([]byte(envelope["output"]), &output); err != nil {
+		t.Fatal(err)
+	}
+	if output["name"] != "Zoë 🎬 <&>" {
+		t.Fatalf("round trip gave %q", output["name"])
+	}
+}
+
+func TestLogPrefixesEveryLine(t *testing.T) {
+	var buffer bytes.Buffer
+	Log(&buffer, 'e', "one\r\ntwo")
+	if buffer.String() != "\x01e\x02one\n\x01e\x02two\n" {
+		t.Fatalf("got %q", buffer.String())
+	}
+}

@@ -1,0 +1,38 @@
+#!/bin/sh
+# Starts the bundled DirtyPlugins hub for this system. Stash runs this file for
+# the manifest command ./dirty-plugins-hub and passes {pluginDir} first; Windows
+# resolves the adjacent dirty-plugins-hub.exe instead.
+
+fail() {
+  printf '{"error":"%s"}\n' "$1"
+  printf '\001e\002DirtyPlugins: %s\n' "$1" >&2
+  exit 1
+}
+
+dir=$1
+[ -n "$dir" ] || fail "Stash did not pass the plugin directory."
+# Stash looks the command up in its working directory before the plugin folder.
+here=$(cd -P -- "$(dirname -- "$0")" 2>/dev/null && pwd -P)
+[ -n "$here" ] && [ "$here" = "$(cd -P -- "$dir" 2>/dev/null && pwd -P)" ] ||
+  fail "Stash started a stray dirty-plugins-hub outside the DirtyPlugins folder. Remove it from Stash's working directory or PATH."
+system=$(uname -s 2>/dev/null)
+machine=$(uname -m 2>/dev/null)
+case $system in
+  Linux) os=linux ;;
+  Darwin) os=darwin ;;
+  *) os= ;;
+esac
+case $machine in
+  x86_64 | amd64) arch=amd64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *) arch= ;;
+esac
+if [ -z "$os" ] || [ -z "$arch" ]; then
+  label=$(printf '%s %s' "$system" "$machine" | LC_ALL=C tr -cd 'A-Za-z0-9_. -')
+  fail "DirtyPlugins has no hub for this system ($label). Supported: Windows x64, Linux x64 and arm64, macOS Intel and Apple silicon."
+fi
+name=dirty-plugins-hub-$os-$arch
+binary=$dir/bin/$name
+[ -f "$binary" ] || fail "The DirtyPlugins package is incomplete: bin/$name is missing. Reinstall DirtyPlugins."
+[ -x "$binary" ] || fail "bin/$name in the DirtyPlugins folder is not executable. Allow execution (chmod +x, and no noexec mount) or reinstall DirtyPlugins."
+exec "$binary" "$@"
