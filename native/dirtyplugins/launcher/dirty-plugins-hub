@@ -9,6 +9,7 @@ fail() {
   exit 1
 }
 
+unset CDPATH
 dir=$1
 [ -n "$dir" ] || fail "Stash did not pass the plugin directory."
 # Stash looks the command up in its working directory before the plugin folder.

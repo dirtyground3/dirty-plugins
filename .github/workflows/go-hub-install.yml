@@ -11,6 +11,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: go-hub-install-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   install:
     strategy:
@@ -56,11 +60,13 @@ jobs:
           npm run build
 
       - name: Download Stash
+        id: download
+        working-directory: ${{ runner.temp }}
         run: |
           base="https://github.com/stashapp/stash/releases/download/$STASH_VERSION"
           curl -fsSL -o "$STASH_ASSET" "$base/$STASH_ASSET"
           curl -fsSL -o CHECKSUMS_SHA1 "$base/CHECKSUMS_SHA1"
-          grep " $STASH_ASSET\$" CHECKSUMS_SHA1 | shasum -a 1 -c -
+          tr -d '\r' < CHECKSUMS_SHA1 | grep -E " [*]?$STASH_ASSET\$" | shasum -a 1 -c -
           chmod +x "$STASH_ASSET"
           file "$STASH_ASSET"
           uname -a
@@ -70,24 +76,36 @@ jobs:
         run: go test ./...
 
       - name: Install check, ./dirty-plugins-hub
-        run: python -B tests/go_hub_install_probe.py --binary "./$STASH_ASSET"
+        if: ${{ !cancelled() && steps.download.outcome == 'success' }}
+        run: python -B tests/go_hub_install_probe.py --binary "$RUNNER_TEMP/$STASH_ASSET"
 
       - name: Install check, per-build names
-        if: always()
-        run: python -B tests/go_hub_install_probe.py --binary "./$STASH_ASSET" --versioned
+        if: ${{ !cancelled() && steps.download.outcome == 'success' }}
+        run: python -B tests/go_hub_install_probe.py --binary "$RUNNER_TEMP/$STASH_ASSET" --versioned
 
       # A browser download is quarantined, unlike files Stash's installer writes. Record whether
-      # Gatekeeper lets a quarantined, ad-hoc signed hub run from a non-GUI process.
-      - name: Quarantined binary (informational)
-        if: always() && runner.os == 'macOS'
+      # Gatekeeper lets a quarantined launcher and ad-hoc signed hub run from a non-GUI process.
+      # Only the quarantine attribute is set: browsers and Archive Utility also add provenance.
+      - name: Quarantined launcher and hub (informational)
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
         working-directory: native/dirtyplugins
         run: |
+          spctl --status || true
           arch=$(uname -m); [ "$arch" = x86_64 ] && arch=amd64
-          mkdir -p "$RUNNER_TEMP/quarantine/bin"
-          hub="$RUNNER_TEMP/quarantine/bin/dirty-plugins-hub-darwin-$arch"
-          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$hub" ./cmd/dirty-plugins-hub
+          plugin="$RUNNER_TEMP/quarantine"
+          mkdir -p "$plugin/bin"
+          hub="$plugin/bin/dirty-plugins-hub-darwin-$arch"
+          CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" go build -trimpath -ldflags "-s -w -buildid=" -o "$hub" ./cmd/dirty-plugins-hub
+          cp launcher/dirty-plugins-hub "$plugin/dirty-plugins-hub"
+          chmod 755 "$plugin/dirty-plugins-hub" "$hub"
           codesign -dv "$hub" 2>&1 || true
-          xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");Safari;" "$hub"
-          xattr -l "$hub"
-          spctl --assess --type execute -v "$hub" 2>&1 || true
-          echo '{"args":{"mode":"probe"}}' | "$hub" "$RUNNER_TEMP/quarantine" && echo "quarantined hub ran" || echo "quarantined hub was blocked: exit $?"
+          for file in "$plugin/dirty-plugins-hub" "$hub"; do
+            xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;" "$file"
+            spctl --assess --type execute -v "$file" 2>&1 || true
+          done
+          set +e
+          echo '{"args":{"mode":"probe"}}' | "$plugin/dirty-plugins-hub" "$plugin"
+          echo "launcher exit code $? (137 would mean the kernel killed it)"
+          echo '{"args":{"mode":"probe"}}' | "$hub" "$plugin"
+          echo "direct hub exit code $?"
+          exit 0

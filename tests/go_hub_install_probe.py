@@ -60,10 +60,13 @@ def check(name, condition, detail=""):
     return condition
 
 
-def wait_for(function, timeout=180):
+def wait_for(function, timeout=180, abort=None):
     deadline = time.monotonic() + timeout
     last = None
     while time.monotonic() < deadline:
+        reason = abort() if abort else None
+        if reason:
+            raise RuntimeError(reason)
         try:
             result = function()
             if result:
@@ -212,7 +215,8 @@ class LocalStash(Stash):
     platform = ("windows", "amd64")
 
     def __init__(self, binary, source, binaries):
-        self.binary, self.source, self.binaries, self.process, self.log = binary, source, binaries, None, None
+        # Stash starts in the fixture folder, so a relative --binary must be resolved first.
+        self.binary, self.source, self.binaries, self.process, self.log = Path(binary).resolve(), source, binaries, None, None
         self.root = Path(tempfile.mkdtemp(prefix="dirty go hub \u00fc-"))
         self.plugin_dir = self.root / PLUGIN_DIRECTORY / "dirtyPlugins"
         self.source_url = "http://127.0.0.1:" + str(source.port) + "/index.yml"
@@ -227,7 +231,12 @@ class LocalStash(Stash):
         lines += ["stash:", "  - path: " + json.dumps(str(self.root / "media"))]
         (self.root / "config.yml").write_text("\n".join(lines), encoding="utf-8")
         self.environment = dict(os.environ, PATH=os.pathsep.join([str(self.lookalike_dir)] + self.search_path()))
-        self.start()
+        try:
+            self.start()
+        except BaseException:
+            print(self.log_tail(), flush=True)
+            self.close()
+            raise
 
     def search_path(self):
         # Stash only reaches Python through python_path: PATH keeps no interpreter or Store alias.
@@ -247,7 +256,9 @@ class LocalStash(Stash):
         self.process = subprocess.Popen([str(self.binary), "--config", str(self.root / "config.yml"), "--host", "127.0.0.1",
                                          "--port", str(port), "--nobrowser"], cwd=self.root, env=self.environment,
                                         stdout=self.log, stderr=self.log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        self.wait_started()
+        process = self.process
+        wait_for(lambda: self.gql("{version{version}}"),
+                 abort=lambda: process.poll() is not None and "Stash exited with code %s" % process.returncode)
 
     def stop(self):
         if self.process:
@@ -328,7 +339,9 @@ class UnixStash(LocalStash):
         tools = self.root / "tools"
         tools.mkdir()
         for name in self.TOOLS:
-            os.symlink(shutil.which(name), tools / name)
+            found = shutil.which(name)
+            assert found, "the launcher needs " + name + " on PATH"
+            os.symlink(found, tools / name)
         return [str(tools)]
 
     def norm(self, path):
@@ -554,12 +567,11 @@ def scenario(stash, source):
     probe("go-2", "the Go hub runs again after the failure checks")
 
     # Update while the executable runs: Windows cannot replace an open .exe.
-    for target in TARGETS:
-        source.binaries.path(target, "go-3")
+    # Publish before the call starts: compressing the binaries takes seconds on a slow runner.
+    source.publish("go", "go-3")
     holder = threading.Thread(target=lambda: stash.failure("sleep", seconds=20), daemon=True)
     holder.start()
     time.sleep(3)
-    source.publish("go", "go-3")
     try:
         installed = stash.install("updatePackages")
     except Exception as error:
@@ -576,8 +588,8 @@ def scenario(stash, source):
         installed = stash.install()
         probe("go-3", "installing again after the busy update recovers")
     report("INFO", "hub files after the busy update", ", ".join(name for name in stash.files() if name.startswith(("dirty-plugins-hub", "bin/"))))
-    stale = [name for name in stash.files() if name.startswith("dirty-plugins-hub") and name.endswith(".exe") and name != source.hub + ".exe"]
-    check("a later call leaves no older hub executable behind", not stale, ", ".join(stale))
+    stale = [name for name in stash.files() if name.startswith("dirty-plugins-hub") and name not in (source.hub, source.hub + ".exe")]
+    check("a later call leaves no older launcher or hub executable behind", not stale, ", ".join(stale))
 
     stash.set_python(True)
     source.publish("python", "py-2")
