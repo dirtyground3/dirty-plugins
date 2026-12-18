@@ -89,7 +89,7 @@ class Binaries:
             goos, goarch = target.split("/")
             output = self.root / label / ("dirty-plugins-hub-" + goos + "-" + goarch + (".exe" if goos == "windows" else ""))
             environment = dict(os.environ, CGO_ENABLED="0", GOOS=goos, GOARCH=goarch)
-            subprocess.run([self.go, "build", "-trimpath", "-ldflags", "-s -w -buildid= -X main.Version=" + label,
+            subprocess.run([self.go, "build", "-tags", "hubprobe", "-trimpath", "-ldflags", "-s -w -buildid= -X main.Version=" + label,
                             "-o", str(output), "./cmd/dirty-plugins-hub"], cwd=MODULE, env=environment, check=True)
             self.built[key] = output
         return self.built[key]
@@ -535,11 +535,19 @@ def scenario(stash, source):
     install_seconds = time.perf_counter() - started
     check("the Go package updates the Python install in place", installed.get("dirtyPlugins") == "go-1", str(installed))
     probe("go-1", "Stash launches the packaged Go hub without Python (" + "/".join(expected_platform) + ")")
-    go_ms = stash.timed("probe")
-    report("INFO", "median call through Stash: Python getSettings %.0f ms, Go probe %.0f ms" % (python_ms, go_ms))
+    go_ms = stash.timed("getSettings", pluginId="dirtyPlugins")
+    report("INFO", "median getSettings through Stash: Python %.0f ms, Go %.0f ms" % (python_ms, go_ms))
     report("INFO", "ZIP size: Python hub %.0f KB, Go hub with five binaries %.1f MB; update job %.1f s (builds %.0f s)"
            % (source.sizes["python"] / 1024, source.sizes["go"] / 1048576, install_seconds, build_seconds))
     check("the database saved by Python survives the update", stash.exists("dirty_plugins.sqlite3"))
+    check("Go reads the setting written by Python", stash.op("getSettings", pluginId="dirtyPlugins") == saved)
+    snapshot = stash.op("getAllSettings")
+    check("Go reads the installed settings definition", "dirtyPlugins" in snapshot["settingsDefinitions"])
+    saved = stash.op("setSettings", pluginId="dirtyPlugins", settings={"probe": "saved by Go ü"},
+                     expectedRevision=saved["revision"])
+    check("Go updates the Python revision", saved["revision"] == 2)
+    backup = stash.op("backupDatabase")["path"]
+    check("Go creates an online backup beside the database", stash.exists(Path(backup).name))
 
     def executable_bits(step):
         modes = stash.modes()
@@ -604,12 +612,12 @@ def scenario(stash, source):
     installed = stash.install("updatePackages")
     check("the Python hub downgrade installs", installed.get("dirtyPlugins") == "py-2", str(installed))
     read = stash.op("getSettings", pluginId="dirtyPlugins")
-    check("after the downgrade Python reads the settings saved before the Go hub", read["settings"] == saved["settings"]
+    check("after the downgrade Python reads the settings saved by Go", read["settings"] == saved["settings"]
           and read["revision"] == saved["revision"], json.dumps(read, ensure_ascii=False))
     write = stash.op("setSettings", pluginId="dirtyPlugins", settings={"probe": "after downgrade"}, expectedRevision=read["revision"])
     check("and saves again", write["revision"] == read["revision"] + 1)
     leftovers = [name for name in stash.files() if name not in files and name != "manifest"
-                 and not name.startswith(("dirty_plugins.sqlite3", "__pycache__/"))]
+                 and name != Path(backup).name and not name.startswith(("dirty_plugins.sqlite3", "__pycache__/"))]
     check("the downgrade removes the Go launcher and binaries", not leftovers, ", ".join(leftovers))
 
 

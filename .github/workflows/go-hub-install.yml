@@ -106,8 +106,8 @@ jobs:
             spctl --assess --type execute -v "$file" 2>&1 || true
           done
           set +e
-          echo '{"args":{"mode":"probe"}}' | "$plugin/dirty-plugins-hub" "$plugin"
+          echo '{"args":{"mode":"getSettings","pluginId":"dirtyPlugins"}}' | "$plugin/dirty-plugins-hub" "$plugin"
           echo "launcher exit code $? (137 would mean the kernel killed it)"
-          echo '{"args":{"mode":"probe"}}' | "$hub" "$plugin"
+          echo '{"args":{"mode":"getSettings","pluginId":"dirtyPlugins"}}' | "$hub" "$plugin"
           echo "direct hub exit code $?"
           exit 0

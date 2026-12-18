@@ -43,15 +43,42 @@ func ReadRequest(r io.Reader) (Request, error) {
 	request := Request{}
 	request.ServerConnection, _ = object["server_connection"].(map[string]any)
 	request.Args, _ = object["args"].(map[string]any)
+	if request.Args == nil && !empty(object["args"]) {
+		return Request{}, errors.New("Plugin arguments must be an object")
+	}
 	return request, nil
 }
 
 // Mode returns the requested mode, or fallback when the request names none.
 func (r Request) Mode(fallback string) string {
-	if mode, ok := r.Args["mode"].(string); ok && mode != "" {
-		return mode
+	mode := r.Args["mode"]
+	if empty(mode) {
+		return fallback
 	}
-	return fallback
+	if mode == true {
+		return "True"
+	}
+	return fmt.Sprint(mode)
+}
+
+// Python's payload.get("args") or {} and args.get("mode") or default.
+func empty(value any) bool {
+	switch v := value.(type) {
+	case nil:
+		return true
+	case bool:
+		return !v
+	case string:
+		return v == ""
+	case []any:
+		return len(v) == 0
+	case map[string]any:
+		return len(v) == 0
+	case json.Number:
+		number, _ := v.Float64()
+		return number == 0
+	}
+	return false
 }
 
 // WriteOutput writes the success envelope. Like the Python hub, the result travels as a

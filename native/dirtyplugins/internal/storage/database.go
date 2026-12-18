@@ -1,0 +1,123 @@
+// Package storage shares the Python plugins' schema and transaction boundaries.
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"modernc.org/sqlite"
+)
+
+const schema = `
+CREATE TABLE IF NOT EXISTS dirty_schema_versions (
+ plugin_id TEXT PRIMARY KEY, version INTEGER NOT NULL, applied_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dirty_metadata (
+ namespace TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL,
+ PRIMARY KEY (namespace, key)
+);
+CREATE TABLE IF NOT EXISTS dirty_plugin_settings (
+ plugin_id TEXT NOT NULL, setting_key TEXT NOT NULL, value_json TEXT NOT NULL,
+ updated_at TEXT NOT NULL, PRIMARY KEY (plugin_id, setting_key)
+);`
+
+func timestamp() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000000Z") }
+
+// A file URI keeps literal question marks, hashes and percent escapes out of the driver's DSN options.
+func fileURI(path string) string {
+	path = filepath.ToSlash(path)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return (&url.URL{Scheme: "file", Path: path}).String()
+}
+
+// WithDatabase pins one configured connection until the operation completes.
+func WithDatabase(root string, operation func(*sql.Conn, string) (any, error)) (any, error) {
+	path := os.Getenv("DIRTY_PLUGINS_DATABASE_PATH")
+	if path == "" {
+		path = filepath.Join(root, "dirty_plugins.sqlite3")
+	}
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	if err = os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", fileURI(path))
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	conn, err := db.Conn(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	var result any
+	if err = initialize(conn); err == nil {
+		result, err = operation(conn, path)
+	}
+	var sqliteErr *sqlite.Error
+	if errors.As(err, &sqliteErr) && sqliteErr.Code()&255 == 5 {
+		return nil, errors.New("database is locked")
+	}
+	return result, err
+}
+
+func initialize(conn *sql.Conn) error {
+	ctx := context.Background()
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL"); err != nil {
+		return err
+	}
+	var installed int
+	err := conn.QueryRowContext(ctx, "SELECT version FROM dirty_schema_versions WHERE plugin_id='dirtyPlugins'").Scan(&installed)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) && !strings.Contains(err.Error(), "no such table: dirty_schema_versions") {
+		return err
+	}
+	if installed > 1 {
+		return fmt.Errorf("DirtyPlugins database schema %d is newer than this runtime supports", installed)
+	}
+	if installed == 1 {
+		return nil
+	}
+	if _, err = conn.ExecContext(ctx, "PRAGMA journal_mode=WAL"); err != nil {
+		return err
+	}
+	return transaction(conn, true, func() error {
+		if _, err := conn.ExecContext(ctx, schema); err != nil {
+			return err
+		}
+		_, err := conn.ExecContext(ctx, `INSERT INTO dirty_schema_versions(plugin_id,version,applied_at)
+   VALUES ('dirtyPlugins',1,?) ON CONFLICT(plugin_id) DO UPDATE SET
+   version=excluded.version,applied_at=excluded.applied_at WHERE dirty_schema_versions.version<1`, timestamp())
+		return err
+	})
+}
+
+func transaction(conn *sql.Conn, write bool, fn func() error) error {
+	ctx := context.Background()
+	begin := "BEGIN"
+	if write {
+		begin = "BEGIN IMMEDIATE"
+	}
+	if _, err := conn.ExecContext(ctx, begin); err != nil {
+		return err
+	}
+	err := fn()
+	if err == nil {
+		_, err = conn.ExecContext(ctx, "COMMIT")
+	}
+	if err != nil {
+		conn.ExecContext(ctx, "ROLLBACK")
+	}
+	return err
+}
