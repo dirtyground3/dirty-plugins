@@ -75,9 +75,9 @@ space and `ü`), Stash's Alpine image on linux/amd64 and on emulated
 linux/arm64 as `nobody`, with a named volume. The `Go hub install check`
 workflow (`.github/workflows/go-hub-install.yml`) runs the same test with Stash's own release binaries on `macos-26` (Apple
 silicon), `macos-26-intel` and `ubuntu-24.04`, for pushes to `prerelease`
-and `main` or by hand. Release commits reach `main` through the workflow
-token, which triggers no push workflows, so `main` runs it only when started
-by hand. On native Unix, Stash's PATH
+and `main` or by hand. Approved releases reach `main` through the workflow
+token, which triggers no push workflows, so `main` runs it only for a
+release pushed by hand or when started by hand. On native Unix, Stash's PATH
 holds only the tools the launcher uses, since macOS keeps `python3` in
 `/usr/bin`.
 
@@ -139,9 +139,8 @@ must also set Unix modes in the ZIP and keep the launcher LF; the probe's
 checkout. Step 2 must settle request details the probe leaves loose, such
 as a non-object `args` or a non-string `mode`. The stale-executable rule
 relies on Stash writing files with the current time, which it does today.
-The candidate that first brings `go-hub-install.yml` to `prerelease` must be
-released by hand (README, Releases): the workflow token cannot push workflow
-changes.
+A candidate that adds, edits or removes `go-hub-install.yml` must be released
+by hand (README, Releases): the workflow token cannot push workflow changes.
 
 ## 2. Capture the existing contract
 
