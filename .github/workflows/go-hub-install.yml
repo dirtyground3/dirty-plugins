@@ -84,7 +84,7 @@ jobs:
         run: python -B tests/go_hub_install_probe.py --binary "$RUNNER_TEMP/$STASH_ASSET" --versioned
 
       # A browser download is quarantined, unlike files Stash's installer writes. Record whether
-      # Gatekeeper lets a quarantined launcher and ad-hoc signed hub run from a non-GUI process.
+      # Gatekeeper lets a quarantined launcher and hub (ad-hoc signed on arm64) run from a non-GUI process.
       # Only the quarantine attribute is set: browsers and Archive Utility also add provenance.
       - name: Quarantined launcher and hub (informational)
         if: ${{ !cancelled() && runner.os == 'macOS' }}

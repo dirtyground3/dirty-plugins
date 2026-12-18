@@ -75,7 +75,7 @@ space and `ü`), Stash's Alpine image on linux/amd64 and on emulated
 linux/arm64 as `nobody`, with a named volume. The `Go hub install check`
 workflow (`.github/workflows/go-hub-install.yml`, for `go-hub-*` branches)
 runs the same test with Stash's own release binaries on `macos-26` (Apple
-silicon), `macos-26-intel` and `ubuntu-24.04`. Without Docker, Stash's PATH
+silicon), `macos-26-intel` and `ubuntu-24.04`. On native Unix, Stash's PATH
 holds only the tools the launcher uses, since macOS keeps `python3` in
 `/usr/bin`.
 
@@ -106,11 +106,13 @@ holds only the tools the launcher uses, since macOS keeps `python3` in
   without trouble.
 - **macOS.** Stash's universal `stash-macos` runs its native slice, and
   every check passed on both architectures, including paths under
-  `/var -> /private/var`. Files written by Stash's installer carry no
-  quarantine. A launcher and hub marked with `com.apple.quarantine`, as a
-  browser download would be, were rejected by `spctl` ("no usable
-  signature") yet still ran from a non-GUI process. A manual install from a
-  desktop browser, which also adds provenance, is still unchecked.
+  `/var -> /private/var`. Stash's installer downloads with its own HTTP
+  client, which sets no quarantine attribute; the test did not inspect the
+  installed files for one. A launcher and hub marked with
+  `com.apple.quarantine`, as a browser download would be, were rejected by
+  `spctl` ("no usable signature") yet still ran from a non-GUI process. A
+  manual install from a desktop browser, which also adds provenance, and a
+  browser-downloaded `stash-macos` are still unchecked.
 - **Restricted accounts.** Stash itself calls `user.Current()` and crashes
   for a uid without a passwd entry, before any plugin runs. As `nobody`, the
   Go hub behaved like it did as root.
