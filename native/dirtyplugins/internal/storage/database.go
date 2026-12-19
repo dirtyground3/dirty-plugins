@@ -44,8 +44,8 @@ func WithDatabase(root string, operation func(*sql.Conn, string) (any, error)) (
 	return withDatabase(root, true, operation)
 }
 
-// WithExistingDatabase skips the operation when there is no database yet, so a
-// call that stores nothing never creates one.
+// WithExistingDatabase skips the operation when there is no database yet, or only
+// an empty file, so a call that stores nothing never creates or sets one up.
 func WithExistingDatabase(root string, operation func(*sql.Conn, string) (any, error)) (any, error) {
 	return withDatabase(root, false, operation)
 }
@@ -78,7 +78,8 @@ func withDatabase(root string, create bool, operation func(*sql.Conn, string) (a
 	}
 	defer conn.Close()
 	var result any
-	if err = initialize(conn); err == nil {
+	ready, err := initialize(conn, create)
+	if err == nil && ready {
 		result, err = operation(conn, path)
 	}
 	var sqliteErr *sqlite.Error
@@ -102,26 +103,27 @@ func resolve(path string) string {
 	return path
 }
 
-func initialize(conn *sql.Conn) error {
+// initialize reports whether the database is set up, setting it up when create is true.
+func initialize(conn *sql.Conn, create bool) (bool, error) {
 	ctx := context.Background()
 	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL"); err != nil {
-		return err
+		return false, err
 	}
 	var installed int
 	err := conn.QueryRowContext(ctx, "SELECT version FROM dirty_schema_versions WHERE plugin_id='dirtyPlugins'").Scan(&installed)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) && !strings.Contains(err.Error(), "no such table: dirty_schema_versions") {
-		return err
+		return false, err
 	}
 	if installed > 1 {
-		return fmt.Errorf("DirtyPlugins database schema %d is newer than this runtime supports", installed)
+		return false, fmt.Errorf("DirtyPlugins database schema %d is newer than this runtime supports", installed)
 	}
-	if installed == 1 {
-		return nil
+	if installed == 1 || !create {
+		return installed == 1, nil
 	}
 	if _, err = conn.ExecContext(ctx, "PRAGMA journal_mode=WAL"); err != nil {
-		return err
+		return false, err
 	}
-	return transaction(conn, true, func() error {
+	return true, transaction(conn, true, func() error {
 		if _, err := conn.ExecContext(ctx, schema); err != nil {
 			return err
 		}

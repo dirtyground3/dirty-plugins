@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import closing
 from pathlib import Path
@@ -67,6 +68,8 @@ class SavedGridTests(unittest.TestCase):
             ({"data": {"session": {}}}, "must be JSON text"),
             ({"data": "{"}, "not valid JSON"),
             ({"data": "[]"}, "must be a JSON object"),
+            ({"data": '{"x": NaN}'}, "not valid JSON"),
+            ({"data": '{"x": -Infinity}'}, "not valid JSON"),
             ({"data": '{"pad": "' + "x" * grids.MAX_DATA_BYTES + '"}'}, "too large"),
             ({"id": 999}, "no longer exists"),
             ({"id": "1"}, "Unknown saved grid"),
@@ -79,6 +82,9 @@ class SavedGridTests(unittest.TestCase):
             self.run_mode(mode="gridGet", id=999)
         with self.assertRaisesRegex(grids.GridError, "Enter a name"):
             self.run_mode(mode="gridRename", id=saved["id"], name="")
+        # The name is checked before the grid is looked up.
+        with self.assertRaisesRegex(grids.GridError, "Enter a name"):
+            self.run_mode(mode="gridRename", id=999, name="")
         with self.assertRaisesRegex((ValueError, backend.PluginError), "Unsupported DirtyPlugins operation mode"):
             self.run_mode(mode="other")
         self.assertEqual(grids.list_grids(), [saved])
@@ -125,9 +131,15 @@ class SavedGridTests(unittest.TestCase):
         self.assertNotEqual(recent("Not named", named["id"])["id"], named["id"])
         self.assertEqual(grids.get_grid(named["id"])["name"], "Evening")
 
-        # Keeping a recent grid names it; one with the same name is replaced and the recent grid stops updating.
+        # Keeping a recent grid names it. A saved grid of that name goes only when the browser confirmed
+        # that one: another tab may have saved it after this list was read.
         latest = [grid for grid in grids.list_grids() if grid["recent"]][0]
-        kept = self.run_mode(mode="gridKeep", id=latest["id"], name="  evening ")
+        with self.assertRaisesRegex(grids.GridError, 'Another saved grid is named "evening"'):
+            self.run_mode(mode="gridKeep", id=latest["id"], name="  evening ")
+        with self.assertRaisesRegex(grids.GridError, "Unknown saved grid"):
+            self.run_mode(mode="gridKeep", id=latest["id"], name="evening", replaceId="1")
+        self.assertEqual(grids.get_grid(named["id"])["name"], "Evening")
+        kept = self.run_mode(mode="gridKeep", id=latest["id"], name="  evening ", replaceId=named["id"])
         self.assertEqual((kept["id"], kept["name"], kept["recent"]), (latest["id"], "evening", False))
         self.assertEqual([grid["name"] for grid in grids.list_grids() if not grid["recent"]], ["evening"])
         self.assertNotEqual(recent("Later", kept["id"])["id"], kept["id"])
@@ -143,8 +155,34 @@ class SavedGridTests(unittest.TestCase):
             with self.subTest(keep=keep), self.assertRaisesRegex(grids.GridError, "between 0 and 10"):
                 recent("Bad", keep=keep)
 
+    def test_new_autosaves_stay_newest_after_the_clock_goes_back(self):
+        self.save("Named")
+        self.fill("dirty_multiscreen_grids", [("Ahead", 1, 1, DATA, time.time() + 3600, 1)])
+        for name in ("First", "Second"):
+            self.run_mode(mode="gridRecent", name=name, rows=1, columns=1, data=DATA, keep=2)
+        self.assertEqual([(grid["name"], grid["recent"]) for grid in self.run_mode(mode="gridList")["grids"]],
+                         [("Second", True), ("First", True), ("Named", False)])
+
+    def test_keeping_replaces_only_the_confirmed_grid(self):
+        other = self.save("Other")
+        first = self.save("Twin")
+        second = self.run_mode(mode="gridRename", id=self.save("Spare")["id"], name="twin")
+        recent = self.run_mode(mode="gridRecent", name="Recent", rows=1, columns=1, data=DATA, keep=3)["grid"]
+        # A replacement renamed in another tab is left alone; the kept name is then free.
+        self.run_mode(mode="gridKeep", id=recent["id"], name="Fresh", replaceId=other["id"])
+        self.assertEqual(grids.get_grid(other["id"])["name"], "Other")
+        # Of two grids with one name, only the confirmed one goes.
+        recent = self.run_mode(mode="gridRecent", name="Recent", rows=1, columns=1, data=DATA, keep=3)["grid"]
+        self.run_mode(mode="gridKeep", id=recent["id"], name="TWIN", replaceId=first["id"])
+        self.assertEqual(sorted(grid["id"] for grid in grids.list_grids() if grid["name"].lower() == "twin"),
+                         sorted([second["id"], recent["id"]]))
+
+    def test_names_collapse_the_servers_whitespace(self):
+        self.assertEqual(self.save("Evening\u0085\u00a0mix")["name"], "Evening mix")
+        self.assertEqual(self.save("Group\u001cSeparator")["name"], "Group\u001cSeparator")
+
     def test_recent_grids_leave_room_for_named(self):
-        self.save("One")
+        one = self.save("One")
         self.fill("dirty_multiscreen_grids", [(f"Filler {n}", 1, 1, DATA, 1, 0) for n in range(grids.MAX_GRIDS - 1)])
         # Recent grids never count toward the limit.
         recent = self.run_mode(mode="gridRecent", name="Recent", rows=1, columns=1, data=DATA, keep=3)["grid"]
@@ -153,7 +191,7 @@ class SavedGridTests(unittest.TestCase):
         with self.assertRaisesRegex(grids.GridError, f"At most {grids.MAX_GRIDS} grids"):
             self.save("Two", recent["id"])
         # Replacing a named grid by name is still allowed.
-        self.assertEqual(self.run_mode(mode="gridKeep", id=recent["id"], name="one")["name"], "one")
+        self.assertEqual(self.run_mode(mode="gridKeep", id=recent["id"], name="one", replaceId=one["id"])["name"], "one")
 
     def test_layouts_save_list_replace_rename_and_delete(self):
         layout = json.dumps({"layout": {"size": 1, "axis": "row", "children": [{"size": 1, "pane": 0}]}})
@@ -194,6 +232,8 @@ class SavedGridTests(unittest.TestCase):
                     self.run_mode(**request)
         with self.assertRaisesRegex(grids.GridError, "Enter a name for the layout"):
             self.run_mode(mode="layoutRename", id=kept["id"], name="")
+        with self.assertRaisesRegex(grids.GridError, "Enter a name for the layout"):
+            self.run_mode(mode="layoutRename", id=999, name="")
         self.assertEqual(grids.list_layouts(), [kept])
         self.fill("dirty_multiscreen_layouts", [(f"Filler {n}", 2, "{}", 1) for n in range(grids.MAX_LAYOUTS - 1)])
         with self.assertRaisesRegex(grids.GridError, f"At most {grids.MAX_LAYOUTS} layouts"):

@@ -126,7 +126,7 @@ type rowScanner interface{ Scan(...any) error }
 
 // Decode before opening SQLite, so malformed requests cannot create database files.
 type gridRequest struct {
-	id, keep            *int64
+	id, keep, replace   *int64
 	address, name, data string
 	size                gridSize
 	screens             int64
@@ -173,6 +173,13 @@ func parseGridRequest(mode string, args map[string]any) (gridRequest, error) {
 	case "gridRename", "gridKeep", "layoutRename":
 		if request.name, err = gridName(args["name"], kind); err != nil {
 			return request, err
+		}
+		if raw := args["replaceId"]; mode == "gridKeep" && raw != nil {
+			replace, err := gridID(raw, kind)
+			if err != nil {
+				return request, err
+			}
+			request.replace = &replace
 		}
 	}
 	id, err := gridID(args["id"], kind)
@@ -344,19 +351,8 @@ func (s gridStore) gridMode(mode string, request gridRequest) (any, error) {
 		if !current.Recent {
 			return nil, gridError("This grid is already saved")
 		}
-		// If there is a matching name, removing it in this transaction makes room.
-		removed, err := s.ExecContext(ctx, "DELETE FROM dirty_multiscreen_grids WHERE recent=0 AND name=? COLLATE NOCASE", request.name)
-		if err != nil {
+		if err := s.makeRoomToKeep(request); err != nil {
 			return nil, err
-		}
-		n, err := removed.RowsAffected()
-		if err != nil {
-			return nil, err
-		}
-		if n == 0 {
-			if err := s.roomForGrid(); err != nil {
-				return nil, err
-			}
 		}
 		_, err = s.ExecContext(ctx, "UPDATE dirty_multiscreen_grids SET name=?, recent=0 WHERE id=?", request.name, id)
 		if err != nil {
@@ -369,6 +365,29 @@ func (s gridStore) gridMode(mode string, request gridRequest) (any, error) {
 	}
 	grid, err := s.grid(id, false)
 	return grid.savedGrid, err
+}
+
+// Only the named grid the browser confirmed is replaced. Another one of that
+// name, such as one saved in another tab, refuses the request instead.
+func (s gridStore) makeRoomToKeep(request gridRequest) error {
+	ctx := context.Background()
+	if request.replace != nil {
+		removed, err := s.ExecContext(ctx, "DELETE FROM dirty_multiscreen_grids WHERE id=? AND recent=0 AND name=? COLLATE NOCASE", *request.replace, request.name)
+		if err != nil {
+			return err
+		}
+		if n, err := removed.RowsAffected(); err != nil || n > 0 {
+			return err
+		}
+	}
+	var same int
+	if err := s.QueryRowContext(ctx, "SELECT count(*) FROM dirty_multiscreen_grids WHERE recent=0 AND name=? COLLATE NOCASE", request.name).Scan(&same); err != nil {
+		return err
+	}
+	if same > 0 {
+		return gridError("Another saved grid is named \"" + request.name + "\"")
+	}
+	return s.roomForGrid()
 }
 
 func deleted(result sql.Result, err error) (any, error) {
@@ -446,7 +465,18 @@ func (s gridStore) saveGrid(request gridRequest) (any, error) {
 			}
 		}
 	}
-	values := []any{request.name, request.size.Rows, request.size.Columns, request.data, gridTimestamp(), recent}
+	stamp := gridTimestamp()
+	if recent {
+		// A clock set back never makes a new autosave older than the others.
+		var latest sql.NullFloat64
+		if err := s.QueryRowContext(ctx, "SELECT max(updated_at) FROM dirty_multiscreen_grids WHERE recent=1").Scan(&latest); err != nil {
+			return nil, err
+		}
+		if latest.Valid && latest.Float64 >= stamp {
+			stamp = latest.Float64 + 0.001
+		}
+	}
+	values := []any{request.name, request.size.Rows, request.size.Columns, request.data, stamp, recent}
 	if update {
 		_, err = s.ExecContext(ctx, `UPDATE dirty_multiscreen_grids SET
     name=?,grid_rows=?,grid_columns=?,data=?,updated_at=?,recent=? WHERE id=?`, append(values, id)...)

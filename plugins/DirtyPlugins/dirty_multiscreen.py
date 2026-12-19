@@ -20,7 +20,7 @@ def run(args):
         return {"grid": grids.save_recent(args.get("name"), args.get("rows"), args.get("columns"),
                                           args.get("data"), args.get("keep"), args.get("id"))}
     if mode == "gridKeep":
-        return grids.keep_grid(args.get("id"), args.get("name"))
+        return grids.keep_grid(args.get("id"), args.get("name"), args.get("replaceId"))
     if mode == "gridRename":
         return grids.rename_grid(args.get("id"), args.get("name"))
     if mode == "gridDelete":

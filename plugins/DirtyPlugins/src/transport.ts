@@ -85,7 +85,9 @@ export async function runPluginOperation<T = Record<string, unknown>>(
   pluginId: string,
   args: Record<string, unknown>,
 ): Promise<T> {
-  if (typeof args.backendVersion === "number") {
+  // The hub checks its own operations' versions, so a call such as the autosave sent while a tab
+  // hides needs no settings read first; a hub without the operation reports an unsupported mode.
+  if (typeof args.backendVersion === "number" && pluginId !== "dirtyPlugins") {
     const { versions } = await loadSettingsCopy();
     if (!(Number(versions[pluginId]) >= args.backendVersion)) {
       throw new Error("Update DirtyPlugins and refresh this page to run the " + pluginId + " backend.");

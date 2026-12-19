@@ -12,6 +12,7 @@ const SOURCES = {
   order: "src/domain/order.ts",
   playlists: "src/domain/playlists.ts",
   queries: "src/queries.ts",
+  session: "src/domain/session.ts",
   settings: "src/domain/settings.ts",
 };
 const feature = name => requireSource("DirtyMultiscreen", SOURCES[name]);
@@ -1628,6 +1629,15 @@ async function main() {
   assert.equal(cache.getCachedSceneCount("100"), 100);
   cache.clear();
   assert.equal(cache.getCachedSceneCount("100"), null);
+  // Keeping an autosave replaces a saved grid the server sees as the same name, so the browser asks first.
+  const { sameSavedName } = feature("session");
+  assert.equal(sameSavedName(" Evening  mix ", "evening mix"), true);
+  assert.equal(sameSavedName("Evening	mix", "EVENING MIX"), true);
+  assert.equal(sameSavedName("Evening mix", "Eveningmix"), false);
+  assert.equal(sameSavedName("Evening\u0085mix", "Evening mix"), true, "NEL is whitespace on the server");
+  assert.equal(sameSavedName("Evening\ufeffmix", "Evening mix"), false, "BOM is not");
+  // SQLite NOCASE folds only ASCII letters.
+  assert.equal(sameSavedName("Été", "été"), false);
   delete global.window;
   console.log("DirtyMultiscreen settings, playlists, items, queries, contexts and cache modules passed");
 }

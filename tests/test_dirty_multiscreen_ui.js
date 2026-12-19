@@ -5892,6 +5892,23 @@ async function recentGrids() {
   assert.equal(grids.size, count);
   assert.equal(stored(resumed.id).session.panes[1].itemId, playing(third)[1]);
   assert.equal(byAge()[0].id, resumed.id);
+
+  // Keeping an autosave under a saved grid's name, written another way, asks first and replaces only that grid.
+  await press(third, "Saved grids");
+  await press(third, "Keep Autosave 2 as a saved grid");
+  third
+    .nodes(node => node.type === "input" && node.props["aria-label"] === "Name to keep Autosave 2 under")[0]
+    .props.onChange({ target: { value: " favourite  PAIR " } });
+  await third.flush();
+  third
+    .nodes(node => node.type === "form")
+    .at(-1)
+    .props.onSubmit({ preventDefault() {} });
+  await third.flush();
+  assert.equal(third.confirms.at(-1), 'Replace "Favourite pair" with this autosave?');
+  assert.equal(third.operations.findLast(operation => operation.args.mode === "gridKeep").args.replaceId, newest.id);
+  assert.equal(grids.has(newest.id), false);
+  assert.equal(grids.get(opened.id).recent, false);
   await third.unmount();
 
   // With 0 recent grids nothing is saved, and the list drops the ones there were.

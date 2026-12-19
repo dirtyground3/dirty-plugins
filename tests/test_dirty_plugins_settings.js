@@ -681,3 +681,19 @@ test("hub operations from a newer plugin ask for a DirtyPlugins update on an old
   const refused = hub(() => Promise.reject(new Error("Enter a name for the grid")));
   await assert.rejects(runHubOperation(refused, { mode: "gridSave" }), { message: "Enter a name for the grid" });
 });
+
+test("the hub's own operations check their version on the server, without a settings read first", async () => {
+  const modes = [];
+  const h = createHubHarness({
+    fetch: request => {
+      modes.push(request.variables?.args?.mode);
+      return response(request.variables?.args?.mode === "getAllSettings" ? { settings: {}, pluginRevisions: {} } : {});
+    },
+  });
+  h.load();
+  await h.settle();
+  modes.length = 0;
+  await h.window.DirtyPlugins.runPluginOperation("dirtyPlugins", { mode: "gridRecent", backendVersion: 2 });
+  assert.deepEqual(modes, ["gridRecent"]);
+  h.unmount();
+});

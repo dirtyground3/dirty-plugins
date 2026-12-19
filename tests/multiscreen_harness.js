@@ -313,8 +313,11 @@ function createMultiscreenHarness(options = {}) {
     if (args.mode === "gridKeep") {
       const row = found();
       const name = cleanName(args.name);
-      for (const other of [...grids.values()])
-        if (!other.recent && other.name.toLowerCase() === name.toLowerCase()) grids.delete(other.id);
+      // Like the hub, only the confirmed grid of that name goes; another one refuses the request.
+      const same = other => !other.recent && other.name.toLowerCase() === name.toLowerCase();
+      const replaced = grids.get(args.replaceId);
+      if (replaced && same(replaced)) grids.delete(replaced.id);
+      else if ([...grids.values()].some(same)) throw new Error('Another saved grid is named "' + name + '"');
       Object.assign(row, { name, recent: false });
       return summary(row);
     }

@@ -127,6 +127,41 @@ func TestNewDatabaseUsesWALSchemaOneAndConnectionSettings(t *testing.T) {
 	})
 }
 
+func TestADatabaseThatIsNotSetUpIsLeftAloneByReads(t *testing.T) {
+	for name, setup := range map[string]func(string) error{
+		"empty file": func(path string) error { return os.WriteFile(path, nil, 0644) },
+		"empty version table": func(path string) error {
+			db, err := sql.Open("sqlite", path)
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+			_, err = db.Exec("CREATE TABLE dirty_schema_versions (plugin_id TEXT PRIMARY KEY, version INTEGER NOT NULL, applied_at TEXT NOT NULL)")
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, "dirty_plugins.sqlite3")
+			if err := setup(path); err != nil {
+				t.Fatal(err)
+			}
+			before, _ := os.ReadFile(path)
+			checkReadLeavesAlone(t, root, path, before)
+		})
+	}
+}
+
+func checkReadLeavesAlone(t *testing.T, root, path string, before []byte) {
+	ran := false
+	if _, err := WithExistingDatabase(root, func(*sql.Conn, string) (any, error) { ran = true; return nil, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := os.ReadFile(path); err != nil || string(after) != string(before) || ran {
+		t.Fatalf("database file changed or used: %v, ran=%v", err, ran)
+	}
+}
+
 func TestDatabasePathOverrideKeepsLiteralURICharacters(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "odd #name %20", "store.sqlite3")
 	t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", target)

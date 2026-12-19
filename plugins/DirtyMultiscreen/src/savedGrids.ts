@@ -52,8 +52,9 @@ export const saveGrid = (name: string, grid: SavedGrid, id?: number) =>
   });
 export const renameGrid = (id: number, name: string) => run<SavedGridSummary>({ mode: "gridRename", id, name });
 export const deleteGrid = (id: number) => run<{ deleted: boolean }>({ mode: "gridDelete", id });
-/** Keeps a recent grid under a name, replacing a saved grid of the same name. */
-export const keepGrid = (id: number, name: string) => run<SavedGridSummary>({ mode: "gridKeep", id, name });
+/** Keeps a recent grid under a name. A saved grid of that name is replaced only when its ID is given. */
+export const keepGrid = (id: number, name: string, replaceId?: number) =>
+  run<SavedGridSummary>({ mode: "gridKeep", id, name, replaceId });
 
 /** A layout has at most one screen for each cell of the largest grid. */
 const MOST_SCREENS = GRID_LIMITS.rows * GRID_LIMITS.columns;

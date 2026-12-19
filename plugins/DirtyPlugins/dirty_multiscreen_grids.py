@@ -6,6 +6,7 @@ stay, and naming one keeps it as a named grid. A layout keeps only where the scr
 """
 
 import json
+import re
 import time
 
 import dirty_plugins_storage as storage
@@ -50,8 +51,12 @@ def _summary(row):
             "columns": row["grid_columns"], "updatedAt": row["updated_at"], "recent": bool(row["recent"])}
 
 
+# Go's unicode.IsSpace. str.split() would also split at U+001C to U+001F.
+_SPACE = re.compile("[\t\n\v\f\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+")
+
+
 def _name(value, kind="grid"):
-    name = " ".join(value.split()) if isinstance(value, str) else ""
+    name = " ".join(part for part in _SPACE.split(value) if part) if isinstance(value, str) else ""
     if not name:
         raise GridError(f"Enter a name for the {kind}")
     if len(name) > MAX_NAME_LENGTH:
@@ -78,6 +83,10 @@ def _keep(value):
     return int(value)
 
 
+def _no_constant(name):
+    raise ValueError(name + " is not JSON")
+
+
 def _data(value, kind="Grid", most=MAX_DATA_BYTES):
     """The session is stored as the JSON text the browser sent, so no number or key changes on the way."""
     if not isinstance(value, str):
@@ -85,7 +94,7 @@ def _data(value, kind="Grid", most=MAX_DATA_BYTES):
     if len(value.encode("utf-8")) > most:
         raise GridError(f"This {kind.lower()} is too large to save")
     try:
-        parsed = json.loads(value)
+        parsed = json.loads(value, parse_constant=_no_constant)
     except ValueError as exc:
         raise GridError(f"{kind} data is not valid JSON") from exc
     if not isinstance(parsed, dict):
@@ -165,13 +174,18 @@ def save_recent(name, rows, columns, data, keep, grid_id=None, now=None):
     Only the newest `keep` recent grids stay; with 0 none are saved and every recent grid goes.
     """
     keep = _keep(keep)
-    values = (_name(name), _side(rows, "rows"), _side(columns, "columns"), _data(data),
-              time.time() if now is None else now)
+    values = (_name(name), _side(rows, "rows"), _side(columns, "columns"), _data(data))
+    stamp = time.time() if now is None else now
     with _connection() as connection:
         _ensure_table(connection)
         if not keep:
             _trim_recent(connection, 0)
             return None
+        # A clock set back never makes a new autosave older than the others.
+        latest = connection.execute("SELECT max(updated_at) FROM dirty_multiscreen_grids WHERE recent=1").fetchone()[0]
+        if latest is not None and latest >= stamp:
+            stamp = latest + 0.001
+        values = (*values, stamp)
         current = None if grid_id is None else connection.execute(
             "SELECT id FROM dirty_multiscreen_grids WHERE id=? AND recent=1", (_id(grid_id),)).fetchone()
         if current is None:
@@ -186,28 +200,35 @@ def save_recent(name, rows, columns, data, keep, grid_id=None, now=None):
         return _summary(_row(connection, grid_id))
 
 
-def keep_grid(grid_id, name):
-    """Keep a recent grid under a name. A named grid with the same name is replaced."""
+def keep_grid(grid_id, name, replace_id=None):
+    """Keep a recent grid under a name, replacing only the named grid the browser confirmed.
+
+    Another one of that name, such as one saved in another tab, refuses the request instead.
+    """
     name = _name(name)
+    replace_id = None if replace_id is None else _id(replace_id)
     with _connection() as connection:
         _ensure_table(connection)
         if not _row(connection, grid_id)["recent"]:
             raise GridError("This grid is already saved")
-        same = connection.execute(
-            "SELECT id FROM dirty_multiscreen_grids WHERE recent=0 AND name=? COLLATE NOCASE", (name,)).fetchall()
-        if same:
-            connection.executemany("DELETE FROM dirty_multiscreen_grids WHERE id=?", [(row["id"],) for row in same])
-        else:
+        replaced = replace_id is not None and connection.execute(
+            "DELETE FROM dirty_multiscreen_grids WHERE id=? AND recent=0 AND name=? COLLATE NOCASE",
+            (replace_id, name)).rowcount > 0
+        if not replaced:
+            if connection.execute("SELECT 1 FROM dirty_multiscreen_grids WHERE recent=0 AND name=? COLLATE NOCASE",
+                                  (name,)).fetchone():
+                raise GridError(f'Another saved grid is named "{name}"')
             _room_for_named(connection)
         connection.execute("UPDATE dirty_multiscreen_grids SET name=?, recent=0 WHERE id=?", (name, _id(grid_id)))
         return _summary(_row(connection, grid_id))
 
 
 def rename_grid(grid_id, name):
+    name = _name(name)
     with _connection() as connection:
         _ensure_table(connection)
         _row(connection, grid_id)
-        connection.execute("UPDATE dirty_multiscreen_grids SET name=? WHERE id=?", (_name(name), _id(grid_id)))
+        connection.execute("UPDATE dirty_multiscreen_grids SET name=? WHERE id=?", (name, _id(grid_id)))
         return _summary(_row(connection, grid_id))
 
 
@@ -294,11 +315,11 @@ def save_layout(name, screens, data, layout_id=None, now=None):
 
 
 def rename_layout(layout_id, name):
+    name = _name(name, "layout")
     with _connection() as connection:
         _ensure_layouts(connection)
         _layout_row(connection, layout_id)
-        connection.execute("UPDATE dirty_multiscreen_layouts SET name=? WHERE id=?",
-                           (_name(name, "layout"), _id(layout_id, "layout")))
+        connection.execute("UPDATE dirty_multiscreen_layouts SET name=? WHERE id=?", (name, _id(layout_id, "layout")))
         return _layout(_layout_row(connection, layout_id))
 
 

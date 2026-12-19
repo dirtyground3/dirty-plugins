@@ -1,6 +1,7 @@
 import type * as R from "react";
 import { leaves } from "../domain/custom";
 import type { CustomLayout } from "../domain/custom";
+import { sameSavedName } from "../domain/session";
 import { DirtyPlugins, React } from "../runtime";
 import {
   deleteGrid,
@@ -18,8 +19,6 @@ import type { SavedGrid, SavedGridSummary, SavedLayout } from "../types";
 import { icon, PluginIconButton } from "./Controls";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const sameName = (first: string, second: string) =>
-  first.trim().toLocaleLowerCase() === second.trim().toLocaleLowerCase();
 const played = (seconds: number) =>
   new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
 const day = (seconds: number) => new Date(seconds * 1000).toLocaleDateString();
@@ -114,6 +113,12 @@ export function SavedGridsDialog({
       }
     } catch (cause) {
       if (mounted.current) setError(message(cause));
+      // Another tab may have changed the list, so show what the server has now.
+      if (reload && shown === "grids")
+        await listGrids(keepRecent).then(
+          next => mounted.current && setGrids(next),
+          () => undefined,
+        );
     } finally {
       if (mounted.current) setPending(count => count - 1);
     }
@@ -155,7 +160,7 @@ export function SavedGridsDialog({
     const places = layout();
     return places && (() => saveLayout(as, places, id));
   };
-  const existing = saved.find(entry => sameName(entry.name, name));
+  const existing = saved.find(entry => sameSavedName(entry.name, name));
   const save = (event: R.FormEvent) => {
     event.preventDefault();
     const write = store(existing?.name ?? name, existing?.id);
@@ -175,10 +180,11 @@ export function SavedGridsDialog({
   const rename = (event: R.FormEvent) => {
     event.preventDefault();
     if (!renaming || !renaming.name.trim() || busy) return;
-    const replaced = renaming.keep && saved.find(entry => sameName(entry.name, renaming.name));
+    const replaced = renaming.keep && saved.find(entry => sameSavedName(entry.name, renaming.name));
     if (replaced && !window.confirm(`Replace "${replaced.name}" with this autosave?`)) return;
     void act(async () => {
-      await (grid ? (renaming.keep ? keepGrid : renameGrid) : renameLayout)(renaming.id, renaming.name);
+      if (renaming.keep) await keepGrid(renaming.id, renaming.name, replaced ? replaced.id : undefined);
+      else await (grid ? renameGrid : renameLayout)(renaming.id, renaming.name);
       if (mounted.current) setRenaming(null);
     });
   };
