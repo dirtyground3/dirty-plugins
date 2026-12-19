@@ -163,10 +163,16 @@ try {
   assert(metadata.identity.startsWith(sharedCommit + "-"));
   assert.equal(metadata.date, "2020-01-02 00:00:00");
 
-  // Only a hub package that ships the Go module depends on it; its tests never count.
+  // Only a hub package that ships the Go module depends on it; its tests, test data
+  // and local builds never count, neither in the content hash nor the update date.
   const hubIdentity = sharedIdentities[lib.registry.findIndex(p => p.id === "dirtyPlugins")];
   const nativeIdentity = identity("DirtyPlugins", true);
   write("native/dirtyplugins/hub_test.go", "package hub");
+  write("native/dirtyplugins/testdata/request.json", "{}");
+  git("add", "native");
+  commit("2020-01-03T00:00:00Z", "Go tests");
+  write("native/dirtyplugins/dirty-plugins-hub", "local build");
+  write("native/dirtyplugins/dirty-plugins-hub.exe", "local build");
   assert.equal(identity("DirtyPlugins", true), nativeIdentity);
   write("native/dirtyplugins/go.sum", "fixture");
   assert.notEqual(identity("DirtyPlugins", true), nativeIdentity);

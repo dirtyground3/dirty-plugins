@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // open runs operation on the database under root, as each hub call does.
@@ -63,6 +64,26 @@ func TestDatabasePathOverrideKeepsLiteralURICharacters(t *testing.T) {
 	}
 	if _, err := os.Stat(target); err != nil {
 		t.Fatalf("the override path was not used: %v", err)
+	}
+}
+
+// Windows: a share path keeps its server through the file URI.
+func TestDatabaseOnAWindowsShare(t *testing.T) {
+	dir := t.TempDir()
+	volume := filepath.VolumeName(dir)
+	if !strings.HasSuffix(volume, ":") {
+		t.Skip("not a Windows drive path")
+	}
+	share := `\\localhost\` + strings.TrimSuffix(volume, ":") + `$` + dir[len(volume):]
+	if _, err := os.Stat(share); err != nil {
+		t.Skipf("the administrative share is unavailable: %v", err)
+	}
+	t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", filepath.Join(share, "store.sqlite3"))
+	if _, err := open(t, t.TempDir(), func(*sql.Conn, string) (any, error) { return nil, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "store.sqlite3")); err != nil {
+		t.Fatalf("the database was not created on the share: %v", err)
 	}
 }
 
@@ -123,6 +144,59 @@ func TestReplaceChecksRevisionsAndKeepsStaleWritesOut(t *testing.T) {
 	one, _ := run(func(conn *sql.Conn) (any, error) { return Snapshot(conn, "multiscreen") })
 	if got, _ := json.Marshal(one); !strings.Contains(string(got), `"big":123456789012345678901234567890`) {
 		t.Fatalf("large integers must stay exact: %s", got)
+	}
+}
+
+func TestBackupWaitsForAnotherConnectionsLock(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "dirty_plugins.sqlite3")
+	open(t, root, func(conn *sql.Conn, _ string) (any, error) { return Replace(conn, "dirtyRank", map[string]any{"a": 1}, "") })
+	holder, err := sql.Open("sqlite", fileURI(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, _ := holder.Conn(context.Background())
+	for _, statement := range []string{"PRAGMA locking_mode=EXCLUSIVE", "BEGIN EXCLUSIVE", "INSERT INTO dirty_metadata VALUES ('test','lock','1')", "COMMIT"} {
+		if _, err := lock.ExecContext(context.Background(), statement); err != nil {
+			t.Fatal(statement, err)
+		}
+	}
+	// An exclusive-mode connection keeps its lock until it closes, a second into the backup.
+	released := make(chan struct{})
+	go func() {
+		time.Sleep(time.Second)
+		lock.Close()
+		holder.Close()
+		close(released)
+	}()
+	defer func() { <-released }()
+	started := time.Now()
+	db, _ := sql.Open("sqlite", fileURI(path))
+	defer db.Close()
+	conn, _ := db.Conn(context.Background())
+	defer conn.Close()
+	conn.ExecContext(context.Background(), "PRAGMA busy_timeout=0")
+	target := filepath.Join(root, "waited.sqlite3")
+	if err := backupTo(conn, target); err != nil {
+		t.Fatalf("backup after %v: %v", time.Since(started), err)
+	}
+	t.Logf("backup waited %v", time.Since(started))
+}
+
+func TestBackupPathFollowsLinksLikePython(t *testing.T) {
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "linked")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlinks are unavailable: %v", err)
+	}
+	t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", filepath.Join(link, "dirty_plugins.sqlite3"))
+	result, err := open(t, t.TempDir(), Backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, _ := filepath.EvalSymlinks(real)
+	if backup := result.(map[string]string)["path"]; filepath.Dir(backup) != resolved {
+		t.Fatalf("backup = %s, want it in %s", backup, resolved)
 	}
 }
 

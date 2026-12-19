@@ -121,11 +121,9 @@ func TestDefinitionsFallBackToTheHubsParentFolder(t *testing.T) {
 	write(t, filepath.Join(plugins, "dirtyRank", "dirtyRank.yml"), "")
 	write(t, filepath.Join(plugins, "dirtyRank", "settings-definition.json"), definition("dirtyRank"))
 	hub := filepath.Join(plugins, "dirtyPlugins")
-	for name, status := range map[string]int{"an error status": http.StatusInternalServerError, "a redirect": http.StatusFound} {
-		connection, _, _ := stash(t, t.TempDir(), status)
-		if got := keys(definitions(hub, connection)); !slices.Equal(got, []string{"dirtyRank"}) {
-			t.Errorf("after %s, definitions = %v", name, got)
-		}
+	connection, _, _ := stash(t, t.TempDir(), http.StatusInternalServerError)
+	if got := keys(definitions(hub, connection)); !slices.Equal(got, []string{"dirtyRank"}) {
+		t.Errorf("after an error status, definitions = %v", got)
 	}
 	if got := keys(definitions(hub, map[string]any{"Scheme": "file", "Host": "x"})); !slices.Equal(got, []string{"dirtyRank"}) {
 		t.Errorf("an unsupported scheme must fall back, got %v", got)
@@ -187,7 +185,7 @@ func TestExpectedRevisionMatchesPythonInt(t *testing.T) {
 		want  string
 	}{
 		{nil, ""}, {true, "1"}, {false, "0"}, {" 7 ", "7"}, {"+7", "7"},
-		{json.Number("7.9"), "7"}, {json.Number("-7.9"), "-7"}, {json.Number("1e3"), "1000"},
+		{json.Number("7.9"), "7"}, {json.Number("-7.9"), "-7"}, {json.Number("1e3"), "1000"}, {json.Number("1e-400"), "0"}, {json.Number("-0"), "0"},
 		{json.Number("123456789012345678901234567890"), "123456789012345678901234567890"},
 	} {
 		if got, err := expectedRevision(test.value); err != nil || got != test.want {
@@ -197,6 +195,54 @@ func TestExpectedRevisionMatchesPythonInt(t *testing.T) {
 	for _, value := range []any{"7.5", "seven", "", []any{}, map[string]any{}, json.Number("1e400")} {
 		if _, err := expectedRevision(value); err == nil {
 			t.Errorf("expectedRevision(%#v) must fail", value)
+		}
+	}
+}
+
+func TestPluginsPathNeverFollowsRedirectsOrTrustsGraphQLErrors(t *testing.T) {
+	var forwarded atomic.Int32
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { forwarded.Add(1) }))
+	defer elsewhere.Close()
+	for name, handler := range map[string]http.HandlerFunc{
+		"a redirect": func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, elsewhere.URL+"/graphql", http.StatusTemporaryRedirect)
+		},
+		"GraphQL errors": func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte(`{"errors":[{"message":"denied"}],"data":{"configuration":{"general":{"pluginsPath":"/elsewhere"}}}}`))
+		},
+		"a malformed body": func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("{")) },
+	} {
+		server := httptest.NewServer(handler)
+		_, port, _ := net.SplitHostPort(server.Listener.Addr().String())
+		got := pluginsPath(map[string]any{"Scheme": "HTTP", "Host": "127.0.0.1", "Port": json.Number(port), "ApiKey": "private-key"})
+		server.Close()
+		if got != "" {
+			t.Errorf("after %s, pluginsPath = %q", name, got)
+		}
+	}
+	if forwarded.Load() != 0 {
+		t.Fatal("a redirect carried the request to another server")
+	}
+}
+
+func TestALinkedFolderNamedLikeAManifestIsNotAPackage(t *testing.T) {
+	plugins := t.TempDir()
+	write(t, filepath.Join(plugins, "dirtyRank", "dirtyRank.yml"), "")
+	write(t, filepath.Join(plugins, "dirtyRank", "settings-definition.json"), definition("dirtyRank"))
+	os.Mkdir(filepath.Join(plugins, "other"), 0o755)
+	if err := os.Symlink(t.TempDir(), filepath.Join(plugins, "other", "dirtyRank.yml")); err != nil {
+		t.Skipf("symlinks are unavailable: %v", err)
+	}
+	if got := keys(definitions(filepath.Join(plugins, "dirtyPlugins"), nil)); !slices.Equal(got, []string{"dirtyRank"}) {
+		t.Fatalf("definitions = %v", got)
+	}
+}
+
+func TestUnsupportedPluginNamesTheValueLikePython(t *testing.T) {
+	for args, want := range map[string]string{`{"pluginId":123}`: "123", `{"pluginId":true}`: "True", `{"pluginId":null}`: ""} {
+		request, _ := protocol.ReadRequest(strings.NewReader(`{"args":` + args + `}`))
+		if _, err := Run("getSettings", request, t.TempDir()); err == nil || err.Error() != "Unsupported Dirty plugin: "+want {
+			t.Errorf("%s: %v", args, err)
 		}
 	}
 }

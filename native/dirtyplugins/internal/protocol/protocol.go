@@ -51,14 +51,21 @@ func ReadRequest(r io.Reader) (Request, error) {
 
 // Mode returns the requested mode, or fallback when the request names none.
 func (r Request) Mode(fallback string) string {
-	mode := r.Args["mode"]
-	if empty(mode) {
+	if empty(r.Args["mode"]) {
 		return fallback
 	}
-	if mode == true {
+	return Text(r.Args["mode"])
+}
+
+// Text matches Python's str(value or "") for the scalars a request carries.
+func Text(value any) string {
+	if empty(value) {
+		return ""
+	}
+	if value == true {
 		return "True"
 	}
-	return fmt.Sprint(mode)
+	return fmt.Sprint(value)
 }
 
 // Python's payload.get("args") or {} and args.get("mode") or default.
@@ -107,9 +114,11 @@ func WriteError(w io.Writer, message string) error {
 }
 
 // Log writes one Stash log line per message line: "\x01<level>\x02<text>" on stderr.
+// Lines split like Python's str.splitlines() or [""] for \n, \r\n and \r.
 func Log(w io.Writer, level byte, message string) {
-	for _, line := range strings.Split(message, "\n") {
-		fmt.Fprintf(w, "\x01%c\x02%s\n", level, strings.TrimRight(line, "\r"))
+	message = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(message)
+	for _, line := range strings.Split(strings.TrimSuffix(message, "\n"), "\n") {
+		fmt.Fprintf(w, "\x01%c\x02%s\n", level, line)
 	}
 }
 

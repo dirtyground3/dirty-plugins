@@ -14,7 +14,8 @@ import (
 )
 
 // Ask Stash only when the caller needs definitions. Any failure falls back
-// to sibling packages. Never forward a Stash session or API key on redirects.
+// to sibling packages. Never send a Stash session or API key through a proxy
+// or to a redirect destination: the request always targets the calling Stash.
 func pluginsPath(connection map[string]any) string {
 	if len(connection) == 0 {
 		return ""
@@ -25,6 +26,7 @@ func pluginsPath(connection map[string]any) string {
 		host = "127.0.0.1"
 	}
 	scheme, _ := connection["Scheme"].(string)
+	scheme = strings.ToLower(scheme)
 	if scheme == "" {
 		scheme = "http"
 	}
@@ -54,7 +56,9 @@ func pluginsPath(connection map[string]any) string {
 	if name != "" && value != "" {
 		req.AddCookie(&http.Cookie{Name: name, Value: value})
 	}
-	client := http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	client := http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(req)
 	if err != nil {
 		return ""
@@ -91,6 +95,12 @@ func definitions(root string, connection map[string]any) map[string]json.RawMess
 			return nil
 		}
 		id := strings.TrimSuffix(entry.Name(), ".yml")
+		// Like Python's os.walk, a link to a folder is a folder, not a manifest.
+		if entry.Type()&fs.ModeSymlink != 0 {
+			if info, err := os.Stat(path); err == nil && info.IsDir() {
+				return nil
+			}
+		}
 		if slices.Contains(managedIDs, id) {
 			packages[id] = append(packages[id], filepath.Dir(path))
 		}

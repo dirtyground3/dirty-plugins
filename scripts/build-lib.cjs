@@ -33,10 +33,13 @@ const historyExclusions = [
   "**/*.bak",
   "**/*.backup",
 ].map(pattern => ":(icase,glob,exclude)" + pattern);
-// Go tests and local builds inside the module never change what the hub package ships.
+// Only the Go sources, module files and launcher a hub build ships count; tests,
+// test data and local builds never change its identity or update date.
 const NATIVE_MODULE = "native/dirtyplugins";
-const nativeTestInput = /^native\/.*(_test\.go|\/testdata\/.*|\.(exe|test|out))$/i;
-const nativeTestExclusion = ":(icase,glob,exclude)native/**/*_test.go";
+const nativeInput = /^native\/dirtyplugins\/(launcher\/[^/]+|go\.(mod|sum)|(?!.*\/testdata\/).+(?<!_test)\.go)$/;
+const nativeExclusions = ["native/**/*_test.go", "native/**/testdata/**"].map(
+  pattern => ":(icase,glob,exclude)" + pattern,
+);
 // Installs never contain source, tooling, tests or runtime data.
 const FORBIDDEN_INSTALL_FILE =
   /(^|\/)(src|runtime|__pycache__|node_modules|tests)(\/|$)|\.sqlite|\.(pyc|pyo|bak|ts|tsx|map)$/i;
@@ -181,17 +184,21 @@ function sourceMetadata(plugin, { native = false } = {}) {
   );
   const buildInputs = [...sharedInputs, ...schemaInputs];
   if (native && plugin.id === "dirtyPlugins") buildInputs.push(NATIVE_MODULE);
+  // Sort normalized relative paths so every system hashes the files in the same order.
   const inputs = Array.from(
-    new Set([...walkFiles(pluginDirectory(plugin)), ...buildInputs.flatMap(file => walkFiles(path.join(root, file)))]),
+    new Set(
+      [...walkFiles(pluginDirectory(plugin)), ...buildInputs.flatMap(file => walkFiles(path.join(root, file)))].map(
+        file => path.relative(root, file).split(path.sep).join("/"),
+      ),
+    ),
   )
-    .filter(file => !runtimeInput.test(path.relative(root, file).split(path.sep).join("/")))
-    .filter(file => !nativeTestInput.test(path.relative(root, file).split(path.sep).join("/")))
+    .filter(file => !runtimeInput.test(file) && (!file.startsWith("native/") || nativeInput.test(file)))
     .sort();
   const hash = crypto.createHash("sha256");
   for (const file of inputs)
     hash
-      .update(path.relative(root, file).split(path.sep).join("/") + "\0")
-      .update(fs.readFileSync(file))
+      .update(file + "\0")
+      .update(fs.readFileSync(path.join(root, file)))
       .update("\0");
   const revision = spawnSync(
     "git",
@@ -203,7 +210,7 @@ function sourceMetadata(plugin, { native = false } = {}) {
       "plugins/" + plugin.directory,
       ...buildInputs,
       ...historyExclusions,
-      nativeTestExclusion,
+      ...nativeExclusions,
     ],
     { cwd: root, encoding: "utf8" },
   );

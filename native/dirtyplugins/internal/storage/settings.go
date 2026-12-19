@@ -109,6 +109,7 @@ func Replace(conn *sql.Conn, id string, values map[string]any, expected string) 
 		}
 		stamp := timestamp()
 		for key, value := range values {
+			// Python keeps request key order and literal <>&; both decode to the same value.
 			encoded, err := json.Marshal(value)
 			if err != nil {
 				return err

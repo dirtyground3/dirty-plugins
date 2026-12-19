@@ -48,7 +48,19 @@ func backupTo(conn *sql.Conn, target string) (err error) {
 		if err != nil {
 			return err
 		}
-		_, err = copy.Step(-1)
-		return errors.Join(err, copy.Finish())
+		// Like Python's Connection.backup, wait out another connection's lock.
+		deadline := time.Now().Add(busyWait)
+		for {
+			more, stepErr := copy.Step(-1)
+			var sqliteErr *sqlite.Error
+			if errors.As(stepErr, &sqliteErr) && (sqliteErr.Code()&255 == 5 || sqliteErr.Code()&255 == 6) && time.Now().Before(deadline) {
+				time.Sleep(250 * time.Millisecond)
+				continue
+			}
+			if stepErr == nil && more {
+				continue
+			}
+			return errors.Join(stepErr, copy.Finish())
+		}
 	})
 }

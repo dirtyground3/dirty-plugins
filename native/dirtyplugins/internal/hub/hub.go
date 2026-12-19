@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
@@ -24,7 +25,7 @@ func Run(mode string, request protocol.Request, root string) (any, error) {
 	var err error
 	switch mode {
 	case "getSettings", "setSettings":
-		id, _ = args["pluginId"].(string)
+		id = protocol.Text(args["pluginId"])
 		if !slices.Contains(managedIDs, id) {
 			return nil, fmt.Errorf("Unsupported Dirty plugin: %s", id)
 		}
@@ -79,7 +80,9 @@ func expectedRevision(value any) (string, error) {
 	case json.Number:
 		text = v.String()
 		if strings.ContainsAny(text, ".eE") {
-			if number, err := v.Float64(); err == nil {
+			// Python's float() underflows to zero; an overflow to infinity has no integer.
+			number, err := v.Float64()
+			if err == nil || errors.Is(err, strconv.ErrRange) && number == 0 {
 				integer, _ := big.NewFloat(number).Int(nil)
 				return integer.String(), nil
 			}

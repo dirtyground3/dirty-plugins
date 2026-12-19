@@ -52,6 +52,7 @@ func WithDatabase(root string, operation func(*sql.Conn, string) (any, error)) (
 	if err = os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return nil, err
 	}
+	path = resolve(path)
 	db, err := sql.Open("sqlite", fileURI(path))
 	if err != nil {
 		return nil, err
@@ -71,6 +72,20 @@ func WithDatabase(root string, operation func(*sql.Conn, string) (any, error)) (
 		return nil, errors.New("database is locked")
 	}
 	return result, err
+}
+
+// busyWait matches the five-second busy timeout every connection sets.
+const busyWait = 5 * time.Second
+
+// resolve follows links like Python's Path.resolve(), for a file that may not exist yet.
+func resolve(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+		return filepath.Join(dir, filepath.Base(path))
+	}
+	return path
 }
 
 func initialize(conn *sql.Conn) error {
