@@ -208,16 +208,17 @@ Stash's `requires` only orders loading, so that code still runs.
 Stash runs one job at a time (`pkg/job/manager.go`), so a task started from
 Stash's task list never overlaps a package update. The DirtyTasks listener
 is the only detached process running our program. It already follows
-`jobsSubscribe`. When a job named "Installing packages..." or "Updating
-packages..." starts running, the listener records that it paused for an
-update and exits. Stash still has to download the package before it
-deletes anything. Because jobs run one at a time, no Scan or Generate can
-finish during the pause. The schedule check each open Stash tab makes on
-focus and at least every five minutes restarts the listener through
-`listener.ensure`. The browser also checks as soon as it sees the package
-job finish. With no tab open, the listener stays down until Stash is opened,
-as after a machine restart. Stash's job names do not say which packages
-change, so every package job pauses it briefly. Per-build names and the shim
+`jobsSubscribe`. Add `subTasks` to its query. A package job names its
+current step "Installing dirtyPlugins", "Updating dirtyPlugins" or
+"Uninstalling dirtyPlugins" before it downloads the package
+(`internal/manager/task/packages.go`). Stash sends at most one update per
+100 ms and always sends the latest state. When a step names
+`dirtyPlugins`, the listener records that it paused for an update and
+exits. Updates of other packages leave it running. Because jobs run one at
+a time, no Scan or Generate can finish during the pause. The update is
+started from an open Stash tab. When that tab sees the package job finish,
+it checks schedules at once, and the schedule check restarts the listener
+through `listener.ensure`. Per-build names and the shim
 alternatives are rejected. Per-build names would put the hub build in every
 manifest. A `.cmd` shim breaks on plugin paths containing `&`, `^` or `@`.
 A hub-maintained link is too complex.
