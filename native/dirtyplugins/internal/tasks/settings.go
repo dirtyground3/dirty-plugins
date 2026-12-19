@@ -60,14 +60,7 @@ func automatic(conn *sql.Conn) ([]action, error) {
 	}
 	defer rows.Close()
 	var execution map[string]any
-	var organization struct {
-		MoveEnabled            *bool  `json:"moveEnabled"`
-		RenameEnabled          bool   `json:"renameEnabled"`
-		TagUpdateEnabled       bool   `json:"tagUpdateEnabled"`
-		TaggerEndpoint         string `json:"taggerEndpoint"`
-		PerformerUpdateEnabled bool   `json:"performerUpdateEnabled"`
-		PerformerEndpoint      string `json:"performerEndpoint"`
-	}
+	var organization map[string]any
 	var encoding struct {
 		Rules []struct {
 			ID      any    `json:"id"`
@@ -88,7 +81,10 @@ func automatic(conn *sql.Conn) ([]action, error) {
 				return nil, err
 			}
 		case "organization":
-			json.Unmarshal([]byte(raw), &organization)
+			organization, err = decodeSection([]byte(raw))
+			if err != nil {
+				return nil, err
+			}
 		case "encoding":
 			json.Unmarshal([]byte(raw), &encoding)
 		}
@@ -96,11 +92,15 @@ func automatic(conn *sql.Conn) ([]action, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	endpoint := func(key string) bool {
+		value, _ := organization[key].(string)
+		return pyStrip(value) != ""
+	}
 	enabled := map[string]bool{
-		"move":       organization.MoveEnabled == nil || *organization.MoveEnabled,
-		"rename":     organization.RenameEnabled,
-		"tags":       organization.TagUpdateEnabled && organization.TaggerEndpoint != "",
-		"performers": organization.PerformerUpdateEnabled && organization.PerformerEndpoint != "",
+		"move":       asBool(organization["moveEnabled"], true),
+		"rename":     asBool(organization["renameEnabled"], false),
+		"tags":       asBool(organization["tagUpdateEnabled"], false) && endpoint("taggerEndpoint"),
+		"performers": asBool(organization["performerUpdateEnabled"], false) && endpoint("performerEndpoint"),
 		"backup":     true,
 	}
 	schedules, _ := execution["schedules"].(map[string]any)

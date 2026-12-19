@@ -312,7 +312,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         `const minGridColumns = ${columns.min}\nconst maxGridColumns = ${columns.max}\n` +
         `const maxRecentGrids = ${recentGrids.max}\n`,
     );
-    const { execution, backup } = schemas.dirtyTasks.constants;
+    const { execution, backup, organization } = schemas.dirtyTasks.constants;
     const fields = Object.entries(backup.defaultSettings).map(([key, value]) => [
       key[0].toUpperCase() + key.slice(1) + ":",
       JSON.stringify(value),
@@ -331,7 +331,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         backup.keepMax +
         "\n\nvar defaultBackup = backupOptions{\n" +
         options +
-        "}\n",
+        "}\n\n" +
+        `const tagBatchSize = ${organization.tagUpdate.batchSize}\n` +
+        `const tagCacheSeconds = ${organization.tagUpdate.cacheSeconds}\n`,
     );
   }
   console.log("Generated settings metadata for " + Object.keys(schemas).join(", "));

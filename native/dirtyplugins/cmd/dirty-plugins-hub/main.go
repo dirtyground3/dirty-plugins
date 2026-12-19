@@ -38,14 +38,15 @@ type backend struct {
 	version     int
 	defaultMode string
 	run         func(mode string, request protocol.Request, root string, log io.Writer) (any, error)
+	exitCode    func(output any) int // nil: a written result exits 0
 }
 
 // Only advertise implemented handlers. Each sibling can evolve independently.
 var backends = map[string]backend{
 	hubID: {2, "getAllSettings", func(mode string, request protocol.Request, root string, _ io.Writer) (any, error) {
 		return hub.Run(mode, request, root)
-	}},
-	tasks.PluginID: {1, "", tasks.Run},
+	}, nil},
+	tasks.PluginID: {1, "", tasks.Run, tasks.ExitCode},
 }
 
 func main() {
@@ -79,6 +80,9 @@ func serve(stdin io.Reader, stdout, stderr io.Writer) int {
 			if err = protocol.WriteOutput(stdout, output); err == nil {
 				if !from.quiet(mode) {
 					protocol.Log(stderr, 'i', fmt.Sprintf("%s backend finished: mode=%s in %dms", from.id, mode, time.Since(started).Milliseconds()))
+				}
+				if exit := backends[from.id].exitCode; exit != nil {
+					return exit(output)
 				}
 				return 0
 			}

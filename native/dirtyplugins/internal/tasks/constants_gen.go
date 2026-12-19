@@ -16,3 +16,6 @@ var defaultBackup = backupOptions{
 	Configuration: true,
 	DirtyPlugins:  true,
 }
+
+const tagBatchSize = 20
+const tagCacheSeconds = 86400

@@ -73,3 +73,12 @@ func TestLogPrefixesEveryLine(t *testing.T) {
 		}
 	}
 }
+
+// Hashes of PythonJSON match hashes of Python's json.dumps(value, separators=(",", ":")).
+func TestPythonJSONEscapesLikePython(t *testing.T) {
+	got, err := PythonJSON([]any{"a\x7f\u00e9<&>\b\U0001F600", map[string]any{"b": 1, "a": nil}})
+	want := `["a\u007f\u00e9<&>\b\ud83d\ude00",{"a":null,"b":1}]`
+	if err != nil || string(got) != want {
+		t.Fatalf("PythonJSON = %s, %v; want %s", got, err, want)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -314,5 +315,68 @@ func TestScheduleSlotsFollowLocalTime(t *testing.T) {
 	}
 	if latest, _ := s.latest(time.Date(2026, 12, 21, 3, 0, 0, 0, time.Local)); latest.Day() != 21 {
 		t.Fatal("a slot at exactly now is the latest", latest)
+	}
+}
+
+// After a Scan, tag updates read exactly the scenes it recorded; a schedule reads every scene.
+func TestPlanTagsReadOnlyTheRecordedScenes(t *testing.T) {
+	database(t, func(conn *sql.Conn) {
+		organization := map[string]any{"tagUpdateEnabled": "yes", "taggerEndpoint": " https://box.test/graphql "}
+		trigger := func(mode string) {
+			save(t, conn, map[string]any{"organization": organization, "execution": map[string]any{"tags": mode,
+				"schedules": map[string]any{"tags": map[string]any{"time": "03:00", "days": []any{0}}}, "encoding": map[string]any{}}})
+		}
+		trigger("scan")
+		var asked []any
+		previous := call
+		t.Cleanup(func() { call = previous })
+		call = func(_ map[string]any, query string, variables map[string]any, target any) error {
+			var raw string
+			switch {
+			case strings.Contains(query, "configuration"):
+				raw = `{"configuration":{"general":{"stashBoxes":[{"endpoint":"https://box.test/graphql"}]},"scraping":{"excludeTagPatterns":[]}}}`
+			case strings.Contains(query, "findScenes"):
+				asked = append(asked, variables["ids"])
+				raw = `{"findScenes":{"count":1,"scenes":[{"id":"7","stash_ids":[],"tags":[],"files":[]}]}}`
+			default:
+				t.Fatalf("unexpected query %s", query)
+			}
+			return json.Unmarshal([]byte(raw), target)
+		}
+		result, err := runPlanSource(conn, nil, Plan{Trigger: "scan", Scenes: []int64{7}}, "tags", io.Discard)
+		if err != nil || result.(map[string]any)["skipped"] != 1 {
+			t.Fatalf("scan plan = %v, %v", result, err)
+		}
+		// A trigger changed while the plan waited skips the action.
+		if result, err := runPlanSource(conn, nil, Plan{Trigger: "schedule", Scenes: []int64{}}, "tags", io.Discard); err != nil ||
+			result.(map[string]any)["skipped"] != true {
+			t.Fatalf("changed trigger = %v, %v", result, err)
+		}
+		trigger("schedule")
+		if _, err := runPlanSource(conn, nil, Plan{Trigger: "schedule", Scenes: []int64{}}, "tags", io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		if len(asked) != 2 || !slices.Equal(asked[0].([]string), []string{"7"}) || asked[1] != nil {
+			t.Fatalf("scenes asked = %#v", asked)
+		}
+	})
+}
+
+func TestSourceRepliesAreOneJSONValue(t *testing.T) {
+	var value map[string]any
+	if err := decodeAll(json.NewDecoder(strings.NewReader(`{"data":{}} invalid`)), &value); err == nil {
+		t.Fatal("trailing data was accepted")
+	}
+	if err := decodeAll(json.NewDecoder(strings.NewReader("{\"data\":{}}\n")), &value); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRenewedSessionIsAdopted(t *testing.T) {
+	connection := map[string]any{"SessionCookie": map[string]any{"Name": "session", "Value": "old"}}
+	response := &http.Response{Header: http.Header{"Set-Cookie": {"other=x; Max-Age=60", "session=; Max-Age=0", "session=new; Path=/; Max-Age=3600"}}}
+	renewSession(connection, response)
+	if got := connection["SessionCookie"].(map[string]any)["Value"]; got != "new" {
+		t.Fatalf("session = %v", got)
 	}
 }

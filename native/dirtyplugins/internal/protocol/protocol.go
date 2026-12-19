@@ -131,6 +131,10 @@ func Log(w io.Writer, level byte, message string) {
 	}
 }
 
+// PythonJSON encodes value like Python's json.dumps with compact separators: ASCII only,
+// with map keys sorted, so hashes of it match the ones Python stored.
+func PythonJSON(value any) ([]byte, error) { return asciiJSON(value) }
+
 // asciiJSON encodes value as JSON that contains only ASCII, matching Python's json.dumps.
 func asciiJSON(value any) ([]byte, error) {
 	var buffer bytes.Buffer
@@ -146,7 +150,7 @@ func asciiJSON(value any) ([]byte, error) {
 		r, size := utf8.DecodeRune(encoded)
 		encoded = encoded[size:]
 		switch {
-		case r < utf8.RuneSelf:
+		case r < 0x7f:
 			out.WriteRune(r)
 		case r > 0xFFFF:
 			r -= 0x10000

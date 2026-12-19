@@ -24,16 +24,17 @@ var call = func(connection map[string]any, query string, variables map[string]an
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := stash.Client(10 * time.Second).Do(req)
+	resp, err := stash.Client(120 * time.Second).Do(req)
 	if err != nil {
 		return errors.New("DirtyTasks could not reach Stash")
 	}
 	defer resp.Body.Close()
+	renewSession(connection, resp)
 	var result struct {
 		Errors []struct{ Message string }
 		Data   json.RawMessage
 	}
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result) != nil {
+	if resp.StatusCode != http.StatusOK || decodeAll(json.NewDecoder(io.LimitReader(resp.Body, 256<<20)), &result) != nil {
 		return fmt.Errorf("Stash answered with HTTP %d", resp.StatusCode)
 	}
 	if len(result.Errors) > 0 {
@@ -44,6 +45,21 @@ var call = func(connection map[string]any, query string, variables map[string]an
 		return errors.New(strings.Join(messages, "; "))
 	}
 	return json.Unmarshal(result.Data, target)
+}
+
+// renewSession adopts the session Stash renews on each request, so a long task
+// stays signed in, like the Python client.
+func renewSession(connection map[string]any, resp *http.Response) {
+	cookie, _ := connection["SessionCookie"].(map[string]any)
+	name, _ := cookie["Name"].(string)
+	if name == "" {
+		return
+	}
+	for _, renewed := range resp.Cookies() {
+		if renewed.Name == name && renewed.Value != "" && renewed.MaxAge > 0 {
+			cookie["Value"] = renewed.Value
+		}
+	}
 }
 
 // job is a running Scan or Identify that DirtyTasks follows.

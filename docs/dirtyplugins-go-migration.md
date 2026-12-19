@@ -24,7 +24,7 @@ user data must still work in Go.
 | --- | --- |
 | Steps 1–3, prototype and Go hub | The installation prototype ran on five targets. Go implements all four hub operations. Windows passed Go and npm tests, six paired contract tests and 25 install checks with per-build names. |
 | Step 4, shared executable | Fixed-name routing, version checks, recovery notices, concurrent Go writes and interrupted-writer backup tests implemented. A separate sibling probe passed on Windows x64 and Linux x64 and arm64. The new macOS checks await CI. |
-| Steps 5–7, migration and release | The hub serves DirtyStats capacity and DirtyMultiscreen persistence in both Python and Go. Those two packages now contain their UI and settings metadata. Go implements DirtyTasks Scan and Identify triggers, schedule checks, backup and execution settings, and backups. Remaining DirtyTasks workflows, three other ports and production packaging are open. |
+| Steps 5–7, migration and release | The hub serves DirtyStats capacity and DirtyMultiscreen persistence in both Python and Go. Those two packages now contain their UI and settings metadata. Go implements DirtyTasks Scan and Identify triggers, schedule checks, backup and execution settings, backups, and scene tag and performer updates from a stash-box source (after a Scan or Identify, only the scenes it recorded). Organization, encoding, three other ports and production packaging are open. |
 
 ## Decisions for the shared executable
 

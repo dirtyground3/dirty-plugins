@@ -35,11 +35,17 @@ func perform(conn *sql.Conn, path string, connection map[string]any, plan Plan, 
 	var pending []string
 	var err error
 	for _, action := range plan.Actions {
-		if action == "backup" {
-			results[action], err = runBackup(conn, path, connection, plan.Trigger, log)
-		} else {
+		var actionErr error
+		switch action {
+		case "backup":
+			results[action], actionErr = runBackup(conn, path, connection, plan.Trigger, log)
+		case "tags", "performers":
+			results[action], actionErr = runPlanSource(conn, connection, plan, action, log)
+		default:
 			pending = append(pending, action)
 		}
+		// One failed action does not stop the others in the plan.
+		err = errors.Join(err, actionErr)
 	}
 	if len(pending) > 0 {
 		return nil, errors.Join(err, fmt.Errorf("DirtyTasks cannot run %s from the Go backend yet", strings.Join(pending, ", ")))
@@ -50,13 +56,14 @@ func perform(conn *sql.Conn, path string, connection map[string]any, plan Plan, 
 // Run serves the DirtyTasks operations the Go backend implements so far.
 func Run(mode string, request protocol.Request, root string, log io.Writer) (any, error) {
 	args, connection := request.Args, request.ServerConnection
-	switch mode {
-	case "sceneHook", "automation", "checkSchedules", "resolveMissedSchedules", "getTaskSettings", "saveTaskSettings", "backupStatus":
-	default:
-		if args["task"] != "backup" {
-			return nil, fmt.Errorf("Unsupported DirtyTasks operation mode: %s", mode)
-		}
+	switch {
+	case mode == "sceneHook", mode == "automation", mode == "checkSchedules", mode == "resolveMissedSchedules",
+		mode == "getTaskSettings", mode == "saveTaskSettings", mode == "backupStatus":
+	case args["task"] == "organization" && (mode == "updateTags" || mode == "updatePerformers"):
+	case args["task"] == "backup":
 		mode = "backup"
+	default:
+		return nil, fmt.Errorf("Unsupported DirtyTasks operation mode: %s", mode)
 	}
 	root, err := filepath.Abs(root)
 	if err != nil {
@@ -77,6 +84,8 @@ func Run(mode string, request protocol.Request, root string, log io.Writer) (any
 		case "backup":
 			trigger, _ := args["automationTrigger"].(string)
 			return runBackup(conn, path, connection, trigger, log)
+		case "updateTags", "updatePerformers":
+			return runSourceTask(conn, connection, mode, args, log)
 		default:
 			return taskSettings(conn, mode, args)
 		}
