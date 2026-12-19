@@ -1,0 +1,605 @@
+[
+ {
+  "name": "empty",
+  "settings": {},
+  "normalized": {
+   "moveEnabled": true,
+   "moveRules": [
+    {
+     "name": "",
+     "condition": {
+      "scene": {},
+      "find": {},
+      "query": ""
+     },
+     "destinationRoot": "",
+     "hierarchyLevels": [
+      "{studio}",
+      "{year}"
+     ]
+    }
+   ],
+   "renameEnabled": false,
+   "renameRules": [
+    {
+     "name": "",
+     "condition": {
+      "scene": {},
+      "find": {},
+      "query": ""
+     },
+     "pattern": "{date} - {studio} - {title}"
+    }
+   ],
+   "maxFilenameLength": 180,
+   "multiValueSeparator": ", ",
+   "automationMode": "manual",
+   "tagUpdateEnabled": false,
+   "taggerEndpoint": "",
+   "tagUpdateMode": "merge",
+   "performerUpdateEnabled": false,
+   "performerEndpoint": "",
+   "performerUpdateMode": "merge",
+   "approvedStrategyHash": "",
+   "approvedPlanDigest": ""
+  },
+  "hash": "680a4346792ead55df0d3ee66dab4769b191dda61bc5b3a140e034036f99f65e"
+ },
+ {
+  "name": "legacy",
+  "settings": {
+   "hierarchyLevels": [
+    " {studio} ",
+    "",
+    3,
+    "{year}"
+   ],
+   "moveRequireStashId": "yes",
+   "destinationRoot": "C:\\Media",
+   "renamePattern": "  {title} ",
+   "renameRequireStashId": true,
+   "renameEnabled": "on",
+   "moveEnabled": "0"
+  },
+  "goos": "windows",
+  "normalized": {
+   "moveEnabled": false,
+   "moveRules": [
+    {
+     "name": "",
+     "condition": {
+      "scene": {
+       "stash_id_endpoint": {
+        "modifier": "NOT_NULL"
+       }
+      },
+      "find": {},
+      "query": "c=%28%22type%22%3A%22stash_id_endpoint%22%2C%22modifier%22%3A%22NOT_NULL%22%29"
+     },
+     "destinationRoot": "C:\\Media",
+     "hierarchyLevels": [
+      "{studio}",
+      "{year}"
+     ]
+    }
+   ],
+   "renameEnabled": true,
+   "renameRules": [
+    {
+     "name": "",
+     "condition": {
+      "scene": {
+       "stash_id_endpoint": {
+        "modifier": "NOT_NULL"
+       }
+      },
+      "find": {},
+      "query": "c=%28%22type%22%3A%22stash_id_endpoint%22%2C%22modifier%22%3A%22NOT_NULL%22%29"
+     },
+     "pattern": "{title}"
+    }
+   ],
+   "maxFilenameLength": 180,
+   "multiValueSeparator": ", ",
+   "automationMode": "manual",
+   "tagUpdateEnabled": false,
+   "taggerEndpoint": "",
+   "tagUpdateMode": "merge",
+   "performerUpdateEnabled": false,
+   "performerEndpoint": "",
+   "performerUpdateMode": "merge",
+   "approvedStrategyHash": "",
+   "approvedPlanDigest": ""
+  },
+  "hash": "945c4689eda0dd310a9035e8802738d7b6ec0d01513cb72443261d736b76c8db"
+ },
+ {
+  "name": "legacy defaults",
+  "settings": {
+   "hierarchyLevels": "x",
+   "renamePattern": null,
+   "maxFilenameLength": "300",
+   "multiValueSeparator": 123
+  },
+  "normalized": {
+   "moveEnabled": true,
+   "moveRules": [
+    {
+     "name": "",
+     "condition": {
+      "scene": {},
+      "find": {},
+      "query": ""
+     },
+     "destinationRoot": "",
+     "hierarchyLevels": [
+      "{studio}",
+      "{year}"
+     ]
+    }
+   ],
+   "renameEnabled": false,
+   "renameRules": [
+    {
+     "name": "",
+     "condition": {
+      "scene": {},
+      "find": {},
+      "query": ""
+     },
+     "pattern": ""
+    }
+   ],
+   "maxFilenameLength": 255,
+   "multiValueSeparator": "123",
+   "automationMode": "manual",
+   "tagUpdateEnabled": false,
+   "taggerEndpoint": "",
+   "tagUpdateMode": "merge",
+   "performerUpdateEnabled": false,
+   "performerEndpoint": "",
+   "performerUpdateMode": "merge",
+   "approvedStrategyHash": "",
+   "approvedPlanDigest": ""
+  },
+  "hash": "088bccf78dda18b9ae8a58ac386d289138b96556bbfa8b39e3938300671180ef"
+ },
+ {
+  "name": "rules",
+  "settings": {
+   "moveRules": [
+    {
+     "name": "  Ünïcode ✓   nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+     "condition": {
+      "scene": {
+       "tags": {
+        "value": [
+         "1"
+        ],
+        "modifier": "INCLUDES",
+        "depth": 0
+       },
+       "rating100": {
+        "value": 60.5,
+        "modifier": "GREATER_THAN"
+       }
+      },
+      "find": {
+       "q": " ü "
+      },
+      "query": "c=x"
+     },
+     "requireVariables": true,
+     "destinationRoot": "",
+     "hierarchyLevels": [
+      "{studio}",
+      " "
+     ]
+    },
+    {
+     "condition": {
+      "scene": {
+       "organized": true
+      }
+     },
+     "hierarchyLevels": []
+    }
+   ],
+   "renameRules": [
+    {
+     "condition": null,
+     "pattern": " {date} - {title} "
+    }
+   ],
+   "maxFilenameLength": 10,
+   "multiValueSeparator": "",
+   "automationMode": " Scan ",
+   "approvedStrategyHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+   "approvedPlanDigest": "xyz",
+   "tagUpdateEnabled": "true",
+   "taggerEndpoint": " https://x ",
+   "tagUpdateMode": "replace",
+   "performerUpdateMode": "other"
+  },
+  "normalized": {
+   "moveEnabled": true,
+   "moveRules": [
+    {
+     "name": "Ünïcode ✓   nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+     "condition": {
+      "scene": {
+       "tags": {
+        "value": [
+         "1"
+        ],
+        "modifier": "INCLUDES",
+        "depth": 0
+       },
+       "rating100": {
+        "value": 60.5,
+        "modifier": "GREATER_THAN"
+       }
+      },
+      "find": {
+       "q": " ü "
+      },
+      "query": "c=x"
+     },
+     "requireVariables": true,
+     "destinationRoot": "",
+     "hierarchyLevels": [
+      "{studio}"
+     ]
+    },
+    {
+     "name": "",
+     "condition": {
+      "scene": {
+       "organized": true
+      },
+      "find": {},
+      "query": ""
+     },
+     "destinationRoot": "",
+     "hierarchyLevels": []
+    }
+   ],
+   "renameEnabled": false,
+   "renameRules": [
+    {
+     "name": "",
+     "condition": {
+      "scene": {},
+      "find": {},
+      "query": ""
+     },
+     "pattern": "{date} - {title}"
+    }
+   ],
+   "maxFilenameLength": 16,
+   "multiValueSeparator": ", ",
+   "automationMode": "scan",
+   "tagUpdateEnabled": true,
+   "taggerEndpoint": "https://x",
+   "tagUpdateMode": "replace",
+   "performerUpdateEnabled": false,
+   "performerEndpoint": "",
+   "performerUpdateMode": "merge",
+   "approvedStrategyHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "approvedPlanDigest": ""
+  },
+  "hash": "33182b578e955d40e5e7caaeea3dc16ec3b0451587eca4d24a6c826fe329005a"
+ },
+ {
+  "name": "lone filtered rule",
+  "settings": {
+   "moveRules": [
+    {
+     "name": "",
+     "condition": {
+      "scene": {},
+      "find": {
+       "q": "abc"
+      }
+     },
+     "hierarchyLevels": [
+      "a"
+     ]
+    }
+   ],
+   "renameRules": [
+    {
+     "condition": {
+      "scene": {
+       "stash_id_endpoint": {
+        "modifier": "NOT_NULL"
+       }
+      }
+     },
+     "pattern": "p"
+    }
+   ],
+   "maxFilenameLength": 200.7,
+   "multiValueSeparator": "abcdefghijklmnop"
+  },
+  "normalized": {
+   "moveEnabled": true,
+   "moveRules": [
+    {
+     "name": "",
+     "condition": {
+      "scene": {},
+      "find": {
+       "q": "abc"
+      },
+      "query": ""
+     },
+     "destinationRoot": "",
+     "hierarchyLevels": [
+      "a"
+     ]
+    }
+   ],
+   "renameEnabled": false,
+   "renameRules": [
+    {
+     "name": "",
+     "condition": {
+      "scene": {
+       "stash_id_endpoint": {
+        "modifier": "NOT_NULL"
+       }
+      },
+      "find": {},
+      "query": ""
+     },
+     "pattern": "p"
+    }
+   ],
+   "maxFilenameLength": 200,
+   "multiValueSeparator": "abcdefghij",
+   "automationMode": "manual",
+   "tagUpdateEnabled": false,
+   "taggerEndpoint": "",
+   "tagUpdateMode": "merge",
+   "performerUpdateEnabled": false,
+   "performerEndpoint": "",
+   "performerUpdateMode": "merge",
+   "approvedStrategyHash": "",
+   "approvedPlanDigest": ""
+  },
+  "hash": "0cf045d3898d5e408879949c4838d3ec0c96afbeaf2f97631402c42c5cdb028b"
+ },
+ {
+  "name": "bool length",
+  "settings": {
+   "maxFilenameLength": true,
+   "multiValueSeparator": null,
+   "moveEnabled": null
+  },
+  "normalized": {
+   "moveEnabled": true,
+   "moveRules": [
+    {
+     "name": "",
+     "condition": {
+      "scene": {},
+      "find": {},
+      "query": ""
+     },
+     "destinationRoot": "",
+     "hierarchyLevels": [
+      "{studio}",
+      "{year}"
+     ]
+    }
+   ],
+   "renameEnabled": false,
+   "renameRules": [
+    {
+     "name": "",
+     "condition": {
+      "scene": {},
+      "find": {},
+      "query": ""
+     },
+     "pattern": "{date} - {studio} - {title}"
+    }
+   ],
+   "maxFilenameLength": 16,
+   "multiValueSeparator": ", ",
+   "automationMode": "manual",
+   "tagUpdateEnabled": false,
+   "taggerEndpoint": "",
+   "tagUpdateMode": "merge",
+   "performerUpdateEnabled": false,
+   "performerEndpoint": "",
+   "performerUpdateMode": "merge",
+   "approvedStrategyHash": "",
+   "approvedPlanDigest": ""
+  },
+  "hash": "665713d88b596d5647129f0d1ca964422d80a38c56312d2592c54bfc27805fa5"
+ },
+ {
+  "name": "bad length",
+  "settings": {
+   "maxFilenameLength": "abc"
+  },
+  "normalized": {
+   "moveEnabled": true,
+   "moveRules": [
+    {
+     "name": "",
+     "condition": {
+      "scene": {},
+      "find": {},
+      "query": ""
+     },
+     "destinationRoot": "",
+     "hierarchyLevels": [
+      "{studio}",
+      "{year}"
+     ]
+    }
+   ],
+   "renameEnabled": false,
+   "renameRules": [
+    {
+     "name": "",
+     "condition": {
+      "scene": {},
+      "find": {},
+      "query": ""
+     },
+     "pattern": "{date} - {studio} - {title}"
+    }
+   ],
+   "maxFilenameLength": 180,
+   "multiValueSeparator": ", ",
+   "automationMode": "manual",
+   "tagUpdateEnabled": false,
+   "taggerEndpoint": "",
+   "tagUpdateMode": "merge",
+   "performerUpdateEnabled": false,
+   "performerEndpoint": "",
+   "performerUpdateMode": "merge",
+   "approvedStrategyHash": "",
+   "approvedPlanDigest": ""
+  },
+  "hash": "680a4346792ead55df0d3ee66dab4769b191dda61bc5b3a140e034036f99f65e"
+ },
+ {
+  "name": "not a list",
+  "settings": {
+   "moveRules": {}
+  },
+  "error": "Destination rules must be a list."
+ },
+ {
+  "name": "needs filter",
+  "settings": {
+   "moveRules": [
+    {
+     "hierarchyLevels": []
+    },
+    {
+     "hierarchyLevels": []
+    }
+   ]
+  },
+  "error": "Choose a scene filter for destination rule 1."
+ },
+ {
+  "name": "bad level",
+  "settings": {
+   "moveRules": [
+    {
+     "hierarchyLevels": [
+      "a/b"
+     ]
+    }
+   ]
+  },
+  "error": "Use one valid folder name per level in destination rule 1."
+ },
+ {
+  "name": "level type first",
+  "settings": {
+   "moveRules": [
+    {
+     "hierarchyLevels": [
+      "a/b",
+      1
+     ]
+    }
+   ]
+  },
+  "error": "Check the folder levels for destination rule 1."
+ },
+ {
+  "name": "relative root",
+  "settings": {
+   "moveRules": [
+    {
+     "hierarchyLevels": [],
+     "destinationRoot": "relative"
+    }
+   ]
+  },
+  "error": "Choose a configured Stash video source."
+ },
+ {
+  "name": "null root",
+  "settings": {
+   "moveRules": [
+    {
+     "hierarchyLevels": [],
+     "destinationRoot": null
+    }
+   ]
+  },
+  "error": "Choose a configured Stash video source."
+ },
+ {
+  "name": "null query",
+  "settings": {
+   "renameRules": [
+    {
+     "condition": {
+      "query": null
+     },
+     "pattern": "x"
+    }
+   ]
+  },
+  "error": "Check the scene filter for filename rule 1."
+ },
+ {
+  "name": "bad q",
+  "settings": {
+   "renameRules": [
+    {
+     "condition": {
+      "find": {
+       "q": 5
+      }
+     },
+     "pattern": "x"
+    }
+   ]
+  },
+  "error": "Check the scene filter for filename rule 1."
+ },
+ {
+  "name": "bad flag",
+  "settings": {
+   "renameRules": [
+    {
+     "requireVariables": null,
+     "pattern": "x"
+    }
+   ]
+  },
+  "error": "Check the variable filter for filename rule 1."
+ },
+ {
+  "name": "null pattern",
+  "settings": {
+   "renameRules": [
+    {
+     "pattern": null
+    }
+   ]
+  },
+  "error": "Enter a filename pattern for filename rule 1."
+ },
+ {
+  "name": "rule not object",
+  "settings": {
+   "renameRules": [
+    "x"
+   ]
+  },
+  "error": "Invalid filename rule 1."
+ }
+]

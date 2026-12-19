@@ -1,4 +1,4 @@
-import { React, ui } from "../runtime";
+import { React, ui } from "../../runtime";
 import { audioOnly, bytes, createdFiles, sizeComparison } from "../domain/rules";
 import { hidden } from "./RuleField";
 import type { ResultsProps } from "./Results";
@@ -7,7 +7,7 @@ export function OperationTable(props: Pick<ResultsProps, "record" | "capture" | 
   return (
     <React.Fragment>
       <div className="dirty-ui-table-wrap">
-        <table className="dirty-ui-table dirty-compactor-table">
+        <table className="dirty-ui-table dirty-tasks-encoding-table">
           <thead>
             <tr>
               {["Scene", "Action", "Output / difference", "Status"].map(label => (
@@ -34,7 +34,7 @@ export function OperationTable(props: Pick<ResultsProps, "record" | "capture" | 
                     <a href={"/scenes/" + op.sceneId}>{props.capture ? "Scene hidden" : op.title}</a>
                     <details>
                       <summary>File details</summary>
-                      <span className="dirty-compactor-path">{props.capture ? "Path hidden" : op.source}</span>
+                      <span className="dirty-tasks-encoding-path">{props.capture ? "Path hidden" : op.source}</span>
                       {op.media && (
                         <div>
                           {op.media.width +
@@ -47,7 +47,7 @@ export function OperationTable(props: Pick<ResultsProps, "record" | "capture" | 
                       )}
                       {op.identity && <div>{bytes(op.identity.size)}</div>}
                       {op.destination && op.destination !== op.source && (
-                        <div className="dirty-compactor-path">
+                        <div className="dirty-tasks-encoding-path">
                           {"→ " + (props.capture ? "Path hidden" : op.destination)}
                         </div>
                       )}
@@ -70,7 +70,7 @@ export function OperationTable(props: Pick<ResultsProps, "record" | "capture" | 
                     ) : (
                       <span>{op.rule.action}</span>
                     )}
-                    <div className="dirty-compactor-muted">{op.rule.name}</div>
+                    <div className="dirty-tasks-encoding-muted">{op.rule.name}</div>
                   </td>
                   <td>
                     {op.addedBytes && op.identity
@@ -82,7 +82,7 @@ export function OperationTable(props: Pick<ResultsProps, "record" | "capture" | 
                   <td>
                     <ui.Badge>{op.status}</ui.Badge>
                     {op.reason && (
-                      <div className="dirty-compactor-muted">{props.capture ? "Details hidden" : op.reason}</div>
+                      <div className="dirty-tasks-encoding-muted">{props.capture ? "Details hidden" : op.reason}</div>
                     )}
                   </td>
                 </tr>

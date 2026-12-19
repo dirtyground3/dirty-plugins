@@ -1,4 +1,4 @@
-import { DirtyPlugins, React, ui } from "../runtime";
+import { hub, React, ui } from "../../runtime";
 import { Info } from "../../Info";
 import { RuleExample, sceneCount, useRuleSummary } from "./RuleExamples";
 import type { Workflow } from "../workflow";
@@ -19,7 +19,7 @@ export function ruleLabel(rule: OrderedRule | undefined, index: number) {
 }
 
 export function scenesText(rule: OrderedRule, count: number) {
-  if (DirtyPlugins.captureEnabled(window.location.search)) return "Filter hidden";
+  if (hub.captureEnabled(window.location.search)) return "Filter hidden";
   if (hasFilter(rule.condition)) return filterSummary(rule.condition);
   return count === 1 ? "All scenes" : "";
 }
@@ -39,7 +39,7 @@ export function Reorder(props: {
   onRemove?(): void;
 }) {
   return (
-    <span className="dirty-tidy-reorder">
+    <span className="dirty-tasks-organization-reorder">
       <ui.IconButton
         ariaLabel={"Move " + props.label + " up"}
         fallback="↑"
@@ -94,17 +94,17 @@ export function RuleList<T extends OrderedRule>(props: {
     props.onChange(next);
   }
   return (
-    <div className="dirty-tidy-routes">
+    <div className="dirty-tasks-organization-routes">
       {props.notice}
       {rules.map((item, index) => {
         const problem = filterError(item, rules.length);
         const match = counts?.rules[index];
         return (
-          <section key={index} className="dirty-tidy-route" aria-label={ruleLabel(item, index)}>
-            <div className="dirty-tidy-route-head">
-              <span className="dirty-tidy-route-number">{String(index + 1)}</span>
+          <section key={index} className="dirty-tasks-organization-route" aria-label={ruleLabel(item, index)}>
+            <div className="dirty-tasks-organization-route-head">
+              <span className="dirty-tasks-organization-route-number">{String(index + 1)}</span>
               <input
-                className="form-control dirty-tidy-route-name"
+                className="form-control dirty-tasks-organization-route-name"
                 aria-label={"Name of " + noun + " " + (index + 1)}
                 placeholder={"Rule " + (index + 1)}
                 maxLength={NAME_LENGTH}
@@ -119,13 +119,17 @@ export function RuleList<T extends OrderedRule>(props: {
                 onRemove={rules.length > 1 ? () => props.onChange(rules.filter((_, i) => i !== index)) : undefined}
               />
             </div>
-            <div className="dirty-tidy-route-body">
-              <div className="dirty-tidy-scenes" role="group" aria-label={title + " " + (index + 1) + " · Scenes"}>
+            <div className="dirty-tasks-organization-route-body">
+              <div
+                className="dirty-tasks-organization-scenes"
+                role="group"
+                aria-label={title + " " + (index + 1) + " · Scenes"}
+              >
                 <div className="dirty-ui-control-row">
-                  <span className="dirty-tidy-label">Scenes</span>
+                  <span className="dirty-tasks-organization-label">Scenes</span>
                   {match && counts && (
                     <span
-                      className="dirty-tidy-count"
+                      className="dirty-tasks-organization-count"
                       title="Counts scenes with at least one file assigned to this rule, after earlier rules."
                     >
                       Matches {sceneCount(match.count, counts.total)}
@@ -136,7 +140,7 @@ export function RuleList<T extends OrderedRule>(props: {
                   {problem ? (
                     <span className="dirty-ui-text-error">{problem}</span>
                   ) : (
-                    <span className="dirty-tidy-filter-summary">{scenesText(item, rules.length)}</span>
+                    <span className="dirty-tasks-organization-filter-summary">{scenesText(item, rules.length)}</span>
                   )}
                 </SceneFilterPicker>
                 <div className="dirty-ui-control-row">
@@ -160,9 +164,9 @@ export function RuleList<T extends OrderedRule>(props: {
           </section>
         );
       })}
-      <div className="dirty-tidy-route-add">
+      <div className="dirty-tasks-organization-route-add">
         <ui.Button onClick={() => props.onChange([...rules, props.newRule()])}>{props.addLabel}</ui.Button>
-        <span role="status" className="dirty-tidy-count">
+        <span role="status" className="dirty-tasks-organization-count">
           {counts
             ? "No match · " + sceneCount(counts.unmatched, counts.total)
             : summary === "error"

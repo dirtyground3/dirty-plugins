@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
@@ -34,9 +35,21 @@ func perform(conn *sql.Conn, path string, connection map[string]any, plan Plan, 
 	results := make(map[string]any)
 	var pending []string
 	var err error
+	var organization []string
+	for _, action := range plan.Actions {
+		if action == "move" || action == "rename" {
+			organization = append(organization, action)
+		}
+	}
+	if len(organization) > 0 {
+		// Moving and renaming are one organization run, as in the settings panel.
+		result, actionErr := runPlanOrganization(conn, connection, plan, organization, log)
+		results["organization"], err = result, actionErr
+	}
 	for _, action := range plan.Actions {
 		var actionErr error
 		switch action {
+		case "move", "rename":
 		case "backup":
 			results[action], actionErr = runBackup(conn, path, connection, plan.Trigger, log)
 		case "tags", "performers":
@@ -56,10 +69,17 @@ func perform(conn *sql.Conn, path string, connection map[string]any, plan Plan, 
 // Run serves the DirtyTasks operations the Go backend implements so far.
 func Run(mode string, request protocol.Request, root string, log io.Writer) (any, error) {
 	args, connection := request.Args, request.ServerConnection
+	organization := args["task"] == "organization"
+	if organization && mode == "" {
+		mode = "execute"
+	}
 	switch {
+	case organization && slices.Contains([]string{"updateTags", "updatePerformers", "preview", "execute", "ruleSummary", "automation"}, mode):
+		mode = "organization:" + mode
 	case mode == "sceneHook", mode == "automation", mode == "checkSchedules", mode == "resolveMissedSchedules",
-		mode == "getTaskSettings", mode == "saveTaskSettings", mode == "backupStatus":
-	case args["task"] == "organization" && (mode == "updateTags" || mode == "updatePerformers"):
+		mode == "getTaskSettings", mode == "saveTaskSettings", mode == "backupStatus",
+		mode == "organizationRecoveryStatus", mode == "recoverOrganization",
+		mode == "migrationStatus", mode == "dismissMigrationNotice":
 	case args["task"] == "backup":
 		mode = "backup"
 	default:
@@ -79,13 +99,22 @@ func Run(mode string, request protocol.Request, root string, log io.Writer) (any
 			return checkSchedules(conn)
 		case "resolveMissedSchedules":
 			return resolveMissed(conn, connection, args["choices"], func(message string) { protocol.Log(log, 'i', message) })
+		case "migrationStatus", "dismissMigrationNotice":
+			return migrationNotice(conn, mode == "dismissMigrationNotice")
 		case "backupStatus":
 			return backupStatus(conn)
 		case "backup":
 			trigger, _ := args["automationTrigger"].(string)
 			return runBackup(conn, path, connection, trigger, log)
-		case "updateTags", "updatePerformers":
-			return runSourceTask(conn, connection, mode, args, log)
+		case "organization:updateTags", "organization:updatePerformers":
+			return runSourceTask(conn, connection, strings.TrimPrefix(mode, "organization:"), args, log)
+		case "organization:preview", "organization:execute", "organization:ruleSummary", "organization:automation":
+			return runOrganization(conn, connection, strings.TrimPrefix(mode, "organization:"), args, log)
+		case "organizationRecoveryStatus":
+			found, err := interruptedOrganization(conn, connection)
+			return map[string]any{"required": found != nil}, err
+		case "recoverOrganization":
+			return recoverOrganization(conn, connection)
 		default:
 			return taskSettings(conn, mode, args)
 		}

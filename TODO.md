@@ -14,14 +14,14 @@ implementing them. Completed work is recorded in Git history and release notes.
   remaining controls. Follow `plugins/DirtyPlugins/STYLE.md`.
 - [ ] Complete live state checks: hub invalid/save feedback; FileExtractor and
   Multiscreen empty/error states; Rank Battle/Gauntlet and table interactions;
-  Stats dashboard editing and nested native filters; Tidy invalid/confirmation
+  Stats dashboard editing and nested native filters; DirtyTasks invalid/confirmation
   states. Use safe previews for file-moving actions and mask private media.
 
 ## Manual checks
 
-- [ ] Finish interactive checks of Rank leaderboards, a Stats full page, Tidy
-  preview, Multiscreen launch, Captions playback, FileExtractor selection and
-  Compactor preview. Registration, settings tabs, Stats dashboard, a Rank battle
+- [ ] Finish interactive checks of Rank leaderboards, a Stats full page, DirtyTasks
+  organization preview, Multiscreen launch, Captions playback, FileExtractor selection and
+  DirtyTasks encoding preview. Registration, settings tabs, Stats dashboard, a Rank battle
   page, served assets, backend reads and isolated fixtures already passed.
 - [ ] Verify DevTools breakpoint stepping in a development build
   (`npm run build:dev`); served maps and decoded source locations already passed.
@@ -31,7 +31,7 @@ implementing them. Completed work is recorded in Git history and release notes.
   several native pages.
 - [ ] DirtyCaptions: probe recovery after errors and live Stop refresh timing
   on a library larger than the two-file fixture.
-- [ ] DirtyTidy: a multi-page preview in real Stash.
+- [ ] DirtyTasks: a multi-page preview in real Stash.
 - [ ] DirtyFileExtractor: stopping a running extraction (`--serve --stop-file`)
   and visual multi-page selection.
 - [ ] DirtyStats: exercise live-library scale and assess an ECharts 6.x upgrade
@@ -39,16 +39,16 @@ implementing them. Completed work is recorded in Git history and release notes.
 
 ## Bugs and product decisions
 
-- [ ] **9. DirtyTidy empty hierarchy and partial failures.**
-  `plugins/DirtyTidy/dirty_tidy.py` (`_parse_levels`, `exit_code_for`): an empty
+- [ ] **9. DirtyTasks empty hierarchy and partial failures.**
+  `plugins/DirtyTasks/dirty_tasks_organization.py` (`_parse_levels`, `exit_code_for`): an empty
   hierarchy with move enabled targets the source root. Decide whether this is
   intended or invalid. A run with both applied and failed moves exits 0; decide
   its exit policy and whether a journal/undo is needed.
 - [ ] **10. DirtyMultiscreen close navigation.**
   `plugins/DirtyMultiscreen/src/components/Route.tsx` (`closeRoute`) uses
   `history.back()` whenever `history.length > 1`, which can leave Stash.
-- [ ] **12. DirtyTidy case handling.**
-  `plugins/DirtyTidy/dirty_tidy_templates.py` (`_normalized_path`): `normcase`
+- [ ] **12. DirtyTasks case handling.**
+  `plugins/DirtyTasks/dirty_tasks_templates.py` (`_normalized_path`): `normcase`
   prevents case-only renames on Windows; case-fold duplicates are not detected
   on macOS.
 - [ ] **15. DirtyRank autoplay loading state.**
@@ -108,12 +108,12 @@ implementing them. Completed work is recorded in Git history and release notes.
   path for a future schema version. Evaluate migration requirements when a
   schema change is needed, and handle malformed stored JSON without raw
   tracebacks.
-- [ ] **R7. DirtyTidy settings fallback.**
-  `plugins/DirtyTidy/dirtyTidy.yml` and `schemas/dirtyTidy.settings.json` expose
+- [ ] **R7. DirtyTasks settings fallback.**
+  `plugins/DirtyTasks/dirtyTasks.yml` and `schemas/dirtyTasks.settings.json` expose
   no typed settings block, so the generic card is empty if its custom panel
   fails to register. Decide whether a fallback is needed.
 - [ ] **R8. Large units and repeated presentation.**
-  Review `plugins/DirtyTidy/dirty_tidy.py`,
+  Review `plugins/DirtyTasks/dirty_tasks_organization.py`,
   `plugins/DirtyFileExtractor/extract_scenes.py`, Stats' `Cards.tsx`, `Growth.tsx`,
   `Counters.tsx` and `Birthdays.tsx`, and Multiscreen's `Route.tsx`, `Grid.tsx`
   and `LoadedNativePlayer.tsx` for useful splits between fetching, option

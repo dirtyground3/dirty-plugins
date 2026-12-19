@@ -1,4 +1,4 @@
-import { React, ui } from "../runtime";
+import { React, ui } from "../../runtime";
 import { previewSlice } from "../domain/preview";
 import { TRIGGER_LABELS, type Workflow } from "../workflow";
 import { PreviewTable } from "./PreviewTable";
@@ -16,7 +16,7 @@ export function PreviewPanel({ workflow }: { workflow: Workflow }) {
     pending = workflow.overridesPending();
   return (
     <ui.SettingsSection
-      className="dirty-tidy-preview"
+      className="dirty-tasks-organization-preview"
       title="Preview"
       description={
         workflow.strategyDirty()
@@ -32,7 +32,7 @@ export function PreviewPanel({ workflow }: { workflow: Workflow }) {
         value={previewFilter}
       />
       {pending ? (
-        <p role="status" className="dirty-tidy-unapproved">
+        <p role="status" className="dirty-tasks-organization-unapproved">
           Destinations changed. Update the preview to check the new paths, space and conflicts before running.
         </p>
       ) : (
@@ -40,7 +40,7 @@ export function PreviewPanel({ workflow }: { workflow: Workflow }) {
           <p role="status">Source overrides apply to this run only. Automation uses the saved rules.</p>
         )
       )}
-      <div className="dirty-ui-control-row dirty-tidy-preview-actions">
+      <div className="dirty-ui-control-row dirty-tasks-organization-preview-actions">
         <ui.Button tone="quiet" pressed={showFiles} onClick={() => workflow.view({ showFiles: !showFiles })}>
           {showFiles ? "Hide files" : "Show files"}
         </ui.Button>
@@ -81,7 +81,7 @@ export function PreviewPanel({ workflow }: { workflow: Workflow }) {
           <PreviewTable operations={page.visible} workflow={workflow} />
           {page.pages > 1 && (
             <ui.Pagination
-              className="dirty-tidy-pagination"
+              className="dirty-tasks-organization-pagination"
               ariaLabel="Preview pages"
               page={previewPage}
               totalPages={page.pages}

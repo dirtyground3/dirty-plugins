@@ -6,7 +6,7 @@
   <title>Dirty Plugins shared style fixture</title>
   <link rel="stylesheet" href="../../plugins/DirtyPlugins/dirtyPlugins.css">
   <link rel="stylesheet" href="../../plugins/DirtyStats/dirtyStats.css">
-  <link rel="stylesheet" href="../../plugins/DirtyTidy/dirtyTidy.css">
+  <link rel="stylesheet" href="../../plugins/DirtyTasks/dirtyTasks.css">
   <link rel="stylesheet" href="../../plugins/DirtyFileExtractor/extractScenes.css">
   <link rel="stylesheet" href="../../plugins/DirtyMultiscreen/multiscreen.css">
   <style>
@@ -25,7 +25,7 @@
     .fixture-note { color: var(--dirty-ui-muted); font-size: .8rem; }
     .fixture-stats { padding: 1rem; }
     .fixture-stats .dirty-ui-metric { max-width: 12rem; }
-    .fixture-tidy { margin-top: 1rem; }
+    .fixture-organization { margin-top: 1rem; }
     .fixture-ms { background: #000; height: 9rem; margin-top: 1rem; position: relative; }
     .fixture-ms .ms-native-tile { height: 100%; }
     .fixture-ms .ms-title { opacity: 1; }
@@ -69,13 +69,13 @@
         <div class="fixture-actions dirty-ui-control-row"><select class="form-control dirty-ui-select" aria-label="Arcade category"><option>Example category</option></select><button class="btn btn-primary dirty-ui-button dirty-ui-control" type="button">Preview</button><button class="btn btn-secondary dirty-ui-button dirty-ui-control" type="button">Options</button></div>
         <p class="fixture-note">The shared theme changes suite-owned controls and panels together.</p>
       </section>
-      <section class="fixture-panel dirty-ui-panel fixture-tidy" aria-label="DirtyTidy preview sample">
-        <h2>DirtyTidy · Preview</h2>
-        <div class="dirty-tidy-summary" role="group" aria-label="Synthetic preview filters">
-          <button class="dirty-tidy-summary-item dirty-ui-metric dirty-tidy-summary-active" type="button" aria-pressed="true"><strong class="dirty-ui-metric-value">12</strong><span class="dirty-ui-metric-detail">Ready</span></button>
-          <button class="dirty-tidy-summary-item dirty-ui-metric dirty-tidy-summary-warning" type="button" aria-pressed="false"><strong class="dirty-ui-metric-value">2</strong><span class="dirty-ui-metric-detail">Warnings</span></button>
+      <section class="fixture-panel dirty-ui-panel fixture-organization" aria-label="DirtyTasks preview sample">
+        <h2>DirtyTasks · Preview</h2>
+        <div class="dirty-tasks-organization-summary" role="group" aria-label="Synthetic preview filters">
+          <button class="dirty-tasks-organization-summary-item dirty-ui-metric dirty-tasks-organization-summary-active" type="button" aria-pressed="true"><strong class="dirty-ui-metric-value">12</strong><span class="dirty-ui-metric-detail">Ready</span></button>
+          <button class="dirty-tasks-organization-summary-item dirty-ui-metric dirty-tasks-organization-summary-warning" type="button" aria-pressed="false"><strong class="dirty-ui-metric-value">2</strong><span class="dirty-ui-metric-detail">Warnings</span></button>
         </div>
-        <div class="dirty-ui-table-wrap"><table class="dirty-ui-table dirty-tidy-preview-table"><thead><tr><th>Status</th><th>Current path</th><th>Proposed path</th></tr></thead><tbody><tr><td><span class="dirty-ui-badge dirty-tidy-status">Ready</span></td><td>Path hidden</td><td>Path hidden</td></tr></tbody></table></div>
+        <div class="dirty-ui-table-wrap"><table class="dirty-ui-table dirty-tasks-organization-preview-table"><thead><tr><th>Status</th><th>Current path</th><th>Proposed path</th></tr></thead><tbody><tr><td><span class="dirty-ui-badge dirty-tasks-organization-status">Ready</span></td><td>Path hidden</td><td>Path hidden</td></tr></tbody></table></div>
       </section>
       <section class="fixture-panel dirty-ui-panel" aria-label="DirtyFileExtractor folder sample">
         <h2>DirtyFileExtractor · Folder picker</h2>

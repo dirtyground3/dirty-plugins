@@ -198,7 +198,7 @@ func run(conn *sql.Conn, connection map[string]any, actions []action, items []Mi
 		keys = append(keys, item.Key)
 		names = append(names, item.Label)
 	}
-	description := "DirtyTasks: scheduled " + strings.Join(names, ", ") + " (" + fromSeconds(slot).Format("Mon 2006-01-02 15:04") + ")"
+	description := schedulePrefix + strings.Join(names, ", ") + " (" + fromSeconds(slot).Format("Mon 2006-01-02 15:04") + ")"
 	_, err := queue(connection, description, map[string]any{"mode": "automation", "automationTrigger": "schedule", "actions": keys, "slot": slot})
 	if err != nil {
 		for _, item := range claimed {

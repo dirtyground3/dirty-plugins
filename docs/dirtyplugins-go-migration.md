@@ -24,7 +24,7 @@ user data must still work in Go.
 | --- | --- |
 | Steps 1–3, prototype and Go hub | The installation prototype ran on five targets. Go implements all four hub operations. Windows passed Go and npm tests, six paired contract tests and 25 install checks with per-build names. |
 | Step 4, shared executable | Fixed-name routing, version checks, recovery notices, concurrent Go writes and interrupted-writer backup tests implemented. A separate sibling probe passed on Windows x64 and Linux x64 and arm64. The new macOS checks await CI. |
-| Steps 5–7, migration and release | The hub serves DirtyStats capacity and DirtyMultiscreen persistence in both Python and Go. Those two packages now contain their UI and settings metadata. Go implements DirtyTasks Scan and Identify triggers, schedule checks, backup and execution settings, backups, and scene tag and performer updates from a stash-box source (after a Scan or Identify, only the scenes it recorded). Organization, encoding, three other ports and production packaging are open. |
+| Steps 5–7, migration and release | The hub serves DirtyStats capacity and DirtyMultiscreen persistence in both Python and Go. Those two packages now contain their UI and settings metadata. Go implements DirtyTasks Scan and Identify triggers, schedule checks, all four settings sections, backups, organization previews and moves, recovery, and scene tag and performer updates from a stash-box source (after a Scan or Identify, only the scenes it recorded). Encoding jobs, three other ports and production packaging are open. |
 
 ## Decisions for the shared executable
 
@@ -320,6 +320,23 @@ a call in progress, which the existing busy-update recovery covers.
 Stash serializes jobs, so no hook from a Scan or Identify runs during a
 package job. A manual edit or page load during an update can still meet
 it; test that case and keep the reinstall recovery.
+
+### DirtyTasks settings and file tasks
+
+DirtyTasks owns organization, encoding, tags, performer updates and backup.
+The browser registers one panel and sends every job to `dirtyTasks`. Go
+uses the same section revisions and transactions for organization, encoding,
+execution and backup. The execution section owns each rule's trigger.
+The existing import notice, reviewed plans, tag checks and encoding journals
+keep their storage keys. Names of retired plugins remain in upgrade handling.
+
+The paired tests cover rule validation, trigger projection, independent
+section saves, stale writes and the import notice on an already migrated
+database. They also compare organization previews, approvals, moves and
+recovery on disposable files. An upgrade test executes a saved preview from a
+database snapshot, including a destination override and the original file
+identities. Go still needs the encoding worker and recovery for a stranded
+encoding reservation.
 
 ### DirtyTasks backup
 

@@ -143,7 +143,7 @@ function createHubHarness(options = {}) {
     }
     if (request.query.includes("query DirtyPluginsSettings"))
       return { ok: true, json: async () => ({ data: { plugins } }) };
-    if (request.query.includes("DirtyTidyTaggers"))
+    if (request.query.includes("DirtyTasksTaggers"))
       return { ok: true, json: async () => ({ data: { configuration: { general: { stashBoxes: [] } } } }) };
     const args = request.variables.args;
     let output;
@@ -199,7 +199,7 @@ function createHubHarness(options = {}) {
   function load() {
     vm.runInContext(source, context);
   }
-  function loadCompactor() {
+  function loadTasks() {
     runEntry("DirtyTasks", context);
   }
   // The settings route is the default root; mount() renders another node, such as a patch result.
@@ -230,7 +230,7 @@ function createHubHarness(options = {}) {
   const unmount = renderer.unmount;
   return {
     load,
-    loadCompactor,
+    loadTasks,
     render,
     mount,
     settle,

@@ -71,7 +71,7 @@ class LibraryCopyRedirectTests(unittest.TestCase):
         redirect_database(self.path, MISSING)
         self.assertEqual(stray_paths(self.path, MISSING), ["scenes.details"])
 
-    def test_scans_in_the_copy_cannot_start_compactor_or_tidy_runs(self):
+    def test_scans_in_the_copy_cannot_start_automatic_tasks(self):
         pause_automation(self.path)
         settings = dict(self.rows("SELECT setting_key, value_json FROM dirty_plugin_settings"))
         self.assertEqual((settings["automationPaused"], settings["automationMode"]), ("true", '"manual"'))

@@ -1,4 +1,4 @@
-import { React, ui } from "../runtime";
+import { React, ui } from "../../runtime";
 import { StrategyRow } from "./StrategyRow";
 import { VariableMenu } from "./VariableMenu";
 import { RuleList, rulesDetail } from "./RuleList";
@@ -9,7 +9,7 @@ import type { RenameRule } from "../types";
 
 function PatternField({ workflow, rule, index }: { workflow: Workflow; rule: RenameRule; index: number }) {
   const { draft } = workflow.state;
-  const id = "dirty-tidy-rename-pattern-" + index;
+  const id = "dirty-tasks-organization-rename-pattern-" + index;
   const prefix = draft.renameRules.length > 1 ? "Filename rule " + (index + 1) + " · " : "";
   const error = draft.renameEnabled ? patternError(rule) : "";
   const set = (pattern: string) =>
@@ -20,7 +20,7 @@ function PatternField({ workflow, rule, index }: { workflow: Workflow; rule: Ren
     <ui.Field
       id={id}
       label="Filename pattern"
-      className="dirty-tidy-field"
+      className="dirty-tasks-organization-field"
       help={
         rule.requireVariables
           ? "The extension is kept. Files with missing variables skip this rule."
@@ -68,12 +68,16 @@ export function FilenameStrategy({ workflow, trigger }: { workflow: Workflow; tr
         onChange={renameRules => workflow.changed({ renameRules })}
         render={(rule, index) => <PatternField workflow={workflow} rule={rule} index={index} />}
       />
-      <details className="dirty-tidy-advanced">
+      <details className="dirty-tasks-organization-advanced">
         <summary>
           {"Advanced · max " + draft.maxFilenameLength + " characters · separator “" + draft.multiValueSeparator + "”"}
         </summary>
-        <div className="dirty-tidy-field-row">
-          <ui.Field id="dirty-tidy-max-length" label="Maximum filename length" className="dirty-tidy-field">
+        <div className="dirty-tasks-organization-field-row">
+          <ui.Field
+            id="dirty-tasks-organization-max-length"
+            label="Maximum filename length"
+            className="dirty-tasks-organization-field"
+          >
             <input
               className="form-control"
               max={255}
@@ -84,9 +88,9 @@ export function FilenameStrategy({ workflow, trigger }: { workflow: Workflow; tr
             />
           </ui.Field>
           <ui.Field
-            id="dirty-tidy-separator"
+            id="dirty-tasks-organization-separator"
             label="Separator for multiple values"
-            className="dirty-tidy-field"
+            className="dirty-tasks-organization-field"
             help="Used between performers or tags."
           >
             <input

@@ -28,7 +28,7 @@ export interface WorkflowState {
   approve: boolean;
   destroyed: boolean;
 }
-/** Tidy deliberately retains manual saves and explicit reviewed-plan confirmation. */
+/** File organization deliberately retains manual saves and explicit reviewed-plan confirmation. */
 export function createWorkflow(configuration: unknown, dependencies: WorkflowDependencies) {
   const initial = settingsFromConfiguration(configuration);
   const state: WorkflowState = {
@@ -353,7 +353,7 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
       state.status = jobId
         ? "Queued as Stash job " + jobId + "; progress is in Tasks." + automationText
         : "Strategy saved." + automationText;
-      dependencies.notify(jobId ? "DirtyTidy execution queued." : "DirtyTidy strategy saved.");
+      dependencies.notify(jobId ? "DirtyTasks execution queued." : "DirtyTasks strategy saved.");
       if (jobId) {
         state.preview = null;
         state.overrides = {};

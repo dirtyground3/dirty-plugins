@@ -21,7 +21,7 @@ import zipfile
 
 from check_package_contents import FORBIDDEN
 from plugin_paths import ROOT, runtime_path
-from test_dirty_compactor_stash_integration import Fixture, wait_for
+from test_dirty_tasks_stash_integration import Fixture, wait_for
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):

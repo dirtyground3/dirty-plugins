@@ -1,5 +1,5 @@
 import { SceneFilterPicker } from "../../SceneFilterPicker";
-import { React, hub, ui } from "../runtime";
+import { React, hub, ui } from "../../runtime";
 import * as rules from "../domain/rules";
 import { copy, bytes, filterSummary } from "../domain/rules";
 import { field, hidden } from "./RuleField";
@@ -137,21 +137,21 @@ export function RuleRow(props: RuleRowProps) {
       </div>
       {props.open && (
         <div className="dirty-ui-row-editor">
-          <div className="dirty-compactor-grid">
+          <div className="dirty-tasks-encoding-grid">
             {field(r.id + "-name", "Name", r.name, v => {
               change("name", v);
             })}
             <div className="dirty-ui-field">
-              <span className="dirty-compactor-label">Scenes</span>
+              <span className="dirty-tasks-encoding-label">Scenes</span>
               <SceneFilterPicker condition={condition} onChange={v => change("condition", v)}>
-                <span className="dirty-compactor-muted">
+                <span className="dirty-tasks-encoding-muted">
                   {filterSummary(condition, props.capture) + (scenes ? " · " + scenes : "")}
                 </span>
               </SceneFilterPicker>
               <p className="dirty-ui-field-help">Without a filter, the rule takes every scene.</p>
             </div>
           </div>
-          <div className="dirty-compactor-grid">
+          <div className="dirty-tasks-encoding-grid">
             {field(
               r.id + "-action",
               "Action",
@@ -243,7 +243,7 @@ export function RuleRow(props: RuleRowProps) {
           </div>
           {guess && video && (
             <p
-              className="dirty-compactor-estimate"
+              className="dirty-tasks-encoding-estimate"
               title="Estimated from the matching scenes' sizes, durations, and resolutions before planning. Earlier rules may take some of these scenes; Preview gives the exact numbers."
             >
               {r.quality === "source" ? (
@@ -264,9 +264,9 @@ export function RuleRow(props: RuleRowProps) {
             </p>
           )}
           {
-            <details className="dirty-compactor-advanced">
+            <details className="dirty-tasks-encoding-advanced">
               <summary>{"Advanced · " + advanced.join(" · ")}</summary>
-              <div className="dirty-compactor-grid">
+              <div className="dirty-tasks-encoding-grid">
                 {video &&
                   field(
                     r.id + "-codec",

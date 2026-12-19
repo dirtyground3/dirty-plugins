@@ -1,12 +1,59 @@
 "use strict";
 const assert = require("node:assert/strict");
-const { createCompactorHarness } = require("./compactor_harness");
-const { requireSource } = require("./plugin_paths");
+const { createTasksHarness } = require("./tasks_harness");
+const fs = require("node:fs");
+const { scriptPaths } = require("./load_plugin_scripts");
+const { runtimePath, requireSource, runSource } = require("./plugin_paths");
 const { text } = require("./ui_harness");
 
+async function registration() {
+  const h = createTasksHarness({ combined: true });
+  h.load();
+  h.load();
+  assert.deepEqual(h.registrations, ["dirtyTasks"]);
+  assert.deepEqual(h.patches, ["App"]);
+  assert.equal(h.window.__dirtyTasksEncodingRules, undefined);
+  assert.equal(h.window.__dirtyTasksEncodingAutomation, undefined);
+  assert.equal(h.appPatch("host-result").type, h.window.PluginApi.React.Fragment);
+  assert.equal(h.appPatch("host-result").children[0], "host-result");
+  // Reentrant loads see the guard while the first registration is in progress.
+  let reentrant;
+  reentrant = createTasksHarness({
+    combined: true,
+    register() {
+      reentrant.load();
+    },
+  });
+  reentrant.load();
+  assert.equal(reentrant.registrations.length, 1);
+  const absent = createTasksHarness({ combined: true });
+  delete absent.window.DirtyPlugins;
+  absent.load();
+  assert.equal(absent.registrations.length, 0, "without the hub nothing registers");
+  const partial = createTasksHarness({
+    combined: true,
+    patch() {
+      throw Error("patch fixture");
+    },
+  });
+  partial.load();
+  partial.load();
+  assert.equal(partial.patches.length, 1, "a failed registration is logged once and never retried");
+  assert.match(String(partial.errors[0][0]), /\[dirtyTasks\] registration failed/);
+  assert.deepEqual(
+    scriptPaths("DirtyTasks").map(file => require("node:path").basename(file)),
+    ["dirtyTasks.js"],
+  );
+  const bundle = fs.readFileSync(runtimePath("DirtyTasks", "dirtyTasks.js"), "utf8");
+  assert(!bundle.includes("sourceMappingURL"), "release bundles carry no source map");
+  // Importing a component module registers nothing and needs no host to evaluate.
+  assert.equal(typeof runSource("DirtyTasks", "src/schedules.tsx", { window: {} }).ScheduleMonitor, "function");
+}
+
 async function main() {
+  await registration();
   const rule = requireSource("DirtyTasks", "src/encoding/domain/rules.ts").newRule();
-  const h = createCompactorHarness({ combined: true, settings: { rules: [rule], automationPaused: true } });
+  const h = createTasksHarness({ combined: true, settings: { rules: [rule], automationPaused: true } });
   h.load();
   h.load();
   await h.flush();
@@ -23,6 +70,7 @@ async function main() {
   assert.equal(h.nodes(node => node.props["aria-label"] === "Organization automation mode").length, 0);
   assert.equal(h.nodes(node => node.type === "SettingsToggle" && node.props.label === "Automatic runs").length, 0);
   assert.equal(h.dirty.at(-1), false);
+  assert.ok(h.calls.some(call => call.task === "encoding" && call.mode === "latestPreview"));
   const folder = h.nodes(node => node.type === "button" && text(node).startsWith("Move into folders"))[0];
   folder.props.onClick();
   await h.flush();
@@ -151,7 +199,7 @@ async function main() {
   assert.equal(selectors[1].props.value, "manual", "new rules start with a Manual trigger");
   assert.equal(h.dirty.at(-1), false, "all trigger saves leave the content editors clean");
   assert.equal(h.nodes(n => n.props.role === "img" && n.props.title?.includes("10 minutes late")).length, 1);
-  const failed = createCompactorHarness({
+  const failed = createTasksHarness({
     combined: true,
     saveExecution: async () => {
       throw Error("Strategy save failed");
@@ -190,7 +238,7 @@ async function main() {
   let recoveryRequired = false;
   let recoveryFails = false;
   let statusFails = false;
-  const recovery = createCompactorHarness({
+  const recovery = createTasksHarness({
     combined: true,
     operation: async args => {
       if (args.mode === "organizationRecoveryStatus") {
@@ -207,6 +255,20 @@ async function main() {
   recovery.load();
   await recovery.flush();
   assert.equal(recovery.button("Recover organization task"), undefined);
+  for (const description of [
+    "DirtyTasks: after Scan #12",
+    "DirtyTasks: after Identify #13",
+    "DirtyTasks: scheduled Move into folders",
+  ]) {
+    for (const status of ["FAILED", "RUNNING"]) {
+      recoveryRequired = status === "FAILED";
+      await recovery.event({
+        type: "UPDATE",
+        job: { id: "6", status, description: "Running plugin task: " + description },
+      });
+      assert.equal(Boolean(recovery.button("Recover organization task")), recoveryRequired, description);
+    }
+  }
   recoveryRequired = true;
   await recovery.event({
     type: "REMOVE",
@@ -252,7 +314,7 @@ async function main() {
   recovery.unmount();
   assert.equal(recovery.listeners.get("focus").size, 0, "the status listener is removed when the page closes");
   let dismissFails = true;
-  const imported = createCompactorHarness({
+  const imported = createTasksHarness({
     combined: true,
     migration: { imported: true, removedDeleteRules: 1 },
     operation: async args => {
@@ -276,7 +338,7 @@ async function main() {
   assert(!text(imported.tree).includes("Existing task settings imported"));
   assert.equal(imported.calls.filter(args => args.mode === "dismissMigrationNotice").length, 2);
   imported.unmount();
-  const dismissed = createCompactorHarness({ combined: true, migration: { imported: true, dismissed: true } });
+  const dismissed = createTasksHarness({ combined: true, migration: { imported: true, dismissed: true } });
   dismissed.load();
   await dismissed.flush();
   assert(!text(dismissed.tree).includes("Existing task settings imported"), "a dismissed summary stays hidden");
@@ -287,7 +349,7 @@ async function main() {
     { key: "backup", label: "Back up library data", slot: 1767225600 },
     { key: "move", label: "Move into folders", slot: 1767225600 },
   ];
-  const prompted = createCompactorHarness({
+  const prompted = createTasksHarness({
     combined: true,
     operation: async args => {
       if (args.mode === "checkSchedules") return { missed };
@@ -315,7 +377,7 @@ async function main() {
   ]);
   assert(!text(prompted.tree).includes("Missed scheduled tasks"));
   prompted.unmount();
-  const captured = createCompactorHarness({
+  const captured = createTasksHarness({
     combined: true,
     capture: true,
     operation: async args => (args.mode === "checkSchedules" ? { missed } : undefined),

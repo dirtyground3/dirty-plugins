@@ -8,7 +8,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1] / "plugins"
 sys.path.insert(0, str(runtime_path("DirtyTasks")))
 sys.path.insert(0, str(runtime_path("DirtyFileExtractor")))
-from dirty_compactor_workflow import transition_run
+from dirty_tasks_encoding_workflow import transition_run
 import extract_scenes as extractor
 
 

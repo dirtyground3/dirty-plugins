@@ -18,9 +18,9 @@ def load(plugin, filename, name):
     return module
 
 
-compactor = load("DirtyTasks", "dirty_compactor.py", "media_compactor")
+encoding = load("DirtyTasks", "dirty_tasks_encoding.py", "media_encoding")
 extractor = load("DirtyFileExtractor", "extract_scenes.py", "media_extractor")
-quality = compactor.quality
+quality = encoding.quality
 POPEN = subprocess.Popen
 
 
@@ -47,7 +47,7 @@ class MediaProcessTests(unittest.TestCase):
     def test_quality_silent_timeout_and_callback_cancellation(self):
         for timeout, stop, message in (
             (0.3, lambda: None, "timed out"),
-            (30, lambda: (_ for _ in ()).throw(compactor.Cancelled("cancelled sample")), "cancelled sample"),
+            (30, lambda: (_ for _ in ()).throw(encoding.Cancelled("cancelled sample")), "cancelled sample"),
         ):
             with self.subTest(message=message), mock.patch.object(quality.subprocess, "Popen", self.spawn("import time; time.sleep(30)")):
                 started = time.monotonic()
@@ -61,7 +61,7 @@ class MediaProcessTests(unittest.TestCase):
             script = "import sys; sys.stderr.write('x'*1000000+'\\nVMAF score: 97.2\\n'); sys.exit(%d)" % code
             with self.subTest(code=code), mock.patch.object(quality.subprocess, "Popen", self.spawn(script)):
                 if code:
-                    with self.assertRaisesRegex(compactor.PluginError, "VMAF score: 97.2") as error:
+                    with self.assertRaisesRegex(encoding.PluginError, "VMAF score: 97.2") as error:
                         quality._run(["synthetic"])
                     self.assertLess(len(str(error.exception)), 700)
                 else:
@@ -72,20 +72,20 @@ class MediaProcessTests(unittest.TestCase):
 
     def test_packet_sum_skips_bad_and_oversized_records(self):
         script = "import sys; sys.stdout.write('100\\n250\\ninvalid\\n'+'9'*10000+'\\n500,side-data\\n')"
-        with mock.patch.object(compactor.subprocess, "Popen", self.spawn(script)):
-            self.assertEqual(compactor.packet_video_bitrate("synthetic", "unused", 2), 3400)
+        with mock.patch.object(encoding.subprocess, "Popen", self.spawn(script)):
+            self.assertEqual(encoding.packet_video_bitrate("synthetic", "unused", 2), 3400)
         self.reaped()
 
     def test_packet_scan_silent_timeout_cancel_and_failure(self):
         for script, timeout, stop, message in (
             ("import time; time.sleep(30)", 0.3, lambda: None, "timed out"),
-            ("import time; time.sleep(30)", 30, lambda: (_ for _ in ()).throw(compactor.Cancelled("cancelled scan")), "cancelled scan"),
+            ("import time; time.sleep(30)", 30, lambda: (_ for _ in ()).throw(encoding.Cancelled("cancelled scan")), "cancelled scan"),
             ("import sys; sys.exit(3)", 30, lambda: None, "scan failed"),
         ):
-            with self.subTest(message=message), mock.patch.object(compactor.subprocess, "Popen", self.spawn(script)):
+            with self.subTest(message=message), mock.patch.object(encoding.subprocess, "Popen", self.spawn(script)):
                 started = time.monotonic()
                 with self.assertRaisesRegex(RuntimeError, message):
-                    compactor.packet_video_bitrate("synthetic", "unused", 2, stop, timeout=timeout)
+                    encoding.packet_video_bitrate("synthetic", "unused", 2, stop, timeout=timeout)
                 self.assertLess(time.monotonic() - started, 5)
                 self.reaped()
 
@@ -158,7 +158,7 @@ class MediaProcessTests(unittest.TestCase):
                 code = """
 import pathlib, subprocess, sys
 sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[2])
-import dirty_compactor as c, extract_scenes as e
+import dirty_tasks_encoding as c, extract_scenes as e
 real = subprocess.Popen
 subprocess.Popen = lambda command, **kwargs: real([sys.executable, '-u', '-c', sys.argv[3]], **kwargs)
 def progress(*args): pathlib.Path(sys.argv[4]).write_text('contained')

@@ -1,4 +1,4 @@
-import { React, ui } from "../../DirtyPlugins/src/shared/host";
+import { React, ui } from "./runtime";
 import { Info } from "./Info";
 import { GRACE_MINUTES, RUN_MODES, WEEKDAYS, normalizeSchedule, type RunMode, type Schedule } from "./execution";
 export function TriggerSelect({

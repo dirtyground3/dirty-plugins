@@ -1,4 +1,4 @@
-import { hub, React, ui } from "../../DirtyPlugins/src/shared/host";
+import { hub, React, ui, PLUGIN_ID } from "./runtime";
 import { asObject } from "../../DirtyPlugins/src/shared/values";
 import type { PanelProps } from "../../DirtyPlugins/src/types";
 import { Settings as Organization } from "./organization/components/Settings";
@@ -38,7 +38,7 @@ export function Settings(props: PanelProps) {
   const report = React.useCallback((section: keyof typeof pending.current, dirty: boolean) => {
     if (pending.current[section] !== dirty && mounted.current) refresh(value => value + 1);
     pending.current[section] = dirty;
-    onDirty.current?.("dirtyTasks", Object.values(pending.current).some(Boolean));
+    onDirty.current?.(PLUGIN_ID, Object.values(pending.current).some(Boolean));
   }, []);
   const execution = hub.react.useSettingsDraft<ExecutionSettings, Record<string, unknown>, ExecutionSettings, unknown>({
     initialValue: normalizeExecution(asObject(props.configuration.execution)),
@@ -64,14 +64,14 @@ export function Settings(props: PanelProps) {
   }>();
   const dismissMigration = React.useCallback(() => {
     setMigration(current => ({ ...current, dismissed: true }));
-    hub.runPluginOperation("dirtyTasks", { mode: "dismissMigrationNotice" }).catch(() => {
+    hub.runPluginOperation(PLUGIN_ID, { mode: "dismissMigrationNotice" }).catch(() => {
       if (mounted.current) setMigration(current => ({ ...current, dismissed: false }));
     });
   }, []);
   const load = React.useCallback(async () => {
     setError("");
     try {
-      const result = await hub.runPluginOperation<typeof migration>("dirtyTasks", { mode: "migrationStatus" });
+      const result = await hub.runPluginOperation<typeof migration>(PLUGIN_ID, { mode: "migrationStatus" });
       if (!mounted.current) return;
       setMigration(result);
       setReady(true);
@@ -86,9 +86,9 @@ export function Settings(props: PanelProps) {
       mounted.current = false;
     };
   }, [load]);
-  const organizationDirty = React.useCallback((_id: string, dirty: boolean) => report("organization", dirty), [report]);
+  const organizationDirty = React.useCallback((dirty: boolean) => report("organization", dirty), [report]);
   const tagsDirty = React.useCallback((dirty: boolean) => report("tags", dirty), [report]);
-  const encodingDirty = React.useCallback((_id: string, dirty: boolean) => report("encoding", dirty), [report]);
+  const encodingDirty = React.useCallback((dirty: boolean) => report("encoding", dirty), [report]);
   const backupDirty = React.useCallback((dirty: boolean) => report("backup", dirty), [report]);
   // A trigger belongs to just one action. Undoing it must not replace another tab's settings.
   function trigger(key: ScheduledAction | `encoding:${string}`, label: string) {
@@ -139,7 +139,7 @@ export function Settings(props: PanelProps) {
       />
     );
   }
-  React.useEffect(() => () => onDirty.current?.("dirtyTasks", false), []);
+  React.useEffect(() => () => onDirty.current?.(PLUGIN_ID, false), []);
   ui.usePageTitle("DirtyTasks", "Settings");
   if (error)
     return (
@@ -174,7 +174,6 @@ export function Settings(props: PanelProps) {
         </div>
       )}
       <Organization
-        {...props}
         active={tab.active}
         recovery={<OrganizationRecovery />}
         history={history}

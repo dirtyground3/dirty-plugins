@@ -4,9 +4,9 @@ python -B tests/library_copy_fixture.py --binary <stash.exe> [--stop-file <path>
 
 Run after npm run build. The live Stash and DirtyPlugins databases are copied
 through SQLite's read-only backup API. Every absolute path stored in the copies
-is redirected below a folder that does not exist, so file operations (Tidy
-moves, Compactor runs, extraction, native file deletion) fail instead of
-reaching real media. Compactor and Tidy automation are paused as well. The
+is redirected below a folder that does not exist, so file operations (file
+organization, encoding, extraction, native file deletion) fail instead of
+reaching real media. DirtyTasks automations are paused as well. The
 instance has no generated files or images. It serves until Ctrl+C or the stop
 file exists, then deletes the copy. Not run by npm test; Windows paths only.
 """
@@ -21,7 +21,7 @@ import time
 import urllib.request
 
 from plugin_paths import ROOT, runtime_path
-from test_dirty_compactor_stash_integration import Fixture, add_build_mode_argument, select_build_mode
+from test_dirty_tasks_stash_integration import Fixture, add_build_mode_argument, select_build_mode
 
 ABSOLUTE = re.compile(r"(?i)[a-z]:[\\/]|\\\\")
 EMBEDDED = re.compile(r"(?i)(?<![a-z0-9])[a-z]:[\\/]|\\\\(?=[^\\\s])")
@@ -114,7 +114,7 @@ def stray_paths(path, missing):
 
 
 def pause_automation(path):
-    """Keep scans in the copy from starting Compactor or Tidy runs."""
+    """Keep scans in the copy from starting automatic tasks."""
     connection = sqlite3.connect(path)
     try:
         connection.execute("UPDATE dirty_plugin_settings SET value_json='true' "

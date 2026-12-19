@@ -1,4 +1,4 @@
-import { React, ui } from "../runtime";
+import { React, ui } from "../../runtime";
 import { bytes, sizeComparison, timeLeft } from "../domain/rules";
 import { OperationTable } from "./OperationTable";
 import { RunFileActions } from "./RunFileActions";
@@ -38,7 +38,7 @@ export function Results(props: ResultsProps) {
           ["Failed", String(counts.failed || 0)],
         ];
   return (
-    <ui.SettingsSection className="dirty-compactor-results" title={props.title} description={props.description}>
+    <ui.SettingsSection className="dirty-tasks-encoding-results" title={props.title} description={props.description}>
       {record.error && (
         <ui.StateView
           title={props.kind === "preview" ? "Planning failed" : "Encoding needs attention"}
@@ -47,7 +47,7 @@ export function Results(props: ResultsProps) {
       )}
       {props.kind === "run" && <LiveProgress record={record} capture={props.capture} />}
       {record.progress && !record.progress.active && (
-        <div className="dirty-compactor-progress" role="status">
+        <div className="dirty-tasks-encoding-progress" role="status">
           <span>{record.progress.stage}</span>
           <progress max="1" value={record.progress.progress ?? undefined} />
           <span>
@@ -64,14 +64,14 @@ export function Results(props: ResultsProps) {
         </div>
       )}
       {record.status !== "planning" && (
-        <div className="dirty-compactor-metrics">
+        <div className="dirty-tasks-encoding-metrics">
           {metrics.map(item => (
             <ui.Metric key={item[0]} label={item[0]} value={item[1]} />
           ))}
         </div>
       )}
       {props.kind === "preview" && skipped > 0 && (
-        <div className="dirty-compactor-skipped">
+        <div className="dirty-tasks-encoding-skipped">
           <span>{"Why " + skipped + (skipped === 1 ? " file was" : " files were") + " skipped"}</span>
           <ul>
             {(record.skipReasons || []).slice(0, 5).map(item => (
@@ -82,11 +82,11 @@ export function Results(props: ResultsProps) {
             ))}
           </ul>
           {(record.skipReasons || []).length > 5 && (
-            <span className="dirty-compactor-muted">Show files for the rest.</span>
+            <span className="dirty-tasks-encoding-muted">Show files for the rest.</span>
           )}
         </div>
       )}
-      <div className="dirty-ui-control-row dirty-compactor-results-actions">
+      <div className="dirty-ui-control-row dirty-tasks-encoding-results-actions">
         {record.total > 0 && (
           <ui.Button
             tone="quiet"

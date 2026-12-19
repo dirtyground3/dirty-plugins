@@ -188,11 +188,11 @@ def save_section(section, values, expected):
     if section not in SECTIONS or not isinstance(values, dict):
         raise ValueError("Invalid task settings")
     if section == "organization":
-        from dirty_tidy import normalize_settings
+        from dirty_tasks_organization import normalize_settings
         values = normalize_settings(values)
         values.pop("automationMode", None)
     elif section == "encoding":
-        from dirty_compactor_rules import validate_settings
+        from dirty_tasks_encoding_rules import validate_settings
         values = validate_settings(values)
         values.pop("automationPaused", None)
         values["rules"] = [{k: v for k, v in rule.items() if k not in ("mode", "trigger")} for rule in values["rules"]]

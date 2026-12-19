@@ -1,4 +1,4 @@
-import { DirtyPlugins, PLUGIN_ID, React, ui } from "../runtime";
+import { hub, queueTask, React, ui } from "../../runtime";
 import { StrategyRow } from "./StrategyRow";
 import type { ReactNode } from "react";
 import type { Workflow } from "../workflow";
@@ -20,9 +20,10 @@ function useSources(visible: boolean) {
     let active = true;
     setLoading(true);
     setError("");
-    DirtyPlugins.graphql<{ configuration: { general: { stashBoxes: TaggerSource[] } } }>(
-      "query DirtyTidyTaggers { configuration { general { stashBoxes { endpoint name } } } }",
-    )
+    hub
+      .graphql<{ configuration: { general: { stashBoxes: TaggerSource[] } } }>(
+        "query DirtyTasksTaggers { configuration { general { stashBoxes { endpoint name } } } }",
+      )
       .then(data => {
         if (active) setSources(data.configuration.general.stashBoxes);
       })
@@ -135,24 +136,15 @@ function SourceUpdate({
     setRefreshing(true);
     setRefreshError("");
     try {
-      const result = await DirtyPlugins.graphql<{ runPluginTask: string }>(
-        "mutation DirtyTidyRefreshTags($pluginId:ID!,$description:String,$args:Map){runPluginTask(plugin_id:$pluginId,description:$description,args_map:$args)}",
-        {
-          pluginId: PLUGIN_ID,
-          description: "DirtyTasks: organization: " + action.description,
-          args: { task: "organization", mode: action.operation, force: true },
-        },
-      );
-      if (!result.runPluginTask) throw new Error("Stash did not return a task ID.");
-      if (mounted.current)
-        DirtyPlugins.ui.notify("DirtyTasks refresh queued as Stash job " + result.runPluginTask + ".");
+      const jobId = await queueTask("organization", action.description, { mode: action.operation, force: true });
+      if (mounted.current) hub.ui.notify("DirtyTasks refresh queued as Stash job " + jobId + ".");
     } catch {
       if (mounted.current) setRefreshError("Could not queue the refresh. Try again.");
     } finally {
       if (mounted.current) setRefreshing(false);
     }
   }
-  const id = "dirty-tidy-" + action.operation;
+  const id = "dirty-tasks-organization-" + action.operation;
   return (
     <StrategyRow
       trigger={trigger}
@@ -198,7 +190,7 @@ function SourceUpdate({
         </ui.Button>
       )}
       {!loading && !error && sources.length === 0 && (
-        <p className="dirty-tidy-help">Add a stash-box source in Stash Settings → Metadata Providers.</p>
+        <p className="dirty-tasks-organization-help">Add a stash-box source in Stash Settings → Metadata Providers.</p>
       )}
       <ui.Field id={id + "-mode"} label="Existing values" help={action.modes[mode][1]}>
         <select
@@ -214,7 +206,7 @@ function SourceUpdate({
           ))}
         </select>
       </ui.Field>
-      <p className="dirty-tidy-help">{action.notes}</p>
+      <p className="dirty-tasks-organization-help">{action.notes}</p>
       <div className="dirty-ui-control-row">
         <ui.Button
           busy={refreshing}
@@ -224,7 +216,7 @@ function SourceUpdate({
         >
           {action.refreshLabel}
         </ui.Button>
-        <span className="dirty-tidy-help">Ignores the one-day cache and uses the saved settings.</span>
+        <span className="dirty-tasks-organization-help">Ignores the one-day cache and uses the saved settings.</span>
       </div>
       {refreshError && (
         <p className="dirty-ui-text-error" role="alert">

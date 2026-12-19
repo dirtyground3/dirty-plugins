@@ -1,4 +1,4 @@
-import { DirtyPlugins, PLUGIN_ID, React } from "../runtime";
+import { hub, runTask, React } from "../../runtime";
 import type { Workflow } from "../workflow";
 import type { Operation } from "../types";
 
@@ -15,7 +15,7 @@ export function useRuleSummary(workflow: Workflow, action: "move" | "rename") {
   const [result, setResult] = React.useState<RuleSummary | "error" | null>(null);
   const pending = React.useRef(Promise.resolve());
   const { draft } = workflow.state;
-  const skip = DirtyPlugins.captureEnabled(window.location.search) || workflow.invalidRules();
+  const skip = hub.captureEnabled(window.location.search) || workflow.invalidRules();
   // Names, approval and Catalogue edits don't affect the result.
   const inputs = JSON.stringify([
     draft.moveEnabled,
@@ -33,8 +33,7 @@ export function useRuleSummary(workflow: Workflow, action: "move" | "rename") {
       pending.current = pending.current.then(async () => {
         if (!active) return;
         try {
-          const value = await DirtyPlugins.runPluginOperation<RuleSummary>(PLUGIN_ID, {
-            mode: "ruleSummary",
+          const value = await runTask<RuleSummary>("organization", "ruleSummary", {
             action,
             settings: draft,
             seed,
@@ -74,14 +73,16 @@ export function sceneCount(count: number, total: number) {
 
 export function RuleExample({ example }: { example: Example | null }) {
   if (!example)
-    return <span className="dirty-tidy-help">No example path available. Check Preview for file issues.</span>;
+    return (
+      <span className="dirty-tasks-organization-help">No example path available. Check Preview for file issues.</span>
+    );
   return (
-    <div className="dirty-tidy-example">
+    <div className="dirty-tasks-organization-example">
       <a href={"/scenes/" + encodeURIComponent(example.scene_id)} target="_blank" rel="noopener noreferrer">
         Example · Scene {example.scene_id}
       </a>
-      <span className="dirty-tidy-template">{example.source_path}</span>
-      <strong className="dirty-tidy-template">→ {example.destination_path}</strong>
+      <span className="dirty-tasks-organization-template">{example.source_path}</span>
+      <strong className="dirty-tasks-organization-template">→ {example.destination_path}</strong>
     </div>
   );
 }

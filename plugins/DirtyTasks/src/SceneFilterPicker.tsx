@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { SceneCondition } from "../../DirtyPlugins/src/types";
-import { React, hub, ui } from "../../DirtyPlugins/src/shared/host";
+import { React, hub, ui } from "./runtime";
 
 export function hasSceneFilter(condition: SceneCondition) {
   return Boolean(Object.keys(condition.scene || {}).length || String(condition.find?.q || "").trim());

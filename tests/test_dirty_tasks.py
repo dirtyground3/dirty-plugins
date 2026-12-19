@@ -15,11 +15,11 @@ import sys
 sys.path.insert(0, str(runtime_path("DirtyTasks")))
 import dirty_tasks as tasks
 import dirty_tasks_backup
-import dirty_tidy
-import test_dirty_compactor as encoding_tests
+import dirty_tasks_organization
+import dirty_tasks_encoding as encoding
+import test_dirty_tasks_encoding as encoding_tests
 
 storage = tasks.settings.storage
-encoding = tasks.encoding
 
 
 def triggers(mode="manual", rule_ids=("rule-1",), backup="manual", schedules=None):
@@ -49,8 +49,8 @@ class TaskSettingsTests(unittest.TestCase):
         self.assertNotIn("moveRules", tasks.settings.project("organization", {"organization": {"hierarchyLevels": []}}))
 
     def test_migration_preserves_settings_retires_delete_and_is_idempotent(self):
-        organization = dirty_tidy.normalize_settings({"renameEnabled": True})
-        organization["approvedStrategyHash"] = dirty_tidy.strategy_hash(organization)
+        organization = dirty_tasks_organization.normalize_settings({"renameEnabled": True})
+        organization["approvedStrategyHash"] = dirty_tasks_organization.strategy_hash(organization)
         organization["approvedPlanDigest"] = "old-preview"
         storage.set_plugin_settings("dirtyTidy", organization)
         storage.set_plugin_settings("dirtyCompactor", {"rules": [encoding_tests.rule(), encoding_tests.rule(id="delete", action="delete")], "automationPaused": False})
@@ -80,8 +80,8 @@ class TaskSettingsTests(unittest.TestCase):
         self.assertEqual(summary["removedDeleteRules"], 1, "dismissal keeps the import summary")
 
     def test_shared_choice_migration_preserves_current_scan_approval_and_disabled_rules(self):
-        organization = dirty_tidy.normalize_settings({"automationMode": "scan", "tagUpdateEnabled": True})
-        organization["approvedStrategyHash"] = dirty_tidy.strategy_hash(organization)
+        organization = dirty_tasks_organization.normalize_settings({"automationMode": "scan", "tagUpdateEnabled": True})
+        organization["approvedStrategyHash"] = dirty_tasks_organization.strategy_hash(organization)
         values = {"organization": organization, "encoding": {"rules": [encoding_tests.rule(enabled=False)], "automationPaused": True}, "execution": {"automationMode": "scan"}}
         storage.set_plugin_settings("dirtyTasks", values)
         storage.set_metadata(tasks.settings.NAMESPACE, "migrated", "{}")
@@ -145,20 +145,20 @@ class TaskSettingsTests(unittest.TestCase):
 
     def test_tags_and_organization_follow_identify_and_recheck_manual_before_queued_work(self):
         tasks.settings.migrate()
-        organization = dirty_tidy.normalize_settings({"tagUpdateEnabled": True, "taggerEndpoint": "https://example.test/graphql"})
-        organization["approvedStrategyHash"] = dirty_tidy.strategy_hash(organization)
+        organization = dirty_tasks_organization.normalize_settings({"tagUpdateEnabled": True, "taggerEndpoint": "https://example.test/graphql"})
+        organization["approvedStrategyHash"] = dirty_tasks_organization.strategy_hash(organization)
         tasks.settings.save_section("organization", organization, tasks.settings.snapshot("organization")["revision"])
         tasks.settings.save_section("execution", triggers("identify"), tasks.settings.snapshot("execution")["revision"])
         client = unittest.mock.Mock()
         client.call.side_effect = [{"runPluginTask": "100"}, {"runPluginTask": "101"}]
         args = {"mode": "queueAutomation", "automationTrigger": "identify", "sourceJobId": "5", "sourceStartTime": "start"}
-        with patch.object(dirty_tidy, "StashClient", return_value=client):
-            result = dirty_tidy.run({"args": args})
+        with patch.object(dirty_tasks_organization, "StashClient", return_value=client):
+            result = dirty_tasks_organization.run({"args": args})
         self.assertEqual(result["queuedJobIds"], ["100", "101"])
         self.assertEqual([call.args[1]["args"]["automationTrigger"] for call in client.call.call_args_list], ["identify", "identify"])
         tasks.settings.save_section("execution", triggers(), tasks.settings.snapshot("execution")["revision"])
-        with patch.object(dirty_tidy, "StashClient", return_value=client), patch.object(dirty_tidy, "update_scene_tags") as update:
-            skipped = dirty_tidy.run({"args": {"mode": "updateTags", "automationTrigger": "identify"}})
+        with patch.object(dirty_tasks_organization, "StashClient", return_value=client), patch.object(dirty_tasks_organization, "update_scene_tags") as update:
+            skipped = dirty_tasks_organization.run({"args": {"mode": "updateTags", "automationTrigger": "identify"}})
             self.assertTrue(skipped["skipped"])
             update.assert_not_called()
 
@@ -178,18 +178,18 @@ class TaskSettingsTests(unittest.TestCase):
                 Path(operation["source_path"]).rename(target)
                 scene["files"][0].update(path=str(target), basename=target.name)
                 return True
-        organization = dirty_tidy.normalize_settings({"moveEnabled": True, "renameEnabled": True,
+        organization = dirty_tasks_organization.normalize_settings({"moveEnabled": True, "renameEnabled": True,
             "hierarchyLevels": ["Organized"], "renamePattern": "{title}"})
-        organization["approvedStrategyHash"] = dirty_tidy.strategy_hash(organization)
+        organization["approvedStrategyHash"] = dirty_tasks_organization.strategy_hash(organization)
         tasks.settings.save_section("organization", organization, tasks.settings.snapshot("organization")["revision"])
         schedule = {**triggers(rule_ids=()), "move": "scan", "rename": "identify"}
         tasks.settings.save_section("execution", schedule, tasks.settings.snapshot("execution")["revision"])
-        with patch.object(dirty_tidy, "StashClient", return_value=MovingClient()):
-            moved = dirty_tidy.run({"args": {"mode": "automation", "automationTrigger": "scan"}})
+        with patch.object(dirty_tasks_organization, "StashClient", return_value=MovingClient()):
+            moved = dirty_tasks_organization.run({"args": {"mode": "automation", "automationTrigger": "scan"}})
             self.assertEqual(moved["completed"], 1)
             self.assertTrue((self.folder / "Organized" / "original.mp4").is_file())
             self.assertFalse((self.folder / "Organized" / "Renamed.mp4").exists())
-            renamed = dirty_tidy.run({"args": {"mode": "automation", "automationTrigger": "identify"}})
+            renamed = dirty_tasks_organization.run({"args": {"mode": "automation", "automationTrigger": "identify"}})
             self.assertEqual(renamed["completed"], 1)
             self.assertEqual((self.folder / "Organized" / "Renamed.mp4").read_bytes(), b"preserve original")
             self.assertEqual(moved["strategy_hash"], renamed["strategy_hash"])
@@ -203,9 +203,9 @@ class TaskSettingsTests(unittest.TestCase):
         client = unittest.mock.Mock()
         client.call.return_value = {"runPluginTask": "100"}
         args = {"mode": "queueAutomation", "sourceJobId": "7", "sourceStartTime": "start"}
-        with patch.object(dirty_tidy, "StashClient", return_value=client):
-            self.assertNotIn("queuedJobId", dirty_tidy.run({"args": {**args, "automationTrigger": "scan"}}))
-            result = dirty_tidy.run({"args": {**args, "automationTrigger": "identify"}})
+        with patch.object(dirty_tasks_organization, "StashClient", return_value=client):
+            self.assertNotIn("queuedJobId", dirty_tasks_organization.run({"args": {**args, "automationTrigger": "scan"}}))
+            result = dirty_tasks_organization.run({"args": {**args, "automationTrigger": "identify"}})
         self.assertEqual(result["queuedJobIds"], ["100"])
         self.assertEqual(client.call.call_args.args[1]["args"]["mode"], "updateTags")
 
@@ -223,7 +223,7 @@ class TaskSettingsTests(unittest.TestCase):
         organization = tasks.settings.snapshot("organization")
         encoding_snapshot = tasks.settings.snapshot("encoding")
         tasks.settings.save_section("encoding", {"rules": [encoding_tests.rule()], "automationPaused": True}, encoding_snapshot["revision"])
-        draft = dirty_tidy.normalize_settings({"renamePattern": "{title}"})
+        draft = dirty_tasks_organization.normalize_settings({"renamePattern": "{title}"})
         tasks.settings.save_section("organization", draft, organization["revision"])
         self.assertEqual(len(tasks.settings.get_section("encoding")["rules"]), 1)
         stale = [dict(draft["renameRules"][0], pattern="stale")]
@@ -298,7 +298,7 @@ class TaskSettingsTests(unittest.TestCase):
         saved = storage.get_metadata(tasks.reservation.NAMESPACE, "active")
         client = unittest.mock.Mock()
         client.call.return_value = {"jobQueue": []}
-        with patch.object(encoding, "Client", return_value=client), \
+        with patch.object(tasks, "StashClient", return_value=client), \
                 patch.object(tasks.reservation, "queue_pending") as organization_pending, \
                 patch.object(encoding, "queue_pending") as encoding_pending:
             self.assertEqual(tasks.run({"args": {"mode": "organizationRecoveryStatus"}}), {"required": True})
@@ -357,8 +357,8 @@ class TaskSettingsTests(unittest.TestCase):
 
     def test_organization_queue_failure_does_not_prevent_encoding_automation(self):
         tasks.settings.migrate()
-        with patch.object(dirty_tidy, "run", side_effect=RuntimeError("Organization queue failed")), \
-                patch.object(tasks.encoding, "dispatch", return_value={"queued": True}) as dispatch:
+        with patch.object(dirty_tasks_organization, "run", side_effect=RuntimeError("Organization queue failed")), \
+                patch.object(encoding, "dispatch", return_value={"queued": True}) as dispatch:
             with self.assertRaisesRegex(RuntimeError, "Organization queue failed"):
                 tasks.run({"args": {"mode": "queueAutomation", "automationTrigger": "scan", "sourceJobId": "7", "sourceStartTime": "start"}})
         self.assertEqual(dispatch.call_args.args[1]["jobId"], "7")
@@ -375,8 +375,8 @@ class TaskSettingsTests(unittest.TestCase):
         messages = []
         reporter = unittest.mock.Mock()
         reporter.info.side_effect = messages.append
-        with patch.object(encoding, "Client", return_value=client), \
-                patch.object(dirty_tidy, "run", return_value={"completed": 0}) as organize, \
+        with patch.object(tasks, "StashClient", return_value=client), \
+                patch.object(dirty_tasks_organization, "run", return_value={"completed": 0}) as organize, \
                 patch.object(tasks.reservation, "queue_pending"), patch.object(encoding, "queue_pending"):
             result = tasks.run({"args": {"task": "organization", "mode": "automation", "automationTrigger": "scan",
                                          "sourceJobId": "20", "sourceStartTime": "start"}}, reporter)
@@ -719,14 +719,14 @@ class EncodingFileActionTests(unittest.TestCase):
 class AdditionalEncodingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        encoding_tests.CompactorPipelineTests.setUpClass()
+        encoding_tests.EncodingPipelineTests.setUpClass()
 
     @classmethod
     def tearDownClass(cls):
-        encoding_tests.CompactorPipelineTests.tearDownClass()
+        encoding_tests.EncodingPipelineTests.tearDownClass()
 
     def setUp(self):
-        self.case = encoding_tests.CompactorPipelineTests()
+        self.case = encoding_tests.EncodingPipelineTests()
         self.case.setUp()
         self.addCleanup(self.case.tearDown)
 
@@ -796,19 +796,19 @@ class AdditionalEncodingTests(unittest.TestCase):
     def test_organization_renames_multiple_versions_to_distinct_names(self):
         run = self.finish(self.case.start())
         scene = self.case.client.scene("1")
-        plan = dirty_tidy.build_plan([str(self.case.folder)], [scene], {"moveEnabled": False, "renameEnabled": True, "renamePattern": "{title}"})
+        plan = dirty_tasks_organization.build_plan([str(self.case.folder)], [scene], {"moveEnabled": False, "renameEnabled": True, "renamePattern": "{title}"})
         self.assertEqual(plan["summary"]["blocked"], 0)
         self.assertEqual(len({op["destination_path"] for op in plan["operations"]}), 2)
         # A template keeping the current basename must not append the variant
         # again at every Scan. Tiny filename limits still include a stable ID.
         for file in scene["files"]:
             file["id"] = "12345678901234567890" + file["id"]
-        plan = dirty_tidy.build_plan([str(self.case.folder)], [scene], {"moveEnabled": False, "renameEnabled": True, "renamePattern": "{original_name}", "maxFilenameLength": 16})
+        plan = dirty_tasks_organization.build_plan([str(self.case.folder)], [scene], {"moveEnabled": False, "renameEnabled": True, "renamePattern": "{original_name}", "maxFilenameLength": 16})
         for op, file in zip(plan["operations"], scene["files"]):
             self.assertLessEqual(len(op["destination_basename"]), 16)
             Path(file["path"]).rename(op["destination_path"])
             file["path"] = op["destination_path"]
-        again = dirty_tidy.build_plan([str(self.case.folder)], [scene], plan["settings"])
+        again = dirty_tasks_organization.build_plan([str(self.case.folder)], [scene], plan["settings"])
         self.assertTrue(all(op["status"] == "unchanged" for op in again["operations"]), again)
 
     def test_automatic_encoding_is_deferred_while_organization_owns_file_work(self):
@@ -950,7 +950,7 @@ class BackupTests(unittest.TestCase):
         self.assertFalse([item.name for item in self.root.iterdir() if "dirty-backup" in item.name])
 
     def test_the_stash_task_dispatches_to_the_backup(self):
-        with patch.object(tasks.encoding, "Client", return_value=self.client()), \
+        with patch.object(tasks, "StashClient", return_value=self.client()), \
                 patch.object(tasks.settings, "migrate"):
             result = tasks.run({"args": {"task": "backup"}})
         self.assertTrue(Path(result["path"]).is_file())
@@ -1131,8 +1131,8 @@ class ScheduleTests(unittest.TestCase):
 
     def test_scheduled_groups_use_the_automation_paths(self):
         daily = {"time": "03:00", "days": list(range(7))}
-        organization = dirty_tidy.normalize_settings({"moveEnabled": True, "renameEnabled": True})
-        organization["approvedStrategyHash"] = dirty_tidy.strategy_hash(organization)
+        organization = dirty_tasks_organization.normalize_settings({"moveEnabled": True, "renameEnabled": True})
+        organization["approvedStrategyHash"] = dirty_tasks_organization.strategy_hash(organization)
         tasks.settings.save_section("organization", organization, tasks.settings.snapshot("organization")["revision"])
         self.save(move="schedule", rename="scan", schedules={"move": daily})
         client = unittest.mock.Mock()
@@ -1142,7 +1142,7 @@ class ScheduleTests(unittest.TestCase):
         queued = client.call.call_args.args[1]
         self.assertEqual(queued["args"]["actions"], ["move"], "only actions still on a schedule run")
         self.assertIn("scheduled", queued["description"])
-        self.assertEqual(dirty_tidy.organization_actions(organization, "schedule", ["move", "rename"]), {"move"})
+        self.assertEqual(dirty_tasks_organization.organization_actions(organization, "schedule", ["move", "rename"]), {"move"})
         tasks.queue_scheduled(client, tasks.protocol.Reporter(), "backup", ["backup"], self.at(10, 3))
         self.assertEqual(client.queue.call_args.args[1], {"task": "backup", "automationTrigger": "schedule"})
         # Performer details follow their own trigger and need a source, like scene tags.
@@ -1175,24 +1175,26 @@ class ScheduleTests(unittest.TestCase):
         daily = {"time": "03:00", "days": list(range(7))}
         self.save(encoding={"rule-1": "schedule", "rule-2": "schedule"},
                   schedules={"encoding:rule-1": daily, "encoding:rule-2": daily})
-        self.assertEqual([rule["id"] for rule in tasks.encoding.automatic_rules("schedule", ["rule-2"])], ["rule-2"])
-        self.assertEqual(tasks.encoding.automatic_rules("schedule", []), [])
+        self.assertEqual([rule["id"] for rule in encoding.automatic_rules("schedule", ["rule-2"])], ["rule-2"])
+        self.assertEqual(encoding.automatic_rules("schedule", []), [])
         client = unittest.mock.Mock()
-        result = tasks.encoding.handle_automatic_trigger(client, {"mode": "startAutomaticRun", "automationTrigger": "schedule",
+        result = encoding.handle_automatic_trigger(client, {"mode": "startAutomaticRun", "automationTrigger": "schedule",
                                                                   "jobId": "schedule:1", "startTime": "start", "ruleIds": ["rule-2"]})
         self.assertTrue(result["queued"])
+        self.assertEqual(client.queue.call_args.args[0], "dirtyTasks")
+        self.assertEqual(client.queue.call_args.args[1]["task"], "encoding")
         self.assertEqual(client.queue.call_args.args[1]["ruleIds"], ["rule-2"])
 
 
 
 class EntryStartTests(unittest.TestCase):
-    def test_schedule_checks_do_not_load_organization_backup_or_the_tag_source_client(self):
+    def test_schedule_checks_do_not_load_task_modules_or_the_tag_source_client(self):
         """The browser checks schedules on every page; those calls never organize files or fetch tags."""
         import subprocess
 
         script = (
             "import json, sys; sys.path.insert(0, sys.argv[1]); import dirty_tasks; "
-            "print(json.dumps([name for name in ('dirty_tidy', 'dirty_tasks_backup', 'urllib.request') "
+            "print(json.dumps([name for name in ('dirty_tasks_organization', 'dirty_tasks_encoding', 'dirty_tasks_backup', 'urllib.request') "
             "if name in sys.modules] + [dirty_tasks.exit_code({'failed': 1})]))"
         )
         result = subprocess.run([sys.executable, "-c", script, str(runtime_path("DirtyTasks"))],

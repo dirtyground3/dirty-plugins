@@ -46,7 +46,7 @@ async function main() {
       assert(!fs.existsSync(sourcePath(plugin.directory, file)), file + " is generated, never authored");
     }
     // The source manifest keeps host metadata only; staging carries the generated settings section
-    // (none for schemas that only hold constants, such as Tidy's and Stats' tables).
+    // (none for schemas that only hold constants, such as DirtyTasks' and Stats' tables).
     assert.equal(lib.readManifest(plugin).settings, undefined, id + " source manifest must not repeat its schema");
     const staged = lib.readManifest(plugin, runtimePath(plugin.directory));
     assert.deepEqual(staged.settings || {}, generator.manifestSettings(schema), id + " staged manifest settings");

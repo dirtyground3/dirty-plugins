@@ -88,7 +88,7 @@ shared hub:
 | **Show captions automatically** | On | Select an embedded track when no other captions are showing. Turn this off to select tracks manually in the CC menu. |
 | **Preferred language** | Blank | Use the browser language. An explicit code such as `en`, `eng`, `fr`, or `fra` takes priority. |
 | **Maintain caption index automatically** | On | Queue checks for new or updated scenes and reuse subtitle metadata discovered during playback. Playback skips files the index found without subtitles. The first Stash tab opened starts the initial library check. |
-| **Refresh caption index after Scan** | Off | With automatic index maintenance enabled, index new or changed files after each successful Scan. Skip known unchanged media. Keep a Stash tab open until Scan finishes, as with DirtyTidy automation. |
+| **Refresh caption index after Scan** | Off | With automatic index maintenance enabled, index new or changed files after each successful Scan. Skip known unchanged media. Keep a Stash tab open until Scan finishes. |
 
 FFmpeg and ffprobe use the paths configured in Stash or, when those are empty,
 the copies Stash itself finds: in its configuration folder, on the server's
@@ -149,10 +149,9 @@ that probe and queues a check of the other attached files. Playback of a file
 with the same saved result queues nothing.
 
 Enable **Refresh caption index after Scan** to index only new or changed files
-reported by a successful Stash Scan. Like DirtyTidy automation, this listens
-for Scan completion in the browser: a Stash tab must remain open until the Scan
-finishes. Once queued, the caption-index job continues after the browser closes.
-Failed or cancelled scans and DirtyCompactor's internal refresh scans do not
+reported by a successful Stash Scan. The browser listens for Scan completion,
+so keep a Stash tab open until the Scan finishes. Once queued, the caption-index job continues after the browser closes.
+Failed or cancelled scans and internal refresh scans from DirtyTasks encoding do not
 trigger it. Events replayed or received by multiple tabs request only one
 refresh per Scan. There are no hourly or other timer-based library checks.
 **Maintain caption index automatically** can be turned off independently of

@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { domainAlgorithms } = require("./domain_fixtures");
 const fixture = JSON.parse(fs.readFileSync("tests/fixtures/domain-parity.json", "utf8"));
-const { rank, compactor } = domainAlgorithms();
+const { rank, encoding } = domainAlgorithms();
 const plain = value => JSON.parse(JSON.stringify(value));
 for (const example of fixture.rank) {
   const normalized = plain(rank.settingsFromConfiguration(example.input));
@@ -21,16 +21,16 @@ for (const example of fixture.rankVerdicts) {
     assert(Math.abs(actual - expected) < 1e-12, "verdict " + (index - 3) + " at " + example.difference);
   });
 }
-for (const example of fixture.compactor) {
-  const size = compactor.outputSize(example.width, example.height, example.rule);
+for (const example of fixture.encoding) {
+  const size = encoding.outputSize(example.width, example.height, example.rule);
   assert.deepEqual(plain(size), example.expected.size, example.name);
-  const bitrate = compactor.targetMbps(example.rule, ...size, example.fps, example.sourceBitrate);
+  const bitrate = encoding.targetMbps(example.rule, ...size, example.fps, example.sourceBitrate);
   assert(Math.abs(bitrate - example.expected.mbps) < 0.000001, example.name + " bitrate");
 }
 for (const example of fixture.presets) {
-  assert.equal(compactor.visualPreset(example.vmaf), example.preset);
-  assert.equal(compactor.CRF[example.codec][example.preset], example.crf);
+  assert.equal(encoding.visualPreset(example.vmaf), example.preset);
+  assert.equal(encoding.CRF[example.codec][example.preset], example.crf);
 }
 console.log(
-  "Shared Rank defaults/legacy/boundaries/verdicts and Compactor resize/bitrate/preset fixtures passed in JavaScript",
+  "Shared Rank defaults/legacy/boundaries/verdicts and Encoding resize/bitrate/preset fixtures passed in JavaScript",
 );

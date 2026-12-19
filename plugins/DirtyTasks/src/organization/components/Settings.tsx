@@ -1,4 +1,4 @@
-import { React, ui } from "../runtime";
+import { React, ui } from "../../runtime";
 import { useWorkflow } from "../useWorkflow";
 import { FolderStrategy } from "./FolderStrategy";
 import { FilenameStrategy } from "./FilenameStrategy";
@@ -17,11 +17,11 @@ export function Settings(props: SettingsProps) {
     approved = Boolean(draft.approvedStrategyHash);
   if (destroyed) return null;
   const feedback = error ? (
-    <div className="dirty-tidy-message dirty-ui-text-error" role="alert">
+    <div className="dirty-tasks-organization-message dirty-ui-text-error" role="alert">
       {error}
     </div>
   ) : status ? (
-    <div className="dirty-tidy-message" role="status">
+    <div className="dirty-tasks-organization-message" role="status">
       {status}
     </div>
   ) : null;
@@ -33,12 +33,12 @@ export function Settings(props: SettingsProps) {
         description="Preview and confirm folder moves and filename changes together."
       >
         {props.recovery}
-        <div className="dirty-tidy">
+        <div className="dirty-tasks-organization">
           <div className="dirty-ui-toolbar">
             <h3>Strategy</h3>
             {trigger && (
               <ui.Badge
-                className={approved ? "dirty-tidy-approved" : "dirty-tidy-unapproved"}
+                className={approved ? "dirty-tasks-organization-approved" : "dirty-tasks-organization-unapproved"}
                 title={
                   approved
                     ? "Approved for the current strategy, including future scenes."
@@ -85,7 +85,7 @@ export function Settings(props: SettingsProps) {
         active={props.active || "organization"}
         description="Update scene tags and performer details from a stash-box source."
       >
-        <div className="dirty-tidy">
+        <div className="dirty-tasks-organization">
           <div className="dirty-ui-toolbar">
             <ui.SaveStatus
               state={catalogueError ? "error" : tagsDirty ? (savingCatalogue ? "pending" : "invalid") : "saved"}

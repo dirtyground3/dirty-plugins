@@ -1,4 +1,4 @@
-import { React } from "../runtime";
+import { React } from "../../runtime";
 import { performanceSpec, timeLeft } from "../domain/rules";
 import type { LimitKey, WorkflowRecord } from "../types";
 
@@ -18,7 +18,7 @@ export function LiveProgress({ record, capture }: { record: WorkflowRecord; capt
   const { active, limits, used } = record.progress || {};
   if (!active && record.filesPerHour == null) return null;
   return (
-    <div className="dirty-compactor-live">
+    <div className="dirty-tasks-encoding-live">
       <div className="dirty-ui-control-row">
         {active && (
           <strong>
@@ -30,8 +30,10 @@ export function LiveProgress({ record, capture }: { record: WorkflowRecord; capt
         {record.remainingSeconds != null && <span> · {timeLeft(record.remainingSeconds)}</span>}
       </div>
       {active?.map(item => (
-        <div key={item.id} className="dirty-compactor-live-file">
-          <span className="dirty-compactor-path">{capture ? "File hidden" : item.name || "File " + item.fileId}</span>
+        <div key={item.id} className="dirty-tasks-encoding-live-file">
+          <span className="dirty-tasks-encoding-path">
+            {capture ? "File hidden" : item.name || "File " + item.fileId}
+          </span>
           <span>
             {item.stage}
             {item.encoder && item.encoder !== "copy" && " · " + item.encoder}
@@ -41,7 +43,7 @@ export function LiveProgress({ record, capture }: { record: WorkflowRecord; capt
         </div>
       ))}
       {limits && used && (
-        <dl className="dirty-compactor-resources">
+        <dl className="dirty-tasks-encoding-resources">
           {resources
             .filter(key => limits[key] != null)
             .map(key => (

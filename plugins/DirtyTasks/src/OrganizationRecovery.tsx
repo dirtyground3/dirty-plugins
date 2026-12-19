@@ -1,4 +1,7 @@
-import { hub, PluginApi, React, ui } from "../../DirtyPlugins/src/shared/host";
+import { hub, PluginApi, React, ui, PLUGIN_ID } from "./runtime";
+
+// A Scan, Identify or scheduled job can run organization along with other actions.
+const organizationJobs = ["DirtyTasks: organization:", "DirtyTasks: after ", "DirtyTasks: scheduled "];
 
 export function OrganizationRecovery() {
   const mounted = React.useRef(true);
@@ -11,7 +14,7 @@ export function OrganizationRecovery() {
   const refresh = React.useCallback(async () => {
     const request = ++revision.current;
     try {
-      const result = await hub.runPluginOperation<{ required: boolean }>("dirtyTasks", {
+      const result = await hub.runPluginOperation<{ required: boolean }>(PLUGIN_ID, {
         mode: "organizationRecoveryStatus",
       });
       if (!mounted.current || request !== revision.current) return;
@@ -36,7 +39,7 @@ export function OrganizationRecovery() {
   const event = PluginApi.GQL.useJobsSubscribeSubscription().data?.jobsSubscribe;
   const job = event?.job;
   React.useEffect(() => {
-    if (job?.description?.includes("DirtyTasks: organization:")) void refresh();
+    if (organizationJobs.some(prefix => job?.description?.includes(prefix))) void refresh();
   }, [event?.type, job?.id, job?.status, job?.description, job?.startTime, refresh]);
   async function recover() {
     if (recovering.current) return;
@@ -44,7 +47,7 @@ export function OrganizationRecovery() {
     setBusy(true);
     setError("");
     try {
-      await hub.runPluginOperation("dirtyTasks", { mode: "recoverOrganization" });
+      await hub.runPluginOperation(PLUGIN_ID, { mode: "recoverOrganization" });
     } catch {
       if (mounted.current) setError("Recovery could not finish. Try again.");
     } finally {

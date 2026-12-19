@@ -1,11 +1,11 @@
 "use strict";
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { createCompactorHarness } = require("./compactor_harness");
+const { createTasksHarness } = require("./tasks_harness");
 const { text } = require("./ui_harness");
 
 async function settings(options = {}) {
-  const h = createCompactorHarness({ combined: true, ...options });
+  const h = createTasksHarness({ combined: true, ...options });
   const stored = new Map(),
     focused = [];
   h.window.localStorage = { getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value) };

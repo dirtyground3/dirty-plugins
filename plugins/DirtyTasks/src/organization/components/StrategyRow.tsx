@@ -1,4 +1,4 @@
-import { React, ui } from "../runtime";
+import { React, ui } from "../../runtime";
 import type { ReactNode } from "react";
 export interface StrategyRowProps {
   title: string;
@@ -21,7 +21,9 @@ export function StrategyRow(props: StrategyRowProps) {
         />
         <button type="button" className="dirty-ui-row-summary" aria-expanded={props.open} onClick={props.onToggle}>
           <span className="dirty-ui-row-title">{props.title}</span>
-          <span className="dirty-ui-row-detail dirty-tidy-template">{props.enabled ? props.detail : "Off"}</span>
+          <span className="dirty-ui-row-detail dirty-tasks-organization-template">
+            {props.enabled ? props.detail : "Off"}
+          </span>
         </button>
         {props.trigger}
       </div>

@@ -1,4 +1,4 @@
-import { React, ui, hub } from "../runtime";
+import { React, ui, hub } from "../../runtime";
 import type { LimitKey, Option, PerformanceSettings } from "../types";
 import { limitError, limitKeys, performanceSpec as spec } from "../domain/rules";
 import { field } from "./RuleField";
@@ -30,7 +30,7 @@ export function LimitField(props: {
 }) {
   const { name, value } = props;
   const { label, min, max } = spec.fields[name];
-  const id = props.id || "dirty-compactor-limit-" + name;
+  const id = props.id || "dirty-tasks-encoding-limit-" + name;
   return (
     <ui.Field id={id} label={props.label || label} help={props.help || help[name]} error={limitError(name, value)}>
       <input
@@ -69,10 +69,10 @@ export function Performance({
   );
   const folderOptions = Array.from({ length: spec.fields.files.max }, (_, i): Option => [String(i + 1), String(i + 1)]);
   return (
-    <details className="dirty-compactor-performance">
+    <details className="dirty-tasks-encoding-performance">
       <summary>Performance &amp; parallelism · {preset?.label || spec.custom}</summary>
       {field(
-        "dirty-compactor-profile",
+        "dirty-tasks-encoding-profile",
         "Performance profile",
         value.profile,
         profile => {
@@ -84,7 +84,7 @@ export function Performance({
         "Applies to new previews and runs. An active run keeps its original limits.",
       )}
       {preset ? (
-        <p className="dirty-compactor-muted">
+        <p className="dirty-tasks-encoding-muted">
           {preset.files === 1
             ? "One file at a time. Quality samples can run together."
             : "Up to " +
@@ -99,27 +99,27 @@ export function Performance({
         </p>
       ) : (
         <>
-          <p className="dirty-compactor-muted">
+          <p className="dirty-tasks-encoding-muted">
             Leave a field empty for automatic limits based on Balanced. Every applicable limit is enforced.
           </p>
           {groups.map(([title, keys]) => (
             <div key={title}>
               <strong>{title}</strong>
-              <div className="dirty-compactor-grid">
+              <div className="dirty-tasks-encoding-grid">
                 {keys.map(key => (
                   <LimitField key={key} name={key} value={value[key]} onChange={next => update({ [key]: next })} />
                 ))}
                 {title === "Processor and GPU" && (
                   <>
                     {field(
-                      "dirty-compactor-priority",
+                      "dirty-tasks-encoding-priority",
                       "Process priority",
                       value.priority || spec.profiles.find(p => p.value === "balanced")!.priority,
                       priority => update({ priority }),
                       options(spec.priorities),
                     )}
                     {field(
-                      "dirty-compactor-fallback",
+                      "dirty-tasks-encoding-fallback",
                       "Hardware fallback",
                       value.fallback || spec.defaultFallback,
                       fallback => update({ fallback }),
@@ -137,7 +137,7 @@ export function Performance({
             onChange={waitForSpace => update({ waitForSpace })}
           />
           {value.waitForSpace && (
-            <p className="dirty-compactor-muted">
+            <p className="dirty-tasks-encoding-muted">
               The Stash task stays active while waiting. Pause or cancel to release the file reservation.
             </p>
           )}
@@ -164,14 +164,14 @@ export function Performance({
           Add folder…
         </ui.Button>
       </div>
-      <p className="dirty-compactor-muted">
+      <p className="dirty-tasks-encoding-muted">
         Choose a drive root or library folder to lower its limit. Nested folders share the parent limit.
       </p>
       {folders.map((item, index) => (
-        <div className="dirty-compactor-folder-limit" key={item.path}>
-          <span className="dirty-compactor-path">{capture ? "Path hidden" : item.path}</span>
+        <div className="dirty-tasks-encoding-folder-limit" key={item.path}>
+          <span className="dirty-tasks-encoding-path">{capture ? "Path hidden" : item.path}</span>
           {field(
-            "dirty-compactor-folder-" + index,
+            "dirty-tasks-encoding-folder-" + index,
             "Files",
             item.files,
             count => update({ folders: folders.map(f => (f === item ? { ...f, files: Number(count) } : f)) }),

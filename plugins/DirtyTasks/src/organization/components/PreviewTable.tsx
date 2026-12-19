@@ -1,4 +1,4 @@
-import { React, DirtyPlugins } from "../runtime";
+import { React, hub } from "../../runtime";
 import type { Operation } from "../types";
 import type { Workflow } from "../workflow";
 import { DestinationSelect } from "./DestinationSelect";
@@ -6,15 +6,15 @@ import { ruleLabel } from "./FolderStrategy";
 export function PreviewNotes({ operation }: { operation: Operation }) {
   const warnings = operation.warnings || [],
     blockedScenes = operation.blocked_scenes || [];
-  if (DirtyPlugins.captureEnabled(window.location.search))
+  if (hub.captureEnabled(window.location.search))
     return warnings.length || blockedScenes.length ? <span>Details hidden for documentation</span> : null;
   return (
-    <div className="dirty-tidy-notes">
+    <div className="dirty-tasks-organization-notes">
       {warnings.map((warning, index) => (
         <div key={"warning-" + index}>{warning}</div>
       ))}
       {blockedScenes.length > 0 && (
-        <div className="dirty-tidy-blocked-scenes">
+        <div className="dirty-tasks-organization-blocked-scenes">
           <span>{blockedScenes.length === 1 ? "Blocked scene: " : "Blocked scenes: "}</span>
           {blockedScenes.map((scene, index) => (
             <React.Fragment key={scene.id}>
@@ -30,13 +30,13 @@ export function PreviewNotes({ operation }: { operation: Operation }) {
   );
 }
 export function PreviewTable({ operations, workflow }: { operations: Operation[]; workflow: Workflow }) {
-  const docsCapture = DirtyPlugins.captureEnabled(window.location.search);
+  const docsCapture = hub.captureEnabled(window.location.search);
   const { preview, overrides, busy } = workflow.state;
   const roots = preview?.roots || [];
-  if (!operations.length) return <p className="dirty-tidy-empty">No operations match this filter.</p>;
+  if (!operations.length) return <p className="dirty-tasks-organization-empty">No operations match this filter.</p>;
   return (
-    <div className="dirty-tidy-preview-table-wrap dirty-ui-table-wrap">
-      <table className="table table-sm dirty-tidy-preview-table dirty-ui-table">
+    <div className="dirty-tasks-organization-preview-table-wrap dirty-ui-table-wrap">
+      <table className="table table-sm dirty-tasks-organization-preview-table dirty-ui-table">
         <thead>
           <tr>
             <th>Status</th>
@@ -47,26 +47,26 @@ export function PreviewTable({ operations, workflow }: { operations: Operation[]
         </thead>
         <tbody>
           {operations.map(operation => (
-            <tr key={operation.file_id} className={"dirty-tidy-row-" + operation.status}>
+            <tr key={operation.file_id} className={"dirty-tasks-organization-row-" + operation.status}>
               <td>
-                <span className="badge dirty-ui-badge dirty-tidy-status">{operation.status}</span>
+                <span className="badge dirty-ui-badge dirty-tasks-organization-status">{operation.status}</span>
               </td>
-              <td className="dirty-tidy-path">{docsCapture ? "Path hidden" : operation.source_path}</td>
-              <td className="dirty-tidy-path">
-                {operation.cross_source && <div className="dirty-tidy-cross">Between sources</div>}
+              <td className="dirty-tasks-organization-path">{docsCapture ? "Path hidden" : operation.source_path}</td>
+              <td className="dirty-tasks-organization-path">
+                {operation.cross_source && <div className="dirty-tasks-organization-cross">Between sources</div>}
                 {docsCapture
                   ? "Path hidden"
                   : overrides[operation.file_id] !== preview?.overrides?.[operation.file_id]
                     ? "Update preview to see the new path"
                     : operation.destination_path}
                 {!docsCapture && operation.rename_rule && workflow.state.draft.renameRules.length > 1 && (
-                  <div className="dirty-tidy-help">
+                  <div className="dirty-tasks-organization-help">
                     {"Filename: " +
                       ruleLabel(workflow.state.draft.renameRules[operation.rename_rule - 1], operation.rename_rule - 1)}
                   </div>
                 )}
                 {!docsCapture && operation.can_route && (
-                  <div className="dirty-tidy-override">
+                  <div className="dirty-tasks-organization-override">
                     <span>
                       {ruleLabel(
                         workflow.state.draft.moveRules[(operation.destination_rule || 1) - 1],

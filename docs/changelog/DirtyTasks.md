@@ -3,6 +3,13 @@
 Newest first. Each GitHub Release of DirtyTasks uses the entry that names its version.
 
 - **DirtyTasks 1.0.17:** parallel encoding, WMA audio conversion and faster page loads.
+  - Organization and encoding now use the same DirtyTasks settings and job
+    controls. Organization notifications and tag update logs use the DirtyTasks
+    name. Existing approvals, rules and run history stay in place.
+  - Organization recovery waits for jobs triggered by Scan, Identify or a
+    schedule. Empty scene selections stay empty when queued tasks merge.
+    Before moving a file, DirtyTasks checks its identity, size and exact
+    modification time against the approved preview.
   - If DirtyPlugins is missing or disabled, one notice explains how to restore it.
   - **Move into folders** now lets you name and reorder destination rules. A
     single rule can match all scenes. With multiple rules, each needs a Stash

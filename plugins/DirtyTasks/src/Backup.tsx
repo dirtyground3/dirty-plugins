@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { constants } from "@generated/dirtyTasks.settings";
-import { hub, PluginApi, React, ui } from "../../DirtyPlugins/src/shared/host";
+import { hub, PluginApi, React, ui, PLUGIN_ID, queueTask } from "./runtime";
 import { asObject } from "../../DirtyPlugins/src/shared/values";
 import { loadSettings, saveSettings, useSaveError } from "./settings";
 import { Info } from "./Info";
@@ -114,7 +114,7 @@ export function Backup(props: {
   const [queueing, setQueueing] = React.useState(false);
   const refresh = React.useCallback(async () => {
     try {
-      const result = await hub.runPluginOperation<BackupStatus>("dirtyTasks", { mode: "backupStatus" });
+      const result = await hub.runPluginOperation<BackupStatus>(PLUGIN_ID, { mode: "backupStatus" });
       if (mounted.current) {
         setStatus(result || {});
         setStatusError("");
@@ -141,12 +141,8 @@ export function Backup(props: {
   async function backUpNow() {
     setQueueing(true);
     try {
-      const result = await hub.graphql<{ runPluginTask: string }>(
-        "mutation DirtyTasksBackUpNow($pluginId:ID!,$description:String,$args:Map){runPluginTask(plugin_id:$pluginId,description:$description,args_map:$args)}",
-        { pluginId: "dirtyTasks", description: "DirtyTasks: backup: back up now", args: { task: "backup" } },
-      );
-      if (!result.runPluginTask) throw new Error("Stash did not return a task ID.");
-      if (mounted.current) hub.ui.notify("DirtyTasks backup queued as Stash job " + result.runPluginTask + ".");
+      const jobId = await queueTask("backup", "back up now");
+      if (mounted.current) hub.ui.notify("DirtyTasks backup queued as Stash job " + jobId + ".");
     } catch {
       if (mounted.current) hub.ui.notify("Could not queue the backup. Try again.", "error");
     } finally {

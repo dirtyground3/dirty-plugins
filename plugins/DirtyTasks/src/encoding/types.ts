@@ -156,5 +156,5 @@ export interface SettingsProps {
   active?: boolean;
   configuration?: Partial<SettingsValue>;
   renderTrigger?(rule: Rule): ReactNode;
-  onDirtyChange?(id: string, dirty: boolean): void;
+  onDirtyChange?(dirty: boolean): void;
 }

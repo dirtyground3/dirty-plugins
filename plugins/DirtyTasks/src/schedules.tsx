@@ -1,4 +1,4 @@
-import { hub, React, ui } from "../../DirtyPlugins/src/shared/host";
+import { hub, React, ui, PLUGIN_ID } from "./runtime";
 import { SCHEDULES_CHANGED } from "./events";
 
 interface Missed {
@@ -34,7 +34,7 @@ function useSchedules() {
     }
     running.current = true;
     try {
-      const result = await hub.runPluginOperation<ScheduleCheck>("dirtyTasks", { mode: "checkSchedules" });
+      const result = await hub.runPluginOperation<ScheduleCheck>(PLUGIN_ID, { mode: "checkSchedules" });
       if (mounted.current) setMissed(result.missed || []);
     } catch {
       // Stash may be restarting; the next page load asks again.
@@ -74,7 +74,7 @@ function MissedSchedules({
   const resolve = async (run: boolean) => {
     setBusy(true);
     try {
-      await hub.runPluginOperation("dirtyTasks", {
+      await hub.runPluginOperation(PLUGIN_ID, {
         mode: "resolveMissedSchedules",
         choices: visible.map(item => ({
           key: item.key,

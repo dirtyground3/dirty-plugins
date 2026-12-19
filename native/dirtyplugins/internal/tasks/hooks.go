@@ -76,7 +76,7 @@ func hook(conn *sql.Conn, connection map[string]any, args map[string]any) (any, 
 	if err != nil || !claimed {
 		return map[string]any{"recorded": scene}, err
 	}
-	description := fmt.Sprintf("DirtyTasks: after %s #%s", title(source.trigger), source.id)
+	description := fmt.Sprintf(hookPrefix+"%s #%s", title(source.trigger), source.id)
 	queued, err := queue(connection, description, map[string]any{"mode": "automation", "source": string(key)})
 	if err != nil {
 		// The next hook of the same job tries again.

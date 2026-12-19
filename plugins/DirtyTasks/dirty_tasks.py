@@ -17,10 +17,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dirty_plugins_protocol as protocol
 import dirty_tasks_settings as settings
 import dirty_tasks_lock as reservation
-import dirty_compactor as encoding
+from dirty_plugins_client import StashClient
 import dirty_tasks_schedule as schedule
-# Organization (dirty_tidy) and backup (dirty_tasks_backup) load only in the modes that use them:
-# schedules are checked on every page, and importing them was most of that call's time.
+# Load the task modules only when needed. Every page checks the schedule.
 
 
 def acquire_organization(client, owner, reporter):
@@ -30,6 +29,7 @@ def acquire_organization(client, owner, reporter):
         return True
     except RuntimeError:
         pass
+    import dirty_tasks_encoding as encoding
     try:
         parked = encoding.release_stranded(client)
     except RuntimeError:
@@ -54,10 +54,9 @@ def acquire_organization(client, owner, reporter):
 
 def queue_scheduled(client, reporter, group, keys, slot):
     """Queue one group of due scheduled actions through the same paths as Scan/Identify automation."""
-    import dirty_tidy as organization
-    import dirty_tasks_backup as backup
-
     job_id, start = "schedule:" + str(int(slot)), datetime.fromtimestamp(slot).isoformat(timespec="minutes")
+    if group in ("organization", "tags", "performers"):
+        import dirty_tasks_organization as organization
     if group == "organization":
         result = organization.queue_automation(client, {"automationTrigger": "schedule", "sourceJobId": job_id,
                                                         "sourceStartTime": start, "actions": keys}, reporter)
@@ -65,9 +64,11 @@ def queue_scheduled(client, reporter, group, keys, slot):
         queue = organization.queue_tag_update if group == "tags" else organization.queue_performer_update
         result = queue(client, {"automationTrigger": "schedule", "sourceJobId": job_id, "sourceStartTime": start}, reporter)
     elif group == "encoding":
+        import dirty_tasks_encoding as encoding
         result = encoding.dispatch(client, {"mode": "startAutomaticRun", "automationTrigger": "schedule", "jobId": job_id,
                                             "startTime": start, "ruleIds": [key.split(":", 1)[1] for key in keys]})
     elif group == "backup":
+        import dirty_tasks_backup as backup
         result = {"queuedJobId": client.queue("dirtyTasks", {"task": "backup", "automationTrigger": "schedule"},
                                               backup.DESCRIPTION + "scheduled " + start)}
     else:
@@ -81,7 +82,13 @@ def run(payload, reporter=None):
     args = payload.get("args") or {}
     if not isinstance(args, dict):
         raise ValueError("Task arguments must be an object")
-    client = encoding.Client(payload.get("server_connection") or {})
+    task = args.get("task")
+    connection = payload.get("server_connection") or {}
+    if task == "encoding":
+        import dirty_tasks_encoding as encoding
+        client = encoding.Client(connection)
+    else:
+        client = StashClient(connection)
     settings.migrate(client)
     mode = args.get("mode")
     if mode == "getTaskSettings":
@@ -106,11 +113,13 @@ def run(payload, reporter=None):
     if mode == "recoverOrganization":
         recovered = reservation.recover_organization(client)
         if recovered:
+            import dirty_tasks_encoding as encoding
             reservation.queue_pending(client)
             encoding.queue_pending(client)
         return {"recovered": recovered}
     if mode == "queueAutomation" and not args.get("task"):
-        import dirty_tidy as organization
+        import dirty_tasks_organization as organization
+        import dirty_tasks_encoding as encoding
         import dirty_tasks_backup as backup
 
         # Each task keeps its own server-side claim for the completed job.
@@ -120,11 +129,11 @@ def run(payload, reporter=None):
             files = organization.run(payload, reporter)
         except Exception as error:
             errors.append(str(error))
-        compact = {"skipped": True}
+        encoded = {"skipped": True}
         saved = {"skipped": True}
         if args.get("automationTrigger") in ("scan", "identify"):
             try:
-                compact = encoding.dispatch(client, {"mode": "startAutomaticRun", "automationTrigger": args.get("automationTrigger"), "jobId": args.get("sourceJobId"),
+                encoded = encoding.dispatch(client, {"mode": "startAutomaticRun", "automationTrigger": args.get("automationTrigger"), "jobId": args.get("sourceJobId"),
                                                      "startTime": args.get("sourceStartTime")})
             except Exception as error:
                 errors.append(str(error))
@@ -135,10 +144,9 @@ def run(payload, reporter=None):
                 errors.append(str(error))
         if errors:
             raise RuntimeError("; ".join(errors))
-        return {"organization": files, "encoding": compact, "backup": saved}
-    task = args.get("task")
+        return {"organization": files, "encoding": encoded, "backup": saved}
     if task == "organization":
-        import dirty_tidy as organization
+        import dirty_tasks_organization as organization
 
         if mode in ("execute", "automation"):
             owner = args.get("reservation") or uuid.uuid4().hex
@@ -155,10 +163,11 @@ def run(payload, reporter=None):
             finally:
                 reservation.release("organization", owner)
                 reservation.queue_pending(client)
+                import dirty_tasks_encoding as encoding
                 encoding.queue_pending(client)
         return organization.run(payload, reporter)
     if task == "encoding":
-        return encoding.run(payload, reporter)
+        return encoding.dispatch(client, args)
     if task == "backup":
         import dirty_tasks_backup as backup
 
@@ -168,7 +177,7 @@ def run(payload, reporter=None):
 
 def exit_code(output):
     """Only an organization run reports through the exit code, and running one loads its module."""
-    organization = sys.modules.get("dirty_tidy")
+    organization = sys.modules.get("dirty_tasks_organization")
     return organization.exit_code_for(output) if organization else 0
 
 

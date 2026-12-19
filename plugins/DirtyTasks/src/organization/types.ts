@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { PanelProps, SceneCondition } from "../../../DirtyPlugins/src/types";
+import type { SceneCondition } from "../../../DirtyPlugins/src/types";
 import type { TaskHistory, TaskTab } from "../history";
 export type AutomationMode = "manual" | "scan" | "identify" | "schedule";
 export interface MoveRule {
@@ -73,7 +73,9 @@ export interface Preview {
 }
 export type PreviewFilter = "all" | "ready" | "move" | "rename" | "warning" | "unchanged" | "blocked" | "cross_source";
 export type Variable = readonly [token: string, label: string, group: string];
-export interface SettingsProps extends PanelProps {
+export interface SettingsProps {
+  configuration: Record<string, unknown>;
+  onDirtyChange?(dirty: boolean): void;
   history?: TaskHistory;
   active?: TaskTab;
   recovery?: ReactNode;

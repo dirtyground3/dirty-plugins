@@ -88,7 +88,7 @@ ui:
   class-name prefixes, layout, spacing, and `--dirty-ui-*` tokens. A new plugin
   should feel like the others.
 - Match established naming: CSS classes are prefixed per plugin (for example
-  `ms-`, `dirty-rank-`, `dirty-tidy-`).
+  `ms-`, `dirty-rank-`, `dirty-tasks-`).
 - Standard settings save automatically after a short debounce. Only DirtyTasks file organization
   keeps an explicit preview/confirm workflow because its strategy moves and
   renames files. Preserve that exception.
@@ -197,14 +197,19 @@ ui:
   It reads the payload, logs started/finished/failed with the mode and
   duration, applies the exit policy and writes one ASCII JSON envelope;
   `run(payload, reporter)` returns the result. Backends that the browser polls
-  (Captions, Compactor) pass `quiet=True` and log only failures; Multiscreen
+  (Captions, DirtyTasks) pass `quiet=True` and log only failures; Multiscreen
   quiets only its timed autosave with `quiet={"gridRecent"}`. Use
   `public_error` when an error message could expose private paths.
 - Keep shared storage logic in `dirty_plugins_storage.py`; plugins reuse the
   same SQLite database rather than creating their own. A table that only one
-  plugin uses belongs to that plugin (`dirty_compactor_store.py`).
+  plugin uses belongs to that plugin (`dirty_tasks_encoding_store.py`).
 
 ## Settings and data
+
+- DirtyTasks is one plugin. Organization, encoding, tags, performers and backup
+  share its registration, settings owner and task entry point. Keep Go code
+  together in `internal/tasks`. Use legacy plugin identifiers only for imports
+  and persisted keys that existing installations still read.
 
 - `dirty_plugins.sqlite3` (WAL mode) in the DirtyPlugins directory is the
   authoritative store for settings and high-frequency data (for example
@@ -334,8 +339,7 @@ subtitle text or create sidecars as part of this playback feature.
 The caption index stores fingerprints and status through shared storage metadata;
 only its three owned scene custom fields are updated with partial GraphQL writes.
 Preserve unknown/error results and hook-loop protection. Server hooks queue work;
-optional refresh after Scan uses the browser's successful job-completion events,
-as in DirtyTidy. Deduplicate by job ID plus startTime in shared storage and skip
+optional refresh after Scan uses the browser's successful job-completion events. Deduplicate by job ID plus startTime in shared storage and skip
 internal scans. Do not add timer-based library checks.
 The persistent file-ID map must skip unchanged media before statting or probing
 files. Discover changes using Stash's stored size, mod_time, and content hashes;
@@ -376,16 +380,16 @@ user must hard-refresh (Ctrl+F5) the Stash tab.
 These simplifications keep coming up and do not pay off.
 
 - Another save framework. The shared save controller and `useSettingsDraft`
-  exist; Rank's revisions, Stats' key merging and Compactor's blocking after a
+  exist; Rank's revisions, Stats' key merging and blocked encoding autosaves after a
   failed save are different policies, and Tasks organization keeps preview/confirm.
 - One chart definition for Stats pages and dashboard widgets, or one table of
   Stats defaults. They share aggregates and leaf helpers; presentation,
   defaults and persistence keys differ on purpose.
 - One filter representation or editor for the hub, Stats and Rank.
 - One subprocess runner. Captions bounds in-memory output with a timeout,
-  Compactor journals progress and cancellation, Extractor produces marker
+  DirtyTasks encoding journals progress and cancellation, Extractor produces marker
   clips; only child containment is shared.
-- Collapsing the destructive workflows of Tidy, Extractor and Compactor. Their
+- Collapsing file organization, encoding and extraction into one workflow. Their
   plans, reservations, approvals and journals are different contracts.
 - Removing caption caches, leases, unknown/error states or hook-loop
   protection, or adding timer-based library checks.

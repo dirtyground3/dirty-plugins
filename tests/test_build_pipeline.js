@@ -79,7 +79,7 @@ function identity(directory, native = false) {
   ).stdout.trim();
 }
 try {
-  // Local runtime data (Compactor previews, bytecode, databases) never leaves the checkout.
+  // Local runtime data (Encoding previews, bytecode, databases) never leaves the checkout.
   const authored = source => !/[\\/](runtime|__pycache__)([\\/]|$)|\.sqlite/.test(path.relative(lib.root, source));
   for (const directory of ["scripts", "types", "schemas", "plugins"]) {
     fs.cpSync(path.join(lib.root, directory), path.join(fixture, directory), { recursive: true, filter: authored });

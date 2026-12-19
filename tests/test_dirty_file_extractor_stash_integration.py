@@ -14,7 +14,7 @@ import time
 from unittest import mock
 
 from plugin_paths import runtime_path
-from test_dirty_compactor_stash_integration import Fixture, wait_for, add_build_mode_argument, select_build_mode, verify_served_bundle
+from test_dirty_tasks_stash_integration import Fixture, wait_for, add_build_mode_argument, select_build_mode, verify_served_bundle
 
 
 def set_settings(fixture, **settings):

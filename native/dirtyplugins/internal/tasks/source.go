@@ -58,7 +58,7 @@ func loadSource(connection map[string]any, endpoint string) (*tagSource, []strin
 			} `json:"scraping"`
 		} `json:"configuration"`
 	}
-	err := call(connection, `query DirtyTidyTagSource { configuration {
+	err := call(connection, `query DirtyTasksTagSource { configuration {
         general { stashBoxes { endpoint api_key max_requests_per_minute } }
         scraping { excludeTagPatterns }
     } }`, nil, &data)
@@ -122,7 +122,7 @@ func (s *tagSource) call(query string, variables map[string]any) (sourceResponse
 		return sourceResponse{}, sourceError("Could not fetch data from the selected source.")
 	}
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("User-Agent", "DirtyTidy")
+	request.Header.Set("User-Agent", "DirtyTasks")
 	if s.apiKey != "" {
 		request.Header.Set("ApiKey", s.apiKey)
 	}
@@ -167,9 +167,9 @@ func (s *tagSource) aliased(ids []string, prefix, field, fields string, each fun
 			selections[i] = fmt.Sprintf("%s%d:%s(id:$id%d) { %s }", prefix, i, field, i, fields)
 			variables[fmt.Sprintf("id%d", i)] = id
 		}
-		name := "DirtyTidyRemoteTags"
+		name := "DirtyTasksRemoteTags"
 		if prefix == "p" {
-			name = "DirtyTidyRemotePerformers"
+			name = "DirtyTasksRemotePerformers"
 		}
 		result, err := s.call(fmt.Sprintf("query %s(%s) { %s }", name, strings.Join(definitions, ","), strings.Join(selections, " ")), variables)
 		failed, all := result.failedFields()
@@ -213,7 +213,7 @@ func (s *tagSource) byFingerprints(fingerprints [][]fingerprint) []remoteMatch {
 	results := make([]remoteMatch, 0, len(fingerprints))
 	for start := 0; start < len(fingerprints); start += tagBatchSize {
 		batch := fingerprints[start:min(start+tagBatchSize, len(fingerprints))]
-		result, err := s.call("query DirtyTidyFingerprintTags($fingerprints:[[FingerprintQueryInput!]!]!) { "+
+		result, err := s.call("query DirtyTasksFingerprintTags($fingerprints:[[FingerprintQueryInput!]!]!) { "+
 			"matches:findScenesBySceneFingerprints(fingerprints:$fingerprints) { "+remoteSceneFields+" } }",
 			map[string]any{"fingerprints": batch})
 		var matches []any

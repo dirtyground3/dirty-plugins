@@ -6,7 +6,7 @@ import shutil
 import time
 
 from plugin_paths import ROOT, runtime_path
-from test_dirty_compactor_stash_integration import Fixture, exercise, verify_frontend, add_build_mode_argument, select_build_mode, verify_served_bundle
+from test_dirty_tasks_stash_integration import Fixture, exercise, verify_frontend, add_build_mode_argument, select_build_mode, verify_served_bundle
 
 
 def verify_hub_frontend(fixture):

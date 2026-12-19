@@ -1,4 +1,4 @@
-import { React, ui } from "../runtime";
+import { React, ui } from "../../runtime";
 import type { Rule } from "../types";
 export interface WorkflowDialogsProps {
   confirm: boolean;
@@ -20,7 +20,7 @@ export function WorkflowDialogs(props: WorkflowDialogsProps) {
         open={props.confirm}
         ariaLabel="Confirm manual run"
         onClose={props.onCloseRun}
-        className="dirty-ui-panel dirty-compactor-confirm"
+        className="dirty-ui-panel dirty-tasks-encoding-confirm"
       >
         <h2>Create encoded versions?</h2>
         <p>{"Preview: " + props.readyCount + " ready files."}</p>
@@ -46,7 +46,7 @@ export function WorkflowDialogs(props: WorkflowDialogsProps) {
         open={Boolean(props.removing)}
         ariaLabel="Delete rule"
         onClose={props.onCloseRemove}
-        className="dirty-ui-panel dirty-compactor-confirm"
+        className="dirty-ui-panel dirty-tasks-encoding-confirm"
       >
         <h2>{"Delete rule: " + (props.removing?.name || "") + "?"}</h2>
         <p>Only the rule is removed. Media files are not affected.</p>

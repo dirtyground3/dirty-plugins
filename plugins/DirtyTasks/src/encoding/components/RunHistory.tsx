@@ -1,4 +1,4 @@
-import { React, ui } from "../runtime";
+import { React, ui } from "../../runtime";
 import { createdFiles } from "../domain/rules";
 import type { WorkflowRecord } from "../types";
 function outcome(run: WorkflowRecord): string {
@@ -11,7 +11,7 @@ export function RunHistory({ history, onSelect }: { history: WorkflowRecord[]; o
   if (!history.length) return null;
   const last = history[0];
   return (
-    <details className="dirty-compactor-history">
+    <details className="dirty-tasks-encoding-history">
       <summary>
         {"Run history · last " + new Date((last.created || 0) * 1000).toLocaleDateString() + outcome(last)}
       </summary>
@@ -28,7 +28,7 @@ export function RunHistory({ history, onSelect }: { history: WorkflowRecord[]; o
               >
                 View run · {new Date((item.created || 0) * 1000).toLocaleString()}
               </ui.Button>
-              <span className="dirty-compactor-muted">
+              <span className="dirty-tasks-encoding-muted">
                 {(item.automatic ? "Automatic" : "Manual") + " · " + item.status + outcome(item)}
               </span>
             </li>

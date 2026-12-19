@@ -9,7 +9,7 @@ export function limitError(key: LimitKey, value?: number) {
     ? ""
     : label + " must be a whole number from " + min + " to " + max + ".";
 }
-// Quality tables are generated from schemas/dirtyCompactor.settings.json and shared with the
+// Quality tables are generated from schemas/dirtyTasks.settings.json and shared with the
 // Python backend. QUALITY_MBPS_1080P is the typical video Mbps of each constant-quality preset
 // for a 1080p, 30 fps output.
 export const QUALITY_MBPS_1080P: Record<string, Record<string, number>> = constants.qualityMbps1080p;

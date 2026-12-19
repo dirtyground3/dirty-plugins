@@ -751,7 +751,7 @@
       }
     }
   ],
-  "compactor": [
+  "encoding": [
     {
       "name": "portrait resize",
       "width": 1080,

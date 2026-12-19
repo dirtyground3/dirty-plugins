@@ -1,6 +1,6 @@
 import { showMissingHub } from "../../DirtyPlugins/src/shared/missingHub";
 import type { ComponentType, ReactNode } from "react";
-import { hub, PluginApi, React, ui } from "../../DirtyPlugins/src/shared/host";
+import { hub, PluginApi, React, ui, PLUGIN_ID } from "./runtime";
 import type { PanelProps } from "../../DirtyPlugins/src/types";
 import { ScheduleMonitor } from "./schedules";
 
@@ -60,8 +60,8 @@ function Settings(props: PanelProps) {
 }
 
 if (!hub) showMissingHub();
-hub?.registerPlugin("dirtyTasks", () => {
-  hub.registerSettingsPanel("dirtyTasks", Settings);
+hub?.registerPlugin(PLUGIN_ID, () => {
+  hub.registerSettingsPanel(PLUGIN_ID, Settings);
   PluginApi.patch.after("App", (...args) => (
     <React.Fragment>
       {args[args.length - 1] as ReactNode}

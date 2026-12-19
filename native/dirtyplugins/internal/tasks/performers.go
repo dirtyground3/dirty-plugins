@@ -192,6 +192,18 @@ func pythonEqual(a, b any) bool {
 	case []any:
 		y, ok := b.([]any)
 		return ok && slices.EqualFunc(x, y, pythonEqual)
+	case map[string]any:
+		y, ok := b.(map[string]any)
+		if !ok || len(x) != len(y) {
+			return false
+		}
+		for key, value := range x {
+			other, found := y[key]
+			if !found || !pythonEqual(value, other) {
+				return false
+			}
+		}
+		return true
 	default:
 		return a == b
 	}
@@ -262,7 +274,7 @@ func performerPages(connection map[string]any, endpoint string, fields []string,
 				Performers []map[string]any `json:"performers"`
 			} `json:"findPerformers"`
 		}
-		err := callNumbers(connection, "query DirtyTidyPerformers($filter:FindFilterType!,$performer:PerformerFilterType) { "+
+		err := callNumbers(connection, "query DirtyTasksPerformers($filter:FindFilterType!,$performer:PerformerFilterType) { "+
 			"findPerformers(filter:$filter, performer_filter:$performer) { count performers { id name "+
 			strings.Join(fields, " ")+" stash_ids { endpoint stash_id } } } }",
 			map[string]any{"filter": map[string]any{"page": page, "per_page": tagPageSize, "sort": "id", "direction": "ASC"},
@@ -449,7 +461,7 @@ func updatePerformer(connection map[string]any, p localPerformer, remote map[str
 			ID string `json:"id"`
 		} `json:"performerUpdate"`
 	}
-	if err := call(connection, "mutation DirtyTidyPerformer($input:PerformerUpdateInput!) { performerUpdate(input:$input) { id } }",
+	if err := call(connection, "mutation DirtyTasksPerformer($input:PerformerUpdateInput!) { performerUpdate(input:$input) { id } }",
 		map[string]any{"input": input}, &data); err != nil {
 		return err
 	}

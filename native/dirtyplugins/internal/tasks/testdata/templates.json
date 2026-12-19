@@ -1,0 +1,4592 @@
+{
+ "cases": [
+  {
+   "scene": {
+    "id": "12",
+    "title": "  Night  Out ",
+    "date": "2021-07-04",
+    "rating100": 85,
+    "organized": true,
+    "studio": {
+     "name": "Big Studio",
+     "parent_studio": {
+      "name": "Parent Co"
+     }
+    },
+    "performers": [
+     {
+      "name": "zoe",
+      "gender": "FEMALE"
+     },
+     {
+      "name": "Ann",
+      "gender": "female"
+     },
+     {
+      "name": "Bob",
+      "gender": "MALE"
+     },
+     {
+      "name": "ann",
+      "gender": "FEMALE"
+     },
+     {
+      "name": " ",
+      "gender": "MALE"
+     },
+     {
+      "name": "Unknown"
+     },
+     "x"
+    ],
+    "tags": [
+     {
+      "name": "Tag B"
+     },
+     {
+      "name": "tag a"
+     },
+     {
+      "name": "Straße"
+     }
+    ],
+    "groups": [
+     {
+      "scene_index": null,
+      "group": {
+       "name": "Late"
+      }
+     },
+     {
+      "scene_index": 2,
+      "group": {
+       "name": "Second"
+      }
+     },
+     {
+      "scene_index": 1,
+      "group": {
+       "name": "First"
+      }
+     }
+    ],
+    "stash_ids": [
+     {
+      "stash_id": " b-id "
+     },
+     {
+      "stash_id": "A-id"
+     },
+     {
+      "stash_id": null
+     }
+    ]
+   },
+   "file": {
+    "id": "1",
+    "path": "C:\\media\\in\\clip.final.MP4",
+    "basename": "clip.final.MP4",
+    "duration": 1530.0,
+    "height": 1080,
+    "video_codec": "h264"
+   },
+   "root": "C:\\media",
+   "variables": {
+    "title": "Night  Out",
+    "scene_id": "12",
+    "stash_id": "A-id",
+    "date": "2021-07-04",
+    "year": "2021",
+    "month": "07",
+    "day": "04",
+    "rating": "85",
+    "grade": "B",
+    "rating_bucket": "80-89",
+    "organized": "Organized",
+    "performers": "Ann & ann & Bob & zoe",
+    "first_performer": "Ann",
+    "female_performers": "Ann & ann & zoe",
+    "females_performers": "Ann & ann & zoe",
+    "male_performers": "Bob",
+    "first_female_performer": "Ann",
+    "first_male_performer": "Bob",
+    "performer_count": "4",
+    "studio": "Big Studio",
+    "parent_studio": "Parent Co",
+    "tags": "Straße & tag a & Tag B",
+    "first_tag": "Straße",
+    "group": "First",
+    "group_position": "1",
+    "resolution": "1080p",
+    "height": "1080",
+    "video_codec": "h264",
+    "duration": "26",
+    "duration_bucket": "10-30m",
+    "source": "media",
+    "original_name": "clip.final",
+    "extension": "MP4"
+   },
+   "folders": [
+    {
+     "levels": [
+      "{studio}",
+      "{year}"
+     ],
+     "value": "ROOT/Big Studio/2021",
+     "missing": [],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{parent_studio}/{x}",
+      "{performers}"
+     ],
+     "value": "ROOT/Parent CoUnknown/Ann & ann & Bob & zoe",
+     "missing": [],
+     "invalid": [
+      "x"
+     ],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{title}..",
+      " {Month} "
+     ],
+     "value": "ROOT/Night Out/07",
+     "missing": [],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "con"
+     ],
+     "value": "ROOT",
+     "missing": [],
+     "invalid": [],
+     "error": "con is a reserved folder name."
+    },
+    {
+     "levels": [
+      "{tags}",
+      "{group} #{group_position}"
+     ],
+     "value": "ROOT/Straße & tag a & Tag B/First #1",
+     "missing": [],
+     "invalid": [],
+     "error": ""
+    }
+   ],
+   "filenames": [
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 180,
+     "value": "2021-07-04 - Big Studio - Night Out.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 20,
+     "value": "2021-07-04 - Big.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 180,
+     "value": "Ann [Unknown] (80-89).MP4",
+     "missing": [],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 20,
+     "value": "Ann [Unknown] (8.MP4",
+     "missing": [],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 180,
+     "value": "B_Organized.1080p.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 20,
+     "value": "B_Organized.1080.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 180,
+     "value": "Night Out.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 20,
+     "value": "Night Out.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 180,
+     "value": "10-30m - 26.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 20,
+     "value": "10-30m - 26.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 180,
+     "value": "A-id MP4 clip.final.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 20,
+     "value": "A-id MP4 clip.fi.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "",
+     "maxLength": 180,
+     "value": "clip.final.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    },
+    {
+     "pattern": "",
+     "maxLength": 20,
+     "value": "clip.final.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    }
+   ]
+  },
+  {
+   "scene": {
+    "id": "12",
+    "title": "  Night  Out ",
+    "date": "2021-07-04",
+    "rating100": 85,
+    "organized": true,
+    "studio": {
+     "name": "Big Studio",
+     "parent_studio": {
+      "name": "Parent Co"
+     }
+    },
+    "performers": [
+     {
+      "name": "zoe",
+      "gender": "FEMALE"
+     },
+     {
+      "name": "Ann",
+      "gender": "female"
+     },
+     {
+      "name": "Bob",
+      "gender": "MALE"
+     },
+     {
+      "name": "ann",
+      "gender": "FEMALE"
+     },
+     {
+      "name": " ",
+      "gender": "MALE"
+     },
+     {
+      "name": "Unknown"
+     },
+     "x"
+    ],
+    "tags": [
+     {
+      "name": "Tag B"
+     },
+     {
+      "name": "tag a"
+     },
+     {
+      "name": "Straße"
+     }
+    ],
+    "groups": [
+     {
+      "scene_index": null,
+      "group": {
+       "name": "Late"
+      }
+     },
+     {
+      "scene_index": 2,
+      "group": {
+       "name": "Second"
+      }
+     },
+     {
+      "scene_index": 1,
+      "group": {
+       "name": "First"
+      }
+     }
+    ],
+    "stash_ids": [
+     {
+      "stash_id": " b-id "
+     },
+     {
+      "stash_id": "A-id"
+     },
+     {
+      "stash_id": null
+     }
+    ]
+   },
+   "file": {
+    "id": "2",
+    "path": "/m/.hidden",
+    "duration": "75",
+    "height": "2160"
+   },
+   "root": "/m",
+   "variables": {
+    "title": "Night  Out",
+    "scene_id": "12",
+    "stash_id": "A-id",
+    "date": "2021-07-04",
+    "year": "2021",
+    "month": "07",
+    "day": "04",
+    "rating": "85",
+    "grade": "B",
+    "rating_bucket": "80-89",
+    "organized": "Organized",
+    "performers": "Ann & ann & Bob & zoe",
+    "first_performer": "Ann",
+    "female_performers": "Ann & ann & zoe",
+    "females_performers": "Ann & ann & zoe",
+    "male_performers": "Bob",
+    "first_female_performer": "Ann",
+    "first_male_performer": "Bob",
+    "performer_count": "4",
+    "studio": "Big Studio",
+    "parent_studio": "Parent Co",
+    "tags": "Straße & tag a & Tag B",
+    "first_tag": "Straße",
+    "group": "First",
+    "group_position": "1",
+    "resolution": "4K",
+    "height": "2160",
+    "video_codec": "Unknown",
+    "duration": "1",
+    "duration_bucket": "Under 10m",
+    "source": "m",
+    "original_name": ".hidden",
+    "extension": "Unknown"
+   },
+   "folders": [
+    {
+     "levels": [
+      "{studio}",
+      "{year}"
+     ],
+     "value": "ROOT/Big Studio/2021",
+     "missing": [],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{parent_studio}/{x}",
+      "{performers}"
+     ],
+     "value": "ROOT/Parent CoUnknown/Ann & ann & Bob & zoe",
+     "missing": [],
+     "invalid": [
+      "x"
+     ],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{title}..",
+      " {Month} "
+     ],
+     "value": "ROOT/Night Out/07",
+     "missing": [],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "con"
+     ],
+     "value": "ROOT",
+     "missing": [],
+     "invalid": [],
+     "error": "con is a reserved folder name."
+    },
+    {
+     "levels": [
+      "{tags}",
+      "{group} #{group_position}"
+     ],
+     "value": "ROOT/Straße & tag a & Tag B/First #1",
+     "missing": [],
+     "invalid": [],
+     "error": ""
+    }
+   ],
+   "filenames": [
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 180,
+     "value": "2021-07-04 - Big Studio - Night Out.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 20,
+     "value": "2021-07-04 - Big.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 180,
+     "value": "Ann [Unknown] (80-89).mkv",
+     "missing": [],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 20,
+     "value": "Ann [Unknown] (8.mkv",
+     "missing": [],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 180,
+     "value": "B_Organized.4K.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 20,
+     "value": "B_Organized.4K.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 180,
+     "value": "Night Out.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 20,
+     "value": "Night Out.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 180,
+     "value": "Under 10m - 1.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 20,
+     "value": "Under 10m - 1.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 180,
+     "value": "A-id .hidden.mkv",
+     "missing": [
+      "extension"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 20,
+     "value": "A-id .hidden.mkv",
+     "missing": [
+      "extension"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    },
+    {
+     "pattern": "",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    }
+   ]
+  },
+  {
+   "scene": {
+    "id": "12",
+    "title": "  Night  Out ",
+    "date": "2021-07-04",
+    "rating100": 85,
+    "organized": true,
+    "studio": {
+     "name": "Big Studio",
+     "parent_studio": {
+      "name": "Parent Co"
+     }
+    },
+    "performers": [
+     {
+      "name": "zoe",
+      "gender": "FEMALE"
+     },
+     {
+      "name": "Ann",
+      "gender": "female"
+     },
+     {
+      "name": "Bob",
+      "gender": "MALE"
+     },
+     {
+      "name": "ann",
+      "gender": "FEMALE"
+     },
+     {
+      "name": " ",
+      "gender": "MALE"
+     },
+     {
+      "name": "Unknown"
+     },
+     "x"
+    ],
+    "tags": [
+     {
+      "name": "Tag B"
+     },
+     {
+      "name": "tag a"
+     },
+     {
+      "name": "Straße"
+     }
+    ],
+    "groups": [
+     {
+      "scene_index": null,
+      "group": {
+       "name": "Late"
+      }
+     },
+     {
+      "scene_index": 2,
+      "group": {
+       "name": "Second"
+      }
+     },
+     {
+      "scene_index": 1,
+      "group": {
+       "name": "First"
+      }
+     }
+    ],
+    "stash_ids": [
+     {
+      "stash_id": " b-id "
+     },
+     {
+      "stash_id": "A-id"
+     },
+     {
+      "stash_id": null
+     }
+    ]
+   },
+   "file": {
+    "id": "3",
+    "path": "/m/noext",
+    "basename": "",
+    "duration": null,
+    "height": 0
+   },
+   "root": "/m",
+   "variables": {
+    "title": "Night  Out",
+    "scene_id": "12",
+    "stash_id": "A-id",
+    "date": "2021-07-04",
+    "year": "2021",
+    "month": "07",
+    "day": "04",
+    "rating": "85",
+    "grade": "B",
+    "rating_bucket": "80-89",
+    "organized": "Organized",
+    "performers": "Ann & ann & Bob & zoe",
+    "first_performer": "Ann",
+    "female_performers": "Ann & ann & zoe",
+    "females_performers": "Ann & ann & zoe",
+    "male_performers": "Bob",
+    "first_female_performer": "Ann",
+    "first_male_performer": "Bob",
+    "performer_count": "4",
+    "studio": "Big Studio",
+    "parent_studio": "Parent Co",
+    "tags": "Straße & tag a & Tag B",
+    "first_tag": "Straße",
+    "group": "First",
+    "group_position": "1",
+    "resolution": "Unknown",
+    "height": "0",
+    "video_codec": "Unknown",
+    "duration": "Unknown",
+    "duration_bucket": "Unknown",
+    "source": "m",
+    "original_name": "noext",
+    "extension": "Unknown"
+   },
+   "folders": [
+    {
+     "levels": [
+      "{studio}",
+      "{year}"
+     ],
+     "value": "ROOT/Big Studio/2021",
+     "missing": [],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{parent_studio}/{x}",
+      "{performers}"
+     ],
+     "value": "ROOT/Parent CoUnknown/Ann & ann & Bob & zoe",
+     "missing": [],
+     "invalid": [
+      "x"
+     ],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{title}..",
+      " {Month} "
+     ],
+     "value": "ROOT/Night Out/07",
+     "missing": [],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "con"
+     ],
+     "value": "ROOT",
+     "missing": [],
+     "invalid": [],
+     "error": "con is a reserved folder name."
+    },
+    {
+     "levels": [
+      "{tags}",
+      "{group} #{group_position}"
+     ],
+     "value": "ROOT/Straße & tag a & Tag B/First #1",
+     "missing": [],
+     "invalid": [],
+     "error": ""
+    }
+   ],
+   "filenames": [
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 180,
+     "value": "2021-07-04 - Big Studio - Night Out.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 20,
+     "value": "2021-07-04 - Big.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 180,
+     "value": "Ann [Unknown] (80-89).mkv",
+     "missing": [],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 20,
+     "value": "Ann [Unknown] (8.mkv",
+     "missing": [],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 180,
+     "value": "B_Organized.mkv",
+     "missing": [
+      "resolution"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 20,
+     "value": "B_Organized.mkv",
+     "missing": [
+      "resolution"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 180,
+     "value": "Night Out.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 20,
+     "value": "Night Out.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 180,
+     "value": "A-id noext.mkv",
+     "missing": [
+      "extension"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 20,
+     "value": "A-id noext.mkv",
+     "missing": [
+      "extension"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    },
+    {
+     "pattern": "",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    }
+   ]
+  },
+  {
+   "scene": {
+    "id": "12",
+    "title": "  Night  Out ",
+    "date": "2021-07-04",
+    "rating100": 85,
+    "organized": true,
+    "studio": {
+     "name": "Big Studio",
+     "parent_studio": {
+      "name": "Parent Co"
+     }
+    },
+    "performers": [
+     {
+      "name": "zoe",
+      "gender": "FEMALE"
+     },
+     {
+      "name": "Ann",
+      "gender": "female"
+     },
+     {
+      "name": "Bob",
+      "gender": "MALE"
+     },
+     {
+      "name": "ann",
+      "gender": "FEMALE"
+     },
+     {
+      "name": " ",
+      "gender": "MALE"
+     },
+     {
+      "name": "Unknown"
+     },
+     "x"
+    ],
+    "tags": [
+     {
+      "name": "Tag B"
+     },
+     {
+      "name": "tag a"
+     },
+     {
+      "name": "Straße"
+     }
+    ],
+    "groups": [
+     {
+      "scene_index": null,
+      "group": {
+       "name": "Late"
+      }
+     },
+     {
+      "scene_index": 2,
+      "group": {
+       "name": "Second"
+      }
+     },
+     {
+      "scene_index": 1,
+      "group": {
+       "name": "First"
+      }
+     }
+    ],
+    "stash_ids": [
+     {
+      "stash_id": " b-id "
+     },
+     {
+      "stash_id": "A-id"
+     },
+     {
+      "stash_id": null
+     }
+    ]
+   },
+   "file": {
+    "id": "4",
+    "basename": "a.",
+    "duration": 150,
+    "height": 479
+   },
+   "root": "/m",
+   "variables": {
+    "title": "Night  Out",
+    "scene_id": "12",
+    "stash_id": "A-id",
+    "date": "2021-07-04",
+    "year": "2021",
+    "month": "07",
+    "day": "04",
+    "rating": "85",
+    "grade": "B",
+    "rating_bucket": "80-89",
+    "organized": "Organized",
+    "performers": "Ann & ann & Bob & zoe",
+    "first_performer": "Ann",
+    "female_performers": "Ann & ann & zoe",
+    "females_performers": "Ann & ann & zoe",
+    "male_performers": "Bob",
+    "first_female_performer": "Ann",
+    "first_male_performer": "Bob",
+    "performer_count": "4",
+    "studio": "Big Studio",
+    "parent_studio": "Parent Co",
+    "tags": "Straße & tag a & Tag B",
+    "first_tag": "Straße",
+    "group": "First",
+    "group_position": "1",
+    "resolution": "479p",
+    "height": "479",
+    "video_codec": "Unknown",
+    "duration": "2",
+    "duration_bucket": "Under 10m",
+    "source": "m",
+    "original_name": "a.",
+    "extension": "Unknown"
+   },
+   "folders": [
+    {
+     "levels": [
+      "{studio}",
+      "{year}"
+     ],
+     "value": "ROOT/Big Studio/2021",
+     "missing": [],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{parent_studio}/{x}",
+      "{performers}"
+     ],
+     "value": "ROOT/Parent CoUnknown/Ann & ann & Bob & zoe",
+     "missing": [],
+     "invalid": [
+      "x"
+     ],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{title}..",
+      " {Month} "
+     ],
+     "value": "ROOT/Night Out/07",
+     "missing": [],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "con"
+     ],
+     "value": "ROOT",
+     "missing": [],
+     "invalid": [],
+     "error": "con is a reserved folder name."
+    },
+    {
+     "levels": [
+      "{tags}",
+      "{group} #{group_position}"
+     ],
+     "value": "ROOT/Straße & tag a & Tag B/First #1",
+     "missing": [],
+     "invalid": [],
+     "error": ""
+    }
+   ],
+   "filenames": [
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 180,
+     "value": "2021-07-04 - Big Studio - Night Out",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 20,
+     "value": "2021-07-04 - Big Stu",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 180,
+     "value": "Ann [Unknown] (80-89)",
+     "missing": [],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 20,
+     "value": "Ann [Unknown] (80-89",
+     "missing": [],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 180,
+     "value": "B_Organized.479p",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 20,
+     "value": "B_Organized.479p",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 180,
+     "value": "Night Out",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 20,
+     "value": "Night Out",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 180,
+     "value": "Under 10m - 2",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 20,
+     "value": "Under 10m - 2",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 180,
+     "value": "A-id a",
+     "missing": [
+      "extension"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 20,
+     "value": "A-id a",
+     "missing": [
+      "extension"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "",
+     "maxLength": 180,
+     "value": "a.",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    },
+    {
+     "pattern": "",
+     "maxLength": 20,
+     "value": "a.",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    }
+   ]
+  },
+  {
+   "scene": {
+    "id": 7,
+    "title": null,
+    "date": "2020",
+    "rating100": "55",
+    "studio": {
+     "name": "Solo"
+    }
+   },
+   "file": {
+    "id": "1",
+    "path": "C:\\media\\in\\clip.final.MP4",
+    "basename": "clip.final.MP4",
+    "duration": 1530.0,
+    "height": 1080,
+    "video_codec": "h264"
+   },
+   "root": "C:\\media",
+   "variables": {
+    "title": "Unknown",
+    "scene_id": "7",
+    "stash_id": "Unknown",
+    "date": "2020",
+    "year": "2020",
+    "month": "Unknown",
+    "day": "Unknown",
+    "rating": "55",
+    "grade": "E",
+    "rating_bucket": "50-59",
+    "organized": "Unorganized",
+    "performers": "Unknown",
+    "first_performer": "Unknown",
+    "female_performers": "Unknown",
+    "females_performers": "Unknown",
+    "male_performers": "Unknown",
+    "first_female_performer": "Unknown",
+    "first_male_performer": "Unknown",
+    "performer_count": "0",
+    "studio": "Solo",
+    "parent_studio": "Solo",
+    "tags": "Unknown",
+    "first_tag": "Unknown",
+    "group": "Unknown",
+    "group_position": "Unknown",
+    "resolution": "1080p",
+    "height": "1080",
+    "video_codec": "h264",
+    "duration": "26",
+    "duration_bucket": "10-30m",
+    "source": "media",
+    "original_name": "clip.final",
+    "extension": "MP4"
+   },
+   "folders": [
+    {
+     "levels": [
+      "{studio}",
+      "{year}"
+     ],
+     "value": "ROOT/Solo/2020",
+     "missing": [],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{parent_studio}/{x}",
+      "{performers}"
+     ],
+     "value": "ROOT/SoloUnknown/Unknown",
+     "missing": [
+      "performers"
+     ],
+     "invalid": [
+      "x"
+     ],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{title}..",
+      " {Month} "
+     ],
+     "value": "ROOT/Unknown/Unknown",
+     "missing": [
+      "month",
+      "title"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "con"
+     ],
+     "value": "ROOT",
+     "missing": [],
+     "invalid": [],
+     "error": "con is a reserved folder name."
+    },
+    {
+     "levels": [
+      "{tags}",
+      "{group} #{group_position}"
+     ],
+     "value": "ROOT/Unknown/Unknown #Unknown",
+     "missing": [
+      "group",
+      "group_position",
+      "tags"
+     ],
+     "invalid": [],
+     "error": ""
+    }
+   ],
+   "filenames": [
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 180,
+     "value": "2020 - Solo.MP4",
+     "missing": [
+      "title"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 20,
+     "value": "2020 - Solo.MP4",
+     "missing": [
+      "title"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 180,
+     "value": "[Unknown] (50-59).MP4",
+     "missing": [
+      "first_female_performer"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 20,
+     "value": "[Unknown] (50-59.MP4",
+     "missing": [
+      "first_female_performer"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 180,
+     "value": "E_Unorganized.1080p.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 20,
+     "value": "E_Unorganized.10.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 180,
+     "value": "clip.final.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 20,
+     "value": "clip.final.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 180,
+     "value": "10-30m - 26.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 20,
+     "value": "10-30m - 26.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 180,
+     "value": "MP4 clip.final.MP4",
+     "missing": [
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 20,
+     "value": "MP4 clip.final.MP4",
+     "missing": [
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "",
+     "maxLength": 180,
+     "value": "clip.final.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    },
+    {
+     "pattern": "",
+     "maxLength": 20,
+     "value": "clip.final.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    }
+   ]
+  },
+  {
+   "scene": {
+    "id": 7,
+    "title": null,
+    "date": "2020",
+    "rating100": "55",
+    "studio": {
+     "name": "Solo"
+    }
+   },
+   "file": {
+    "id": "2",
+    "path": "/m/.hidden",
+    "duration": "75",
+    "height": "2160"
+   },
+   "root": "/m",
+   "variables": {
+    "title": "Unknown",
+    "scene_id": "7",
+    "stash_id": "Unknown",
+    "date": "2020",
+    "year": "2020",
+    "month": "Unknown",
+    "day": "Unknown",
+    "rating": "55",
+    "grade": "E",
+    "rating_bucket": "50-59",
+    "organized": "Unorganized",
+    "performers": "Unknown",
+    "first_performer": "Unknown",
+    "female_performers": "Unknown",
+    "females_performers": "Unknown",
+    "male_performers": "Unknown",
+    "first_female_performer": "Unknown",
+    "first_male_performer": "Unknown",
+    "performer_count": "0",
+    "studio": "Solo",
+    "parent_studio": "Solo",
+    "tags": "Unknown",
+    "first_tag": "Unknown",
+    "group": "Unknown",
+    "group_position": "Unknown",
+    "resolution": "4K",
+    "height": "2160",
+    "video_codec": "Unknown",
+    "duration": "1",
+    "duration_bucket": "Under 10m",
+    "source": "m",
+    "original_name": ".hidden",
+    "extension": "Unknown"
+   },
+   "folders": [
+    {
+     "levels": [
+      "{studio}",
+      "{year}"
+     ],
+     "value": "ROOT/Solo/2020",
+     "missing": [],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{parent_studio}/{x}",
+      "{performers}"
+     ],
+     "value": "ROOT/SoloUnknown/Unknown",
+     "missing": [
+      "performers"
+     ],
+     "invalid": [
+      "x"
+     ],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{title}..",
+      " {Month} "
+     ],
+     "value": "ROOT/Unknown/Unknown",
+     "missing": [
+      "month",
+      "title"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "con"
+     ],
+     "value": "ROOT",
+     "missing": [],
+     "invalid": [],
+     "error": "con is a reserved folder name."
+    },
+    {
+     "levels": [
+      "{tags}",
+      "{group} #{group_position}"
+     ],
+     "value": "ROOT/Unknown/Unknown #Unknown",
+     "missing": [
+      "group",
+      "group_position",
+      "tags"
+     ],
+     "invalid": [],
+     "error": ""
+    }
+   ],
+   "filenames": [
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 180,
+     "value": "2020 - Solo.mkv",
+     "missing": [
+      "title"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 20,
+     "value": "2020 - Solo.mkv",
+     "missing": [
+      "title"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 180,
+     "value": "[Unknown] (50-59).mkv",
+     "missing": [
+      "first_female_performer"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 20,
+     "value": "[Unknown] (50-59.mkv",
+     "missing": [
+      "first_female_performer"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 180,
+     "value": "E_Unorganized.4K.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 20,
+     "value": "E_Unorganized.4K.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 180,
+     "value": "Under 10m - 1.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 20,
+     "value": "Under 10m - 1.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 180,
+     "value": "hidden.mkv",
+     "missing": [
+      "extension",
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 20,
+     "value": "hidden.mkv",
+     "missing": [
+      "extension",
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    },
+    {
+     "pattern": "",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    }
+   ]
+  },
+  {
+   "scene": {
+    "id": 7,
+    "title": null,
+    "date": "2020",
+    "rating100": "55",
+    "studio": {
+     "name": "Solo"
+    }
+   },
+   "file": {
+    "id": "3",
+    "path": "/m/noext",
+    "basename": "",
+    "duration": null,
+    "height": 0
+   },
+   "root": "/m",
+   "variables": {
+    "title": "Unknown",
+    "scene_id": "7",
+    "stash_id": "Unknown",
+    "date": "2020",
+    "year": "2020",
+    "month": "Unknown",
+    "day": "Unknown",
+    "rating": "55",
+    "grade": "E",
+    "rating_bucket": "50-59",
+    "organized": "Unorganized",
+    "performers": "Unknown",
+    "first_performer": "Unknown",
+    "female_performers": "Unknown",
+    "females_performers": "Unknown",
+    "male_performers": "Unknown",
+    "first_female_performer": "Unknown",
+    "first_male_performer": "Unknown",
+    "performer_count": "0",
+    "studio": "Solo",
+    "parent_studio": "Solo",
+    "tags": "Unknown",
+    "first_tag": "Unknown",
+    "group": "Unknown",
+    "group_position": "Unknown",
+    "resolution": "Unknown",
+    "height": "0",
+    "video_codec": "Unknown",
+    "duration": "Unknown",
+    "duration_bucket": "Unknown",
+    "source": "m",
+    "original_name": "noext",
+    "extension": "Unknown"
+   },
+   "folders": [
+    {
+     "levels": [
+      "{studio}",
+      "{year}"
+     ],
+     "value": "ROOT/Solo/2020",
+     "missing": [],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{parent_studio}/{x}",
+      "{performers}"
+     ],
+     "value": "ROOT/SoloUnknown/Unknown",
+     "missing": [
+      "performers"
+     ],
+     "invalid": [
+      "x"
+     ],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{title}..",
+      " {Month} "
+     ],
+     "value": "ROOT/Unknown/Unknown",
+     "missing": [
+      "month",
+      "title"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "con"
+     ],
+     "value": "ROOT",
+     "missing": [],
+     "invalid": [],
+     "error": "con is a reserved folder name."
+    },
+    {
+     "levels": [
+      "{tags}",
+      "{group} #{group_position}"
+     ],
+     "value": "ROOT/Unknown/Unknown #Unknown",
+     "missing": [
+      "group",
+      "group_position",
+      "tags"
+     ],
+     "invalid": [],
+     "error": ""
+    }
+   ],
+   "filenames": [
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 180,
+     "value": "2020 - Solo.mkv",
+     "missing": [
+      "title"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 20,
+     "value": "2020 - Solo.mkv",
+     "missing": [
+      "title"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 180,
+     "value": "[Unknown] (50-59).mkv",
+     "missing": [
+      "first_female_performer"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 20,
+     "value": "[Unknown] (50-59.mkv",
+     "missing": [
+      "first_female_performer"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 180,
+     "value": "E_Unorganized.mkv",
+     "missing": [
+      "resolution"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 20,
+     "value": "E_Unorganized.mkv",
+     "missing": [
+      "resolution"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 180,
+     "value": "noext.mkv",
+     "missing": [
+      "extension",
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 20,
+     "value": "noext.mkv",
+     "missing": [
+      "extension",
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    },
+    {
+     "pattern": "",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    }
+   ]
+  },
+  {
+   "scene": {
+    "id": 7,
+    "title": null,
+    "date": "2020",
+    "rating100": "55",
+    "studio": {
+     "name": "Solo"
+    }
+   },
+   "file": {
+    "id": "4",
+    "basename": "a.",
+    "duration": 150,
+    "height": 479
+   },
+   "root": "/m",
+   "variables": {
+    "title": "Unknown",
+    "scene_id": "7",
+    "stash_id": "Unknown",
+    "date": "2020",
+    "year": "2020",
+    "month": "Unknown",
+    "day": "Unknown",
+    "rating": "55",
+    "grade": "E",
+    "rating_bucket": "50-59",
+    "organized": "Unorganized",
+    "performers": "Unknown",
+    "first_performer": "Unknown",
+    "female_performers": "Unknown",
+    "females_performers": "Unknown",
+    "male_performers": "Unknown",
+    "first_female_performer": "Unknown",
+    "first_male_performer": "Unknown",
+    "performer_count": "0",
+    "studio": "Solo",
+    "parent_studio": "Solo",
+    "tags": "Unknown",
+    "first_tag": "Unknown",
+    "group": "Unknown",
+    "group_position": "Unknown",
+    "resolution": "479p",
+    "height": "479",
+    "video_codec": "Unknown",
+    "duration": "2",
+    "duration_bucket": "Under 10m",
+    "source": "m",
+    "original_name": "a.",
+    "extension": "Unknown"
+   },
+   "folders": [
+    {
+     "levels": [
+      "{studio}",
+      "{year}"
+     ],
+     "value": "ROOT/Solo/2020",
+     "missing": [],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{parent_studio}/{x}",
+      "{performers}"
+     ],
+     "value": "ROOT/SoloUnknown/Unknown",
+     "missing": [
+      "performers"
+     ],
+     "invalid": [
+      "x"
+     ],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{title}..",
+      " {Month} "
+     ],
+     "value": "ROOT/Unknown/Unknown",
+     "missing": [
+      "month",
+      "title"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "con"
+     ],
+     "value": "ROOT",
+     "missing": [],
+     "invalid": [],
+     "error": "con is a reserved folder name."
+    },
+    {
+     "levels": [
+      "{tags}",
+      "{group} #{group_position}"
+     ],
+     "value": "ROOT/Unknown/Unknown #Unknown",
+     "missing": [
+      "group",
+      "group_position",
+      "tags"
+     ],
+     "invalid": [],
+     "error": ""
+    }
+   ],
+   "filenames": [
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 180,
+     "value": "2020 - Solo",
+     "missing": [
+      "title"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 20,
+     "value": "2020 - Solo",
+     "missing": [
+      "title"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 180,
+     "value": "[Unknown] (50-59)",
+     "missing": [
+      "first_female_performer"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 20,
+     "value": "[Unknown] (50-59)",
+     "missing": [
+      "first_female_performer"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 180,
+     "value": "E_Unorganized.479p",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 20,
+     "value": "E_Unorganized.479p",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 180,
+     "value": "a.",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 20,
+     "value": "a.",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 180,
+     "value": "Under 10m - 2",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 20,
+     "value": "Under 10m - 2",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 180,
+     "value": "a",
+     "missing": [
+      "extension",
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 20,
+     "value": "a",
+     "missing": [
+      "extension",
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "",
+     "maxLength": 180,
+     "value": "a.",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    },
+    {
+     "pattern": "",
+     "maxLength": 20,
+     "value": "a.",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    }
+   ]
+  },
+  {
+   "scene": {
+    "id": "8",
+    "date": "bad",
+    "rating100": null,
+    "studio": null,
+    "performers": null
+   },
+   "file": {
+    "id": "1",
+    "path": "C:\\media\\in\\clip.final.MP4",
+    "basename": "clip.final.MP4",
+    "duration": 1530.0,
+    "height": 1080,
+    "video_codec": "h264"
+   },
+   "root": "C:\\media",
+   "variables": {
+    "title": "Unknown",
+    "scene_id": "8",
+    "stash_id": "Unknown",
+    "date": "Unknown",
+    "year": "Unknown",
+    "month": "Unknown",
+    "day": "Unknown",
+    "rating": "Unknown",
+    "grade": "Unknown",
+    "rating_bucket": "Unknown",
+    "organized": "Unorganized",
+    "performers": "Unknown",
+    "first_performer": "Unknown",
+    "female_performers": "Unknown",
+    "females_performers": "Unknown",
+    "male_performers": "Unknown",
+    "first_female_performer": "Unknown",
+    "first_male_performer": "Unknown",
+    "performer_count": "0",
+    "studio": "Unknown",
+    "parent_studio": "Unknown",
+    "tags": "Unknown",
+    "first_tag": "Unknown",
+    "group": "Unknown",
+    "group_position": "Unknown",
+    "resolution": "1080p",
+    "height": "1080",
+    "video_codec": "h264",
+    "duration": "26",
+    "duration_bucket": "10-30m",
+    "source": "media",
+    "original_name": "clip.final",
+    "extension": "MP4"
+   },
+   "folders": [
+    {
+     "levels": [
+      "{studio}",
+      "{year}"
+     ],
+     "value": "ROOT/Unknown/Unknown",
+     "missing": [
+      "studio",
+      "year"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{parent_studio}/{x}",
+      "{performers}"
+     ],
+     "value": "ROOT/UnknownUnknown/Unknown",
+     "missing": [
+      "parent_studio",
+      "performers"
+     ],
+     "invalid": [
+      "x"
+     ],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{title}..",
+      " {Month} "
+     ],
+     "value": "ROOT/Unknown/Unknown",
+     "missing": [
+      "month",
+      "title"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "con"
+     ],
+     "value": "ROOT",
+     "missing": [],
+     "invalid": [],
+     "error": "con is a reserved folder name."
+    },
+    {
+     "levels": [
+      "{tags}",
+      "{group} #{group_position}"
+     ],
+     "value": "ROOT/Unknown/Unknown #Unknown",
+     "missing": [
+      "group",
+      "group_position",
+      "tags"
+     ],
+     "invalid": [],
+     "error": ""
+    }
+   ],
+   "filenames": [
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 180,
+     "value": "clip.final.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 20,
+     "value": "clip.final.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 180,
+     "value": "[Unknown].MP4",
+     "missing": [
+      "first_female_performer",
+      "rating_bucket"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 20,
+     "value": "[Unknown].MP4",
+     "missing": [
+      "first_female_performer",
+      "rating_bucket"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 180,
+     "value": "Unorganized.1080p.MP4",
+     "missing": [
+      "grade"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 20,
+     "value": "Unorganized.1080.MP4",
+     "missing": [
+      "grade"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 180,
+     "value": "clip.final.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 20,
+     "value": "clip.final.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 180,
+     "value": "10-30m - 26.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 20,
+     "value": "10-30m - 26.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 180,
+     "value": "MP4 clip.final.MP4",
+     "missing": [
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 20,
+     "value": "MP4 clip.final.MP4",
+     "missing": [
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "",
+     "maxLength": 180,
+     "value": "clip.final.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    },
+    {
+     "pattern": "",
+     "maxLength": 20,
+     "value": "clip.final.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    }
+   ]
+  },
+  {
+   "scene": {
+    "id": "8",
+    "date": "bad",
+    "rating100": null,
+    "studio": null,
+    "performers": null
+   },
+   "file": {
+    "id": "2",
+    "path": "/m/.hidden",
+    "duration": "75",
+    "height": "2160"
+   },
+   "root": "/m",
+   "variables": {
+    "title": "Unknown",
+    "scene_id": "8",
+    "stash_id": "Unknown",
+    "date": "Unknown",
+    "year": "Unknown",
+    "month": "Unknown",
+    "day": "Unknown",
+    "rating": "Unknown",
+    "grade": "Unknown",
+    "rating_bucket": "Unknown",
+    "organized": "Unorganized",
+    "performers": "Unknown",
+    "first_performer": "Unknown",
+    "female_performers": "Unknown",
+    "females_performers": "Unknown",
+    "male_performers": "Unknown",
+    "first_female_performer": "Unknown",
+    "first_male_performer": "Unknown",
+    "performer_count": "0",
+    "studio": "Unknown",
+    "parent_studio": "Unknown",
+    "tags": "Unknown",
+    "first_tag": "Unknown",
+    "group": "Unknown",
+    "group_position": "Unknown",
+    "resolution": "4K",
+    "height": "2160",
+    "video_codec": "Unknown",
+    "duration": "1",
+    "duration_bucket": "Under 10m",
+    "source": "m",
+    "original_name": ".hidden",
+    "extension": "Unknown"
+   },
+   "folders": [
+    {
+     "levels": [
+      "{studio}",
+      "{year}"
+     ],
+     "value": "ROOT/Unknown/Unknown",
+     "missing": [
+      "studio",
+      "year"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{parent_studio}/{x}",
+      "{performers}"
+     ],
+     "value": "ROOT/UnknownUnknown/Unknown",
+     "missing": [
+      "parent_studio",
+      "performers"
+     ],
+     "invalid": [
+      "x"
+     ],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{title}..",
+      " {Month} "
+     ],
+     "value": "ROOT/Unknown/Unknown",
+     "missing": [
+      "month",
+      "title"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "con"
+     ],
+     "value": "ROOT",
+     "missing": [],
+     "invalid": [],
+     "error": "con is a reserved folder name."
+    },
+    {
+     "levels": [
+      "{tags}",
+      "{group} #{group_position}"
+     ],
+     "value": "ROOT/Unknown/Unknown #Unknown",
+     "missing": [
+      "group",
+      "group_position",
+      "tags"
+     ],
+     "invalid": [],
+     "error": ""
+    }
+   ],
+   "filenames": [
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 180,
+     "value": "[Unknown].mkv",
+     "missing": [
+      "first_female_performer",
+      "rating_bucket"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 20,
+     "value": "[Unknown].mkv",
+     "missing": [
+      "first_female_performer",
+      "rating_bucket"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 180,
+     "value": "Unorganized.4K.mkv",
+     "missing": [
+      "grade"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 20,
+     "value": "Unorganized.4K.mkv",
+     "missing": [
+      "grade"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 180,
+     "value": "Under 10m - 1.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 20,
+     "value": "Under 10m - 1.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 180,
+     "value": "hidden.mkv",
+     "missing": [
+      "extension",
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 20,
+     "value": "hidden.mkv",
+     "missing": [
+      "extension",
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    },
+    {
+     "pattern": "",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    }
+   ]
+  },
+  {
+   "scene": {
+    "id": "8",
+    "date": "bad",
+    "rating100": null,
+    "studio": null,
+    "performers": null
+   },
+   "file": {
+    "id": "3",
+    "path": "/m/noext",
+    "basename": "",
+    "duration": null,
+    "height": 0
+   },
+   "root": "/m",
+   "variables": {
+    "title": "Unknown",
+    "scene_id": "8",
+    "stash_id": "Unknown",
+    "date": "Unknown",
+    "year": "Unknown",
+    "month": "Unknown",
+    "day": "Unknown",
+    "rating": "Unknown",
+    "grade": "Unknown",
+    "rating_bucket": "Unknown",
+    "organized": "Unorganized",
+    "performers": "Unknown",
+    "first_performer": "Unknown",
+    "female_performers": "Unknown",
+    "females_performers": "Unknown",
+    "male_performers": "Unknown",
+    "first_female_performer": "Unknown",
+    "first_male_performer": "Unknown",
+    "performer_count": "0",
+    "studio": "Unknown",
+    "parent_studio": "Unknown",
+    "tags": "Unknown",
+    "first_tag": "Unknown",
+    "group": "Unknown",
+    "group_position": "Unknown",
+    "resolution": "Unknown",
+    "height": "0",
+    "video_codec": "Unknown",
+    "duration": "Unknown",
+    "duration_bucket": "Unknown",
+    "source": "m",
+    "original_name": "noext",
+    "extension": "Unknown"
+   },
+   "folders": [
+    {
+     "levels": [
+      "{studio}",
+      "{year}"
+     ],
+     "value": "ROOT/Unknown/Unknown",
+     "missing": [
+      "studio",
+      "year"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{parent_studio}/{x}",
+      "{performers}"
+     ],
+     "value": "ROOT/UnknownUnknown/Unknown",
+     "missing": [
+      "parent_studio",
+      "performers"
+     ],
+     "invalid": [
+      "x"
+     ],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{title}..",
+      " {Month} "
+     ],
+     "value": "ROOT/Unknown/Unknown",
+     "missing": [
+      "month",
+      "title"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "con"
+     ],
+     "value": "ROOT",
+     "missing": [],
+     "invalid": [],
+     "error": "con is a reserved folder name."
+    },
+    {
+     "levels": [
+      "{tags}",
+      "{group} #{group_position}"
+     ],
+     "value": "ROOT/Unknown/Unknown #Unknown",
+     "missing": [
+      "group",
+      "group_position",
+      "tags"
+     ],
+     "invalid": [],
+     "error": ""
+    }
+   ],
+   "filenames": [
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 180,
+     "value": "[Unknown].mkv",
+     "missing": [
+      "first_female_performer",
+      "rating_bucket"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 20,
+     "value": "[Unknown].mkv",
+     "missing": [
+      "first_female_performer",
+      "rating_bucket"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 180,
+     "value": "Unorganized.mkv",
+     "missing": [
+      "grade",
+      "resolution"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 20,
+     "value": "Unorganized.mkv",
+     "missing": [
+      "grade",
+      "resolution"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 180,
+     "value": "noext.mkv",
+     "missing": [
+      "extension",
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 20,
+     "value": "noext.mkv",
+     "missing": [
+      "extension",
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    },
+    {
+     "pattern": "",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    }
+   ]
+  },
+  {
+   "scene": {
+    "id": "8",
+    "date": "bad",
+    "rating100": null,
+    "studio": null,
+    "performers": null
+   },
+   "file": {
+    "id": "4",
+    "basename": "a.",
+    "duration": 150,
+    "height": 479
+   },
+   "root": "/m",
+   "variables": {
+    "title": "Unknown",
+    "scene_id": "8",
+    "stash_id": "Unknown",
+    "date": "Unknown",
+    "year": "Unknown",
+    "month": "Unknown",
+    "day": "Unknown",
+    "rating": "Unknown",
+    "grade": "Unknown",
+    "rating_bucket": "Unknown",
+    "organized": "Unorganized",
+    "performers": "Unknown",
+    "first_performer": "Unknown",
+    "female_performers": "Unknown",
+    "females_performers": "Unknown",
+    "male_performers": "Unknown",
+    "first_female_performer": "Unknown",
+    "first_male_performer": "Unknown",
+    "performer_count": "0",
+    "studio": "Unknown",
+    "parent_studio": "Unknown",
+    "tags": "Unknown",
+    "first_tag": "Unknown",
+    "group": "Unknown",
+    "group_position": "Unknown",
+    "resolution": "479p",
+    "height": "479",
+    "video_codec": "Unknown",
+    "duration": "2",
+    "duration_bucket": "Under 10m",
+    "source": "m",
+    "original_name": "a.",
+    "extension": "Unknown"
+   },
+   "folders": [
+    {
+     "levels": [
+      "{studio}",
+      "{year}"
+     ],
+     "value": "ROOT/Unknown/Unknown",
+     "missing": [
+      "studio",
+      "year"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{parent_studio}/{x}",
+      "{performers}"
+     ],
+     "value": "ROOT/UnknownUnknown/Unknown",
+     "missing": [
+      "parent_studio",
+      "performers"
+     ],
+     "invalid": [
+      "x"
+     ],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{title}..",
+      " {Month} "
+     ],
+     "value": "ROOT/Unknown/Unknown",
+     "missing": [
+      "month",
+      "title"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "con"
+     ],
+     "value": "ROOT",
+     "missing": [],
+     "invalid": [],
+     "error": "con is a reserved folder name."
+    },
+    {
+     "levels": [
+      "{tags}",
+      "{group} #{group_position}"
+     ],
+     "value": "ROOT/Unknown/Unknown #Unknown",
+     "missing": [
+      "group",
+      "group_position",
+      "tags"
+     ],
+     "invalid": [],
+     "error": ""
+    }
+   ],
+   "filenames": [
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 180,
+     "value": "a.",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 20,
+     "value": "a.",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 180,
+     "value": "[Unknown]",
+     "missing": [
+      "first_female_performer",
+      "rating_bucket"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 20,
+     "value": "[Unknown]",
+     "missing": [
+      "first_female_performer",
+      "rating_bucket"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 180,
+     "value": "Unorganized.479p",
+     "missing": [
+      "grade"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 20,
+     "value": "Unorganized.479p",
+     "missing": [
+      "grade"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 180,
+     "value": "a.",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 20,
+     "value": "a.",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 180,
+     "value": "Under 10m - 2",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 20,
+     "value": "Under 10m - 2",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 180,
+     "value": "a",
+     "missing": [
+      "extension",
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 20,
+     "value": "a",
+     "missing": [
+      "extension",
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "",
+     "maxLength": 180,
+     "value": "a.",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    },
+    {
+     "pattern": "",
+     "maxLength": 20,
+     "value": "a.",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    }
+   ]
+  },
+  {
+   "scene": {
+    "id": "9",
+    "title": "",
+    "rating100": 100.0,
+    "date": "2019-12"
+   },
+   "file": {
+    "id": "1",
+    "path": "C:\\media\\in\\clip.final.MP4",
+    "basename": "clip.final.MP4",
+    "duration": 1530.0,
+    "height": 1080,
+    "video_codec": "h264"
+   },
+   "root": "C:\\media",
+   "variables": {
+    "title": "Unknown",
+    "scene_id": "9",
+    "stash_id": "Unknown",
+    "date": "2019-12",
+    "year": "2019",
+    "month": "12",
+    "day": "Unknown",
+    "rating": "100.0",
+    "grade": "A",
+    "rating_bucket": "90-100",
+    "organized": "Unorganized",
+    "performers": "Unknown",
+    "first_performer": "Unknown",
+    "female_performers": "Unknown",
+    "females_performers": "Unknown",
+    "male_performers": "Unknown",
+    "first_female_performer": "Unknown",
+    "first_male_performer": "Unknown",
+    "performer_count": "0",
+    "studio": "Unknown",
+    "parent_studio": "Unknown",
+    "tags": "Unknown",
+    "first_tag": "Unknown",
+    "group": "Unknown",
+    "group_position": "Unknown",
+    "resolution": "1080p",
+    "height": "1080",
+    "video_codec": "h264",
+    "duration": "26",
+    "duration_bucket": "10-30m",
+    "source": "media",
+    "original_name": "clip.final",
+    "extension": "MP4"
+   },
+   "folders": [
+    {
+     "levels": [
+      "{studio}",
+      "{year}"
+     ],
+     "value": "ROOT/Unknown/2019",
+     "missing": [
+      "studio"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{parent_studio}/{x}",
+      "{performers}"
+     ],
+     "value": "ROOT/UnknownUnknown/Unknown",
+     "missing": [
+      "parent_studio",
+      "performers"
+     ],
+     "invalid": [
+      "x"
+     ],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{title}..",
+      " {Month} "
+     ],
+     "value": "ROOT/Unknown/12",
+     "missing": [
+      "title"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "con"
+     ],
+     "value": "ROOT",
+     "missing": [],
+     "invalid": [],
+     "error": "con is a reserved folder name."
+    },
+    {
+     "levels": [
+      "{tags}",
+      "{group} #{group_position}"
+     ],
+     "value": "ROOT/Unknown/Unknown #Unknown",
+     "missing": [
+      "group",
+      "group_position",
+      "tags"
+     ],
+     "invalid": [],
+     "error": ""
+    }
+   ],
+   "filenames": [
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 180,
+     "value": "2019-12.MP4",
+     "missing": [
+      "studio",
+      "title"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 20,
+     "value": "2019-12.MP4",
+     "missing": [
+      "studio",
+      "title"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 180,
+     "value": "[Unknown] (90-100).MP4",
+     "missing": [
+      "first_female_performer"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 20,
+     "value": "[Unknown] (90-10.MP4",
+     "missing": [
+      "first_female_performer"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 180,
+     "value": "A_Unorganized.1080p.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 20,
+     "value": "A_Unorganized.10.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 180,
+     "value": "clip.final.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 20,
+     "value": "clip.final.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 180,
+     "value": "10-30m - 26.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 20,
+     "value": "10-30m - 26.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 180,
+     "value": "MP4 clip.final.MP4",
+     "missing": [
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 20,
+     "value": "MP4 clip.final.MP4",
+     "missing": [
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "",
+     "maxLength": 180,
+     "value": "clip.final.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    },
+    {
+     "pattern": "",
+     "maxLength": 20,
+     "value": "clip.final.MP4",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    }
+   ]
+  },
+  {
+   "scene": {
+    "id": "9",
+    "title": "",
+    "rating100": 100.0,
+    "date": "2019-12"
+   },
+   "file": {
+    "id": "2",
+    "path": "/m/.hidden",
+    "duration": "75",
+    "height": "2160"
+   },
+   "root": "/m",
+   "variables": {
+    "title": "Unknown",
+    "scene_id": "9",
+    "stash_id": "Unknown",
+    "date": "2019-12",
+    "year": "2019",
+    "month": "12",
+    "day": "Unknown",
+    "rating": "100.0",
+    "grade": "A",
+    "rating_bucket": "90-100",
+    "organized": "Unorganized",
+    "performers": "Unknown",
+    "first_performer": "Unknown",
+    "female_performers": "Unknown",
+    "females_performers": "Unknown",
+    "male_performers": "Unknown",
+    "first_female_performer": "Unknown",
+    "first_male_performer": "Unknown",
+    "performer_count": "0",
+    "studio": "Unknown",
+    "parent_studio": "Unknown",
+    "tags": "Unknown",
+    "first_tag": "Unknown",
+    "group": "Unknown",
+    "group_position": "Unknown",
+    "resolution": "4K",
+    "height": "2160",
+    "video_codec": "Unknown",
+    "duration": "1",
+    "duration_bucket": "Under 10m",
+    "source": "m",
+    "original_name": ".hidden",
+    "extension": "Unknown"
+   },
+   "folders": [
+    {
+     "levels": [
+      "{studio}",
+      "{year}"
+     ],
+     "value": "ROOT/Unknown/2019",
+     "missing": [
+      "studio"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{parent_studio}/{x}",
+      "{performers}"
+     ],
+     "value": "ROOT/UnknownUnknown/Unknown",
+     "missing": [
+      "parent_studio",
+      "performers"
+     ],
+     "invalid": [
+      "x"
+     ],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{title}..",
+      " {Month} "
+     ],
+     "value": "ROOT/Unknown/12",
+     "missing": [
+      "title"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "con"
+     ],
+     "value": "ROOT",
+     "missing": [],
+     "invalid": [],
+     "error": "con is a reserved folder name."
+    },
+    {
+     "levels": [
+      "{tags}",
+      "{group} #{group_position}"
+     ],
+     "value": "ROOT/Unknown/Unknown #Unknown",
+     "missing": [
+      "group",
+      "group_position",
+      "tags"
+     ],
+     "invalid": [],
+     "error": ""
+    }
+   ],
+   "filenames": [
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 180,
+     "value": "2019-12.mkv",
+     "missing": [
+      "studio",
+      "title"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 20,
+     "value": "2019-12.mkv",
+     "missing": [
+      "studio",
+      "title"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 180,
+     "value": "[Unknown] (90-100).mkv",
+     "missing": [
+      "first_female_performer"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 20,
+     "value": "[Unknown] (90-10.mkv",
+     "missing": [
+      "first_female_performer"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 180,
+     "value": "A_Unorganized.4K.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 20,
+     "value": "A_Unorganized.4K.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 180,
+     "value": "Under 10m - 1.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 20,
+     "value": "Under 10m - 1.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 180,
+     "value": "hidden.mkv",
+     "missing": [
+      "extension",
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 20,
+     "value": "hidden.mkv",
+     "missing": [
+      "extension",
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    },
+    {
+     "pattern": "",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    }
+   ]
+  },
+  {
+   "scene": {
+    "id": "9",
+    "title": "",
+    "rating100": 100.0,
+    "date": "2019-12"
+   },
+   "file": {
+    "id": "3",
+    "path": "/m/noext",
+    "basename": "",
+    "duration": null,
+    "height": 0
+   },
+   "root": "/m",
+   "variables": {
+    "title": "Unknown",
+    "scene_id": "9",
+    "stash_id": "Unknown",
+    "date": "2019-12",
+    "year": "2019",
+    "month": "12",
+    "day": "Unknown",
+    "rating": "100.0",
+    "grade": "A",
+    "rating_bucket": "90-100",
+    "organized": "Unorganized",
+    "performers": "Unknown",
+    "first_performer": "Unknown",
+    "female_performers": "Unknown",
+    "females_performers": "Unknown",
+    "male_performers": "Unknown",
+    "first_female_performer": "Unknown",
+    "first_male_performer": "Unknown",
+    "performer_count": "0",
+    "studio": "Unknown",
+    "parent_studio": "Unknown",
+    "tags": "Unknown",
+    "first_tag": "Unknown",
+    "group": "Unknown",
+    "group_position": "Unknown",
+    "resolution": "Unknown",
+    "height": "0",
+    "video_codec": "Unknown",
+    "duration": "Unknown",
+    "duration_bucket": "Unknown",
+    "source": "m",
+    "original_name": "noext",
+    "extension": "Unknown"
+   },
+   "folders": [
+    {
+     "levels": [
+      "{studio}",
+      "{year}"
+     ],
+     "value": "ROOT/Unknown/2019",
+     "missing": [
+      "studio"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{parent_studio}/{x}",
+      "{performers}"
+     ],
+     "value": "ROOT/UnknownUnknown/Unknown",
+     "missing": [
+      "parent_studio",
+      "performers"
+     ],
+     "invalid": [
+      "x"
+     ],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{title}..",
+      " {Month} "
+     ],
+     "value": "ROOT/Unknown/12",
+     "missing": [
+      "title"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "con"
+     ],
+     "value": "ROOT",
+     "missing": [],
+     "invalid": [],
+     "error": "con is a reserved folder name."
+    },
+    {
+     "levels": [
+      "{tags}",
+      "{group} #{group_position}"
+     ],
+     "value": "ROOT/Unknown/Unknown #Unknown",
+     "missing": [
+      "group",
+      "group_position",
+      "tags"
+     ],
+     "invalid": [],
+     "error": ""
+    }
+   ],
+   "filenames": [
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 180,
+     "value": "2019-12.mkv",
+     "missing": [
+      "studio",
+      "title"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 20,
+     "value": "2019-12.mkv",
+     "missing": [
+      "studio",
+      "title"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 180,
+     "value": "[Unknown] (90-100).mkv",
+     "missing": [
+      "first_female_performer"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 20,
+     "value": "[Unknown] (90-10.mkv",
+     "missing": [
+      "first_female_performer"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 180,
+     "value": "A_Unorganized.mkv",
+     "missing": [
+      "resolution"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 20,
+     "value": "A_Unorganized.mkv",
+     "missing": [
+      "resolution"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 180,
+     "value": "noext.mkv",
+     "missing": [
+      "extension",
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 20,
+     "value": "noext.mkv",
+     "missing": [
+      "extension",
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "",
+     "maxLength": 180,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    },
+    {
+     "pattern": "",
+     "maxLength": 20,
+     "value": "base.mkv",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    }
+   ]
+  },
+  {
+   "scene": {
+    "id": "9",
+    "title": "",
+    "rating100": 100.0,
+    "date": "2019-12"
+   },
+   "file": {
+    "id": "4",
+    "basename": "a.",
+    "duration": 150,
+    "height": 479
+   },
+   "root": "/m",
+   "variables": {
+    "title": "Unknown",
+    "scene_id": "9",
+    "stash_id": "Unknown",
+    "date": "2019-12",
+    "year": "2019",
+    "month": "12",
+    "day": "Unknown",
+    "rating": "100.0",
+    "grade": "A",
+    "rating_bucket": "90-100",
+    "organized": "Unorganized",
+    "performers": "Unknown",
+    "first_performer": "Unknown",
+    "female_performers": "Unknown",
+    "females_performers": "Unknown",
+    "male_performers": "Unknown",
+    "first_female_performer": "Unknown",
+    "first_male_performer": "Unknown",
+    "performer_count": "0",
+    "studio": "Unknown",
+    "parent_studio": "Unknown",
+    "tags": "Unknown",
+    "first_tag": "Unknown",
+    "group": "Unknown",
+    "group_position": "Unknown",
+    "resolution": "479p",
+    "height": "479",
+    "video_codec": "Unknown",
+    "duration": "2",
+    "duration_bucket": "Under 10m",
+    "source": "m",
+    "original_name": "a.",
+    "extension": "Unknown"
+   },
+   "folders": [
+    {
+     "levels": [
+      "{studio}",
+      "{year}"
+     ],
+     "value": "ROOT/Unknown/2019",
+     "missing": [
+      "studio"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{parent_studio}/{x}",
+      "{performers}"
+     ],
+     "value": "ROOT/UnknownUnknown/Unknown",
+     "missing": [
+      "parent_studio",
+      "performers"
+     ],
+     "invalid": [
+      "x"
+     ],
+     "error": ""
+    },
+    {
+     "levels": [
+      "{title}..",
+      " {Month} "
+     ],
+     "value": "ROOT/Unknown/12",
+     "missing": [
+      "title"
+     ],
+     "invalid": [],
+     "error": ""
+    },
+    {
+     "levels": [
+      "con"
+     ],
+     "value": "ROOT",
+     "missing": [],
+     "invalid": [],
+     "error": "con is a reserved folder name."
+    },
+    {
+     "levels": [
+      "{tags}",
+      "{group} #{group_position}"
+     ],
+     "value": "ROOT/Unknown/Unknown #Unknown",
+     "missing": [
+      "group",
+      "group_position",
+      "tags"
+     ],
+     "invalid": [],
+     "error": ""
+    }
+   ],
+   "filenames": [
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 180,
+     "value": "2019-12",
+     "missing": [
+      "studio",
+      "title"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{date} - {studio} - {title}",
+     "maxLength": 20,
+     "value": "2019-12",
+     "missing": [
+      "studio",
+      "title"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 180,
+     "value": "[Unknown] (90-100)",
+     "missing": [
+      "first_female_performer"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{first_female_performer} [{missing}] ({rating_bucket})",
+     "maxLength": 20,
+     "value": "[Unknown] (90-100)",
+     "missing": [
+      "first_female_performer"
+     ],
+     "invalid": [
+      "missing"
+     ],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 180,
+     "value": "A_Unorganized.479p",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{grade}__{organized}..{resolution}",
+     "maxLength": 20,
+     "value": "A_Unorganized.479p",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 180,
+     "value": "a.",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "{title}",
+     "maxLength": 20,
+     "value": "a.",
+     "missing": [],
+     "invalid": [],
+     "warnings": [
+      "Kept the original filename because all filename variables are missing."
+     ],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 180,
+     "value": "Under 10m - 2",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "-- {duration_bucket} -- {duration} --",
+     "maxLength": 20,
+     "value": "Under 10m - 2",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 180,
+     "value": "a",
+     "missing": [
+      "extension",
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "{stash_id} | {extension} | {original_name}",
+     "maxLength": 20,
+     "value": "a",
+     "missing": [
+      "extension",
+      "stash_id"
+     ],
+     "invalid": [],
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "pattern": "",
+     "maxLength": 180,
+     "value": "a.",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    },
+    {
+     "pattern": "",
+     "maxLength": 20,
+     "value": "a.",
+     "missing": [],
+     "invalid": [],
+     "warnings": [],
+     "error": "Renaming is enabled but the filename pattern is empty."
+    }
+   ]
+  }
+ ],
+ "cleanup": [
+  [
+   "a -  - b",
+   "a - b"
+  ],
+  [
+   "a__b",
+   "a_b"
+  ],
+  [
+   "x..y",
+   "x.y"
+  ],
+  [
+   " - lead",
+   "lead"
+  ],
+  [
+   "trail ;; ",
+   "trail"
+  ],
+  [
+   "a – – b",
+   "a – b"
+  ],
+  [
+   "()[]{ } x",
+   "x"
+  ],
+  [
+   "a　 b",
+   "a b"
+  ],
+  [
+   "a,,b",
+   "a,b"
+  ],
+  [
+   "a ·· b",
+   "a · b"
+  ],
+  [
+   "a||b",
+   "a|b"
+  ]
+ ],
+ "segments": [
+  [
+   "a/b:c",
+   "abc"
+  ],
+  [
+   "  spaced   out  ",
+   "spaced out"
+  ],
+  [
+   "dots...",
+   "dots"
+  ],
+  [
+   "..",
+   "Unknown"
+  ],
+  [
+   ".",
+   "Unknown"
+  ],
+  [
+   "",
+   "Unknown"
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  ],
+  [
+   "tab\there",
+   "tabhere"
+  ],
+  [
+   "a\u001fb",
+   "ab"
+  ]
+ ]
+}

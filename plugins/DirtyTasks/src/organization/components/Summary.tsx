@@ -1,4 +1,4 @@
-import { React } from "../runtime";
+import { React } from "../../runtime";
 import type { PreviewFilter, Summary as PreviewSummary } from "../types";
 export function Summary(props: {
   summary: PreviewSummary;
@@ -19,7 +19,7 @@ export function Summary(props: {
     ["Blocked", summary.blocked || 0, "blocked"],
   ];
   return (
-    <div className="dirty-tidy-summary" role="group" aria-label="Filter preview">
+    <div className="dirty-tasks-organization-summary" role="group" aria-label="Filter preview">
       {values
         .filter(value => value[2] === "all" || value[1] > 0 || props.value === value[2])
         .map(value => {
@@ -28,9 +28,9 @@ export function Summary(props: {
             <button
               aria-pressed={active}
               className={
-                "dirty-tidy-summary-item dirty-ui-metric dirty-tidy-summary-" +
+                "dirty-tasks-organization-summary-item dirty-ui-metric dirty-tasks-organization-summary-" +
                 value[2] +
-                (active ? " dirty-tidy-summary-active" : "")
+                (active ? " dirty-tasks-organization-summary-active" : "")
               }
               disabled={props.disabled}
               key={value[0]}

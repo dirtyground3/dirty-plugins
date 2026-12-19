@@ -150,41 +150,42 @@ type sectionSnapshot struct {
 	Revision int64 `json:"revision"`
 }
 
-func taskSettings(conn *sql.Conn, mode string, args map[string]any) (any, error) {
-	section, _ := args["section"].(string)
-	if section != "backup" && section != "execution" {
-		if section == "organization" || section == "encoding" {
-			return nil, fmt.Errorf("DirtyTasks %s settings are not implemented in Go yet", section)
+// All DirtyTasks sections share one settings owner, with independent revisions.
+// Project trigger choices from execution in the same transaction as the section.
+func sectionView(conn *sql.Conn, section string) (any, error) {
+	if section == "organization" {
+		return readOrganization(conn)
+	}
+	value, err := readSection(conn, section)
+	if err != nil {
+		return nil, err
+	}
+	switch section {
+	case "execution":
+		return executionSettings(value, false)
+	case "encoding":
+		execution, err := readSection(conn, "execution")
+		if err != nil {
+			return nil, err
 		}
-		if mode == "saveTaskSettings" {
-			return nil, errors.New("Invalid task settings")
-		}
-		return nil, errors.New("Unknown task settings section")
+		return projectEncoding(value, execution)
+	case "backup":
+		return backupSettings(value), nil
 	}
-	var result sectionSnapshot
-	if mode == "getTaskSettings" {
-		err := storage.Read(conn, func() error {
-			if err := storage.Metadata(conn, settingsNamespace, section, &result.Revision); err != nil {
-				return err
-			}
-			value, err := readSection(conn, section)
-			if err != nil {
-				return err
-			}
-			if section == "backup" {
-				result.Settings = backupSettings(value)
-			} else {
-				result.Settings, err = executionSettings(value, false)
-			}
-			return err
-		})
-		return result, err
-	}
-	value, ok := args["settings"].(map[string]any)
-	if !ok {
-		return nil, errors.New("Invalid task settings")
-	}
-	if section == "backup" {
+	return nil, errors.New("Unknown task settings section")
+}
+
+func validateSection(section string, value map[string]any) (any, error) {
+	switch section {
+	case "organization":
+		normalized, err := normalizeOrganization(value)
+		delete(normalized, "automationMode")
+		return normalized, err
+	case "encoding":
+		return encodingSettings(value)
+	case "execution":
+		return executionSettings(value, true)
+	case "backup":
 		folder, valid := value["folder"].(string)
 		folder = strings.TrimSpace(folder)
 		if !valid || folder != "" && !filepath.IsAbs(folder) {
@@ -195,37 +196,87 @@ func taskSettings(conn *sql.Conn, mode string, args map[string]any) (any, error)
 		if err != nil || keep < 0 || keep > backupKeepMax {
 			return nil, fmt.Errorf("Keep between 0 and %d backups", backupKeepMax)
 		}
-		result.Settings = backupSettings(value)
-	} else {
-		settings, err := executionSettings(value, true)
+		return backupSettings(value), nil
+	}
+	return nil, errors.New("Invalid task settings")
+}
+
+// Accept integral JSON floats as Python does, but never strings or booleans.
+func equalInteger(expected any, revision int64) bool {
+	number, ok := expected.(json.Number)
+	if !ok {
+		return false
+	}
+	if n, err := number.Int64(); err == nil {
+		return n == revision
+	}
+	f, err := number.Float64()
+	return err == nil && f >= 0 && f < math.MaxInt64 && f == math.Trunc(f) && int64(f) == revision
+}
+
+func taskSettings(conn *sql.Conn, mode string, args map[string]any) (any, error) {
+	section, _ := args["section"].(string)
+	if !slices.Contains([]string{"organization", "encoding", "execution", "backup"}, section) {
+		if mode == "saveTaskSettings" {
+			return nil, errors.New("Invalid task settings")
+		}
+		return nil, errors.New("Unknown task settings section")
+	}
+	transaction := storage.Read
+	var normalized any
+	if mode == "saveTaskSettings" {
+		value, ok := args["settings"].(map[string]any)
+		if !ok {
+			return nil, errors.New("Invalid task settings")
+		}
+		var err error
+		normalized, err = validateSection(section, value)
 		if err != nil {
 			return nil, err
 		}
-		result.Settings = settings
+		transaction = storage.Write
 	}
-	err := storage.Write(conn, func() error {
+	var result sectionSnapshot
+	err := transaction(conn, func() error {
 		if err := storage.Metadata(conn, settingsNamespace, section, &result.Revision); err != nil {
 			return err
 		}
-		number, _ := args["expectedRevision"].(json.Number)
-		revision, err := number.Int64()
-		if err != nil {
-			// The Python comparison accepts an integral JSON float as well.
-			n, err := number.Float64()
-			if err != nil || n < 0 || n >= math.MaxInt64 || n != math.Trunc(n) {
-				revision = -1
-			} else {
-				revision = int64(n)
+		if mode == "saveTaskSettings" {
+			if !equalInteger(args["expectedRevision"], result.Revision) {
+				return errors.New("These task settings changed in another session. Reload saved settings and retry.")
+			}
+			if err := storage.PutSection(conn, PluginID, section, normalized); err != nil {
+				return err
+			}
+			result.Revision++
+			if err := storage.PutMetadata(conn, settingsNamespace, section, result.Revision); err != nil {
+				return err
 			}
 		}
-		if revision != result.Revision {
-			return errors.New("These task settings changed in another session. Reload saved settings and retry.")
-		}
-		if err := storage.PutSection(conn, PluginID, section, result.Settings); err != nil {
-			return err
-		}
-		result.Revision++
-		return storage.PutMetadata(conn, settingsNamespace, section, result.Revision)
+		var err error
+		result.Settings, err = sectionView(conn, section)
+		return err
 	})
 	return result, err
+}
+
+// The notice belongs to the whole plugin. Never create an import marker on
+// a fresh database or overwrite the counts from an earlier import.
+func migrationNotice(conn *sql.Conn, dismiss bool) (map[string]any, error) {
+	summary := map[string]any{}
+	transaction := storage.Read
+	if dismiss {
+		transaction = storage.Write
+	}
+	err := transaction(conn, func() error {
+		if err := storage.Metadata(conn, settingsNamespace, "migrated", &summary); err != nil {
+			return err
+		}
+		if dismiss && len(summary) > 0 {
+			summary["dismissed"] = true
+			return storage.PutMetadata(conn, settingsNamespace, "migrated", summary)
+		}
+		return nil
+	})
+	return summary, err
 }

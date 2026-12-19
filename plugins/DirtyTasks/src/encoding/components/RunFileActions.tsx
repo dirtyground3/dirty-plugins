@@ -1,4 +1,4 @@
-import { React, ui } from "../runtime";
+import { React, ui } from "../../runtime";
 import type { Act, FileActionMode, WorkflowRecord } from "../types";
 
 export function RunFileActions({ record, busy, onAction }: { record: WorkflowRecord; busy: boolean; onAction: Act }) {
@@ -17,7 +17,7 @@ export function RunFileActions({ record, busy, onAction }: { record: WorkflowRec
     }
   }
   return (
-    <div className="dirty-compactor-file-actions">
+    <div className="dirty-tasks-encoding-file-actions">
       <div className="dirty-ui-control-row">
         <ui.Button disabled={busy || pending || !available?.makePrimary} onClick={() => start("makePrimary")}>
           Make all new files primary
@@ -43,7 +43,7 @@ export function RunFileActions({ record, busy, onAction }: { record: WorkflowRec
         )}
       </div>
       {available?.error && <p role="status">{available.error}</p>}
-      <p className="dirty-compactor-muted">
+      <p className="dirty-tasks-encoding-muted">
         Applies to successful encodes in this job, across all pages. Each scene keeps one primary file; files already
         primary are skipped.
       </p>
@@ -71,7 +71,7 @@ export function RunFileActions({ record, busy, onAction }: { record: WorkflowRec
         </div>
       )}
       {progress && (
-        <div className="dirty-compactor-progress">
+        <div className="dirty-tasks-encoding-progress">
           <span>
             File {progress.current} of {progress.total}: {progress.stage}
           </span>
@@ -83,7 +83,7 @@ export function RunFileActions({ record, busy, onAction }: { record: WorkflowRec
         open={confirm}
         ariaLabel="Delete this job's original files"
         onClose={() => setConfirm(false)}
-        className="dirty-ui-panel dirty-compactor-confirm"
+        className="dirty-ui-panel dirty-tasks-encoding-confirm"
       >
         <h2>Delete all old files from this job?</h2>
         <p>

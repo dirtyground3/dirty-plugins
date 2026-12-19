@@ -23,7 +23,7 @@ npm run test:js
 npm run test:python
 npm run build # release staging; required before direct Node/Python test-file invocations
 node tests/test_dirty_rank_media.js
-python -B -m unittest discover -s tests -p test_dirty_tidy.py -v
+python -B -m unittest discover -s tests -p test_dirty_tasks_plans.py -v
 ```
 
 JavaScript suites run through Node's own test runner:
@@ -94,23 +94,25 @@ Rebuild after changing plugin source, schemas or scripts: tests read
   values and int/float types against each schema.
 - `fixtures/domain-parity.json` contains shared fixed expectations for browser
   and Python settings/rules; `domain_fixtures.js` supplies the browser host.
-- DirtyTasks retains focused organization and encoding domain suites under the
-  existing `test_dirty_tidy*` and `test_dirty_compactor*` names. Focused panel
-  harnesses compile the domain panel with the real shared save/job helpers;
-  `test_dirty_tasks_ui.js` and the hub UI suite execute the staged combined entry
-  to check one registration, section saves and aggregate unsaved-change protection.
+- The DirtyTasks suites use the `test_dirty_tasks*` prefix. Focused UI tests
+  render the organization and encoding components directly. Only the staged
+  DirtyTasks entry registers a plugin. `test_dirty_tasks_ui.js` and the hub UI
+  suite check that registration, section saves and unsaved-change protection
+  across tabs. With `DIRTY_GO_HUB` set, `test_dirty_tasks_organization.py`
+  compares settings, previews, file moves and recovery with Python on
+  separate disposable libraries.
 - `test_dirty_tasks.py` covers migration, stale section saves, task reservations,
   keeping both files, attachment retry, collision cancellation, repeated encoding
   prevention, organization of multiple versions, and job-wide primary/deletion
   actions with content checks, shared-file protection and interrupted-action recovery. Store concurrency and media
   process containment retain their separate behavior tests.
-- `test_dirty_compactor.py` also checks MP4/M4V timecode regeneration and MOV
+- `test_dirty_tasks_encoding.py` also checks MP4/M4V timecode regeneration and MOV
   timecode copying with synthetic video and audio, including packet contents,
   rejection of changed output timecodes, and blocking of unknown data tracks.
-- `test_dirty_parallel.py` checks resource limits, concurrent encoding and preview,
+- `test_dirty_tasks_encoding_parallel.py` checks resource limits, concurrent encoding and preview,
   low disk space, shared hardware retries, CPU fallback after detection, cancellation
   and recovery of multi-file batches with locked temporary files.
-- `test_dirty_compactor_stash_integration.py` tests additive encoding in an
+- `test_dirty_tasks_stash_integration.py` tests additive encoding in an
   isolated Stash with synthetic media: same scene, two files, retained original
   bytes/metadata/primary file, no duplicate encoding, and explicit job-wide primary
   changes and old-file deletion. A two-file batch checks that both outputs attach
@@ -129,7 +131,7 @@ Rebuild after changing plugin source, schemas or scripts: tests read
   databases, for quicker realistic checks while porting. It copies through
   SQLite's read-only backup API, redirects every stored absolute path below a
   folder that does not exist (so file operations fail instead of touching real
-  media), pauses Compactor and Tidy automation, serves all eight staged
+  media), pauses DirtyTasks automation, serves all seven staged
   plugins without generated files or images, and deletes the copy on exit:
   `python -B tests/library_copy_fixture.py --binary /path/to/stash`. Stop it
   with Ctrl+C or `--stop-file <path>`. Anything that writes files stays on the
@@ -137,10 +139,10 @@ Rebuild after changing plugin source, schemas or scripts: tests read
 - `test_dirty_settings_draft.js` imports the typed shared hook with injectable
   host hooks and timers. It checks raw invalid values, in-flight edits/reverts,
   ordered revisions, failure/retry/reload, stale loads and unmount cleanup.
-  `test_dirty_plugins_ui.js` loads both compiled hub/Compactor bundles to check
+  `test_dirty_plugins_ui.js` loads the DirtyPlugins and DirtyTasks bundles to check
   dirty reports, before-unload protection and rejected tab navigation.
 - `test_dirty_plugins_stash_integration.py` extends the controlled Stash fixture
-  to all eight plugins and verifies the exact hub bundle (and its TSX maps with `--development`).
+  to all seven plugins and verifies the exact hub bundle (and its TSX maps with `--development`).
 - `test_dirty_plugins_protocol.py` covers the shared backend protocol: `serve`
   logging and timing, the single ASCII envelope, the exit policy, public error
   messages, quiet backends and quiet modes, and UTF-8 standard streams including stdin.
@@ -155,15 +157,13 @@ Rebuild after changing plugin source, schemas or scripts: tests read
   Backend tests also cover bounded batches, requested order/missing IDs, duplicate
   selections, and one FFmpeg configuration lookup across multiple clip failures.
 
-- Tidy's settings/preview helpers, manual workflow and automation monitor are
-  compiled on demand from source. `test_dirty_tidy_ui.js` renders
-  the sole compiled bundle through `tidy_harness.js` to check explicit saves,
-  confirmation, approval, capture masking, dirty reports, registration and the
-  stash-box tagger picker. `test_dirty_tidy_tags.py` checks additive writes,
+- `test_dirty_tasks_organization_ui.js` uses `tasks_organization_harness.js`
+  to check explicit saves, confirmation, approval, capture masking, dirty reports and the
+  stash-box tagger picker. `test_dirty_tasks_tags.py` checks additive writes,
   unchanged-scene skips, tag-only batches with distinct scene results, source-ID/name/alias
   matching, exclusions, bounded paging, partial failures, request rate limits,
   persistent per-source caching, exact 24-hour expiry, invalidation and forced refresh.
-  `python -B tests/test_dirty_tidy_stash_integration.py --binary /path/to/stash`
+  `python -B tests/test_dirty_tasks_organization_stash_integration.py --binary /path/to/stash`
   checks native moves across three disposable video sources with a scene filter
   and a per-file override, confined moves/renames, unknown metadata/missing files,
   collisions, stale/unreviewed plans, approved Scan automation and deduplication,
@@ -300,7 +300,7 @@ Manual synthetic benchmarks: `node tests/benchmark_rank_scores.js 27e810f`,
 `node tests/benchmark_rank_cold.js`,
 `node tests/benchmark_rank_updates.js`,
 `python -B tests/benchmark_captions_index.py`, and
-`python -B tests/benchmark_compactor_quality.py 2`. The quality benchmark needs
+`python -B tests/benchmark_tasks_encoding_quality.py 2`. The quality benchmark needs
 FFmpeg with libvmaf and compares one/two/three workers, automatic versus explicit
 thread limits, wall time, Windows child CPU time and VMAF scores. These use
 generated inputs and never read the live library. Use workspace-local TEMP/TMP
@@ -322,4 +322,4 @@ then installs those packages into an empty plugin directory of an isolated Stash
 through its package manager (local HTTP package source, random port), adding
 each declared DirtyPlugins requirement as Stash's UI does. Installed files must
 equal the ZIPs plus Stash's `manifest` record; every plugin must load, serve its
-staged bundle, and the hub, Rank and Compactor backends must run.
+staged bundle, and the hub, Rank and DirtyTasks backends must run.

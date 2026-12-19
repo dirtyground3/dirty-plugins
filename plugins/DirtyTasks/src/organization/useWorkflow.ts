@@ -1,4 +1,5 @@
-import { React, DirtyPlugins, PLUGIN_ID } from "./runtime";
+import { React, hub, queueTask, runTask } from "../runtime";
+import { loadSettings, saveSettings } from "../settings";
 import { createWorkflow, type Workflow } from "./workflow";
 import type { Preview, SettingsProps } from "./types";
 
@@ -11,27 +12,16 @@ export function useWorkflow(props: SettingsProps): Workflow {
   if (!ref.current)
     ref.current = createWorkflow(props.configuration, {
       history: props.history,
-      getSettings: () => DirtyPlugins.getPluginSettings(PLUGIN_ID),
-      runPreview: (settings, overrides) =>
-        DirtyPlugins.runPluginOperation<Preview>(PLUGIN_ID, { mode: "preview", settings, overrides }),
-      configurePlugin: settings => DirtyPlugins.configurePlugin(PLUGIN_ID, settings),
-      queueExecution: async (strategyHash, planDigest) => {
-        const data = await DirtyPlugins.graphql<{ runPluginTask: string }>(
-          "mutation DirtyTidyExecute($pluginId:ID!,$description:String,$args:Map){runPluginTask(plugin_id:$pluginId,description:$description,args_map:$args)}",
-          {
-            pluginId: PLUGIN_ID,
-            description: "DirtyTasks: organization: apply confirmed file organization plan",
-            args: {
-              task: "organization",
-              mode: "execute",
-              expectedStrategyHash: strategyHash,
-              expectedPlanDigest: planDigest,
-            },
-          },
-        );
-        return data.runPluginTask;
-      },
-      notify: message => DirtyPlugins.ui.notify(message),
+      getSettings: () => loadSettings("organization"),
+      runPreview: (settings, overrides) => runTask<Preview>("organization", "preview", { settings, overrides }),
+      configurePlugin: settings => saveSettings("organization", settings),
+      queueExecution: (strategyHash, planDigest) =>
+        queueTask("organization", "apply confirmed file organization plan", {
+          mode: "execute",
+          expectedStrategyHash: strategyHash,
+          expectedPlanDigest: planDigest,
+        }),
+      notify: message => hub.ui.notify(message),
     });
   const workflow = ref.current;
   React.useEffect(() => {
@@ -45,7 +35,7 @@ export function useWorkflow(props: SettingsProps): Workflow {
       mounted.current = false;
       workflow.destroy();
       unsubscribe();
-      latest.current.onDirtyChange?.(PLUGIN_ID, false);
+      latest.current.onDirtyChange?.(false);
       latest.current.onTagsDirtyChange?.(false);
     };
   }, []);
@@ -62,7 +52,7 @@ export function useWorkflow(props: SettingsProps): Workflow {
     return () => window.clearTimeout(timer);
   }, [workflow, busy, draft, catalogueError]);
   React.useEffect(() => {
-    props.onDirtyChange?.(PLUGIN_ID, dirty);
+    props.onDirtyChange?.(dirty);
     props.onTagsDirtyChange?.(tagsDirty);
   }, [props.onDirtyChange, props.onTagsDirtyChange, dirty, tagsDirty]);
   return workflow;

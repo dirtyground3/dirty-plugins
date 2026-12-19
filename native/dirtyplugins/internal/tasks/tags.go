@@ -52,7 +52,7 @@ func scenePages(connection map[string]any, only []int64, each func([]tagScene, i
 		filter := map[string]any{"page": page, "per_page": tagPageSize, "sort": "id", "direction": "ASC"}
 		var err error
 		if only == nil {
-			err = call(connection, "query DirtyTidyTagScenes($filter:FindFilterType!) { findScenes(filter:$filter) { count scenes { "+
+			err = call(connection, "query DirtyTasksTagScenes($filter:FindFilterType!) { findScenes(filter:$filter) { count scenes { "+
 				tagSceneFields+" } } }", map[string]any{"filter": filter}, &data)
 		} else {
 			start := (page - 1) * tagPageSize
@@ -64,7 +64,7 @@ func scenePages(connection map[string]any, only []int64, each func([]tagScene, i
 				ids = append(ids, fmt.Sprint(id))
 			}
 			filter["page"] = 1
-			err = call(connection, "query DirtyTidyTagScenes($ids:[ID!],$filter:FindFilterType!) { findScenes(ids:$ids, filter:$filter) { count scenes { "+
+			err = call(connection, "query DirtyTasksTagScenes($ids:[ID!],$filter:FindFilterType!) { findScenes(ids:$ids, filter:$filter) { count scenes { "+
 				tagSceneFields+" } } }", map[string]any{"ids": ids, "filter": filter}, &data)
 			data.FindScenes.Count = len(only)
 		}
@@ -174,7 +174,7 @@ func (l *localTags) reload() error {
 				Tags  []localTag `json:"tags"`
 			} `json:"findTags"`
 		}
-		err := call(l.connection, "query DirtyTidyLocalTags($filter:FindFilterType!) { findTags(filter:$filter) { count "+
+		err := call(l.connection, "query DirtyTasksLocalTags($filter:FindFilterType!) { findTags(filter:$filter) { count "+
 			"tags { id name aliases stash_ids { endpoint stash_id } } } }",
 			map[string]any{"filter": map[string]any{"page": page, "per_page": tagPageSize, "sort": "id", "direction": "ASC"}}, &data)
 		if err != nil {
@@ -238,7 +238,7 @@ func (l *localTags) resolve(tag remoteTag) (string, error) {
 			ID string `json:"id"`
 		} `json:"tagCreate"`
 	}
-	err := call(l.connection, "mutation DirtyTidyCreateTag($input:TagCreateInput!) { tagCreate(input:$input) { id } }",
+	err := call(l.connection, "mutation DirtyTasksCreateTag($input:TagCreateInput!) { tagCreate(input:$input) { id } }",
 		map[string]any{"input": map[string]any{"name": created.Name, "stash_ids": created.StashIDs}}, &data)
 	if err == nil && data.TagCreate.ID == "" {
 		err = sourceError("Stash did not return the created tag ID.")
@@ -379,7 +379,7 @@ func exclusionPatterns(patterns []string, log io.Writer) []*regexp.Regexp {
 		if expression, err := regexp.Compile(strings.ToLower(pattern)); err == nil {
 			compiled = append(compiled, expression)
 		} else {
-			protocol.Log(log, 'e', "DirtyTidy ignored an invalid tag-exclusion pattern.")
+			protocol.Log(log, 'e', "DirtyTasks ignored an invalid tag-exclusion pattern.")
 		}
 	}
 	return compiled
@@ -466,7 +466,7 @@ func updateSceneTags(conn *sql.Conn, connection map[string]any, endpoint, mode s
 				result.add("cached", 1)
 			} else if err := updateScene(connection, endpoint, mode, scene, fetched[scene.ID], exclusions, &local, result); err != nil {
 				result.add("failed", 1)
-				protocol.Log(log, 'e', fmt.Sprintf("DirtyTidy could not update tags for scene %s: %v", scene.ID, err))
+				protocol.Log(log, 'e', fmt.Sprintf("DirtyTasks could not update tags for scene %s: %v", scene.ID, err))
 			} else {
 				successful = append(successful, check{scene.ID, identities[scene.ID], seconds(now())})
 			}
@@ -481,7 +481,7 @@ func updateSceneTags(conn *sql.Conn, connection map[string]any, endpoint, mode s
 	}
 	result.set("requests", source.requests)
 	reportProgress(log, 1)
-	protocol.Log(log, 'i', fmt.Sprintf("DirtyTidy tag %s finished: %s", mode, result))
+	protocol.Log(log, 'i', fmt.Sprintf("DirtyTasks tag %s finished: %s", mode, result))
 	return result.result(), nil
 }
 
@@ -553,7 +553,7 @@ func updateScene(connection map[string]any, endpoint, mode string, scene tagScen
 			ID string `json:"id"`
 		} `json:"bulkSceneUpdate"`
 	}
-	if err := call(connection, "mutation DirtyTidyMergeTags($input:BulkSceneUpdateInput!) { bulkSceneUpdate(input:$input) { id } }",
+	if err := call(connection, "mutation DirtyTasksMergeTags($input:BulkSceneUpdateInput!) { bulkSceneUpdate(input:$input) { id } }",
 		map[string]any{"input": map[string]any{"ids": []string{scene.ID}, "tag_ids": change}}, &data); err != nil {
 		return err
 	}

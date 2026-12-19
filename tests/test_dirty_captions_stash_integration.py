@@ -15,9 +15,9 @@ import sys
 import time
 
 from plugin_paths import runtime_path
-from test_dirty_compactor_stash_integration import Fixture, wait_for, add_build_mode_argument, select_build_mode, verify_served_bundle
+from test_dirty_tasks_stash_integration import Fixture, wait_for, add_build_mode_argument, select_build_mode, verify_served_bundle
 from test_dirty_file_extractor_stash_integration import finish
-from test_dirty_tidy_stash_integration import operation
+from test_dirty_tasks_organization_stash_integration import operation
 
 
 def op(fixture, mode, **args):

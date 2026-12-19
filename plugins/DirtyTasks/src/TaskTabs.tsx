@@ -1,5 +1,5 @@
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from "react";
-import { React, ui } from "../../DirtyPlugins/src/shared/host";
+import { React, ui } from "./runtime";
 import { TASK_TABS, type TaskHistory, type TaskTab } from "./history";
 
 const storedTab = "dirtyTasks.settings.tab";

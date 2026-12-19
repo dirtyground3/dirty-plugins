@@ -337,7 +337,7 @@ async function main() {
     ],
   });
   combined.load();
-  combined.loadCompactor();
+  combined.loadTasks();
   await combined.settle();
   combined.nodes(node => node.props.id === "dirty-plugins-tab-dirtyTasks")[0].props.onClick();
   await combined.settle();

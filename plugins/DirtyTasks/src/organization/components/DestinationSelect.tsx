@@ -1,8 +1,8 @@
-import { DirtyPlugins, React } from "../runtime";
+import { hub, React } from "../../runtime";
 
 export function sourceLabel(root: string) {
   if (!root) return "Current source";
-  return DirtyPlugins.captureEnabled(window.location.search) ? "Path hidden" : root;
+  return hub.captureEnabled(window.location.search) ? "Path hidden" : root;
 }
 
 export function DestinationSelect(props: {
@@ -13,11 +13,11 @@ export function DestinationSelect(props: {
   disabled?: boolean;
   onChange(value: string): void;
 }) {
-  const hidden = DirtyPlugins.captureEnabled(window.location.search);
+  const hidden = hub.captureEnabled(window.location.search);
   const missing = props.value && !props.roots.includes(props.value);
   return (
     <select
-      className="form-control dirty-tidy-source"
+      className="form-control dirty-tasks-organization-source"
       aria-label={props.label}
       title={hidden ? undefined : props.value || props.automatic || "Keep each file in its current source"}
       value={props.value}

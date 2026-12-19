@@ -1,4 +1,4 @@
-import { DirtyPlugins, React, ui } from "../runtime";
+import { hub, React, ui } from "../../runtime";
 import { StrategyRow } from "./StrategyRow";
 import { VariableMenu } from "./VariableMenu";
 import { DestinationSelect, sourceLabel } from "./DestinationSelect";
@@ -26,8 +26,8 @@ function FolderLayout({ workflow, roots, rule }: { workflow: Workflow; roots: st
   const { draft, rejectedLevel } = workflow.state;
   const prefix = draft.moveRules.length > 1 ? "Rule " + (rule + 1) + " · " : "";
   return (
-    <div className="dirty-tidy-destination">
-      <ui.Field label="Destination source" id={"dirty-tidy-destination-" + rule}>
+    <div className="dirty-tasks-organization-destination">
+      <ui.Field label="Destination source" id={"dirty-tasks-organization-destination-" + rule}>
         <DestinationSelect
           value={destinationRoot}
           roots={roots}
@@ -41,15 +41,15 @@ function FolderLayout({ workflow, roots, rule }: { workflow: Workflow; roots: st
           }
         />
       </ui.Field>
-      <div className="dirty-tidy-levels">
+      <div className="dirty-tasks-organization-levels">
         {hierarchyLevels.map((level, index) => {
           const rejected = rejectedLevel?.rule === rule && rejectedLevel.index === index;
           const error = rejected ? rejectedLevel.message : levelError(level);
-          const errorId = "dirty-tidy-level-error-" + rule + "-" + index;
+          const errorId = "dirty-tasks-organization-level-error-" + rule + "-" + index;
           return (
-            <div className="dirty-tidy-level-row" key={index}>
-              <div className="dirty-tidy-level">
-                <span className="dirty-tidy-level-number">{String(index + 1)}</span>
+            <div className="dirty-tasks-organization-level-row" key={index}>
+              <div className="dirty-tasks-organization-level">
+                <span className="dirty-tasks-organization-level-number">{String(index + 1)}</span>
                 <input
                   aria-label={prefix + "Folder level " + (index + 1)}
                   aria-invalid={error ? "true" : undefined}
@@ -73,7 +73,7 @@ function FolderLayout({ workflow, roots, rule }: { workflow: Workflow; roots: st
                 />
               </div>
               {error && (
-                <span id={errorId} role="alert" className="dirty-ui-text-error dirty-tidy-level-error">
+                <span id={errorId} role="alert" className="dirty-ui-text-error dirty-tasks-organization-level-error">
                   {error}
                 </span>
               )}
@@ -86,10 +86,16 @@ function FolderLayout({ workflow, roots, rule }: { workflow: Workflow; roots: st
           </ui.Button>
         </div>
       </div>
-      <p className="dirty-tidy-output">
+      <p className="dirty-tasks-organization-output">
         <strong>Final folder</strong>{" "}
-        <span className="dirty-tidy-template">{folderPath(destinationRoot, hierarchyLevels)}</span>{" "}
-        <span className="dirty-tidy-info" tabIndex={0} role="img" aria-label={FOLDER_HELP} title={FOLDER_HELP}>
+        <span className="dirty-tasks-organization-template">{folderPath(destinationRoot, hierarchyLevels)}</span>{" "}
+        <span
+          className="dirty-tasks-organization-info"
+          tabIndex={0}
+          role="img"
+          aria-label={FOLDER_HELP}
+          title={FOLDER_HELP}
+        >
           ⓘ
         </span>
       </p>
@@ -104,9 +110,10 @@ function MoveRules({ workflow }: { workflow: Workflow }) {
   React.useEffect(() => {
     let active = true;
     setError(false);
-    DirtyPlugins.graphql<{ configuration: { general: { stashes: { path: string; excludeVideo: boolean }[] } } }>(
-      "query DirtyTidySources { configuration { general { stashes { path excludeVideo } } } }",
-    )
+    hub
+      .graphql<{ configuration: { general: { stashes: { path: string; excludeVideo: boolean }[] } } }>(
+        "query DirtyTasksSources { configuration { general { stashes { path excludeVideo } } } }",
+      )
       .then(data => {
         if (active)
           setRoots(

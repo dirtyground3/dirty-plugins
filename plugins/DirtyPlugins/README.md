@@ -16,8 +16,8 @@ use; pre-1.0 developer-build APIs such as the HTM `react.html` tag are gone.
 
 DirtyTasks uses this hub for its rule settings, native scene-filter editor,
 run journals, and attachment progress. Encoding refresh scans are
-identified through the shared backend so they do not trigger another Compactor
-organization or encoding automatic run. `dirty_plugins_client.py` provides a standard-library
+identified through the shared backend so they do not trigger another automatic
+organization or encoding run. `dirty_plugins_client.py` provides a standard-library
 Stash transport and Windows child-process containment for backend workers.
 
 The shared runtime includes the GraphQL client, plugin-configuration helpers,
@@ -30,8 +30,8 @@ loading, normalization, validation, comparison, serialization and saving.
 It preserves invalid raw edits, debounces writes, advances the saved baseline
 without replacing newer edits, reports dirty state and cancels pending work on
 unmount. A failed save blocks further autosaves until explicit retry or reload;
-callers own revisions and conflict handling. Compactor uses reload after a
-conflict. The hub route owns leave protection through dirty reports.
+callers own revisions and conflict handling. DirtyTasks lets users reload encoding settings
+after a conflict. The hub route owns leave protection through dirty reports.
 Ordinary settings on the hub page use the generated limits and options;
 specialized editors remain local to their plugins.
 

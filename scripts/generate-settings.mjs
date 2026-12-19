@@ -292,6 +292,12 @@ export function writeGenerated() {
   return schemas;
 }
 
+/** A Go raw string literal cannot hold a backquote. */
+function goRawString(text) {
+  if (text.includes("`")) throw new Error("Constants for Go must not contain a backquote");
+  return text;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const schemas = writeGenerated();
   if (process.argv.includes("--go")) {
@@ -312,7 +318,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         `const minGridColumns = ${columns.min}\nconst maxGridColumns = ${columns.max}\n` +
         `const maxRecentGrids = ${recentGrids.max}\n`,
     );
-    const { execution, backup, organization } = schemas.dirtyTasks.constants;
+    const { execution, backup, organization, encoding } = schemas.dirtyTasks.constants;
     const fields = Object.entries(backup.defaultSettings).map(([key, value]) => [
       key[0].toUpperCase() + key.slice(1) + ":",
       JSON.stringify(value),
@@ -333,7 +339,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         options +
         "}\n\n" +
         `const tagBatchSize = ${organization.tagUpdate.batchSize}\n` +
-        `const tagCacheSeconds = ${organization.tagUpdate.cacheSeconds}\n`,
+        `const tagCacheSeconds = ${organization.tagUpdate.cacheSeconds}\n\n` +
+        "// organizationJSON is the authored organization constants: defaults, variables and filters.\n" +
+        "const organizationJSON = `" +
+        goRawString(JSON.stringify(organization)) +
+        "`\n\nconst encodingJSON = `" +
+        goRawString(JSON.stringify({ ...encoding, fieldOrder: Object.keys(encoding.performance.fields) })) +
+        "`\n",
     );
   }
   console.log("Generated settings metadata for " + Object.keys(schemas).join(", "));

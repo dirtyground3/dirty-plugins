@@ -430,8 +430,8 @@ assert.equal(hub.captureEnabled("?docsCapture=0"), false);
 assert.equal(hub.captureUrl("/plugins/dirty-stats", "?docsCapture=1"), "/plugins/dirty-stats?docsCapture=1");
 assert.equal(hub.captureEnabled("?censorMedia=1"), false, "the pre-1.0 Rank capture alias was removed");
 assert.equal(
-  hub.captureUrl("/plugins/dirty-plugins?plugin=dirtyTidy", "?docsCapture=1"),
-  "/plugins/dirty-plugins?plugin=dirtyTidy&docsCapture=1",
+  hub.captureUrl("/plugins/dirty-plugins?plugin=dirtyTasks", "?docsCapture=1"),
+  "/plugins/dirty-plugins?plugin=dirtyTasks&docsCapture=1",
 );
 assert.equal(
   hub.captureUrl("/plugins/dirty-stats?docsCapture=0", "?docsCapture=1"),

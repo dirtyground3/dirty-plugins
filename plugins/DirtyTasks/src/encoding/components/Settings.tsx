@@ -1,5 +1,5 @@
-import { React, hub, ui, ID, operation } from "../runtime";
-import { useSaveError } from "../../settings";
+import { React, hub, ui, runTask } from "../../runtime";
+import { loadSettings, saveSettings, useSaveError } from "../../settings";
 import { copy, newRule, normalize, validation } from "../domain/rules";
 import { FINISHED, PLANNING, RECOVERABLE, previewDescription, runDescription } from "../domain/workflow";
 import { RuleRow } from "./RuleRow";
@@ -7,20 +7,31 @@ import { Performance } from "./Performance";
 import { Results } from "./Results";
 import { RunHistory } from "./RunHistory";
 import { WorkflowDialogs } from "./WorkflowDialogs";
-import type { SettingsProps, SettingsValue, WorkflowRecord, Capabilities, Rule, OperationMode } from "../types";
+import type {
+  SettingsProps,
+  SettingsValue,
+  WorkflowRecord,
+  Capabilities,
+  Rule,
+  OperationMode,
+  Operation,
+} from "../types";
+
+const operation: Operation = (mode, args) => runTask("encoding", mode, args);
+
 export function Settings(props: SettingsProps) {
   const { useState, useRef, useEffect } = React;
   const settings = hub.react.useSettingsDraft<SettingsValue, Partial<SettingsValue>, SettingsValue, unknown>({
     initialValue: normalize(props.configuration || {}),
-    load: () => hub.getPluginSettings(ID),
+    load: () => loadSettings("encoding"),
     onLoaded: () => props.history?.reset("encoding"),
     normalize,
     validate: validation,
     comparable: JSON.stringify,
     serialize: copy,
-    save: value => hub.configurePlugin(ID, value),
+    save: value => saveSettings("encoding", value),
     delay: 500,
-    onDirtyChange: dirty => props.onDirtyChange?.(ID, dirty),
+    onDirtyChange: props.onDirtyChange,
     onSaved: () => setError(""),
   });
   const { draft, setDraft, dirty, invalid } = settings;
@@ -162,7 +173,7 @@ export function Settings(props: SettingsProps) {
   let removeIndex = draft.rules.findIndex(r => r.id === removing);
   let runActive = run && FINISHED.indexOf(run.status) < 0;
   return (
-    <div className={"dirty-compactor" + (capture ? " dirty-compactor-capture" : "")}>
+    <div className={"dirty-tasks-encoding" + (capture ? " dirty-tasks-encoding-capture" : "")}>
       <div className="dirty-ui-toolbar">
         <h3>Rules</h3>
         <ui.SaveStatus

@@ -9,8 +9,8 @@ for plugin in ("DirtyRank", "DirtyTasks"):
     sys.path.insert(0, str(runtime_path(plugin)))
 import dirty_rank as rank
 import dirty_rank_rating as rank_rating
-import dirty_compactor_rules as compactor
-import dirty_compactor_quality as quality
+import dirty_tasks_encoding_rules as encoding
+import dirty_tasks_encoding_quality as quality
 
 
 class DomainParityTests(unittest.TestCase):
@@ -31,11 +31,11 @@ class DomainParityTests(unittest.TestCase):
                     expected,
                     places=12,
                 )
-        for example in fixture["compactor"]:
+        for example in fixture["encoding"]:
             with self.subTest(example=example["name"]):
-                size = compactor.dimensions(example["width"], example["height"], example["rule"])
+                size = encoding.dimensions(example["width"], example["height"], example["rule"])
                 self.assertEqual(list(size), example["expected"]["size"])
-                self.assertAlmostEqual(compactor.target_mbps(example["rule"], *size, example.get("fps"), example.get("sourceBitrate")), example["expected"]["mbps"])
+                self.assertAlmostEqual(encoding.target_mbps(example["rule"], *size, example.get("fps"), example.get("sourceBitrate")), example["expected"]["mbps"])
         for example in fixture["presets"]:
-            self.assertEqual(compactor.visual_preset(example["vmaf"]), example["preset"])
+            self.assertEqual(encoding.visual_preset(example["vmaf"]), example["preset"])
             self.assertEqual(quality.CRF[example["codec"]][example["preset"]], example["crf"])

@@ -82,3 +82,12 @@ func TestPythonJSONEscapesLikePython(t *testing.T) {
 		t.Fatalf("PythonJSON = %s, %v; want %s", got, err, want)
 	}
 }
+
+func TestDumpsReplacementCharacter(t *testing.T) {
+	for ascii, want := range map[bool]string{true: "\"\\ufffd\"", false: "\"\ufffd\""} {
+		got, err := Dumps("\ufffd", ascii, false)
+		if err != nil || string(got) != want {
+			t.Fatalf("ASCII %v: got %s (%v), want %s", ascii, got, err, want)
+		}
+	}
+}
