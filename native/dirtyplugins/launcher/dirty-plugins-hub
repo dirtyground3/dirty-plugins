@@ -1,7 +1,6 @@
 #!/bin/sh
-# Starts the bundled DirtyPlugins hub for this system. Stash runs this file for
-# the manifest command ./dirty-plugins-hub and passes {pluginDir} first; Windows
-# resolves the adjacent dirty-plugins-hub.exe instead.
+# Windows resolves the adjacent .exe. On Unix leave stdin intact for Go,
+# which validates the caller and hub directories before opening storage.
 
 fail() {
   printf '{"error":"%s"}\n' "$1"
@@ -10,12 +9,8 @@ fail() {
 }
 
 unset CDPATH
-dir=$1
-[ -n "$dir" ] || fail "Stash did not pass the plugin directory."
-# Stash looks the command up in its working directory before the plugin folder.
-here=$(cd -P -- "$(dirname -- "$0")" 2>/dev/null && pwd -P)
-[ -n "$here" ] && [ "$here" = "$(cd -P -- "$dir" 2>/dev/null && pwd -P)" ] ||
-  fail "Stash started a stray dirty-plugins-hub outside the DirtyPlugins folder. Remove it from Stash's working directory or PATH."
+dir=$(cd -P -- "$(dirname -- "$0")" 2>/dev/null && pwd -P) ||
+  fail "DirtyPlugins could not locate its launcher."
 system=$(uname -s 2>/dev/null)
 machine=$(uname -m 2>/dev/null)
 case $system in

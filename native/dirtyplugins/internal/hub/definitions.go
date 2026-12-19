@@ -3,63 +3,27 @@ package hub
 import (
 	"encoding/json"
 	"io/fs"
-	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 )
 
 // Ask Stash only when the caller needs definitions. Any failure falls back
 // to sibling packages. Never send a Stash session or API key through a proxy
 // or to a redirect destination: the request always targets the calling Stash.
 func pluginsPath(connection map[string]any) string {
-	if len(connection) == 0 {
-		return ""
-	}
-	host, _ := connection["Host"].(string)
-	host = strings.Trim(host, "[]")
-	if host == "" || host == "0.0.0.0" || host == "::" {
-		host = "127.0.0.1"
-	}
-	scheme, _ := connection["Scheme"].(string)
-	scheme = strings.ToLower(scheme)
-	if scheme == "" {
-		scheme = "http"
-	}
-	if scheme != "http" && scheme != "https" {
-		return ""
-	}
-	port, _ := connection["Port"].(string)
-	if number, ok := connection["Port"].(json.Number); ok {
-		port = number.String()
-	}
-	if port == "" || port == "0" {
-		port = "9999"
-	}
-	endpoint := url.URL{Scheme: scheme, Host: net.JoinHostPort(host, port), Path: "/graphql"}
 	body := strings.NewReader(`{"query":"{configuration{general{pluginsPath}}}","variables":{}}`)
-	req, err := http.NewRequest(http.MethodPost, endpoint.String(), body)
+	req, err := stash.Request(connection, http.MethodPost, body)
 	if err != nil {
 		return ""
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if key, _ := connection["ApiKey"].(string); key != "" {
-		req.Header.Set("ApiKey", key)
-	}
-	cookie, _ := connection["SessionCookie"].(map[string]any)
-	name, _ := cookie["Name"].(string)
-	value, _ := cookie["Value"].(string)
-	if name != "" && value != "" {
-		req.AddCookie(&http.Cookie{Name: name, Value: value})
-	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil
-	client := http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	response, err := client.Do(req)
+	response, err := stash.Client(5 * time.Second).Do(req)
 	if err != nil {
 		return ""
 	}

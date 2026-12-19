@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,6 +17,75 @@ import (
 func open(t *testing.T, root string, operation func(*sql.Conn, string) (any, error)) (any, error) {
 	t.Helper()
 	return WithDatabase(root, operation)
+}
+
+// Hold an uncommitted write in a separate Go process. Only this test child
+// uses the private, disposable directory supplied by its parent.
+func TestInterruptedWriter(t *testing.T) {
+	if os.Getenv("DIRTY_TEST_WRITER") == "child" {
+		_, err := WithDatabase(".", func(conn *sql.Conn, _ string) (any, error) {
+			if _, err := conn.ExecContext(context.Background(), `
+                CREATE TABLE fixture (value TEXT);
+                INSERT INTO fixture VALUES ('committed');
+                BEGIN IMMEDIATE;
+                UPDATE fixture SET value='partial';`); err != nil {
+				return nil, err
+			}
+			os.Stdout.WriteString("ready\n")
+			time.Sleep(30 * time.Second)
+			return nil, nil
+		})
+		t.Fatal("writer was not killed", err)
+	}
+	t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", "")
+	root := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestInterruptedWriter$")
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "DIRTY_TEST_WRITER=child")
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cmd.ProcessState == nil {
+			cmd.Process.Kill()
+			cmd.Wait()
+		}
+	}()
+	var ready string
+	if _, err = fmt.Fscanln(pipe, &ready); err != nil || ready != "ready" {
+		t.Fatalf("writer did not start: %q, %v", ready, err)
+	}
+	backup, err := WithDatabase(root, Backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	cmd.Wait()
+	for _, path := range []string{"", backup.(map[string]string)["path"]} {
+		t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", path)
+		_, err := WithDatabase(root, func(conn *sql.Conn, _ string) (any, error) {
+			if got := pragma(t, conn, "integrity_check"); got != "ok" {
+				t.Errorf("integrity: %s", got)
+			}
+			var value string
+			err := conn.QueryRowContext(context.Background(), "SELECT value FROM fixture").Scan(&value)
+			if value != "committed" {
+				t.Errorf("recovered value %q", value)
+			}
+			return nil, err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func pragma(t *testing.T, conn *sql.Conn, name string) string {
@@ -150,7 +221,9 @@ func TestReplaceChecksRevisionsAndKeepsStaleWritesOut(t *testing.T) {
 func TestBackupWaitsForAnotherConnectionsLock(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "dirty_plugins.sqlite3")
-	open(t, root, func(conn *sql.Conn, _ string) (any, error) { return Replace(conn, "dirtyRank", map[string]any{"a": 1}, "") })
+	open(t, root, func(conn *sql.Conn, _ string) (any, error) {
+		return Replace(conn, "dirtyRank", map[string]any{"a": 1}, "")
+	})
 	holder, err := sql.Open("sqlite", fileURI(path))
 	if err != nil {
 		t.Fatal(err)

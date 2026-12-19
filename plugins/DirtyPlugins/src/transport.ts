@@ -1,14 +1,18 @@
 import { CONFIGURATION_CHANGED_EVENT } from "./constants";
 import { debugDescribe, debugGraphqlOperationName, debugLog, debugLogThrottled, debugNow } from "./debug";
 import { applyVisualTheme } from "./theme";
+import { showMissingHub } from "./shared/missingHub";
 import { asObject, pluginResult } from "./shared/values";
 
 type GraphqlOptions = { signal?: AbortSignal };
-type SettingsCopy = Record<string, { settings: Record<string, unknown>; revision: number }>;
+type SettingsCopy = {
+  settings: Record<string, { settings: Record<string, unknown>; revision: number }>;
+  versions: Record<string, unknown>;
+};
 const pluginRevisionCache: Record<string, number> = Object.create(null);
 /**
  * Every plugin's saved settings, loaded in one backend call and shared by all getPluginSettings
- * callers: each backend call starts a Python process. A write, a configuration event or a hidden
+ * callers: each backend call starts a process. A write, a configuration event or a hidden
  * tab marks the copy out of date, and the next read loads it again.
  */
 let settingsCopy: SettingsCopy | null = null;
@@ -77,30 +81,54 @@ export function loggedGraphql<T = Record<string, unknown>>(
   );
 }
 
-export function runPluginOperation<T = Record<string, unknown>>(
+export async function runPluginOperation<T = Record<string, unknown>>(
   pluginId: string,
   args: Record<string, unknown>,
 ): Promise<T> {
-  return graphql<{ runPluginOperation: unknown }>(
-    "mutation DirtyPluginsOperation($pluginId:ID!,$args:Map!){" + "runPluginOperation(plugin_id:$pluginId,args:$args)}",
-    { pluginId, args },
-  ).then(data => pluginResult(data.runPluginOperation) as T);
-}
-
-export function runSharedOperation<T = Record<string, unknown>>(args: Record<string, unknown>): Promise<T> {
-  return runPluginOperation<T>("dirtyPlugins", args).catch(error => {
-    // Stash reports a failed launch with the full server path. Show only the generated filename.
+  if (typeof args.backendVersion === "number") {
+    const { versions } = await loadSettingsCopy();
+    if (!(Number(versions[pluginId]) >= args.backendVersion)) {
+      throw new Error("Update DirtyPlugins and refresh this page to run the " + pluginId + " backend.");
+    }
+  }
+  try {
+    const data = await graphql<{ runPluginOperation: unknown }>(
+      "mutation DirtyPluginsOperation($pluginId:ID!,$args:Map!){" +
+        "runPluginOperation(plugin_id:$pluginId,args:$args)}",
+      { pluginId, args },
+    );
+    return pluginResult(data.runPluginOperation) as T;
+  } catch (error) {
+    // All seven manifests use the same filename. Never echo the server path.
     const message = error instanceof Error ? error.message : String(error);
-    const hub = message.match(/\bdirty-plugins-hub-(?:local|[0-9a-f]{4,64})-[0-9a-f]{12}(?:\.exe)?\b/i);
+    const hub = message.match(/\bdirty-plugins-hub(?:\.exe)?\b/i);
     if (hub && /fork\/exec|exec:/i.test(message)) {
       throw new Error(
         "Stash could not start " +
           hub[0] +
-          " on the Stash server. Check its execution permissions and antivirus quarantine, and on Linux or macOS /bin/sh and noexec mounts. The name changes with each update; reinstall DirtyPlugins if the file is missing.",
+          ". Check execution permissions and antivirus quarantine, and on Linux or macOS check /bin/sh and noexec mounts. If the file is missing, wait for running tasks to finish, reinstall DirtyPlugins and refresh this page.",
       );
     }
+    // A tab may still have the hub's JS after Stash removed its package.
+    if (/plugin dirtyPlugins is disabled/i.test(message)) {
+      showMissingHub();
+      throw new Error("Enable DirtyPlugins in Stash and refresh this page.");
+    }
+    if (/internal system error|internal server error|invalid memory address|plugin .*not found/i.test(message)) {
+      const current = await graphql<{ plugins: { id: string; enabled: boolean }[] }>("{plugins{id enabled}}").catch(
+        () => null,
+      );
+      if (current?.plugins && !current.plugins.some(plugin => plugin.id === "dirtyPlugins" && plugin.enabled)) {
+        showMissingHub();
+        throw new Error("Enable or reinstall DirtyPlugins and refresh this page.");
+      }
+    }
     throw error;
-  });
+  }
+}
+
+export function runSharedOperation<T = Record<string, unknown>>(args: Record<string, unknown>): Promise<T> {
+  return runPluginOperation<T>("dirtyPlugins", args);
 }
 
 /** The next read loads every plugin's settings again; a load already under way is not kept. */
@@ -124,9 +152,12 @@ function loadSettingsCopy(): Promise<SettingsCopy> {
     snapshot => {
       const settings = asObject(snapshot.settings),
         revisions = asObject(snapshot.pluginRevisions);
-      const copy: SettingsCopy = Object.create(null);
+      const copy: SettingsCopy = { settings: Object.create(null), versions: asObject(snapshot.backendVersions) };
       for (const pluginId of new Set([...Object.keys(settings), ...Object.keys(revisions)]))
-        copy[pluginId] = { settings: asObject(settings[pluginId]), revision: Number(revisions[pluginId]) || 0 };
+        copy.settings[pluginId] = {
+          settings: asObject(settings[pluginId]),
+          revision: Number(revisions[pluginId]) || 0,
+        };
       if (settingsLoad === load) settingsCopy = copy;
       return copy;
     },
@@ -141,7 +172,7 @@ function loadSettingsCopy(): Promise<SettingsCopy> {
 
 export function getPluginSettings(pluginId: string) {
   return loadSettingsCopy().then(copy => {
-    const stored = copy[pluginId];
+    const stored = copy.settings[pluginId];
     rememberPluginRevision(pluginId, stored ? stored.revision : 0);
     // Each caller gets its own object, so one caller's changes never reach another.
     return JSON.parse(JSON.stringify(stored ? stored.settings : {})) as Record<string, unknown>;

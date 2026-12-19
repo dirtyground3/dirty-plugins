@@ -10,28 +10,32 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/hub"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
 )
 
 // Version identifies the probe build; the install test sets it with -ldflags -X.
 var Version = "dev"
 
-func run(mode string, request protocol.Request, args []string) (any, error) {
+func run(mode string, request protocol.Request, from caller) (any, error) {
 	switch mode {
+	case "startListener", "restartListener", "listenerStatus", "listenerLock", "queueAutomation", "checkSchedules", "listenerProbe":
+		if from.id == "dirtyTasks" {
+			return probeListener(mode, request, from)
+		}
+		return dispatch(mode, request, from)
 	case "probe":
-		return probe(request, args)
+		return probe(request, from)
 	case "sleep":
 		// Holds the executable open so the install test can update the package meanwhile.
 		seconds, _ := strconv.ParseFloat(fmt.Sprint(request.Args["seconds"]), 64)
 		time.Sleep(time.Duration(seconds * float64(time.Second)))
-		return probe(request, args)
+		return probe(request, from)
 	default:
-		return hub.Run(mode, request, args[0])
+		return dispatch(mode, request, from)
 	}
 }
 
-func probe(request protocol.Request, args []string) (any, error) {
+func probe(request protocol.Request, from caller) (any, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -47,7 +51,9 @@ func probe(request protocol.Request, args []string) (any, error) {
 		"goos":             runtime.GOOS,
 		"goarch":           runtime.GOARCH,
 		"executable":       executable,
-		"arguments":        args,
+		"arguments":        os.Args[1:],
+		"caller":           from.id,
+		"hubRoot":          from.root,
 		"workingDirectory": working,
 		"pluginDir":        request.ServerConnection["PluginDir"],
 		"sqlite":           sqliteVersion,

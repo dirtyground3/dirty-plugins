@@ -1,3 +1,4 @@
+import { showMissingHub } from "../../DirtyPlugins/src/shared/missingHub";
 import type { ReactNode } from "react";
 import { ExtractionAction } from "./components/ExtractionAction";
 import { selectionFor, taskRequest } from "./domain/selection";
@@ -11,6 +12,7 @@ const LIST_ACTIONS: [string, Kind][] = [
   ["ImageList", "image"],
 ];
 
+if (!hubApi) showMissingHub();
 hubApi?.registerPlugin(PLUGIN_ID, () => {
   const getSettings = () => hubApi.getPluginSettings(PLUGIN_ID);
   const notify = (message: string, isError: boolean) => hubApi.ui.notify(message, isError ? "error" : "success");

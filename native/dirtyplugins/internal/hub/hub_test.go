@@ -36,8 +36,8 @@ func keys(values map[string]json.RawMessage) []string {
 	return result
 }
 
-// stash answers pluginsPath like Stash and records each request's credentials.
-func stash(t *testing.T, pluginsPath string, status int) (map[string]any, *atomic.Int32, *http.Header) {
+// testStash answers pluginsPath like Stash and records each request's credentials.
+func testStash(t *testing.T, pluginsPath string, status int) (map[string]any, *atomic.Int32, *http.Header) {
 	t.Helper()
 	var calls atomic.Int32
 	seen := &http.Header{}
@@ -100,7 +100,7 @@ func TestDefinitionsUseStashPluginsPathWithCredentials(t *testing.T) {
 	configured := t.TempDir()
 	write(t, filepath.Join(configured, "dirtyStats", "dirtyStats.yml"), "")
 	write(t, filepath.Join(configured, "dirtyStats", "settings-definition.json"), definition("dirtyStats"))
-	connection, calls, seen := stash(t, configured, http.StatusOK)
+	connection, calls, seen := testStash(t, configured, http.StatusOK)
 	got := keys(definitions(filepath.Join(t.TempDir(), "dirtyPlugins"), connection))
 	if !slices.Equal(got, []string{"dirtyStats"}) || calls.Load() != 1 {
 		t.Fatalf("definitions = %v after %d calls", got, calls.Load())
@@ -121,7 +121,7 @@ func TestDefinitionsFallBackToTheHubsParentFolder(t *testing.T) {
 	write(t, filepath.Join(plugins, "dirtyRank", "dirtyRank.yml"), "")
 	write(t, filepath.Join(plugins, "dirtyRank", "settings-definition.json"), definition("dirtyRank"))
 	hub := filepath.Join(plugins, "dirtyPlugins")
-	connection, _, _ := stash(t, t.TempDir(), http.StatusInternalServerError)
+	connection, _, _ := testStash(t, t.TempDir(), http.StatusInternalServerError)
 	if got := keys(definitions(hub, connection)); !slices.Equal(got, []string{"dirtyRank"}) {
 		t.Errorf("after an error status, definitions = %v", got)
 	}
@@ -160,7 +160,7 @@ func TestRunValidatesBeforeOpeningTheDatabase(t *testing.T) {
 
 func TestGetAllSettingsSkipsDiscoveryOnlyForFalse(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "dirtyPlugins")
-	connection, calls, _ := stash(t, t.TempDir(), http.StatusOK)
+	connection, calls, _ := testStash(t, t.TempDir(), http.StatusOK)
 	for _, test := range []struct {
 		definitions string
 		want        bool

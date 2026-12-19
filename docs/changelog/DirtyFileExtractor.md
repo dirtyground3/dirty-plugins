@@ -2,6 +2,9 @@
 
 Newest first. Each GitHub Release of DirtyFileExtractor uses the entry that names its version.
 
+- **DirtyFileExtractor 1.0.12:**
+  - If DirtyPlugins is missing or disabled, one notice explains how to restore it.
+
 - **DirtyFileExtractor 1.0.11:** a marker with an unreadable time no longer stops the whole extraction.
   - A marker whose start or end time is not a number is named in the Stash log, and the other selected files and
     markers are still extracted.

@@ -1,3 +1,4 @@
+import { showMissingHub } from "../../DirtyPlugins/src/shared/missingHub";
 import type { ReactNode } from "react";
 import { CaptionsController } from "./components/CaptionsController";
 import { IndexMonitor } from "./components/IndexMonitor";
@@ -6,6 +7,7 @@ import { decorateList } from "./filterView";
 import { hub, PLUGIN_ID, PluginApi, React } from "./runtime";
 import type { NativeProps } from "./types";
 
+if (!hub) showMissingHub();
 hub?.registerPlugin(PLUGIN_ID, () => {
   hub.registerSettingsAddon(PLUGIN_ID, IndexSettings);
   PluginApi.patch.after("App", (...args) => {

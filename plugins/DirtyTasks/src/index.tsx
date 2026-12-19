@@ -1,3 +1,4 @@
+import { showMissingHub } from "../../DirtyPlugins/src/shared/missingHub";
 import type { ComponentType, ReactNode } from "react";
 import { hub, PluginApi, React, ui } from "../../DirtyPlugins/src/shared/host";
 import type { PanelProps } from "../../DirtyPlugins/src/types";
@@ -59,6 +60,7 @@ function Settings(props: PanelProps) {
   return <ui.StateView title="Loading task settings…" />;
 }
 
+if (!hub) showMissingHub();
 hub?.registerPlugin("dirtyTasks", () => {
   hub.registerSettingsPanel("dirtyTasks", Settings);
   PluginApi.patch.after("App", (...args) => (

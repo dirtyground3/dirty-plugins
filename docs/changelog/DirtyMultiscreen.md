@@ -2,6 +2,9 @@
 
 Newest first. Each GitHub Release of DirtyMultiscreen uses the entry that names its version.
 
+- **DirtyMultiscreen 1.1.8:**
+  - If DirtyPlugins is missing or disabled, one notice explains how to restore it.
+
 - **DirtyMultiscreen 1.1.7:** undo a screen that grew the grid.
   - **Ctrl+Z** takes back **Add a screen** when it grew the grid, and a layout that grew it, as one step: the grid shrinks back while the other screens keep playing. **Ctrl+Y** grows it again, with the new screen's video.
   - Growing the grid no longer clears the undo history. Choosing another grid size in the menu still does, as do reloading and opening a saved grid.

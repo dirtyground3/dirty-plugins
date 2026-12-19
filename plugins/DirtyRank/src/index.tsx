@@ -1,3 +1,4 @@
+import { showMissingHub } from "../../DirtyPlugins/src/shared/missingHub";
 import { DirtyRankRoute } from "./components/Battles";
 import { DirtyRankLeaderboardFilterCapture, DirtyRankLeaderboardsRoute } from "./components/Leaderboards";
 import { BoxFilterCapture } from "./components/settings/BoxFilterDialog";
@@ -23,6 +24,7 @@ import { DirtyPlugins, PluginApi, React } from "./runtime";
 import { DirtyRankSettings } from "./settingsPanel";
 import type { ConfigurationEvent } from "./types";
 
+if (!DirtyPlugins) showMissingHub();
 DirtyPlugins?.registerPlugin(PLUGIN_ID, () => {
   PluginApi.register.route(ROUTE_PATH, DirtyRankRoute);
   PluginApi.register.route(BATTLE_CATEGORY_ROUTE_PATH, DirtyRankRoute);

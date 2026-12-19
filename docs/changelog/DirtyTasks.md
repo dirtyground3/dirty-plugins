@@ -3,6 +3,7 @@
 Newest first. Each GitHub Release of DirtyTasks uses the entry that names its version.
 
 - **DirtyTasks 1.0.17:** parallel encoding, WMA audio conversion and faster page loads.
+  - If DirtyPlugins is missing or disabled, one notice explains how to restore it.
   - **Move into folders** now lets you name and reorder destination rules. A
     single rule can match all scenes. With multiple rules, each needs a Stash
     filter. The first match wins and unmatched files keep their current folder.

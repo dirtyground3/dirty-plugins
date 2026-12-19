@@ -77,13 +77,15 @@ jobs:
         working-directory: native/dirtyplugins
         run: go test ./...
 
+      - name: Check production command and concurrent calls
+        run: |
+          export DIRTY_GO_HUB="$RUNNER_TEMP/dirty-plugins-hub"
+          (cd native/dirtyplugins && CGO_ENABLED=0 go build -o "$DIRTY_GO_HUB" ./cmd/dirty-plugins-hub)
+          python -B tests/test_dirty_plugins_contract.py -v
+
       - name: Install check, ./dirty-plugins-hub
         if: ${{ !cancelled() && steps.download.outcome == 'success' }}
         run: python -B tests/go_hub_install_probe.py --binary "$RUNNER_TEMP/$STASH_ASSET"
-
-      - name: Install check, per-build names
-        if: ${{ !cancelled() && steps.download.outcome == 'success' }}
-        run: python -B tests/go_hub_install_probe.py --binary "$RUNNER_TEMP/$STASH_ASSET" --versioned
 
       # A browser download is quarantined, unlike files Stash's installer writes. Record whether
       # Gatekeeper lets a quarantined launcher and hub (ad-hoc signed on arm64) run from a non-GUI process.
@@ -94,7 +96,7 @@ jobs:
         run: |
           spctl --status || true
           arch=$(uname -m); [ "$arch" = x86_64 ] && arch=amd64
-          plugin="$RUNNER_TEMP/quarantine"
+          plugin="$RUNNER_TEMP/quarantine/dirtyPlugins"
           mkdir -p "$plugin/bin"
           hub="$plugin/bin/dirty-plugins-hub-darwin-$arch"
           CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" go build -trimpath -ldflags "-s -w -buildid=" -o "$hub" ./cmd/dirty-plugins-hub
@@ -106,8 +108,9 @@ jobs:
             spctl --assess --type execute -v "$file" 2>&1 || true
           done
           set +e
-          echo '{"args":{"mode":"getSettings","pluginId":"dirtyPlugins"}}' | "$plugin/dirty-plugins-hub" "$plugin"
+          request=$(printf '{"server_connection":{"PluginDir":"%s"},"args":{"mode":"getSettings","pluginId":"dirtyPlugins"}}' "$plugin")
+          echo "$request" | "$plugin/dirty-plugins-hub"
           echo "launcher exit code $? (137 would mean the kernel killed it)"
-          echo '{"args":{"mode":"getSettings","pluginId":"dirtyPlugins"}}' | "$hub" "$plugin"
+          echo "$request" | "$hub"
           echo "direct hub exit code $?"
           exit 0

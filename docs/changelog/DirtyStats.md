@@ -2,6 +2,9 @@
 
 Newest first. Each GitHub Release of DirtyStats uses the entry that names its version.
 
+- **DirtyStats 1.0.17:**
+  - If DirtyPlugins is missing or disabled, one notice explains how to restore it.
+
 - **DirtyStats 1.0.16:**
   - DirtyStats ships the definition for its settings tab.
   - **Rating vs scenes** shows the highlighted performers' cards by default.

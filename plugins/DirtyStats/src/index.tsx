@@ -1,3 +1,4 @@
+import { showMissingHub } from "../../DirtyPlugins/src/shared/missingHub";
 import { AgePage } from "./components/Ages";
 import { BirthdayPage } from "./components/Birthdays";
 import { ConstellationPage } from "./components/Constellation";
@@ -31,6 +32,7 @@ const SCENE_PAGES = {
   qualityEfficiency: QualityEfficiencyPage,
 };
 
+if (!hub) showMissingHub();
 hub?.registerPlugin(PLUGIN_ID, () => {
   api.register.route(route, DirtyStatsRoute);
   api.patch.instead("PerformerList", (...args) => {

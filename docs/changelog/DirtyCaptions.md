@@ -2,6 +2,9 @@
 
 Newest first. Each GitHub Release of DirtyCaptions uses the entry that names its version.
 
+- **DirtyCaptions 1.0.14:**
+  - If DirtyPlugins is missing or disabled, one notice explains how to restore it.
+
 - **DirtyCaptions 1.0.13:** the caption index no longer rechecks its state when another Dirty plugin saves its
   settings.
 

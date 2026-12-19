@@ -1,5 +1,6 @@
 """Exercise the staged Python entry point and optionally a native hub on isolated databases."""
 from contextlib import closing, ExitStack
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
@@ -52,6 +53,7 @@ def snapshot(path):
 class Backend:
     def __init__(self, base, native=None):
         self.base = base
+        self.native = bool(native)
         self.hub = base / "plug ins ü" / "dirtyPlugins"
         self.hub.mkdir(parents=True)
         self.database = self.hub / "dirty_plugins.sqlite3"
@@ -59,7 +61,7 @@ class Backend:
             binary = self.hub / ("hub.exe" if os.name == "nt" else "bin/hub")
             binary.parent.mkdir(exist_ok=True)
             shutil.copy(native, binary)
-            self.command = [str(binary), str(self.hub)]
+            self.command = [str(binary)]
         else:
             for file in runtime_path("DirtyPlugins").glob("*.py"):
                 shutil.copy(file, self.hub)
@@ -68,6 +70,16 @@ class Backend:
         package.mkdir(parents=True)
         (package / "dirtyRank.yml").touch()
         (package / "settings-definition.json").write_text(json.dumps(DEFINITION), encoding="utf-8")
+
+    def request(self, args, connection=None):
+        if isinstance(args, bytes):
+            return self.invoke(args)
+        payload = {} if args is ... else {"args": args}
+        if connection or self.native:
+            # Only native dispatch requires the caller folder. An otherwise empty
+            # Python connection would contact the user's default Stash port.
+            payload["server_connection"] = dict(connection or {}, PluginDir=str(self.hub))
+        return self.invoke(json.dumps(payload, ensure_ascii=False).encode())
 
     def invoke(self, raw):
         env = os.environ.copy()
@@ -87,12 +99,11 @@ class HubContract(unittest.TestCase):
         if os.environ.get("DIRTY_GO_HUB"):
             self.backends.append(Backend(root / "go", os.environ["DIRTY_GO_HUB"]))
 
-    def call(self, args, expected=None, *, error=None):
-        raw = args if isinstance(args, bytes) else json.dumps({"args": args}, ensure_ascii=False).encode()
+    def call(self, args, expected=None, *, error=None, connection=None):
         states = []
         for backend in self.backends:
             before = snapshot(backend.database)
-            result = backend.invoke(raw)
+            result = backend.request(args, connection)
             log = result.stderr.decode("utf-8")
             self.assertEqual(result.returncode, int(error is not None), log)
             self.assertNotIn("private-setting", log)
@@ -112,6 +123,8 @@ class HubContract(unittest.TestCase):
             else:
                 self.assertIsInstance(envelope["output"], str)
                 value = json.loads(envelope["output"])
+                if backend.native and "pluginRevisions" in value:
+                    self.assertEqual(value.pop("backendVersions")["dirtyPlugins"], 1)
                 if args == BACKUP:
                     self.assertEqual(list(value), ["path"])
                     path = Path(value["path"])
@@ -127,6 +140,50 @@ class HubContract(unittest.TestCase):
                     self.assertEqual(before, after)
             states.append(canonical(after))
         self.assertEqual(states[0], states[-1])
+
+    @unittest.skipUnless(os.environ.get("DIRTY_GO_HUB"), "requires a built Go executable")
+    def test_concurrent_native_calls(self):
+        backend = self.backends[-1]
+
+        def request(args):
+            result = backend.request(args)
+            envelope = json.loads(result.stdout)
+            if result.returncode:
+                self.assertIn("changed in another session", envelope["error"])
+                return None
+            return json.loads(envelope["output"])
+
+        self.assertEqual(request(READ)["revision"], 0)
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            for revision in range(1, 5):
+                start = threading.Barrier(5, timeout=10)
+
+                def race(args):
+                    start.wait()
+                    return request(args)
+
+                writes = [dict(WRITE, expectedRevision=revision - 1, settings={"round": revision, "writer": i})
+                          for i in range(2)]
+                first, second, *reads = pool.map(race, [*writes, READ, READ, READ])
+                self.assertNotEqual(first is None, second is None)
+                self.assertEqual(request(READ), first or second)
+                for snapshot in reads:
+                    self.assertIn(snapshot["revision"], (revision - 1, revision))
+                    self.assertEqual(snapshot["settings"].get("round", 0), snapshot["revision"])
+
+    @unittest.skipUnless(os.environ.get("DIRTY_GO_HUB"), "requires a built Go executable")
+    def test_native_rejects_bad_locations_before_opening_storage(self):
+        backend = self.backends[-1]
+        stray = backend.base / "private" / "dirtyPlugins"
+        stray.mkdir(parents=True)
+        for folder in (None, str(stray.parent), str(stray)):
+            payload = {} if folder is None else {"server_connection": {"PluginDir": folder}}
+            result = backend.invoke(json.dumps(payload).encode())
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("error", json.loads(result.stdout))
+            self.assertNotIn(b"private", result.stderr + result.stdout)
+            self.assertFalse(backend.database.exists())
+            self.assertFalse((stray / backend.database.name).exists())
 
     def test_validation_precedes_database_access(self):
         for args, error in [
@@ -152,7 +209,7 @@ class HubContract(unittest.TestCase):
     def test_defaults_and_definition_opt_out(self):
         empty = {"revision": 0, "pluginRevisions": {}, "settings": {}}
         full = dict(empty, settingsDefinitions={"dirtyRank": DEFINITION})
-        for args in (b"{}", None, [], False, "", {}, {"mode": 0}, {"definitions": 0}, {"definitions": None}):
+        for args in (..., None, [], False, "", {}, {"mode": 0}, {"definitions": 0}, {"definitions": None}):
             with self.subTest(args=args):
                 self.call(args, full)
         self.call({"definitions": False}, empty)
@@ -183,9 +240,9 @@ class HubContract(unittest.TestCase):
                                   "SessionCookie": {"Name": "session", "Value": "private-cookie"}}
                     empty = {"revision": 0, "pluginRevisions": {}, "settings": {}}
                     for enabled in (False, True):
-                        payload = {"args": {"definitions": enabled}, "server_connection": connection}
-                        self.call(json.dumps(payload).encode(),
-                                  dict(empty, settingsDefinitions={"dirtyStats": definition}) if enabled else empty)
+                        self.call({"definitions": enabled},
+                                  dict(empty, settingsDefinitions={"dirtyStats": definition}) if enabled else empty,
+                                  connection=connection)
                         self.assertEqual(len(requests), len(self.backends) if enabled else 0)
                     for path, key, cookie, query in requests:
                         self.assertEqual((path, key, cookie), ("/graphql", "private-api-key", "session=private-cookie"))

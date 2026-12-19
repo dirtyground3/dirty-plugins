@@ -2,69 +2,135 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
+	"strconv"
 	"time"
 
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/hub"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
 )
 
-func main() {
-	os.Exit(serve(os.Stdin, os.Stdout, os.Stderr, os.Args[1:]))
+const hubID = "dirtyPlugins"
+
+// Stash sets PluginDir from the manifest. args.pluginId is only a settings target.
+type caller struct {
+	id, root string
 }
 
-func serve(stdin io.Reader, stdout, stderr io.Writer, args []string) int {
+// Routine player polls and timed autosaves only log failures.
+func (c caller) quiet(mode string) bool {
+	return c.id == "dirtyCaptions" || c.id == "multiscreen" && mode == "gridRecent"
+}
+
+type backend struct {
+	version     int
+	defaultMode string
+	run         func(string, protocol.Request, string) (any, error)
+}
+
+// Only advertise implemented handlers. Each sibling can evolve independently.
+var backends = map[string]backend{
+	hubID: {1, "getAllSettings", hub.Run},
+}
+
+func main() {
+	if auxiliary() {
+		return
+	}
+	os.Exit(serve(os.Stdin, os.Stdout, os.Stderr))
+}
+
+func serve(stdin io.Reader, stdout, stderr io.Writer) int {
 	started := time.Now()
 	request, err := protocol.ReadRequest(stdin)
+	var from caller
+	if err == nil {
+		executable, lookupErr := os.Executable()
+		if lookupErr != nil {
+			err = errors.New("DirtyPlugins could not locate its executable")
+		} else {
+			dir, _ := request.ServerConnection["PluginDir"].(string)
+			from, err = locate(dir, executable)
+		}
+	}
 	mode := "unknown"
 	if err == nil {
-		mode = request.Mode("getAllSettings")
-		protocol.Log(stderr, 'i', "DirtyPlugins backend started: mode="+mode)
-		err = checkLocation(args, stderr)
-	}
-	if err == nil {
+		mode = request.Mode(backends[from.id].defaultMode)
+		if !from.quiet(mode) {
+			protocol.Log(stderr, 'i', from.id+" backend started: mode="+mode)
+		}
 		var output any
-		output, err = run(mode, request, args)
+		output, err = run(mode, request, from)
 		if err == nil {
-			protocol.Log(stderr, 'i', fmt.Sprintf("DirtyPlugins backend finished: mode=%s in %dms", mode, time.Since(started).Milliseconds()))
 			if err = protocol.WriteOutput(stdout, output); err == nil {
+				if !from.quiet(mode) {
+					protocol.Log(stderr, 'i', fmt.Sprintf("%s backend finished: mode=%s in %dms", from.id, mode, time.Since(started).Milliseconds()))
+				}
 				return 0
 			}
 		}
 	}
-	protocol.Log(stderr, 'e', fmt.Sprintf("DirtyPlugins failed: mode=%s after %dms: %v", mode, time.Since(started).Milliseconds(), err))
+	protocol.Log(stderr, 'e', fmt.Sprintf("DirtyPlugins failed: caller=%s mode=%s after %dms: %v", from.id, mode, time.Since(started).Milliseconds(), err))
 	protocol.WriteError(stdout, err.Error())
 	return 1
 }
 
-// checkLocation refuses to answer from a copy outside the plugin folder. Stash looks the
-// manifest command up in its working directory (./name) or on PATH (bare name) before the
-// plugin folder, so a stray copy there would otherwise shadow every update.
-func checkLocation(args []string, stderr io.Writer) error {
-	if len(args) == 0 || args[0] == "" {
-		return errors.New("Stash did not pass the DirtyPlugins plugin folder")
+func dispatch(mode string, request protocol.Request, from caller) (any, error) {
+	handler, ok := backends[from.id]
+	if !ok {
+		return nil, fmt.Errorf("Update DirtyPlugins to run the %s backend", from.id)
 	}
-	executable, err := os.Executable()
+	if minimum, supplied := request.Args["backendVersion"]; supplied {
+		number, valid := minimum.(json.Number)
+		version, err := strconv.Atoi(string(number))
+		if !valid || err != nil || version < 1 {
+			return nil, errors.New("backendVersion must be a positive integer")
+		}
+		if version > handler.version {
+			return nil, fmt.Errorf("Update DirtyPlugins to run the %s backend", from.id)
+		}
+	}
+	result, err := handler.run(mode, request, from.root)
+	if err == nil && from.id == hubID && mode == "getAllSettings" {
+		versions := make(map[string]int, len(backends))
+		for id, b := range backends {
+			versions[id] = b.version
+		}
+		result.(map[string]any)["backendVersions"] = versions
+	}
+	return result, err
+}
+
+// Resolve relative paths before checking identity. The caller and the hub must
+// be siblings under the same package source, even when Stash runs elsewhere.
+func locate(dir, executable string) (caller, error) {
+	if dir == "" {
+		return caller{}, errors.New("Stash did not pass the calling plugin folder")
+	}
+	path, err := filepath.Abs(dir)
 	if err != nil {
-		return err
+		return caller{}, errors.New("Invalid calling plugin folder")
 	}
-	want := args[0]
+	id := filepath.Base(path)
+	info, err := os.Stat(path)
+	if !hub.Managed(id) || err != nil || !info.IsDir() {
+		return caller{}, errors.New("Unknown or missing Dirty plugin folder. Install the plugins together from the same source")
+	}
+	root := filepath.Join(filepath.Dir(path), hubID)
+	want := root
 	if runtime.GOOS != "windows" {
-		want = filepath.Join(want, "bin")
+		want = filepath.Join(root, "bin")
 	}
 	if !sameDirectory(filepath.Dir(executable), want) {
-		protocol.Log(stderr, 'e', "DirtyPlugins: Stash started "+executable+" instead of the hub in "+want)
-		return errors.New("Stash started a stray dirty-plugins-hub outside the DirtyPlugins folder. Remove it from Stash's working directory or PATH")
+		return caller{}, errors.New("Stash started a stray dirty-plugins-hub outside the DirtyPlugins folder. Check the package layout and Stash's working directory or PATH")
 	}
-	if runtime.GOOS == "windows" {
-		removeStaleExecutables(executable)
-	}
-	return nil
+	return caller{id, root}, nil
 }
 
 // sameDirectory compares the directories themselves, so relative plugin paths, symlinks
@@ -76,36 +142,4 @@ func sameDirectory(a, b string) bool {
 	}
 	second, err := os.Stat(b)
 	return err == nil && os.SameFile(first, second)
-}
-
-// Only generated package names are eligible, never an arbitrary user-named copy.
-var packagedExecutable = regexp.MustCompile(`(?i)^dirty-plugins-hub-(local|[0-9a-f]{4,64})-[0-9a-f]{12}\.exe$`)
-
-// removeStaleExecutables deletes per-build executables older than this one. Stash cannot
-// delete an .exe that a running call holds open and ignores that failure, so an update
-// leaves the old one behind. An old build that runs while Stash writes the new package
-// sees a newer file and keeps it; one still running stays until a later call.
-func removeStaleExecutables(executable string) {
-	if !packagedExecutable.MatchString(filepath.Base(executable)) {
-		return
-	}
-	own, err := os.Stat(executable)
-	if err != nil {
-		return
-	}
-	directory := filepath.Dir(executable)
-	entries, err := os.ReadDir(directory)
-	if err != nil {
-		return
-	}
-	for _, entry := range entries {
-		name := entry.Name()
-		if !entry.Type().IsRegular() || !packagedExecutable.MatchString(name) {
-			continue
-		}
-		path := filepath.Join(directory, name)
-		if info, err := entry.Info(); err == nil && info.Mode().IsRegular() && !os.SameFile(info, own) && info.ModTime().Before(own.ModTime()) {
-			os.Remove(path)
-		}
-	}
 }

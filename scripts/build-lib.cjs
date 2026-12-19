@@ -33,10 +33,11 @@ const historyExclusions = [
   "**/*.bak",
   "**/*.backup",
 ].map(pattern => ":(icase,glob,exclude)" + pattern);
-// Only the Go sources, module files and launcher a hub build ships count; tests,
+// Only the Go sources, module files, licenses and launcher a hub build ships count; tests,
 // test data and local builds never change its identity or update date.
 const NATIVE_MODULE = "native/dirtyplugins";
-const nativeInput = /^native\/dirtyplugins\/(launcher\/[^/]+|go\.(mod|sum)|(?!.*\/testdata\/).+(?<!_test)\.go)$/;
+const nativeInput =
+  /^native\/dirtyplugins\/((?:launcher|licenses)\/[^/]+|go\.(mod|sum)|(?!.*\/testdata\/).+(?<!_test)\.go)$/;
 const nativeExclusions = ["native/**/*_test.go", "native/**/testdata/**"].map(
   pattern => ":(icase,glob,exclude)" + pattern,
 );

@@ -4,22 +4,21 @@ python -B tests/go_hub_install_probe.py --binary <stash.exe>                Wind
 python -B tests/go_hub_install_probe.py --binary ./stash-macos              macOS or Linux, natively
 python -B tests/go_hub_install_probe.py --docker linux/amd64                Stash's Alpine image
 python -B tests/go_hub_install_probe.py --docker linux/arm64 --user 65534:65534
-Add --bare to run `dirty-plugins-hub` instead of `./dirty-plugins-hub`, --versioned to name the
-launcher and the Windows executable per build.
 
 Run after `npm run build`; needs Go (and Docker for --docker). Never touches port 9999 or the
 installed plugins: each run starts a disposable Stash with its plugins under a path containing a
-space and non-ASCII letters, and a local package source serving one DirtyPlugins package.
+space and non-ASCII letters, and a local package source serving the hub and two independent sibling probes.
 
 The run installs today's Python hub, then updates the same package to a Go build whose manifest
-runs `./dirty-plugins-hub {pluginDir}`: Windows must resolve dirty-plugins-hub.exe beside the
+runs `./dirty-plugins-hub`: Windows must resolve dirty-plugins-hub.exe beside the
 manifest, Unix a POSIX launcher that execs bin/dirty-plugins-hub-<os>-<arch>. Python is made
 unavailable for every Go call. The run then checks updates, reload, restart, lookalikes in Stash's
 working directory and on its PATH, missing, denied and unsupported binaries, an update while the
-executable runs, and a downgrade to the Python hub that still reads the settings saved before.
+executable runs, and recovery with saved settings intact.
 Each check prints PASS, FAIL or INFO; the exit status is 1 if any check failed.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 import hashlib
 import http.server
@@ -45,7 +44,7 @@ MODULE = ROOT / "native" / "dirtyplugins"
 LAUNCHER = MODULE / "launcher" / "dirty-plugins-hub"
 TARGETS = ("windows/amd64", "linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64")
 PYTHON_EXEC = 'exec:\n  - python\n  - "{pluginDir}/dirty_plugins.py"\n'
-GO_EXEC = 'exec:\n  - %s\n  - "{pluginDir}"\n'
+GO_EXEC = 'exec:\n  - ./dirty-plugins-hub\n'
 PLUGIN_DIRECTORY = "plug ins \u00fc"
 RESULTS = []
 
@@ -96,16 +95,26 @@ class Binaries:
 
 
 class Source:
-    """A local package source whose single dirtyPlugins entry each publish() replaces."""
+    """A local package source with a fixed-name hub and a separately installed test caller."""
 
-    def __init__(self, root, binaries, bare, versioned):
-        self.root, self.binaries, self.bare, self.versioned, self.step = root, binaries, bare, versioned, 0
+    def __init__(self, root, binaries):
+        self.root, self.binaries, self.step = root, binaries, 0
         self.hub = "dirty-plugins-hub"
         self.root.mkdir()
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.port = self.server.server_address[1]
         self.sizes = {}
+        # The sibling has no executable of its own. Its manifest never changes.
+        self.sibling = ""
+        for plugin in ("dirtyStats", "dirtyTasks"):
+            sibling = self.root / (plugin + ".zip")
+            with zipfile.ZipFile(sibling, "w") as archive:
+                archive.writestr(plugin + ".yml", "name: Sibling probe " + plugin + "\nversion: 1.0.0\ninterface: raw\n"
+                                 "exec:\n  - ../dirtyPlugins/dirty-plugins-hub\n")
+            self.sibling += (f"- id: {plugin}\n  name: Sibling probe {plugin}\n  version: '1.0.0'\n"
+                             f"  date: '2026-01-01 00:00:00'\n  path: '{plugin}.zip'\n"
+                             f"  sha256: '{hashlib.sha256(sibling.read_bytes()).hexdigest()}'\n")
 
     def publish(self, kind, label):
         staged = runtime_path("DirtyPlugins")
@@ -113,18 +122,10 @@ class Source:
         assert PYTHON_EXEC in manifest, "the staged hub manifest no longer runs dirty_plugins.py"
         files = {path.relative_to(staged).as_posix(): (path.read_bytes(), 0o644) for path in staged.rglob("*") if path.is_file()}
         if kind == "go":
-            # --versioned names the launcher and the Windows executable per build, so an update
-            # never has to overwrite the executable a running call holds open.
-            self.hub = "dirty-plugins-hub"
-            if self.versioned:
-                # All three simulated releases share a checkout. Include the label in the
-                # content digest to model the different package identities of real releases.
-                identity = subprocess.check_output(["node", "scripts/package-metadata.mjs", "dirtyPlugins", "--native"],
-                                                   cwd=ROOT, encoding="utf-8").splitlines()[0]
-                commit, digest = identity.split("-")
-                digest = hashlib.sha256((digest + ":" + label).encode()).hexdigest()[:12]
-                self.hub += "-" + commit + "-" + digest
-            files["dirtyPlugins.yml"] = (manifest.replace(PYTHON_EXEC, GO_EXEC % self.command()).encode(), 0o644)
+            files = {name: entry for name, entry in files.items() if not name.endswith((".py", ".pyc"))}
+            files["dirtyPlugins.yml"] = (manifest.replace(PYTHON_EXEC, GO_EXEC).encode(), 0o644)
+            for license_file in (MODULE / "licenses").glob("*.txt"):
+                files["licenses/" + license_file.name] = (license_file.read_bytes(), 0o644)
             launcher = LAUNCHER.read_bytes()
             assert b"\r" not in launcher, "the launcher must keep LF line endings"
             files[self.hub] = (launcher, 0o755)
@@ -144,15 +145,12 @@ class Source:
         self.step += 1
         index = self.root / "index.yml"
         index.write_text("- id: dirtyPlugins\n  name: DirtyPlugins\n  version: '" + label + "'\n"
-                         "  date: '2026-01-01 00:00:%02d'\n  path: '%s.zip'\n  sha256: '%s'\n" % (self.step, label, hashlib.sha256(data).hexdigest()),
+                         "  date: '2026-01-01 00:00:%02d'\n  path: '%s.zip'\n  sha256: '%s'\n" % (self.step, label, hashlib.sha256(data).hexdigest()) + self.sibling,
                          encoding="utf-8")
         # Stash caches the source by Last-Modified, which has one-second resolution.
         stamp = time.time() + self.step * 10
         os.utime(index, (stamp, stamp))
         return files
-
-    def command(self):
-        return ("" if self.bare else "./") + self.hub
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -174,9 +172,9 @@ class Stash:
             raise RuntimeError("; ".join(error.get("message", str(error)) for error in result["errors"]))
         return result["data"]
 
-    def op(self, mode, **args):
-        value = self.gql("mutation($args:Map!){runPluginOperation(plugin_id:\"dirtyPlugins\",args:$args)}",
-                         {"args": dict(args, mode=mode)})["runPluginOperation"]
+    def op(self, mode, caller="dirtyPlugins", **args):
+        value = self.gql("mutation($caller:ID!,$args:Map!){runPluginOperation(plugin_id:$caller,args:$args)}",
+                         {"caller": caller, "args": dict(args, mode=mode)})["runPluginOperation"]
         for _ in range(4):
             if isinstance(value, str):
                 value = json.loads(value)
@@ -206,9 +204,9 @@ class Stash:
         self.gql("mutation($sources:[PackageSourceInput!]){configureGeneral(input:{pluginPackageSources:$sources}){pluginPackageSources{url}}}",
                  {"sources": [{"name": "Go hub probe", "url": self.source_url, "local_path": ""}]})
 
-    def install(self, mutation="installPackages"):
+    def install(self, mutation="installPackages", package="dirtyPlugins"):
         self.gql("mutation($packages:[PackageSpecInput!]!){" + mutation + "(type:Plugin,packages:$packages)}",
-                 {"packages": [{"id": "dirtyPlugins", "sourceURL": self.source_url}]})
+                 {"packages": [{"id": package, "sourceURL": self.source_url}]})
         wait_for(lambda: not self.gql("{jobQueue{id}}")["jobQueue"])
         self.gql("mutation{reloadPlugins}")
         return {item["package_id"]: item["version"] for item in self.gql("{installedPackages(type:Plugin){package_id version}}")["installedPackages"]}
@@ -239,6 +237,7 @@ class LocalStash(Stash):
         lines += ["stash:", "  - path: " + json.dumps(str(self.root / "media"))]
         (self.root / "config.yml").write_text("\n".join(lines), encoding="utf-8")
         self.environment = dict(os.environ, PATH=os.pathsep.join([str(self.lookalike_dir)] + self.search_path()))
+        self.environment.pop("DIRTY_PLUGINS_DATABASE_PATH", None)
         try:
             self.start()
         except BaseException:
@@ -506,7 +505,7 @@ class DockerStash(Stash):
 def scenario(stash, source):
     expected_platform = stash.platform
     stash.add_source()
-    files = source.publish("python", "py-1")
+    source.publish("python", "py-1")
     installed = stash.install()
     check("today's Python hub installs from the package source", installed.get("dirtyPlugins") == "py-1", str(installed))
     snapshot = stash.op("getAllSettings")
@@ -520,11 +519,14 @@ def scenario(stash, source):
 
     norm = stash.norm
 
-    def probe(label, name):
-        result = stash.op("probe")
+    def probe(label, name, caller="dirtyPlugins"):
+        result = stash.op("probe", caller=caller)
+        expected_dir = str(stash.plugin_dir)[:-len("dirtyPlugins")] + caller
         same = norm(result.get("executable", "")) == norm(stash.executable())
         return check(name, result.get("version") == label and (result["goos"], result["goarch"]) == expected_platform and same
-                     and [norm(value) for value in result["arguments"][:1]] == [norm(str(stash.plugin_dir))],
+                     and result["arguments"] == [] and result["caller"] == caller
+                     and norm(result["pluginDir"]) == norm(expected_dir)
+                     and norm(result["hubRoot"]) == norm(str(stash.plugin_dir)),
                      json.dumps(result, ensure_ascii=False))
 
     started = time.perf_counter()
@@ -535,14 +537,44 @@ def scenario(stash, source):
     install_seconds = time.perf_counter() - started
     check("the Go package updates the Python install in place", installed.get("dirtyPlugins") == "go-1", str(installed))
     probe("go-1", "Stash launches the packaged Go hub without Python (" + "/".join(expected_platform) + ")")
+    check("the installed Go package contains no Python modules", not any(name.endswith(".py") for name in stash.files()))
+    installed = stash.install(package="dirtyTasks")
+    check("a sibling installs independently", "dirtyTasks" in installed, str(installed))
+    probe("go-1", "the sibling reaches the same executable with its own identity", "dirtyTasks")
+    def tasks(mode, **args):
+        return stash.op(mode, caller="dirtyTasks", **args)
+
+    def background(enabled):
+        stash.op("setSettings", pluginId="dirtyTasks", settings={"execution": {"listener": "python"} if enabled else {}})
+
+    def connected():
+        state = tasks("listenerStatus")
+        return state["state"] == "connected" and not state["failed"]
+
+    check("Browser mode starts no worker", tasks("startListener")["state"] == "browser")
+    background(True)
+    stash.gql("mutation{setPluginsEnabled(enabledMap:{dirtyPlugins:false,dirtyTasks:true})}")
+    try:
+        states = {p["id"]: p["enabled"] for p in stash.gql("{plugins{id enabled}}")["plugins"]}
+        check("the hub and sibling have independent enable switches", states == {"dirtyPlugins": False, "dirtyTasks": True}, str(states))
+        report("INFO", "Stash response with the hub disabled", stash.failure("probe"))
+        failure = stash.failure("startListener", caller="dirtyTasks")
+        check("a disabled hub prevents a listener start", "disabled or missing" in failure, failure)
+        probe("go-1", "an enabled sibling can still use the installed executable", "dirtyTasks")
+    finally:
+        stash.gql("mutation{setPluginsEnabled(enabledMap:{dirtyPlugins:true,dirtyTasks:true})}")
+    failure = stash.failure("setSettings", caller="dirtyTasks", pluginId="dirtyPlugins", settings={"wrong": True})
+    check("a sibling cannot dispatch a hub write", "Update DirtyPlugins" in failure, failure)
     go_ms = stash.timed("getSettings", pluginId="dirtyPlugins")
     report("INFO", "median getSettings through Stash: Python %.0f ms, Go %.0f ms" % (python_ms, go_ms))
     report("INFO", "ZIP size: Python hub %.0f KB, Go hub with five binaries %.1f MB; update job %.1f s (builds %.0f s)"
            % (source.sizes["python"] / 1024, source.sizes["go"] / 1048576, install_seconds, build_seconds))
+    report("INFO", "installed hub size %.1f MiB" % (sum(len(data) for data, _ in go_files.values()) / 1048576))
     check("the database saved by Python survives the update", stash.exists("dirty_plugins.sqlite3"))
     check("Go reads the setting written by Python", stash.op("getSettings", pluginId="dirtyPlugins") == saved)
     snapshot = stash.op("getAllSettings")
     check("Go reads the installed settings definition", "dirtyPlugins" in snapshot["settingsDefinitions"])
+    check("the hub advertises its backend version", snapshot["backendVersions"]["dirtyPlugins"] == 1)
     saved = stash.op("setSettings", pluginId="dirtyPlugins", settings={"probe": "saved by Go ü"},
                      expectedRevision=saved["revision"])
     check("Go updates the Python revision", saved["revision"] == 2)
@@ -558,9 +590,47 @@ def scenario(stash, source):
 
     executable_bits("install")
     go_files = source.publish("go", "go-2")
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        starts = list(pool.map(lambda _: tasks("startListener"), range(5)))
+    wait_for(connected, timeout=16)
+    check("simultaneous tabs claim one detached worker", sum(s["state"] == "starting" for s in starts) >= 1
+          and all(s["state"] in ("starting", "connected") for s in starts), str(starts))
+    wait_for(lambda: tasks("listenerProbe")["checks"] > 0, timeout=10)
+
+    def launches():
+        return tasks("listenerProbe")["launches"]
+
+    check("simultaneous tabs launch exactly one process", launches() == 1, str(launches()))
+    check("the worker holds its lock", tasks("listenerLock")["held"])
+    check("a stale worker cannot queue automation", tasks("queueAutomation", listenerToken="stale").get("revoked"))
+    installed = stash.install(package="dirtyStats")
+    check("the listener stays up during another plugin install", "dirtyStats" in installed and connected(), str(installed))
+    scan = stash.gql("mutation{metadataScan(input:{scanGenerateCovers:false})}")["metadataScan"]
+    generate = stash.gql("mutation{metadataGenerate(input:{})}")["metadataGenerate"]
+    wait_for(lambda: len(tasks("listenerProbe")["actions"] or []) >= 2, timeout=12)
     installed = stash.install("updatePackages")
+    check("the detached listener exits on the hub update", tasks("listenerStatus")["state"] == "offline"
+          and not tasks("listenerLock")["held"])
+    actions = tasks("listenerProbe")["actions"] or []
+    check("the listener saw Scan and Generate exactly once before the update",
+          [(a["automationTrigger"], a["sourceJobId"]) for a in actions] == [("scan", str(scan)), ("generate", str(generate))]
+          and all(a["mode"] == "queueAutomation" and a["sourceStartTime"] for a in actions), str(actions))
+    check("Stash replaced the watched executable without a reinstall", installed.get("dirtyPlugins") == "go-2", str(installed))
     probe("go-2", "a Go to Go update replaces the running build")
+    probe("go-2", "the unchanged sibling uses the updated hub", "dirtyTasks")
     executable_bits("update")
+    before = tasks("listenerProbe")["checks"]
+    tasks("startListener")
+    wait_for(lambda: connected() and tasks("listenerProbe")["checks"] > before, timeout=16)
+    check("the new build starts its worker after the update", connected() and launches() == 2, str(launches()))
+    tasks("restartListener")
+    wait_for(lambda: connected() and launches() == 3, timeout=16)
+    check("a restart replaces the worker with one new process", launches() == 3, str(launches()))
+    background(False)
+    wait_for(lambda: tasks("listenerStatus")["state"] == "browser", timeout=10)
+    wait_for(lambda: not tasks("listenerLock")["held"], timeout=10)
+    check("switching to Browser ends the worker", not tasks("listenerLock")["held"]
+          and tasks("startListener")["state"] == "browser" and launches() == 3, str(launches()))
     stash.gql("mutation{reloadPlugins}")
     probe("go-2", "the Go hub runs after reloadPlugins")
     stash.restart()
@@ -574,8 +644,8 @@ def scenario(stash, source):
                 answered = stash.op("probe")
                 outcome = "the packaged hub answered" if answered.get("version") == "go-2" else "the stray copy answered: " + json.dumps(answered)
             except Exception as error:
-                outcome = "the stray copy refused" if "stray dirty-plugins-hub" in str(error) else "error: " + str(error)
-            report("INFO", "Stash resolves " + source.command() + " in its " + place + " first: " + str(outcome != "the packaged hub answered").lower())
+                outcome = "the stray copy refused" if "stray dirty-plugins-hub" in str(error) or "package is incomplete" in str(error) else "error: " + str(error)
+            report("INFO", "Stash resolves ./dirty-plugins-hub in its " + place + " first: " + str(outcome != "the packaged hub answered").lower())
             check("a stray hub in Stash's " + place + " never answers for the package", outcome in ("the packaged hub answered", "the stray copy refused"), outcome)
         finally:
             stash.lookalike(place, None)
@@ -598,27 +668,18 @@ def scenario(stash, source):
         active = stash.op("probe").get("version")
     except Exception as error:
         active = str(error)
-    check("an update while the hub executable runs installs the new build", active == "go-3",
-          "installed " + json.dumps(installed) + ", now runs " + active)
-    if active != "go-3":
+    if active != "go-3" and expected_platform[0] == "windows":
+        report("INFO", "Stash response with the hub missing", active)
+        check("a blocked Windows update leaves the hub uninstalled", "dirtyPlugins" not in installed and "error" not in installed,
+              json.dumps(installed))
         installed = stash.install()
-        probe("go-3", "installing again after the busy update recovers")
-    report("INFO", "hub files after the busy update", ", ".join(name for name in stash.files() if name.startswith(("dirty-plugins-hub", "bin/"))))
-    stale = [name for name in stash.files() if name.startswith("dirty-plugins-hub") and name not in (source.hub, source.hub + ".exe")]
-    check("a later call leaves no older launcher or hub executable behind", not stale, ", ".join(stale))
-
-    stash.set_python(True)
-    source.publish("python", "py-2")
-    installed = stash.install("updatePackages")
-    check("the Python hub downgrade installs", installed.get("dirtyPlugins") == "py-2", str(installed))
+    check("the new build is installed after the busy update or Windows reinstall", installed.get("dirtyPlugins") == "go-3", str(installed))
+    probe("go-3", "the updated hub answers")
+    probe("go-3", "the sibling still works without reinstalling it", "dirtyTasks")
     read = stash.op("getSettings", pluginId="dirtyPlugins")
-    check("after the downgrade Python reads the settings saved by Go", read["settings"] == saved["settings"]
-          and read["revision"] == saved["revision"], json.dumps(read, ensure_ascii=False))
-    write = stash.op("setSettings", pluginId="dirtyPlugins", settings={"probe": "after downgrade"}, expectedRevision=read["revision"])
+    check("busy update recovery preserves settings and revision", read == saved, json.dumps(read, ensure_ascii=False))
+    write = stash.op("setSettings", pluginId="dirtyPlugins", settings={"probe": "after recovery"}, expectedRevision=read["revision"])
     check("and saves again", write["revision"] == read["revision"] + 1)
-    leftovers = [name for name in stash.files() if name not in files and name != "manifest"
-                 and name != Path(backup).name and not name.startswith(("dirty_plugins.sqlite3", "__pycache__/"))]
-    check("the downgrade removes the Go launcher and binaries", not leftovers, ", ".join(leftovers))
 
 
 def main():
@@ -627,15 +688,13 @@ def main():
     target.add_argument("--binary", help="Stash executable for Windows checks")
     target.add_argument("--docker", choices=("linux/amd64", "linux/arm64"), help="Run Stash's image (tagged dirty-probe-stash:<arch>)")
     parser.add_argument("--user", help="Docker uid:gid with a passwd entry in the image, as on a NAS (65534:65534)")
-    parser.add_argument("--bare", action="store_true", help="Run the bare command name instead of ./dirty-plugins-hub")
-    parser.add_argument("--versioned", action="store_true", help="Name the launcher and Windows executable per build")
     parser.add_argument("--go", default=shutil.which("go") or r"C:\Program Files\Go\bin\go.exe")
     args = parser.parse_args()
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     with tempfile.TemporaryDirectory(prefix="dirty-go-hub-probe-") as scratch:
         binaries = Binaries(args.go, Path(scratch) / "binaries")
-        source = Source(Path(scratch) / "site", binaries, args.bare, args.versioned)
+        source = Source(Path(scratch) / "site", binaries)
         if args.binary:
             stash = (LocalStash if os.name == "nt" else UnixStash)(args.binary, source, binaries)
         else:

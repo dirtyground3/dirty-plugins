@@ -175,7 +175,10 @@ try {
   write("native/dirtyplugins/dirty-plugins-hub.exe", "local build");
   assert.equal(identity("DirtyPlugins", true), nativeIdentity);
   write("native/dirtyplugins/go.sum", "fixture");
-  assert.notEqual(identity("DirtyPlugins", true), nativeIdentity);
+  const moduleIdentity = identity("DirtyPlugins", true);
+  assert.notEqual(moduleIdentity, nativeIdentity);
+  write("native/dirtyplugins/licenses/coder-websocket.txt", "fixture license");
+  assert.notEqual(identity("DirtyPlugins", true), moduleIdentity);
   assert.equal(identity("DirtyPlugins"), hubIdentity, "the published Python hub ignores the Go module");
   assert.equal(identity("DirtyRank"), metadata.identity);
   fs.rmSync(path.join(fixture, "native"), { recursive: true });

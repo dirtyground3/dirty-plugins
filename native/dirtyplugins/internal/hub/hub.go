@@ -18,6 +18,9 @@ import (
 
 //go:generate node ../../../../scripts/generate-settings.mjs --go
 
+// Managed reports whether id belongs to a plugin declared in the hub schema.
+func Managed(id string) bool { return slices.Contains(managedIDs, id) }
+
 func Run(mode string, request protocol.Request, root string) (any, error) {
 	args := request.Args
 	var id, expected string
@@ -26,7 +29,7 @@ func Run(mode string, request protocol.Request, root string) (any, error) {
 	switch mode {
 	case "getSettings", "setSettings":
 		id = protocol.Text(args["pluginId"])
-		if !slices.Contains(managedIDs, id) {
+		if !Managed(id) {
 			return nil, fmt.Errorf("Unsupported Dirty plugin: %s", id)
 		}
 		if mode == "setSettings" {

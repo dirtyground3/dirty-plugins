@@ -2,6 +2,9 @@
 
 Newest first. Each GitHub Release of DirtyRank uses the entry that names its version.
 
+- **DirtyRank 1.1.8:**
+  - If DirtyPlugins is missing or disabled, one notice explains how to restore it.
+
 - **DirtyRank 1.1.7:** boxes chosen by Stash performer filters and optional levels for new performers.
   - **Boxes** replace gender boxes. Each box holds the performers matching a Stash performer filter: **Edit filter**
     opens Stash's own search, filter and saved-filter controls, so a box can use any criterion such as tags, rating,

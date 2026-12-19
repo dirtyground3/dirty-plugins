@@ -37,7 +37,24 @@ Python discovery runs only Python tests; it no longer starts JavaScript suites.
 The hub contract suite runs the staged Python entry point on disposable data.
 Set `DIRTY_GO_HUB` to an absolute path to a native hub executable to repeat
 the same requests on an independent database and compare both implementations.
+This also tests concurrent native writers and rejects unknown or misplaced
+callers. Stash supplies the caller through `server_connection.PluginDir` on
+stdin. The fixed-name executable takes no manifest arguments.
 Run `python -B tests/test_dirty_plugins_contract.py -v` after staging.
+Use `python -B tests/go_hub_install_probe.py --binary <stash-executable>`
+for a disposable hub and separate DirtyTasks and DirtyStats probe installs,
+or `--docker linux/amd64 --user 65534:65534` for Stash's Linux image as an
+unprivileged user. The [migration plan](../docs/dirtyplugins-go-migration.md)
+lists the full Go command sequence.
+The `hubprobe` build alone exposes the listener probe operations. They start
+the detached Go DirtyTasks worker with a two-minute limit and record what it
+would queue instead of running tasks. The probe checks that a disabled hub
+prevents startup, that simultaneous tabs launch one process, and that Scan and
+Generate arrive once through a real subscription. It also checks that the
+worker releases its lock on the hub update, restart and a switch to Browser.
+The separate busy-update case checks Windows reinstall. Run
+`go test ./internal/tasks` from `native/dirtyplugins` for both WebSocket
+protocols, cancellation, ownership, status and session renewal.
 The locked-writer case waits for SQLite's five-second timeout per backend.
 `npm run test:packages` honors the `PYTHON` environment variable for its
 package-content check.

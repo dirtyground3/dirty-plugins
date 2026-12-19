@@ -1,13 +1,24 @@
 package main
 
 import (
-	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/hub"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
 )
+
+func TestQuietModes(t *testing.T) {
+	grids := caller{id: "multiscreen"}
+	captions := caller{id: "dirtyCaptions"}
+	if !grids.quiet("gridRecent") || grids.quiet("gridSave") || !captions.quiet("indexStatus") || (caller{id: hubID}).quiet("gridRecent") {
+		t.Fatal("only captions and recent grid autosaves should suppress routine logs")
+	}
+}
 
 func TestSameDirectoryResolvesRelativePaths(t *testing.T) {
 	root := t.TempDir()
@@ -23,48 +34,66 @@ func TestSameDirectoryResolvesRelativePaths(t *testing.T) {
 	}
 }
 
-func TestCheckLocationRefusesAStrayCopy(t *testing.T) {
-	var log bytes.Buffer
-	err := checkLocation([]string{t.TempDir()}, &log)
-	if err == nil || !strings.Contains(err.Error(), "stray dirty-plugins-hub") || !strings.Contains(log.String(), "\x01e\x02") {
-		t.Fatalf("checkLocation = %v, log %q", err, log.String())
+func TestCallerRouting(t *testing.T) {
+	t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", "")
+	parent := filepath.Join(t.TempDir(), "source ü", "nested")
+	root := filepath.Join(parent, hubID)
+	bin := root
+	if runtime.GOOS != "windows" {
+		bin = filepath.Join(root, "bin")
 	}
-	if err := checkLocation(nil, &log); err == nil {
-		t.Fatal("a missing plugin folder argument must fail")
+	if err := os.MkdirAll(bin, 0755); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestRemoveStaleExecutablesKeepsNewerBuilds(t *testing.T) {
-	directory := t.TempDir()
-	now := time.Now()
-	files := map[string]time.Duration{
-		"dirty-plugins-hub-local-000000000001.exe":   -2 * time.Hour,
-		"dirty-plugins-hub-abc1234-000000000002.EXE": -time.Hour,
-		"dirty-plugins-hub-abc1234-000000000003.exe": 0,
-		"dirty-plugins-hub-abc1234-000000000004.exe": time.Hour, // mid-update
-		"dirty-plugins-hub-my-backup.exe":            -time.Hour,
-		"dirty-plugins-hub.exe":                      -time.Hour,
-		"dirty-plugins-hub-go-0":                     -time.Hour,
-		"other.exe":                                  -time.Hour,
-	}
-	for name, age := range files {
-		path := filepath.Join(directory, name)
-		if err := os.WriteFile(path, nil, 0o755); err != nil {
+	t.Chdir(parent)
+	exe := filepath.Join(bin, "dirty-plugins-hub")
+	for _, id := range []string{"dirtyStats", "dirtyTasks", "dirtyCaptions", "dirtyRank", "extractScenes", "multiscreen"} {
+		if err := os.Mkdir(id, 0755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chtimes(path, now.Add(age), now.Add(age)); err != nil {
-			t.Fatal(err)
+		from, err := locate(id, exe)
+		if err != nil || from.id != id || !sameDirectory(from.root, root) {
+			t.Fatalf("%s: %+v %v", id, from, err)
+		}
+		// A sibling may not select hub operations even with the hub's ID in args.
+		req := protocol.Request{Args: map[string]any{"pluginId": hubID, "settings": map[string]any{}}}
+		if _, err := dispatch("setSettings", req, from); err == nil || !strings.Contains(err.Error(), "Update DirtyPlugins") {
+			t.Fatalf("%s: %v", id, err)
 		}
 	}
-	removeStaleExecutables(filepath.Join(directory, "dirty-plugins-hub-abc1234-000000000003.exe"))
-	var left []string
-	entries, _ := os.ReadDir(directory)
-	for _, entry := range entries {
-		left = append(left, entry.Name())
+	if _, err := os.Stat(filepath.Join(root, "dirty_plugins.sqlite3")); !os.IsNotExist(err) {
+		t.Fatalf("sibling opened hub storage: %v", err)
 	}
-	want := "dirty-plugins-hub-abc1234-000000000003.exe dirty-plugins-hub-abc1234-000000000004.exe " +
-		"dirty-plugins-hub-go-0 dirty-plugins-hub-my-backup.exe dirty-plugins-hub.exe other.exe"
-	if strings.Join(left, " ") != want {
-		t.Fatalf("left %v, want %s", left, want)
+	for _, dir := range []string{"", parent, "missing", filepath.Join(root, "dirtyStats")} {
+		if _, err := locate(dir, exe); err == nil || strings.Contains(err.Error(), parent) {
+			t.Errorf("caller %q: %v", dir, err)
+		}
+	}
+	if _, err := locate(root, filepath.Join(parent, "stray")); err == nil || !strings.Contains(err.Error(), "stray dirty-plugins-hub") {
+		t.Fatalf("stray executable: %v", err)
+	}
+	from, err := locate(root, exe)
+	if err != nil || from.id != hubID {
+		t.Fatal(from, err)
+	}
+	for _, v := range []any{nil, true, "1", json.Number("0"), json.Number("1.2"), json.Number("2")} {
+		if _, err := dispatch("getAllSettings", protocol.Request{Args: map[string]any{"backendVersion": v}}, from); err == nil {
+			t.Errorf("accepted backendVersion %v", v)
+		}
+	}
+	for id := range backends {
+		if !hub.Managed(id) {
+			t.Errorf("undeclared backend %s", id)
+		}
+	}
+	result, err := dispatch("getAllSettings", protocol.Request{Args: map[string]any{"backendVersion": json.Number("1")}}, from)
+	if err != nil || result.(map[string]any)["backendVersions"].(map[string]int)[hubID] != 1 {
+		t.Fatal(result, err)
+	}
+	alias := filepath.Join(t.TempDir(), "link")
+	if os.Symlink(parent, alias) == nil {
+		if _, err := locate(filepath.Join(alias, "dirtyStats"), exe); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

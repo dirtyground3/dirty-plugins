@@ -1,3 +1,4 @@
+import { showMissingHub } from "../../DirtyPlugins/src/shared/missingHub";
 import { MultiscreenNavLink } from "./components/Navigation";
 import { MultiscreenRoute } from "./components/Route";
 import { ScreenButtonsSetting } from "./components/ScreenButtonsSetting";
@@ -19,6 +20,7 @@ function captureDetail(component: string, prefix: string, entity: "performer" | 
   });
 }
 
+if (!DirtyPlugins) showMissingHub();
 DirtyPlugins?.registerPlugin(PLUGIN_ID, () => {
   // Stash shows no page until every plugin script has run, so this hears every page's first announcement.
   document.addEventListener("stash-scenes:context", event => contexts.announce((event as CustomEvent).detail));

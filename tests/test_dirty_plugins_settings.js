@@ -2,7 +2,90 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { createHubHarness } = require("./hub_harness");
+const { runEntry } = require("./load_plugin_scripts");
 const { requireSource } = require("./plugin_paths");
+
+function alerts(h) {
+  const notices = [];
+  h.document.body = { appendChild: node => notices.push(node) };
+  h.document.getElementById = id => notices.find(node => node.id === id);
+  h.document.createElement = () => ({
+    setAttribute(key, value) {
+      this[key] = value;
+    },
+    prepend(child) {
+      this.close = child;
+    },
+    remove() {
+      notices.splice(notices.indexOf(this), 1);
+    },
+  });
+  return notices;
+}
+
+test("the six sibling entries share one recovery notice when the hub is missing", () => {
+  const h = createHubHarness();
+  const notices = alerts(h);
+  for (const name of [
+    "DirtyMultiscreen",
+    "DirtyStats",
+    "DirtyRank",
+    "DirtyTasks",
+    "DirtyFileExtractor",
+    "DirtyCaptions",
+  ]) {
+    runEntry(name, h.context);
+    assert.equal(notices.length, 1);
+  }
+  assert.equal(notices[0].role, "alert");
+  assert.match(notices[0].textContent, /reinstall DirtyPlugins/);
+  assert.equal(h.registrations.length, 0);
+  notices[0].close.onclick();
+  assert.equal(notices.length, 0);
+});
+
+test("an open tab confirms the missing hub before suggesting reinstall", async () => {
+  let enabled = true;
+  const h = createHubHarness({
+    fetch: request => {
+      if (request.query === "{plugins{id enabled}}")
+        return {
+          ok: true,
+          json: async () => ({ data: { plugins: enabled ? [{ id: "dirtyPlugins", enabled }] : [] } }),
+        };
+      if (request.variables?.args?.mode === "disabled")
+        return { ok: true, json: async () => ({ errors: [{ message: "plugin dirtyPlugins is disabled" }] }) };
+      if (request.variables?.args?.mode === "probe")
+        return {
+          ok: true,
+          json: async () => ({
+            errors: [
+              {
+                message:
+                  "Internal system error. Error <runtime error: invalid memory address or nil pointer dereference>",
+              },
+            ],
+          }),
+        };
+    },
+  });
+  h.load();
+  await h.settle();
+  const notices = alerts(h);
+  const run = () => h.window.DirtyPlugins.runPluginOperation("dirtyPlugins", { mode: "probe" });
+  await assert.rejects(run(), /Internal system error/);
+  assert.equal(notices.length, 0);
+  await assert.rejects(
+    h.window.DirtyPlugins.runPluginOperation("dirtyPlugins", { mode: "disabled" }),
+    /Enable DirtyPlugins/,
+  );
+  assert.equal(notices.length, 1);
+  notices[0].close.onclick();
+  enabled = false;
+  await assert.rejects(run(), /reinstall DirtyPlugins/);
+  assert.equal(notices.length, 1);
+  h.unmount();
+});
 
 const field = (h, name = "markerDuration") => h.nodes(node => node.props.id === "dirty-plugin-multiscreen-" + name)[0];
 const edit = (h, value, name) => field(h, name).props.onChange({ target: { value } });
@@ -504,11 +587,11 @@ test("reset to defaults asks first, then saves every setting at its schema defau
 
 test("settings distinguish Python and native launch failures without exposing server paths", async () => {
   for (const message of [
-    "error running plugin: fork/exec C:\\private\\dirty-plugins-hub-996ab06-cfab87e70b3e.exe: Access is denied.",
-    'error running plugin: exec: "C:\\private\\dirty-plugins-hub-local-cfab87e70b3e": executable file not found in %PATH%',
+    "error running plugin: fork/exec C:\\private\\dirty-plugins-hub.exe: Access is denied.",
+    'error running plugin: exec: "C:\\private\\dirty-plugins-hub": executable file not found in %PATH%',
     // Unix: a launcher without its execute bit, then a missing /bin/sh.
-    "error running plugin: fork/exec /private/plugins/dirtyPlugins/dirty-plugins-hub-996ab06-cfab87e70b3e: permission denied",
-    "error running plugin: fork/exec /private/plugins/dirtyPlugins/dirty-plugins-hub-996ab06-cfab87e70b3e: no such file or directory",
+    "error running plugin: fork/exec /private/plugins/dirtyPlugins/dirty-plugins-hub: permission denied",
+    "error running plugin: fork/exec /private/plugins/dirtyPlugins/dirty-plugins-hub: no such file or directory",
     "error running plugin: fork/exec C:\\private\\WindowsApps\\python3.exe: The file cannot be accessed by the system.",
     'exec: "python3": executable file not found in $PATH',
     "Database is busy",
@@ -524,7 +607,7 @@ test("settings distinguish Python and native launch failures without exposing se
     const detail =
       h.nodes(node => node.props.title === "Could not load Dirty Plugins settings")[0]?.props.detail || h.text();
     if (message.includes("dirty-plugins-hub")) {
-      assert.match(detail, /dirty-plugins-hub-.*cfab87e70b3e/);
+      assert.match(detail, /dirty-plugins-hub/);
       assert.match(detail, /antivirus quarantine/);
       assert.match(detail, /permissions/);
       assert.match(detail, /reinstall DirtyPlugins/i);
@@ -538,4 +621,36 @@ test("settings distinguish Python and native launch failures without exposing se
     } else assert.match(detail, /Database is busy/);
     h.unmount();
   }
+});
+
+test("sibling calls check the required native version and sanitize launch errors", async () => {
+  const calls = [];
+  const h = createHubHarness({
+    fetch: request => {
+      if (request.variables?.args?.mode === "getAllSettings")
+        return response({ settings: {}, pluginRevisions: {}, backendVersions: { dirtyStats: 1 } });
+      if (request.variables?.pluginId === "dirtyStats") {
+        calls.push(request.variables);
+        return {
+          ok: true,
+          json: async () => ({
+            errors: [{ message: "fork/exec /private/dirtyPlugins/dirty-plugins-hub: permission denied" }],
+          }),
+        };
+      }
+    },
+  });
+  h.load();
+  await h.settle();
+  const run = h.window.DirtyPlugins.runPluginOperation;
+  await assert.rejects(run("dirtyStats", { mode: "capacity", backendVersion: 2 }), /Update DirtyPlugins/);
+  await assert.rejects(run("dirtyRank", { mode: "save", backendVersion: 1 }), /Update DirtyPlugins/);
+  assert.equal(calls.length, 0);
+  await assert.rejects(run("dirtyStats", { mode: "capacity", backendVersion: 1 }), error => {
+    assert.match(error.message, /reinstall DirtyPlugins/);
+    assert.doesNotMatch(error.message, /private/);
+    return true;
+  });
+  assert.equal(calls.length, 1);
+  h.unmount();
 });
