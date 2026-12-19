@@ -38,7 +38,7 @@ python -B tests/go_hub_install_probe.py --binary "$env:APPDATA\Microsoft\Windows
 
 Continue with the interoperability matrix in step 4: concurrent Go and
 Python writers, an interrupted write with a live backup, and the
-mixed-version suite. Then rerun the Linux and macOS probes with real
+current plugins suite. Then rerun the Linux and macOS probes with real
 operations. Keep this on the development branch. No release or local
 install yet.
 
@@ -249,9 +249,8 @@ coercion, nulls, empty objects and arrays, Unicode and large integers.
 
 Ship `dirty_plugins_storage.py`, `dirty_plugins_protocol.py`,
 `dirty_plugins_client.py` and the generated Python metadata in DirtyPlugins.
-Existing plugins import these files directly. Some perform settings writes
-inside larger SQLite transactions. Preserve those imports and transactions
-so users can upgrade the hub independently.
+The other plugins import these files directly. Some perform settings writes
+inside larger SQLite transactions. Preserve those imports and transactions.
 
 Use [the shared storage code](../plugins/DirtyPlugins/dirty_plugins_storage.py)
 as the schema reference. Resolve the database beside the installed hub
@@ -279,7 +278,7 @@ Use SQLite's backup API so committed WAL changes are included.
 | Paired contract tests | Both backends give equivalent results on fresh, populated, locked and newer-schema databases. |
 | Concurrent writers | Race Go and Python with the same expected revision. Exactly one succeeds, the other reports a conflict and readers always see matching settings and revisions. |
 | Interrupted write and live backup | Kill a writer mid-transaction. Reopen from both languages. Verify backup integrity, committed data and plugin-owned tables while WAL is active. |
-| Mixed-version suite | Install the Go hub with released Python plugins and current staged plugins. Exercise all six backends, including Rank writes, saved grids, Tasks approvals and listener activity. |
+| Current plugins suite | Install the Go hub with the current staged plugins. Exercise all six backends, including Rank writes, saved grids, Tasks approvals and listener activity. Older released plugins are out of scope. |
 | Python-free hub | With Python absent, load the settings page and run all four operations through real Stash. Verify a missing Python dependency in a child plugin is reported separately. |
 | Downgrade | Save with Go, reinstall the previous Python hub with Python available, read the latest values and successfully save again. |
 
