@@ -203,9 +203,21 @@ showed that installing DirtyPlugins again recovers it. We accept this.
 Calls take about 15 ms, so only a long task or the listener makes it
 likely. When the hub is missing, each other plugin's browser code shows a
 single notice: wait for running tasks, then install DirtyPlugins again.
-Stash's `requires` only orders loading, so that code still runs. The
-DirtyTasks listener runs from a copy of the program outside the package
-files, so it never blocks an update. Per-build names and the shim
+Stash's `requires` only orders loading, so that code still runs.
+
+Stash runs one job at a time (`pkg/job/manager.go`), so a task started from
+Stash's task list never overlaps a package update. The DirtyTasks listener
+is the only detached process running our program. It already follows
+`jobsSubscribe`. When a job named "Installing packages..." or "Updating
+packages..." starts running, the listener records that it paused for an
+update and exits. Stash still has to download the package before it
+deletes anything. Because jobs run one at a time, no Scan or Generate can
+finish during the pause. The schedule check each open Stash tab makes on
+focus and at least every five minutes restarts the listener through
+`listener.ensure`. The browser also checks as soon as it sees the package
+job finish. With no tab open, the listener stays down until Stash is opened,
+as after a machine restart. Stash's job names do not say which packages
+change, so every package job pauses it briefly. Per-build names and the shim
 alternatives are rejected. Per-build names would put the hub build in every
 manifest. A `.cmd` shim breaks on plugin paths containing `&`, `^` or `@`.
 A hub-maintained link is too complex.
