@@ -167,6 +167,19 @@ once the workflow is on the default branch.
   100–170 ms and the Go probe (in-memory SQLite) 15–30 ms on Windows;
   60–70 ms against 10–12 ms on linux/amd64; 55–90 ms against 25–60 ms on
   the macOS runners.
+- **Other plugins can run the hub's program.** When the command is not
+  found from Stash's working directory or PATH, Stash joins it to the
+  calling plugin's folder with `filepath.Join`, which removes `..`
+  (`pkg/plugin/config.go`). It expands `{pluginDir}` only in arguments.
+  On 2026-12-19, a manifest command `../dirtyPlugins/dirty-plugins-hub` ran
+  the program in the hub folder on Windows and in Stash's Linux image as
+  root and as `nobody`. So did `./../dirtyPlugins/…`, and
+  `../../dirtyPlugins/…` from one folder deeper. Every call also receives the
+  caller's folder as `server_connection.PluginDir`. Packages from one source
+  install side by side under `<plugins path>/<source local path>/<id>`
+  (`pkg/pkg/store.go`), so `../dirtyPlugins` holds for package installs.
+  Manual installs in other layouts are not covered. macOS uses the same
+  code path and is still unchecked.
 - **Toolchain.** Go 1.27.5 cross-builds all five targets with
   `CGO_ENABLED=0`. The linker ad-hoc signs darwin/arm64. Linked modules
   are MIT or BSD licensed; SQLite is public domain.
