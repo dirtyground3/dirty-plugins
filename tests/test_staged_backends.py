@@ -20,8 +20,7 @@ class StagedBackendTests(unittest.TestCase):
         entries = {
             "DirtyCaptions": "dirty_captions", "DirtyTasks": "dirty_tasks",
             "DirtyFileExtractor": "extract_scenes", "DirtyPlugins": "dirty_plugins",
-            "DirtyRank": "dirty_rank", "DirtyStats": "dirty_stats",
-            "DirtyMultiscreen": "dirty_multiscreen",
+            "DirtyRank": "dirty_rank",
         }
         code = """
 import importlib, pathlib, sys
@@ -37,3 +36,9 @@ for name, module in list(sys.modules.items()):
                 result = subprocess.run([sys.executable, "-B", "-c", code, str(ROOT / ".build/plugins"),
                                          str(runtime_path(plugin)), entry], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_stats_and_multiscreen_package_their_backend_in_the_hub(self):
+        for plugin in ("DirtyStats", "DirtyMultiscreen"):
+            self.assertEqual(list(runtime_path(plugin).glob("*.py")), [])
+        for name in ("dirty_stats_capacity.py", "dirty_multiscreen.py", "dirty_multiscreen_grids.py"):
+            self.assertTrue(runtime_path("DirtyPlugins", name).is_file())

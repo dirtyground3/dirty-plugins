@@ -41,8 +41,8 @@ function validatePlugin(plugin, manifest, schemas, settings) {
     fail("missing hub dependency (ui.requires: dirtyPlugins)");
   if (schemas[plugin.id] && manifest.settings)
     fail("settings are generated from schemas/" + plugin.id + ".settings.json; remove them from the manifest");
-  for (const file of plugin.generatedFiles || [])
-    if (!file.endsWith(".py") || !schemas[plugin.id]) fail("invalid generated file " + file);
+  for (const [file, id] of Object.entries(plugin.generatedFiles || {}))
+    if (!file.endsWith(".py") || !schemas[id]) fail("invalid generated file " + file);
   for (const id of plugin.generatedImports || []) if (!schemas[id]) fail("missing schemas/" + id + ".settings.json");
   for (const name of plugin.bundledPackages || []) {
     if (!fs.existsSync(path.join(root, "node_modules", name, "package.json")))
@@ -67,7 +67,7 @@ function validatePlugin(plugin, manifest, schemas, settings) {
     if (
       file === plugin.entry ||
       file === SETTINGS_DEFINITION_FILE ||
-      plugin.generatedFiles?.includes(file) ||
+      Object.hasOwn(plugin.generatedFiles || {}, file) ||
       isChunk(plugin, file)
     )
       continue;
@@ -193,8 +193,10 @@ export async function buildPlugins(mode = "release") {
       if (file === plugin.entry || file === plugin.id + ".yml" || isChunk(plugin, file)) continue;
       if (file === SETTINGS_DEFINITION_FILE)
         fs.writeFileSync(output, settingsDefinition(plugin.id, manifest.version, schema));
-      else if (plugin.generatedFiles?.includes(file)) fs.writeFileSync(output, pythonModule(plugin.id, schema));
-      else fs.copyFileSync(installPath(pluginDirectory(plugin), file), output);
+      else if (Object.hasOwn(plugin.generatedFiles || {}, file)) {
+        const id = plugin.generatedFiles[file];
+        fs.writeFileSync(output, pythonModule(id, schemas[id]));
+      } else fs.copyFileSync(installPath(pluginDirectory(plugin), file), output);
     }
     // Chunks first: the entry imports each one by its content hash.
     const hashes = {};

@@ -37,10 +37,10 @@ async function main() {
       typescript,
       id + " generated module is current",
     );
-    for (const file of plugin.generatedFiles || []) {
+    for (const [file, source] of Object.entries(plugin.generatedFiles || {})) {
       assert.equal(
         fs.readFileSync(runtimePath(plugin.directory, file), "utf8"),
-        generator.pythonModule(id, schema),
+        generator.pythonModule(source, schemas[source].schema),
         id + " staged " + file,
       );
       assert(!fs.existsSync(sourcePath(plugin.directory, file)), file + " is generated, never authored");

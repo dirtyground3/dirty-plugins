@@ -1,13 +1,19 @@
+import { runHubOperation } from "../../../DirtyPlugins/src/shared/hubOperations";
 import { fetchPages } from "../domain/dashboard";
 import { LIBRARY_STATS_QUERY } from "../domain/totals";
 import { React, hub } from "../runtime";
 import type { Capacity, DashboardResource, LibraryStats, ResourceState } from "../types";
 
+type SourceCapacity = { capacity: Capacity | null; capacityError?: string };
+
 /** Keep each dataset alive until its last widget leaves the dashboard. */
 export function useDashboardResources(requests: DashboardResource[], ready: boolean) {
   const [resources, setResources] = React.useState<Record<string, ResourceState>>({});
   const active = React.useRef(new Map<string, AbortController>());
-  const capacity = React.useRef<{ controller: AbortController; result: Promise<Capacity | null> } | null>(null);
+  const capacity = React.useRef<{
+    controller: AbortController;
+    result: Promise<SourceCapacity>;
+  } | null>(null);
   const key = JSON.stringify(requests);
   React.useEffect(() => {
     if (!ready) return;
@@ -35,20 +41,20 @@ export function useDashboardResources(requests: DashboardResource[], ready: bool
       active.current.set(request.key, controller);
       if (request.group === "growth" && !capacity.current) {
         const controller = new AbortController();
-        const result = hub
+        const result: Promise<SourceCapacity> = hub
           .graphql<{ configuration: { general: { stashes: Array<{ path: string; excludeVideo: boolean }> } } }>(
             "query DirtyStatsDashboardSources{configuration{general{stashes{path excludeVideo}}}}",
             {},
             { signal: controller.signal },
           )
-          .then(configuration => {
-            if (controller.signal.aborted) return null;
+          .then((configuration): SourceCapacity | Promise<SourceCapacity> => {
+            if (controller.signal.aborted) return { capacity: null };
             const paths = configuration.configuration.general.stashes
               .filter(source => !source.excludeVideo)
               .map(source => source.path);
-            return hub.runPluginOperation<Capacity>("dirtyStats", { mode: "capacity", paths });
+            return runHubOperation<Capacity>(hub, { mode: "capacity", paths }).then(capacity => ({ capacity }));
           })
-          .catch(() => null);
+          .catch(error => ({ capacity: null, capacityError: error.message || String(error) }));
         capacity.current = { controller, result };
       }
       const publish = (state: ResourceState) => {
@@ -59,13 +65,13 @@ export function useDashboardResources(requests: DashboardResource[], ready: bool
         request.group === "libraryTotals"
           ? []
           : fetchPages(request.group, request.filter, controller.signal, request.limit),
-        request.group === "growth" ? capacity.current!.result : null,
+        request.group === "growth" ? capacity.current!.result : { capacity: null },
         request.group === "libraryTotals"
           ? hub.graphql<{ stats: LibraryStats }>(LIBRARY_STATS_QUERY, {}, { signal: controller.signal })
           : null,
       ])
-        .then(([rows, capacity, totals]) =>
-          publish({ loading: false, rows, error: "", capacity, totals: totals && totals.stats }),
+        .then(([rows, source, totals]) =>
+          publish({ loading: false, rows, error: "", ...source, totals: totals && totals.stats }),
         )
         .catch(error => publish({ loading: false, rows: [], error: error.message || String(error), capacity: null }));
     }

@@ -8,6 +8,8 @@ python -B tests/go_hub_install_probe.py --docker linux/arm64 --user 65534:65534
 Run after `npm run build`; needs Go (and Docker for --docker). Never touches port 9999 or the
 installed plugins: each run starts a disposable Stash with its plugins under a path containing a
 space and non-ASCII letters, and a local package source serving the hub and two independent sibling probes.
+It installs DirtyStats and DirtyMultiscreen from staging and exercises their hub
+operations, including reopening grids saved before the Go upgrade.
 
 The run installs today's Python hub, then updates the same package to a Go build whose manifest
 runs `./dirty-plugins-hub`: Windows must resolve dirty-plugins-hub.exe beside the
@@ -31,6 +33,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import socket
 import statistics
@@ -133,7 +136,7 @@ class Source:
         (self.root / "scene.json").write_text(json.dumps({"title": IDENTIFIED}), encoding="utf-8")
         # The sibling has no executable of its own. Its manifest never changes.
         self.sibling = ""
-        for plugin in ("dirtyStats", "dirtyTasks"):
+        for plugin in ("dirtyRank", "dirtyTasks"):
             sibling = self.root / (plugin + ".zip")
             with zipfile.ZipFile(sibling, "w") as archive:
                 archive.writestr(plugin + ".yml", "name: Sibling probe " + plugin + "\nversion: 1.0.0\ninterface: raw\n"
@@ -141,6 +144,20 @@ class Source:
             self.sibling += (f"- id: {plugin}\n  name: Sibling probe {plugin}\n  version: '1.0.0'\n"
                              f"  date: '2026-01-01 00:00:00'\n  path: '{plugin}.zip'\n"
                              f"  sha256: '{hashlib.sha256(sibling.read_bytes()).hexdigest()}'\n")
+        for plugin, directory in (("dirtyStats", "DirtyStats"), ("multiscreen", "DirtyMultiscreen")):
+            staged = runtime_path(directory)
+            manifest = (staged / (plugin + ".yml")).read_text(encoding="utf-8")
+            assert not re.search(r"^exec:", manifest, re.M), manifest
+            version = re.search(r"^version:\s+(\S+)", manifest, re.M).group(1)
+            package = self.root / (plugin + ".zip")
+            with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as archive:
+                for file in sorted(staged.rglob("*")):
+                    if file.is_file():
+                        assert file.suffix not in (".py", ".pyc"), file
+                        archive.write(file, file.relative_to(staged).as_posix())
+            self.sibling += (f"- id: {plugin}\n  name: {directory}\n  version: '{version}'\n"
+                             f"  date: '2026-01-01 00:00:00'\n  path: '{plugin}.zip'\n"
+                             f"  sha256: '{hashlib.sha256(package.read_bytes()).hexdigest()}'\n")
 
     def publish(self, kind, label):
         staged = runtime_path("DirtyPlugins")
@@ -556,6 +573,9 @@ def scenario(stash, source):
     check("the Python hub answers getAllSettings", isinstance(snapshot.get("settings"), dict))
     saved = stash.op("setSettings", pluginId="dirtyPlugins", settings={"probe": "saved by Python \u00fc"})
     python_ms = stash.timed("getSettings", pluginId="dirtyPlugins")
+    grid_data = '{"session": {"seed": 9007199254740993}, "label": "ü &<>"}'
+    grid = stash.op("gridSave", rows=2, columns=3, name="Saved by Python", data=grid_data, backendVersion=2)
+    layout = stash.op("layoutSave", screens=1, name="Layout saved by Python", data='{"layout": {}}', backendVersion=2)
 
     stash.set_python(False)
     message = stash.failure("getSettings", pluginId="dirtyPlugins")
@@ -604,7 +624,21 @@ def scenario(stash, source):
     check("Go reads the setting written by Python", stash.op("getSettings", pluginId="dirtyPlugins") == saved)
     snapshot = stash.op("getAllSettings")
     check("Go reads the installed settings definition", "dirtyPlugins" in snapshot["settingsDefinitions"])
-    check("the hub advertises its backend version", snapshot["backendVersions"]["dirtyPlugins"] == 1)
+    check("the hub advertises its backend version", snapshot["backendVersions"]["dirtyPlugins"] == 2)
+    for plugin in ("dirtyStats", "multiscreen"):
+        installed = stash.install(package=plugin)
+        check(plugin + " installs from staging as a frontend package", plugin in installed, str(installed))
+    reopened = stash.op("gridGet", id=grid["id"], backendVersion=2)
+    layouts = stash.op("layoutList", backendVersion=2)["layouts"]
+    check("Go reopens saved grids and layouts without converting the stored JSON",
+          reopened["data"] == grid_data and reopened["name"] == grid["name"] and layouts == [layout])
+    recent = stash.op("gridRecent", rows=1, columns=2, name="Go autosave", data=grid_data, keep=1, backendVersion=2)["grid"]
+    check("the shared hub saves recent Multiscreen grids without Python",
+          stash.op("gridList", backendVersion=2)["grids"] == [recent, grid])
+    sources = [str(stash.plugin_dir), str(stash.plugin_dir)[:-len("dirtyPlugins")] + "dirtyStats"]
+    capacity = stash.op("capacity", paths=sources, backendVersion=2)
+    check("the shared hub reports one volume for both Stats sources",
+          capacity["total"] > 0 and len(capacity["volumes"]) == 1 and capacity["volumes"][0]["sources"] == sources)
     saved = stash.op("setSettings", pluginId="dirtyPlugins", settings={"probe": "saved by Go ü"},
                      expectedRevision=saved["revision"])
     check("Go updates the Python revision", saved["revision"] == 2)
@@ -631,8 +665,8 @@ def scenario(stash, source):
                   ", ".join(modes.get(name, "missing") + " " + name for name in wanted))
 
     executable_bits("install")
-    installed = stash.install(package="dirtyStats")
-    check("another sibling installs independently", "dirtyStats" in installed, str(installed))
+    installed = stash.install(package="dirtyRank")
+    check("another sibling installs independently", "dirtyRank" in installed, str(installed))
     go_files = source.publish("go", "go-2")
     installed = stash.install("updatePackages")
     check("Stash replaced the idle executable without a reinstall", installed.get("dirtyPlugins") == "go-2", str(installed))
@@ -767,10 +801,10 @@ def automation(stash, source):
     clock = datetime.fromisoformat(stash.op("probe")["localTime"])
     slot = (clock + timedelta(minutes=2 if clock.second > 40 else 1)).replace(second=0)
     configure({"backup": {"time": slot.strftime("%H:%M"), "days": list(range(7))}})
-    stash.op("probe", caller="dirtyStats")  # The first call after the change starts the schedule from now.
+    stash.op("probe", caller="dirtyRank")  # The first call after the change starts the schedule from now.
     time.sleep((slot - clock).total_seconds() + 2)
     with ThreadPoolExecutor(max_workers=5) as pool:
-        list(pool.map(lambda caller: stash.op("probe", caller=caller), ["dirtyStats", "dirtyPlugins"] * 3))
+        list(pool.map(lambda caller: stash.op("probe", caller=caller), ["dirtyRank", "dirtyPlugins"] * 3))
     settle()
     stash.op("getSettings", pluginId="dirtyPlugins")
     settle()

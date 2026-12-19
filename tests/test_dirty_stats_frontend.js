@@ -416,8 +416,8 @@ test("dashboard reconciles requests individually, shares capacity, and rejects r
       calls.push(request);
       return request.promise;
     },
-    runPluginOperation(_id, args) {
-      const request = { ...deferred(), args };
+    runPluginOperation(id, args) {
+      const request = { ...deferred(), id, args };
       capacities.push(request);
       return request.promise;
     },
@@ -453,6 +453,10 @@ test("dashboard reconciles requests individually, shares capacity, and rejects r
   rows("b").resolve({ findScenes: { count: 1, scenes: [{ id: "removed" }] } });
   await flush();
   assert.equal(capacities.length, 1);
+  assert.equal(capacities[0].id, "dirtyPlugins");
+  assert.equal(capacities[0].args.mode, "capacity");
+  assert.deepEqual(Array.from(capacities[0].args.paths), ["synthetic"]);
+  assert.equal(capacities[0].args.backendVersion, 2);
   capacities[0].resolve({ total: 1234 });
   await flush();
   assert.equal(state.c.capacity.total, 1234);

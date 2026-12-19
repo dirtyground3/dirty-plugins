@@ -3,7 +3,7 @@ import importlib.util
 from types import SimpleNamespace
 import unittest
 
-spec = importlib.util.spec_from_file_location("dirty_stats", runtime_path("DirtyStats", "dirty_stats.py"))
+spec = importlib.util.spec_from_file_location("dirty_stats_capacity", runtime_path("DirtyPlugins", "dirty_stats_capacity.py"))
 stats = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(stats)
 

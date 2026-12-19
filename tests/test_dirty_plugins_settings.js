@@ -654,3 +654,30 @@ test("sibling calls check the required native version and sanitize launch errors
   assert.equal(calls.length, 1);
   h.unmount();
 });
+
+test("hub operations from a newer plugin ask for a DirtyPlugins update on an older hub", async () => {
+  const { runHubOperation } = requireSource("DirtyPlugins", "src/shared/hubOperations.ts");
+  const calls = [];
+  const hub = reply => ({
+    runPluginOperation: (id, args) => {
+      calls.push([id, args]);
+      return reply();
+    },
+  });
+  assert.deepEqual(
+    await runHubOperation(
+      hub(async () => ({ grids: [] })),
+      { mode: "gridList" },
+    ),
+    { grids: [] },
+  );
+  assert.deepEqual(calls, [["dirtyPlugins", { mode: "gridList", backendVersion: 2 }]]);
+  // A hub released before these operations does not know the mode.
+  const old = hub(() => Promise.reject(new Error("Unsupported DirtyPlugins operation mode: capacity")));
+  await assert.rejects(runHubOperation(old, { mode: "capacity" }), {
+    message: "Update DirtyPlugins and refresh this page.",
+  });
+  // Every other failure, such as a validation message, passes through unchanged.
+  const refused = hub(() => Promise.reject(new Error("Enter a name for the grid")));
+  await assert.rejects(runHubOperation(refused, { mode: "gridSave" }), { message: "Enter a name for the grid" });
+});

@@ -99,6 +99,21 @@ class HubContract(unittest.TestCase):
         if os.environ.get("DIRTY_GO_HUB"):
             self.backends.append(Backend(root / "go", os.environ["DIRTY_GO_HUB"]))
 
+    def test_capacity_from_hub_without_settings_database(self):
+        for backend in self.backends:
+            first = str(backend.base)
+            alias = str(backend.hub)
+            missing = str(backend.base / "not-present")
+            result = backend.request({"mode": "capacity", "paths": [first, alias, missing, first], "backendVersion": 2})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            output = json.loads(json.loads(result.stdout)["output"])
+            self.assertEqual(len(output["volumes"]), 1)
+            self.assertEqual(output["volumes"][0]["sources"], [first, alias])
+            self.assertEqual(output["total"], output["volumes"][0]["total"])
+            self.assertGreater(output["total"], 0)
+            self.assertEqual([problem["path"] for problem in output["errors"]], [missing])
+            self.assertFalse(backend.database.exists())
+
     def call(self, args, expected=None, *, error=None, connection=None):
         states = []
         for backend in self.backends:
@@ -123,8 +138,8 @@ class HubContract(unittest.TestCase):
             else:
                 self.assertIsInstance(envelope["output"], str)
                 value = json.loads(envelope["output"])
-                if backend.native and "pluginRevisions" in value:
-                    self.assertEqual(value.pop("backendVersions")["dirtyPlugins"], 1)
+                if "pluginRevisions" in value:
+                    self.assertEqual(value.pop("backendVersions")["dirtyPlugins"], 2)
                 if args == BACKUP:
                     self.assertEqual(list(value), ["path"])
                     path = Path(value["path"])

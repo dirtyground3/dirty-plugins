@@ -5280,6 +5280,9 @@ async function savedGrids() {
   await press(h, "Saved grids");
   assert.equal(dialog(h).props.openerRef.current, h.menuToggle, "closing the dialog returns focus to the menu");
   assert.deepEqual(modes(h), ["gridList"]);
+  const listing = h.operations.find(operation => operation.args.mode === "gridList");
+  assert.equal(listing.id, "dirtyPlugins");
+  assert.equal(listing.args.backendVersion, 2);
   assert.match(text(dialog(h)), /No saved grids yet\./);
   assert.equal(named(h, "Save").props.disabled, true, "a grid needs a name");
   await submit(h, 0, "  Evening   mix ", nameField);

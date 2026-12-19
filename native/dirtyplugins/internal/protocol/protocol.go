@@ -113,6 +113,15 @@ func WriteError(w io.Writer, message string) error {
 	return err
 }
 
+// PublicMessage keeps private backend failures in the logs and out of the envelope.
+func PublicMessage(err error) string {
+	var private interface{ PublicMessage() string }
+	if errors.As(err, &private) {
+		return private.PublicMessage()
+	}
+	return err.Error()
+}
+
 // Log writes one Stash log line per message line: "\x01<level>\x02<text>" on stderr.
 // Lines split like Python's str.splitlines() or [""] for \n, \r\n and \r.
 func Log(w io.Writer, level byte, message string) {

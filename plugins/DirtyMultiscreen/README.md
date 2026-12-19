@@ -181,8 +181,7 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   and splitting the current settings, because they deal its queue. If a saved
   scene has left the library, that screen starts from its queue instead. Saved
   grids can be renamed and deleted there, and are kept in the shared Dirty
-  Plugins database, so they follow you to another browser or device. This needs
-  Python 3.9 or newer where Stash runs; the rest of the player works without it.
+  Plugins database, so they follow you to another browser or device.
 - **Saved grids** also lists your **Autosaves**, numbered newest first:
   Autosave 1 is the grid you played last. Every launch becomes one, saved at
   most every 30 seconds while it plays and at once when you hide the tab or
@@ -439,12 +438,11 @@ through the hub's `registerPlugin`. A reloaded bundle is ignored, including afte
 native registration failure, which is logged once. Unmounting components clear
 their timers, listeners and observers, ignore late responses and release the
 native players.
-Saved grids and layouts are the only server-side part: `dirty_multiscreen.py`
-answers the browser through the shared protocol and `dirty_multiscreen_grids.py`
-owns the `dirty_multiscreen_grids` and `dirty_multiscreen_layouts` tables in the
-shared database, where a `recent` flag marks the autosaves. A grid's session and
-a layout's tree are stored as the JSON text the browser sent. The row limits come
-from the generated `dirty_multiscreen_metadata.py`.
+DirtyPlugins serves saved grids, autosaves, grid sizes and layouts through its
+own operations. The hub uses the existing `dirty_multiscreen_grids` and
+`dirty_multiscreen_layouts` tables in the shared database, where a `recent`
+flag marks autosaves. A grid's session and a layout's tree are stored as the
+JSON text the browser sent. The row limits come from the Multiscreen settings schema.
 Domain tests compile modules on demand; UI tests execute the final browser bundle;
 `tests/test_dirty_multiscreen_grids.py` covers the tables and the protocol.
 An opt-in isolated Stash fixture uses synthetic media only:

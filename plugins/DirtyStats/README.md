@@ -282,7 +282,7 @@ The growth plot includes a dashed **Capacity** line: total filesystem capacity
 of volumes containing configured sources enabled for video. Multiple folders
 on one volume count once. This is total capacity, not free space, and includes
 space occupied by other content. Capacity stays independent of scene filters.
-The read-only Python backend uses only the standard library on the Stash host.
+DirtyPlugins reads filesystem capacity on the Stash host.
 An inaccessible source can leave a partial line labeled **Known capacity**.
 Network shares without a volume identity are counted by resolved share root;
 distinct shares on the same physical drive cannot always be deduplicated.
@@ -345,8 +345,7 @@ is interpreted as a single country, not split into guessed multiple origins.
 
 Install DirtyStats and its **DirtyPlugins** dependency from the package source,
 or copy both sibling directories to Stash's plugins directory, reload plugins,
-and refresh the browser. Python is required for source capacity; no extra Python
-packages or external chart service are required.
+and refresh the browser.
 The repository's package builder discovers `dirtyStats.yml` automatically.
 
 DirtyStats uses the suite's rounded action/select controls, shared field and

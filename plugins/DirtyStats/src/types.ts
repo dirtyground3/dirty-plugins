@@ -385,6 +385,7 @@ export interface ResourceState {
   error: string;
   rows: Array<StatsScene & StatsPerformer>;
   capacity: Capacity | null;
+  capacityError?: string;
   totals?: LibraryStats | null;
 }
 

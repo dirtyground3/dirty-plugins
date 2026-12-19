@@ -3,6 +3,7 @@
 Newest first. Each GitHub Release of DirtyStats uses the entry that names its version.
 
 - **DirtyStats 1.0.17:**
+  - Source capacity uses DirtyPlugins directly.
   - If DirtyPlugins is missing or disabled, one notice explains how to restore it.
 
 - **DirtyStats 1.0.16:**

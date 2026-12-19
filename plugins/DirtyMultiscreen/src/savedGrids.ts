@@ -1,3 +1,4 @@
+import { runHubOperation } from "../../DirtyPlugins/src/shared/hubOperations";
 import { isRecord } from "./domain/context";
 import { isLayoutShape, leaves } from "./domain/custom";
 import type { CustomLayout } from "./domain/custom";
@@ -6,7 +7,7 @@ import { GRID_LIMITS } from "./domain/settings";
 import { DirtyPlugins, PLUGIN_ID, React } from "./runtime";
 import type { GridSize, SavedGrid, SavedGridSummary, SavedLayout } from "./types";
 
-const run = <T>(args: Record<string, unknown>) => DirtyPlugins.runPluginOperation<T>(PLUGIN_ID, args);
+const run = <T>(args: Record<string, unknown>) => runHubOperation<T>(DirtyPlugins, args);
 
 /**
  * Each address of Stash, such as a reverse proxy and localhost, keeps its own grid size in the shared database:
@@ -123,7 +124,7 @@ export function useRecentGrid(keep: number, initialId: number | undefined, onSav
           latest.current.onSaved(saved.id);
         },
         error => {
-          DirtyPlugins.debugLog(PLUGIN_ID, "Could not save the recent grid", { error: String(error) });
+          DirtyPlugins.debugLog(PLUGIN_ID, "Could not save recent grid", { error: String(error) });
         },
       );
   }, []);

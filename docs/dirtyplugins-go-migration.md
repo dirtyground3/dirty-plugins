@@ -1,8 +1,8 @@
 # Migrate all seven DirtyPlugins backends to Go
 
 **Goal.** Users install DirtyPlugins and choose each additional plugin
-individually. Release all seven Go backends together. No package ships or
-runs Python. Users need neither a Python nor a Go installation. Keep the
+individually. Release all seven packages together with one Go executable in
+DirtyPlugins. Users need neither a Python nor a Go installation. Keep the
 existing TypeScript UI, Stash plugin IDs, tasks, hooks, settings and database.
 Media operations still use FFmpeg and ffprobe.
 
@@ -24,7 +24,7 @@ user data must still work in Go.
 | --- | --- |
 | Steps 1–3, prototype and Go hub | The installation prototype ran on five targets. Go implements all four hub operations. Windows passed Go and npm tests, six paired contract tests and 25 install checks with per-build names. |
 | Step 4, shared executable | Fixed-name routing, version checks, recovery notices, concurrent Go writes and interrupted-writer backup tests implemented. A separate sibling probe passed on Windows x64 and Linux x64 and arm64. The new macOS checks await CI. |
-| Steps 5–7, migration and release | The DirtyTasks listener is removed in Go, Python and the UI. Go implements Scan and Identify hook triggers, per-call schedule checks, backup and execution settings, and the backup task. Organization, encoding, tag and performer updates, the legacy settings migration, the other five ports and production packaging are open. All seven public manifests still invoke Python. |
+| Steps 5–7, migration and release | The hub serves DirtyStats capacity and DirtyMultiscreen persistence in both Python and Go. Those two packages now contain their UI and settings metadata. Go implements DirtyTasks Scan and Identify triggers, schedule checks, backup and execution settings, and backups. Remaining DirtyTasks workflows, three other ports and production packaging are open. |
 
 ## Decisions for the shared executable
 
@@ -37,7 +37,9 @@ user data must still work in Go.
   calls end.
 - Each plugin keeps its own package, manifest and enable switch. Use
   `./dirty-plugins-hub` in the hub and `../dirtyPlugins/dirty-plugins-hub`
-  in the six other manifests, with no arguments. Install from one source.
+  in the four other manifests with Stash tasks, hooks or a dedicated handler,
+  with no arguments. DirtyStats and DirtyMultiscreen call the hub directly.
+  Install from one source.
   Manual installs must use sibling directories named by installed ID,
   including the exact spelling `dirtyPlugins`. Stage tests with that layout.
 - Keep the shared database beside the **hub** manifest. Use
@@ -143,10 +145,11 @@ root. The request keeps the original caller directory. Go includes
 minimum `args.backendVersion` to check before calling. The executable also
 checks it before opening storage.
 
-The disposable installer test uses a separate manifest with ID `dirtyStats`
-and a probe-only operation. It verifies routing and replacement without
-claiming to implement Stats. The five-target probe measured 22.2 MiB zipped
-and 52.0 MiB installed. On Windows, reinstalling after a busy update kept
+The disposable installer test uses a probe-only `dirtyRank` manifest to
+verify routing and replacement. It also installs the staged DirtyStats and
+DirtyMultiscreen manifests and tests their real hub operations. An earlier
+five-target probe measured 22.2 MiB zipped and 52.0 MiB installed. On Windows,
+reinstalling after a busy update kept
 the latest setting, revision and sibling package. Disabling the hub hides
 its UI and blocks its own calls. Stash still lets an independently enabled
 sibling launch the installed file. The recovery notice concerns the UI.
@@ -204,7 +207,7 @@ with tests that execute the packaged commands. Use disposable data.
 | Kill a writer inside a transaction, reopen in Go and take a live backup during WAL activity | Integrity checks pass. Only committed changes survive. Verify plugin-owned tables, metadata and backup contents, including committed WAL data. |
 | Python absent from Stash's environment | Load the settings page, run all four operations and verify discovery and writes through real Stash. |
 
-**Before porting the six plugins**, run these checks and record the
+Before switching the remaining server packages, run these checks and record the
 compressed and installed sizes of the five-target hub. Reuse the Go
 [write transactions](../native/dirtyplugins/internal/storage/database.go)
 and [online backup](../native/dirtyplugins/internal/storage/backup.go).
@@ -225,8 +228,8 @@ browser previews consistent with server validation.
 | Order and installed ID | What must pass before moving on |
 | --- | --- |
 | 1. DirtyTasks (`dirtyTasks`) | Preserve explicit organization preview and approval, recovery journals, reservations, encoding, backups, tag updates and scheduling. Replace the listener with hook triggers and the per-call schedule check. Verify child containment, interruption and recovery on disposable files. |
-| 2. DirtyStats (`dirtyStats`) | Match `capacity` validation, source ordering, partial errors and total bytes. Count each volume once across aliases, mounts and Windows shares. Check the dashboard and Growth page. |
-| 3. DirtyMultiscreen (`multiscreen`) | Round-trip grid sizes, saved grids, recent autosaves and layouts. Preserve the exact JSON text, UTF-8 byte limits, retention, rename and delete behavior, quiet autosaves and private errors. Reopen legacy and new saves. |
+| 2. DirtyStats (`dirtyStats`) | Calls `capacity` on DirtyPlugins. Verify source ordering, partial errors and total bytes, including aliases, mounts and Windows shares. Check the dashboard and Growth page. |
+| 3. DirtyMultiscreen (`multiscreen`) | Calls DirtyPlugins for grid sizes, saved grids, autosaves and layouts. Reopen the existing SQLite rows and retain exact JSON text, byte limits, retention, quiet autosaves and private errors. |
 | 4. DirtyRank (`dirtyRank`) | Compare deterministic rating and battle-fit fixtures, verdicts, pool updates, revisions and conflict handling. Check consistency with TypeScript calculations and large libraries. |
 | 5. DirtyFileExtractor (`extractScenes`) | Verify marker selection, clip boundaries, filenames, collisions, progress and errors. Stop a real Stash job and check that FFmpeg exits and partial output is handled safely. |
 | 6. DirtyCaptions (`dirtyCaptions`) | Keep subtitle data in memory. Preserve timeouts, file-ID fingerprints, unchanged-file skips, forced reprobes, leases, unknown results, hook-loop protection, Scan deduplication and partial writes to owned fields. Check playback and filters. |
@@ -392,7 +395,7 @@ probe passed 44 checks on Windows x64 and 48 on Linux x64 as uid 65534.
 
 ## Reproduce the shared executable checks
 
-The four operations are implemented alongside Python. The public manifest
+The hub operations are implemented alongside Python. The public hub manifest
 still runs Python, and its package identity ignores the Go module:
 `node scripts/package-metadata.mjs dirtyPlugins --native` gives the identity
 of a package that ships it, never counting Go tests.

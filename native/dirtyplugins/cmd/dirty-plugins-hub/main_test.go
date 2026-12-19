@@ -13,9 +13,9 @@ import (
 )
 
 func TestQuietModes(t *testing.T) {
-	grids := caller{id: "multiscreen"}
+	grids := caller{id: hubID}
 	captions := caller{id: "dirtyCaptions"}
-	if !grids.quiet("gridRecent") || grids.quiet("gridSave") || !captions.quiet("indexStatus") || (caller{id: hubID}).quiet("gridRecent") {
+	if !grids.quiet("gridRecent") || grids.quiet("gridSave") || !captions.quiet("indexStatus") || (caller{id: "multiscreen"}).quiet("gridRecent") {
 		t.Fatal("only captions and recent grid autosaves should suppress routine logs")
 	}
 }
@@ -80,7 +80,7 @@ func TestCallerRouting(t *testing.T) {
 	if err != nil || from.id != hubID {
 		t.Fatal(from, err)
 	}
-	for _, v := range []any{nil, true, "1", json.Number("0"), json.Number("1.2"), json.Number("2")} {
+	for _, v := range []any{nil, true, "1", json.Number("0"), json.Number("1.2"), json.Number("3")} {
 		if _, err := dispatch("getAllSettings", protocol.Request{Args: map[string]any{"backendVersion": v}}, from); err == nil {
 			t.Errorf("accepted backendVersion %v", v)
 		}
@@ -91,7 +91,7 @@ func TestCallerRouting(t *testing.T) {
 		}
 	}
 	result, err := dispatch("getAllSettings", protocol.Request{Args: map[string]any{"backendVersion": json.Number("1")}}, from)
-	if err != nil || result.(map[string]any)["backendVersions"].(map[string]int)[hubID] != 1 {
+	if err != nil || result.(map[string]any)["backendVersions"].(map[string]int)[hubID] != 2 {
 		t.Fatal(result, err)
 	}
 	alias := filepath.Join(t.TempDir(), "link")

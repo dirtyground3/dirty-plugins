@@ -99,7 +99,7 @@ export async function runPluginOperation<T = Record<string, unknown>>(
     );
     return pluginResult(data.runPluginOperation) as T;
   } catch (error) {
-    // All seven manifests use the same filename. Never echo the server path.
+    // Native plugin manifests share the hub's filename. Never echo the server path.
     const message = error instanceof Error ? error.message : String(error);
     const hub = message.match(/\bdirty-plugins-hub(?:\.exe)?\b/i);
     if (hub && /fork\/exec|exec:/i.test(message)) {

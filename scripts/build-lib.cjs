@@ -132,7 +132,7 @@ function installFiles(plugin, manifest, settings = manifest.settings) {
       ...((manifest.ui && manifest.ui.css) || []),
       ...python,
       ...Object.values(plugin.chunks || {}),
-      ...(plugin.generatedFiles || []),
+      ...Object.keys(plugin.generatedFiles || {}),
       ...(Object.keys(settings || {}).length ? [SETTINGS_DEFINITION_FILE] : []),
       ...(plugin.extraFiles || []),
       "README.md",
@@ -180,9 +180,9 @@ function walkFiles(directory) {
  * The published hub still runs Python, so its Go module counts only for packages that ship it (`native`).
  */
 function sourceMetadata(plugin, { native = false } = {}) {
-  const schemaInputs = [...new Set([plugin.id, ...(plugin.generatedImports || [])])].map(
-    id => "schemas/" + id + ".settings.json",
-  );
+  const schemaInputs = [
+    ...new Set([plugin.id, ...(plugin.generatedImports || []), ...Object.values(plugin.generatedFiles || {})]),
+  ].map(id => "schemas/" + id + ".settings.json");
   const buildInputs = [...sharedInputs, ...schemaInputs];
   if (native && plugin.id === "dirtyPlugins") buildInputs.push(NATIVE_MODULE);
   // Sort normalized relative paths so every system hashes the files in the same order.

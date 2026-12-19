@@ -3,6 +3,7 @@
 Newest first. Each GitHub Release of DirtyPlugins uses the entry that names its version.
 
 - **DirtyPlugins 1.0.28:** scene filters are easier to review while editing settings.
+  - The hub serves DirtyStats source capacity and DirtyMultiscreen saves, using the existing shared database.
   - The filter dialog keeps criteria visible when a theme hides them and tells
     you when an empty filter matches every scene.
   - Choosing a saved filter no longer triggers the warning about leaving with

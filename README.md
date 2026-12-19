@@ -545,7 +545,7 @@ plugins/
 ├── DirtyCaptions/       # embedded text subtitles via in-memory WebVTT
 ├── DirtyPlugins/        # shared UI, GraphQL helpers, settings and SQLite owner
 ├── DirtyFileExtractor/  # selection UI and Python extraction backend
-├── DirtyMultiscreen/    # multiscreen playback UI and saved-grids backend
+├── DirtyMultiscreen/    # multiscreen playback UI
 ├── DirtyRank/           # battle/leaderboard UI and battle-fit backend
 ├── DirtyStats/          # dashboard, statistics and visualizations
 └── DirtyTasks/          # organization, additional encodes and tag updates

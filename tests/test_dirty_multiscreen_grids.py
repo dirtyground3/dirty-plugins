@@ -2,16 +2,18 @@
 from plugin_paths import runtime_path
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
+from test_dirty_plugins_contract import Backend
 
-for plugin in ("DirtyPlugins", "DirtyMultiscreen"):
-    sys.path.insert(0, str(runtime_path(plugin)))
-import dirty_multiscreen as backend
+sys.path.insert(0, str(runtime_path("DirtyPlugins")))
+import dirty_plugins as backend
 import dirty_multiscreen_grids as grids
 
 DATA = json.dumps({"settings": {"rows": 2, "columns": 3}, "session": {"seed": 4294967295, "now": 1794350017141}})
@@ -77,18 +79,28 @@ class SavedGridTests(unittest.TestCase):
             self.run_mode(mode="gridGet", id=999)
         with self.assertRaisesRegex(grids.GridError, "Enter a name"):
             self.run_mode(mode="gridRename", id=saved["id"], name="")
-        with self.assertRaisesRegex(ValueError, "Unsupported DirtyMultiscreen operation"):
+        with self.assertRaisesRegex((ValueError, backend.PluginError), "Unsupported DirtyPlugins operation mode"):
             self.run_mode(mode="other")
         self.assertEqual(grids.list_grids(), [saved])
 
+    def fill(self, table, rows):
+        """Fill a table up to its real limit, so each runtime enforces its own."""
+        columns = {"dirty_multiscreen_grids": "name,grid_rows,grid_columns,data,updated_at,recent",
+                   "dirty_multiscreen_layouts": "name,screens,data,updated_at"}[table]
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.executemany(f"INSERT INTO {table} ({columns}) VALUES ({','.join('?' * len(rows[0]))})", rows)
+
+    def save(self, name, grid_id=None):
+        return self.run_mode(mode="gridSave", id=grid_id, name=name, rows=1, columns=1, data=DATA)
+
     def test_grid_limit(self):
-        with mock.patch.object(grids, "MAX_GRIDS", 2):
-            grids.save_grid("One", 1, 1, DATA)
-            kept = grids.save_grid("Two", 1, 1, DATA)
-            with self.assertRaisesRegex(grids.GridError, "At most 2 grids"):
-                grids.save_grid("Three", 1, 1, DATA)
-            # Replacing a saved grid is always allowed.
-            self.assertEqual(grids.save_grid("Two", 2, 2, DATA, kept["id"])["rows"], 2)
+        self.save("One")
+        self.fill("dirty_multiscreen_grids", [(f"Filler {n}", 1, 1, DATA, 1, 0) for n in range(grids.MAX_GRIDS - 2)])
+        kept = self.save("Two")
+        with self.assertRaisesRegex(grids.GridError, f"At most {grids.MAX_GRIDS} grids"):
+            self.save("Three")
+        # Replacing a saved grid is always allowed.
+        self.assertEqual(self.save("Two", kept["id"])["id"], kept["id"])
 
     def test_recent_grids_update_trim_and_keep(self):
         named = grids.save_grid("Evening", 1, 1, DATA, now=1)
@@ -132,13 +144,16 @@ class SavedGridTests(unittest.TestCase):
                 recent("Bad", keep=keep)
 
     def test_recent_grids_leave_room_for_named(self):
-        with mock.patch.object(grids, "MAX_GRIDS", 1):
-            grids.save_grid("One", 1, 1, DATA)
-            recent = grids.save_recent("Recent", 1, 1, DATA, keep=3)
-            with self.assertRaisesRegex(grids.GridError, "At most 1 grids"):
-                grids.keep_grid(recent["id"], "Two")
-            # Replacing the one named grid by name is still allowed.
-            self.assertEqual(grids.keep_grid(recent["id"], "one")["name"], "one")
+        self.save("One")
+        self.fill("dirty_multiscreen_grids", [(f"Filler {n}", 1, 1, DATA, 1, 0) for n in range(grids.MAX_GRIDS - 1)])
+        # Recent grids never count toward the limit.
+        recent = self.run_mode(mode="gridRecent", name="Recent", rows=1, columns=1, data=DATA, keep=3)["grid"]
+        with self.assertRaisesRegex(grids.GridError, f"At most {grids.MAX_GRIDS} grids"):
+            self.run_mode(mode="gridKeep", id=recent["id"], name="Two")
+        with self.assertRaisesRegex(grids.GridError, f"At most {grids.MAX_GRIDS} grids"):
+            self.save("Two", recent["id"])
+        # Replacing a named grid by name is still allowed.
+        self.assertEqual(self.run_mode(mode="gridKeep", id=recent["id"], name="one")["name"], "one")
 
     def test_layouts_save_list_replace_rename_and_delete(self):
         layout = json.dumps({"layout": {"size": 1, "axis": "row", "children": [{"size": 1, "pane": 0}]}})
@@ -180,11 +195,11 @@ class SavedGridTests(unittest.TestCase):
         with self.assertRaisesRegex(grids.GridError, "Enter a name for the layout"):
             self.run_mode(mode="layoutRename", id=kept["id"], name="")
         self.assertEqual(grids.list_layouts(), [kept])
-        with mock.patch.object(grids, "MAX_LAYOUTS", 1):
-            with self.assertRaisesRegex(grids.GridError, "At most 1 layouts"):
-                grids.save_layout("Two", 2, "{}")
-            # Replacing a saved layout is always allowed.
-            self.assertEqual(grids.save_layout("Kept", 2, "{}", kept["id"])["screens"], 2)
+        self.fill("dirty_multiscreen_layouts", [(f"Filler {n}", 2, "{}", 1) for n in range(grids.MAX_LAYOUTS - 1)])
+        with self.assertRaisesRegex(grids.GridError, f"At most {grids.MAX_LAYOUTS} layouts"):
+            self.run_mode(mode="layoutSave", name="Two", screens=2, data="{}")
+        # Replacing a saved layout is always allowed.
+        self.assertEqual(self.run_mode(mode="layoutSave", id=kept["id"], name="Kept", screens=2, data="{}")["screens"], 2)
 
     def test_each_address_keeps_its_grid_size(self):
         proxy, local = "https://stash.example.test", "http://localhost:9999"
@@ -207,31 +222,51 @@ class SavedGridTests(unittest.TestCase):
             with self.subTest(address=str(address)[:10]), self.assertRaises(grids.GridError):
                 self.run_mode(mode="gridSizeGet", address=address)
 
-    def test_protocol_and_public_errors(self):
-        def serve(args):
-            result = subprocess.run(
-                [sys.executable, "-B", str(runtime_path("DirtyMultiscreen", "dirty_multiscreen.py"))],
-                input=json.dumps({"args": args}), capture_output=True, text=True,
-                env={**os.environ, "DIRTY_PLUGINS_DATABASE_PATH": str(self.database)})
-            serve.log = result.stderr
-            return result.returncode, json.loads(result.stdout)
+    def request(self, args):
+        return subprocess.run(
+            [sys.executable, "-B", str(runtime_path("DirtyPlugins", "dirty_plugins.py"))],
+            input=json.dumps({"args": args}).encode(), capture_output=True,
+            env={**os.environ, "DIRTY_PLUGINS_DATABASE_PATH": str(self.database)})
 
-        code, envelope = serve({"mode": "gridSave", "name": "Protocol", "rows": 1, "columns": 2, "data": DATA})
+    def test_protocol_and_public_errors(self):
+        result = self.request({"mode": "gridSave", "name": "Protocol", "rows": 1, "columns": 2, "data": DATA})
+        code, envelope = result.returncode, json.loads(result.stdout)
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(envelope["output"])["name"], "Protocol")
-        self.assertIn("backend finished: mode=gridSave", serve.log)
+        self.assertIn(b"backend finished: mode=gridSave", result.stderr)
         # The player repeats its autosave while it plays, so Stash's log hears of it only when it fails.
-        code, envelope = serve({"mode": "gridRecent", "name": "Autosave", "rows": 1, "columns": 2, "data": DATA,
-                                "keep": 5})
-        self.assertEqual((code, serve.log), (0, ""))
+        result = self.request({"mode": "gridRecent", "name": "Autosave", "rows": 1, "columns": 2, "data": DATA, "keep": 5})
+        code, envelope = result.returncode, json.loads(result.stdout)
+        self.assertEqual((code, result.stderr), (0, b""))
         self.assertTrue(json.loads(envelope["output"])["grid"]["recent"])
         # A validation message reaches the browser as written.
-        code, envelope = serve({"mode": "gridSave", "name": "", "rows": 1, "columns": 2, "data": DATA})
-        self.assertEqual((code, envelope), (1, {"error": "Enter a name for the grid"}))
+        result = self.request({"mode": "gridSave", "name": "", "rows": 1, "columns": 2, "data": DATA})
+        self.assertEqual((result.returncode, json.loads(result.stdout)), (1, {"error": "Enter a name for the grid"}))
         # Any other failure could name a private path, so the browser gets a fixed message.
-        self.assertEqual(backend.public_error(OSError(str(self.database))),
-                         "DirtyMultiscreen could not use its saved grids")
-        self.assertEqual(serve({"mode": "other"})[1], {"error": "DirtyMultiscreen could not use its saved grids"})
+        self.database = self.database.with_name("invalid.sqlite3")
+        self.database.write_text("invalid SQLite file", encoding="utf-8")
+        result = self.request({"mode": "gridList"})
+        self.assertEqual(json.loads(result.stdout), {"error": "DirtyMultiscreen could not use its saved grids"})
+        # Stash's log keeps the cause.
+        self.assertIn(b"not a database", result.stderr)
+
+
+@unittest.skipUnless(os.environ.get("DIRTY_GO_HUB"), "requires a built Go executable")
+class NativeSavedGridTests(SavedGridTests):
+    def setUp(self):
+        super().setUp()
+        self.native = Backend(self.database.parent / "native", os.environ["DIRTY_GO_HUB"])
+
+    def request(self, args):
+        self.native.database = self.database
+        return self.native.request(args)
+
+    def run_mode(self, **args):
+        result = self.request(dict(args, backendVersion=2))
+        envelope = json.loads(result.stdout)
+        if result.returncode:
+            raise grids.GridError(envelope["error"])
+        return json.loads(envelope["output"])
 
 
 if __name__ == "__main__":

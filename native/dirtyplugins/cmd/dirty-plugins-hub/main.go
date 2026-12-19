@@ -31,7 +31,7 @@ type caller struct {
 // Routine player polls, timed autosaves and DirtyTasks, whose hooks run once
 // per changed scene, only log failures.
 func (c caller) quiet(mode string) bool {
-	return c.id == "dirtyCaptions" || c.id == tasks.PluginID || c.id == "multiscreen" && mode == "gridRecent"
+	return c.id == "dirtyCaptions" || c.id == tasks.PluginID || c.id == hubID && mode == "gridRecent"
 }
 
 type backend struct {
@@ -42,7 +42,7 @@ type backend struct {
 
 // Only advertise implemented handlers. Each sibling can evolve independently.
 var backends = map[string]backend{
-	hubID: {1, "getAllSettings", func(mode string, request protocol.Request, root string, _ io.Writer) (any, error) {
+	hubID: {2, "getAllSettings", func(mode string, request protocol.Request, root string, _ io.Writer) (any, error) {
 		return hub.Run(mode, request, root)
 	}},
 	tasks.PluginID: {1, "", tasks.Run},
@@ -85,7 +85,7 @@ func serve(stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	protocol.Log(stderr, 'e', fmt.Sprintf("DirtyPlugins failed: caller=%s mode=%s after %dms: %v", from.id, mode, time.Since(started).Milliseconds(), err))
-	protocol.WriteError(stdout, err.Error())
+	protocol.WriteError(stdout, protocol.PublicMessage(err))
 	return 1
 }
 

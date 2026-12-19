@@ -2,12 +2,6 @@ name: DirtyStats
 description: Build a customizable statistics dashboard with performer cards and explore origins, growth, ages, ratings, viewing concentration, efficiency, studios, tags, birthdays and cast connections.
 version: 1.0.17-rc
 
-exec:
-  - python
-  - "{pluginDir}/dirty_stats.py"
-interface: raw
-errLog: error
-
 ui:
   requires:
     - dirtyPlugins

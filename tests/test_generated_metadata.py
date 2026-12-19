@@ -15,14 +15,14 @@ def load(path):
 class GeneratedMetadataTests(unittest.TestCase):
     def test_staged_modules_match_their_schemas(self):
         registry = json.loads((ROOT / "scripts" / "plugin-registry.json").read_text(encoding="utf-8"))
-        generated = [(plugin, name) for plugin in registry for name in plugin.get("generatedFiles", [])]
-        self.assertEqual(sorted(name for _plugin, name in generated), [
+        generated = [(plugin, name, source) for plugin in registry for name, source in plugin.get("generatedFiles", {}).items()]
+        self.assertEqual(sorted(name for _plugin, name, _source in generated), [
             "dirty_captions_metadata.py", "dirty_multiscreen_metadata.py", "dirty_plugins_metadata.py",
             "dirty_rank_metadata.py", "dirty_tasks_metadata.py", "extract_scenes_metadata.py",
         ])
-        for plugin, name in generated:
+        for plugin, name, source in generated:
             with self.subTest(module=name):
-                schema = json.loads((ROOT / "schemas" / (plugin["id"] + ".settings.json")).read_text(encoding="utf-8"))
+                schema = json.loads((ROOT / "schemas" / (source + ".settings.json")).read_text(encoding="utf-8"))
                 module = load(runtime_path(plugin["directory"], name))
                 settings = schema["settings"]
                 defaults = {key: value["default"] for key, value in settings.items() if "default" in value}

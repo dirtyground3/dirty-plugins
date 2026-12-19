@@ -27,7 +27,7 @@ for (const plugin of lib.registry) {
       file === plugin.entry ||
       file === plugin.id + ".yml" ||
       file === lib.SETTINGS_DEFINITION_FILE ||
-      (plugin.generatedFiles || []).includes(file) ||
+      Object.hasOwn(plugin.generatedFiles || {}, file) ||
       Object.values(plugin.chunks || {}).includes(file)
     )
       continue;
@@ -183,20 +183,22 @@ try {
   assert.equal(identity("DirtyRank"), metadata.identity);
   fs.rmSync(path.join(fixture, "native"), { recursive: true });
 
-  // An installed hub should work with new plugin definitions without a new hub package or update date.
+  // The hub's grid validation and the player use the same Multiscreen schema.
   const hubBeforeSchemaChange = snapshot(path.join(fixture, ".build/plugins/DirtyPlugins"));
   const multiscreenSchemaPath = "schemas/multiscreen.settings.json";
   const multiscreenSchema = JSON.parse(fs.readFileSync(path.join(fixture, multiscreenSchemaPath), "utf8"));
+  multiscreenSchema.settings.rows.max = 7;
   multiscreenSchema.settings.tvModeDuration.max = 420;
   write(multiscreenSchemaPath, JSON.stringify(multiscreenSchema));
   git("add", multiscreenSchemaPath);
   const schemaCommit = commit("2020-01-03T00:00:00Z", "Multiscreen setting change");
   const schemaIdentities = lib.registry.map(plugin => identity(plugin.directory));
   for (const [index, plugin] of lib.registry.entries())
-    if (plugin.id === "multiscreen") assert(schemaIdentities[index].startsWith(schemaCommit + "-"));
+    if (plugin.id === "multiscreen" || plugin.id === "dirtyPlugins")
+      assert(schemaIdentities[index].startsWith(schemaCommit + "-"));
     else assert.equal(schemaIdentities[index], sharedIdentities[index], plugin.id + " keeps its package identity");
   build();
-  assert.deepEqual(snapshot(path.join(fixture, ".build/plugins/DirtyPlugins")), hubBeforeSchemaChange);
+  assert.notDeepEqual(snapshot(path.join(fixture, ".build/plugins/DirtyPlugins")), hubBeforeSchemaChange);
   const updatedDefinition = JSON.parse(
     fs.readFileSync(path.join(fixture, ".build/plugins/DirtyMultiscreen", lib.SETTINGS_DEFINITION_FILE), "utf8"),
   );

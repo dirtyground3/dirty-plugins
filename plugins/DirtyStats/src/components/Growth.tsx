@@ -1,3 +1,4 @@
+import { runHubOperation } from "../../../DirtyPlugins/src/shared/hubOperations";
 import { SceneCards } from "./Cards";
 import { StatsState, chartImage, exportButton, pageToolbar } from "./Primitives";
 import { sceneVariables } from "../domain/analytics";
@@ -46,7 +47,7 @@ export function GrowthPage(props: PageProps): R.ReactElement | null {
         const paths = data.configuration.general.stashes
           .filter(source => !source.excludeVideo)
           .map(source => source.path);
-        return hub.runPluginOperation<Capacity>("dirtyStats", { mode: "capacity", paths });
+        return runHubOperation<Capacity>(hub, { mode: "capacity", paths });
       })
       .then(result => {
         if (active) setCapacity(result);
@@ -220,6 +221,9 @@ export function GrowthPage(props: PageProps): R.ReactElement | null {
       )}
       {error ? (
         <StatsState detail={error + " Use Refresh to retry."} role="alert" title="Could not load scenes" />
+      ) : null}
+      {capacityError && (showCapacity || showForecast) ? (
+        <StatsState detail={capacityError} role="status" title="Source capacity unavailable" />
       ) : null}
       <section className="dirty-stats-map-panel dirty-ui-panel" aria-label="Scene content growth">
         <div className="dirty-stats-map-controls">

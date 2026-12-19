@@ -1,4 +1,4 @@
-// Package hub validates the public settings operations before opening SQLite.
+// Package hub serves shared settings, storage and filesystem queries.
 package hub
 
 import (
@@ -23,6 +23,12 @@ func Managed(id string) bool { return slices.Contains(managedIDs, id) }
 
 func Run(mode string, request protocol.Request, root string) (any, error) {
 	args := request.Args
+	if mode == "capacity" {
+		return sourceCapacity(args["paths"])
+	}
+	if isGridMode(mode) {
+		return runGridMode(root, mode, args)
+	}
 	var id, expected string
 	var values map[string]any
 	var err error

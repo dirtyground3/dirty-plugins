@@ -148,6 +148,7 @@ export function growthWidget(
   scenes: StatsScene[],
   capacity: Capacity | null,
   widget: DashboardWidgetModel,
+  capacityError?: string,
 ): R.ReactElement | null {
   const stats = aggregateGrowth(scenes, null, widget.options.dateBasis, widget.options.grouping);
   const daily = aggregateGrowth(scenes, null, widget.options.dateBasis, "day");
@@ -227,6 +228,9 @@ export function growthWidget(
             ? metric("excluded", stats.excluded)
             : null,
       )}
+      {capacityError && (widget.options.showCapacity || widget.options.showForecast) ? (
+        <State title="Source capacity unavailable" detail={capacityError} />
+      ) : null}
       {stats.points.length ? (
         <Chart option={option} label="Cumulative content growth" />
       ) : (
@@ -884,7 +888,7 @@ export function renderWidget(
     );
   if (widget.statistic === "performerCards") return <PerformerCardWidget widget={widget} rows={rows} />;
   if (widget.statistic === "origin") return originWidget(rows, widget);
-  if (widget.statistic === "growth") return growthWidget(rows, resource.capacity, widget);
+  if (widget.statistic === "growth") return growthWidget(rows, resource.capacity, widget, resource.capacityError);
   if (widget.statistic === "ages") return ageWidget(rows, widget);
   if (widget.statistic === "ratings") return ratingWidget(rows, widget, "scene");
   if (widget.statistic === "performerRatings") return ratingWidget(rows, widget, "performer");

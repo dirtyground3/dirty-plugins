@@ -6,17 +6,17 @@
     "generatedImports": [
       "dirtyCaptions"
     ],
-    "generatedFiles": [
-      "dirty_captions_metadata.py"
-    ]
+    "generatedFiles": {
+      "dirty_captions_metadata.py": "dirtyCaptions"
+    }
   },
   {
     "directory": "DirtyFileExtractor",
     "id": "extractScenes",
     "entry": "extractScenes.js",
-    "generatedFiles": [
-      "extract_scenes_metadata.py"
-    ]
+    "generatedFiles": {
+      "extract_scenes_metadata.py": "extractScenes"
+    }
   },
   {
     "directory": "DirtyMultiscreen",
@@ -24,9 +24,6 @@
     "entry": "multiscreen.js",
     "generatedImports": [
       "multiscreen"
-    ],
-    "generatedFiles": [
-      "dirty_multiscreen_metadata.py"
     ]
   },
   {
@@ -36,9 +33,10 @@
     "generatedImports": [
       "dirtyPlugins"
     ],
-    "generatedFiles": [
-      "dirty_plugins_metadata.py"
-    ]
+    "generatedFiles": {
+      "dirty_plugins_metadata.py": "dirtyPlugins",
+      "dirty_multiscreen_metadata.py": "multiscreen"
+    }
   },
   {
     "directory": "DirtyRank",
@@ -47,9 +45,9 @@
     "generatedImports": [
       "dirtyRank"
     ],
-    "generatedFiles": [
-      "dirty_rank_metadata.py"
-    ]
+    "generatedFiles": {
+      "dirty_rank_metadata.py": "dirtyRank"
+    }
   },
   {
     "directory": "DirtyStats",
@@ -85,8 +83,8 @@
     "generatedImports": [
       "dirtyTasks"
     ],
-    "generatedFiles": [
-      "dirty_tasks_metadata.py"
-    ]
+    "generatedFiles": {
+      "dirty_tasks_metadata.py": "dirtyTasks"
+    }
   }
 ]

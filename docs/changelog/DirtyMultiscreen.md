@@ -3,6 +3,7 @@
 Newest first. Each GitHub Release of DirtyMultiscreen uses the entry that names its version.
 
 - **DirtyMultiscreen 1.1.8:**
+  - Saved grids, autosaves and layouts use DirtyPlugins directly and keep their existing data.
   - If DirtyPlugins is missing or disabled, one notice explains how to restore it.
 
 - **DirtyMultiscreen 1.1.7:** undo a screen that grew the grid.

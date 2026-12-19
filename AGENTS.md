@@ -16,7 +16,7 @@ plugins/
 ├── DirtyCaptions/       # embedded text subtitles via in-memory WebVTT tracks
 ├── DirtyPlugins/        # shared runtime: GraphQL, settings, React components, SQLite owner
 ├── DirtyFileExtractor/  # selection UI + Python extraction backend
-├── DirtyMultiscreen/    # multiscreen playback UI + saved-grids backend
+├── DirtyMultiscreen/    # multiscreen playback UI
 ├── DirtyRank/           # battle/leaderboard UI + battle-fit rating backend
 ├── DirtyStats/          # statistics/visualization UI
 └── DirtyTasks/          # file organization, additive encoding and tag updates
@@ -48,6 +48,8 @@ existing primitive:
   must not call `fetch("/graphql")` directly.
 - `hubApi.runPluginOperation`, `hubApi.getPluginSettings`,
   `hubApi.configurePlugin`, `hubApi.ui` — data and helpers.
+- DirtyStats capacity and DirtyMultiscreen persistence run as operations of
+  `dirtyPlugins`. Those two plugin packages contain their UI and settings metadata.
 - `hubApi.registerPlugin(pluginId, setup)` — the one registration entry point
   (see the conventions below).
 - `DirtyPlugins.react` — shared components: `SettingsCard`,
@@ -109,8 +111,9 @@ ui:
   `settings-definition.json` for manifests with settings, `README.md` and
   `LICENSE`. `scripts/plugin-registry.json` holds only what cannot be derived
   (`directory`, `id`, `entry`, `chunks`, `generatedImports`, `generatedFiles`,
-  `bundledPackages`, `extraFiles`, `runtimeDirectories`). Never place runtime
-  data, source tooling, or tests where they would be installed.
+  `bundledPackages`, `extraFiles`, `runtimeDirectories`). `generatedFiles` maps
+  Python filenames to source schema IDs. Never place runtime data, source tooling,
+  or tests where they would be installed.
 - `npm run build` stages minified release bundles without source maps for
   tests, packages and installs; property names are never mangled and
   `keepNames` preserves function/component names. `npm run build:dev` and

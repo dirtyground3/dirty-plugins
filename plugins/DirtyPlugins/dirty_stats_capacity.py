@@ -3,23 +3,15 @@
 import ctypes
 import os
 import shutil
-import sys
-from pathlib import Path
-
-for folder in ("dirtyPlugins", "DirtyPlugins"):
-    shared = Path(__file__).resolve().parent.parent / folder
-    if (shared / "dirty_plugins_protocol.py").is_file():
-        sys.path.insert(0, str(shared))
-        break
-
-
-import dirty_plugins_protocol as protocol
 
 
 def volume_identity(path):
     path = os.path.realpath(path)
     if os.name != "nt":
         return str(os.stat(path).st_dev)
+    # Windows can identify the volume of a missing path. Check the source
+    # itself before deduplicating it against another source on that volume.
+    os.stat(path)
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     root = ctypes.create_unicode_buffer(32768)
     get_root = kernel.GetVolumePathNameW
@@ -52,19 +44,7 @@ def capacities(paths, identity=volume_identity, usage=shutil.disk_usage):
             "volumes": list(volumes.values()), "errors": errors}
 
 
-def run(payload, _reporter=None):
-    args = payload.get("args") or {}
-    if args.get("mode") != "capacity":
-        raise ValueError("Unsupported DirtyStats operation")
-    paths = args.get("paths")
+def read_capacity(paths):
     if not isinstance(paths, list) or not all(isinstance(path, str) and path for path in paths):
         raise ValueError("Source paths must be a list of nonempty strings")
     return capacities(paths)
-
-
-def main():
-    return protocol.serve("DirtyStats", run)
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
