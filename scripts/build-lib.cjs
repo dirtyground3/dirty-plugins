@@ -33,6 +33,10 @@ const historyExclusions = [
   "**/*.bak",
   "**/*.backup",
 ].map(pattern => ":(icase,glob,exclude)" + pattern);
+// Go tests and local builds inside the module never change what the hub package ships.
+const NATIVE_MODULE = "native/dirtyplugins";
+const nativeTestInput = /^native\/.*(_test\.go|\/testdata\/.*|\.(exe|test|out))$/i;
+const nativeTestExclusion = ":(icase,glob,exclude)native/**/*_test.go";
 // Installs never contain source, tooling, tests or runtime data.
 const FORBIDDEN_INSTALL_FILE =
   /(^|\/)(src|runtime|__pycache__|node_modules|tests)(\/|$)|\.sqlite|\.(pyc|pyo|bak|ts|tsx|map)$/i;
@@ -167,17 +171,21 @@ function walkFiles(directory) {
     .flatMap(name => walkFiles(path.join(directory, name)));
 }
 
-/** Package identity: the last commit touching the plugin or shared inputs, plus a hash of their current contents. */
-function sourceMetadata(plugin) {
+/**
+ * Package identity: the last commit touching the plugin or shared inputs, plus a hash of their current contents.
+ * The published hub still runs Python, so its Go module counts only for packages that ship it (`native`).
+ */
+function sourceMetadata(plugin, { native = false } = {}) {
   const schemaInputs = [...new Set([plugin.id, ...(plugin.generatedImports || [])])].map(
     id => "schemas/" + id + ".settings.json",
   );
   const buildInputs = [...sharedInputs, ...schemaInputs];
-  if (plugin.id === "dirtyPlugins") buildInputs.push("native/dirtyplugins");
+  if (native && plugin.id === "dirtyPlugins") buildInputs.push(NATIVE_MODULE);
   const inputs = Array.from(
     new Set([...walkFiles(pluginDirectory(plugin)), ...buildInputs.flatMap(file => walkFiles(path.join(root, file)))]),
   )
     .filter(file => !runtimeInput.test(path.relative(root, file).split(path.sep).join("/")))
+    .filter(file => !nativeTestInput.test(path.relative(root, file).split(path.sep).join("/")))
     .sort();
   const hash = crypto.createHash("sha256");
   for (const file of inputs)
@@ -187,7 +195,16 @@ function sourceMetadata(plugin) {
       .update("\0");
   const revision = spawnSync(
     "git",
-    ["log", "-1", "--format=%h%n%aI", "--", "plugins/" + plugin.directory, ...buildInputs, ...historyExclusions],
+    [
+      "log",
+      "-1",
+      "--format=%h%n%aI",
+      "--",
+      "plugins/" + plugin.directory,
+      ...buildInputs,
+      ...historyExclusions,
+      nativeTestExclusion,
+    ],
     { cwd: root, encoding: "utf8" },
   );
   const [commit, date] = revision.status === 0 ? revision.stdout.trim().split(/\r?\n/) : [];

@@ -119,7 +119,7 @@ class Source:
             if self.versioned:
                 # All three simulated releases share a checkout. Include the label in the
                 # content digest to model the different package identities of real releases.
-                identity = subprocess.check_output(["node", "scripts/package-metadata.mjs", "dirtyPlugins"],
+                identity = subprocess.check_output(["node", "scripts/package-metadata.mjs", "dirtyPlugins", "--native"],
                                                    cwd=ROOT, encoding="utf-8").splitlines()[0]
                 commit, digest = identity.split("-")
                 digest = hashlib.sha256((digest + ":" + label).encode()).hexdigest()[:12]

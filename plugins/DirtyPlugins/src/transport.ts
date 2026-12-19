@@ -96,7 +96,7 @@ export function runSharedOperation<T = Record<string, unknown>>(args: Record<str
       throw new Error(
         "Stash could not start " +
           hub[0] +
-          ". Check execution permissions and your antivirus quarantine on the Stash server. The filename changes with each update. Reinstall DirtyPlugins if the file is missing.",
+          " on the Stash server. Check its execution permissions and antivirus quarantine, and on Linux or macOS /bin/sh and noexec mounts. The name changes with each update; reinstall DirtyPlugins if the file is missing.",
       );
     }
     throw error;

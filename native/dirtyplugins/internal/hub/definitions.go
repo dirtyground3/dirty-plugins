@@ -45,7 +45,7 @@ func pluginsPath(connection map[string]any) string {
 		return ""
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if key, ok := connection["ApiKey"].(string); ok {
+	if key, _ := connection["ApiKey"].(string); key != "" {
 		req.Header.Set("ApiKey", key)
 	}
 	cookie, _ := connection["SessionCookie"].(map[string]any)

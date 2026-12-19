@@ -1,0 +1,165 @@
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// open runs operation on the database under root, as each hub call does.
+func open(t *testing.T, root string, operation func(*sql.Conn, string) (any, error)) (any, error) {
+	t.Helper()
+	return WithDatabase(root, operation)
+}
+
+func pragma(t *testing.T, conn *sql.Conn, name string) string {
+	t.Helper()
+	var value string
+	if err := conn.QueryRowContext(context.Background(), "PRAGMA "+name).Scan(&value); err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
+func TestNewDatabaseUsesWALSchemaOneAndConnectionSettings(t *testing.T) {
+	root := t.TempDir()
+	_, err := open(t, root, func(conn *sql.Conn, path string) (any, error) {
+		if path != filepath.Join(root, "dirty_plugins.sqlite3") {
+			t.Errorf("path = %s", path)
+		}
+		for name, want := range map[string]string{"journal_mode": "wal", "foreign_keys": "1", "busy_timeout": "5000", "synchronous": "1"} {
+			if got := pragma(t, conn, name); got != want {
+				t.Errorf("PRAGMA %s = %s, want %s", name, got, want)
+			}
+		}
+		var version int
+		err := conn.QueryRowContext(context.Background(), "SELECT version FROM dirty_schema_versions WHERE plugin_id='dirtyPlugins'").Scan(&version)
+		if err != nil || version != 1 {
+			t.Errorf("schema version = %d, %v", version, err)
+		}
+		return nil, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Every later connection applies the per-connection settings again.
+	open(t, root, func(conn *sql.Conn, _ string) (any, error) {
+		if got := pragma(t, conn, "busy_timeout"); got != "5000" {
+			t.Errorf("reopened busy_timeout = %s", got)
+		}
+		return nil, nil
+	})
+}
+
+func TestDatabasePathOverrideKeepsLiteralURICharacters(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "odd #name %20", "store.sqlite3")
+	t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", target)
+	if _, err := open(t, t.TempDir(), func(*sql.Conn, string) (any, error) { return nil, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(target); err != nil {
+		t.Fatalf("the override path was not used: %v", err)
+	}
+}
+
+func TestNewerSchemaIsRejectedAndLeftUnchanged(t *testing.T) {
+	root := t.TempDir()
+	open(t, root, func(conn *sql.Conn, _ string) (any, error) {
+		_, err := conn.ExecContext(context.Background(), "UPDATE dirty_schema_versions SET version=2 WHERE plugin_id='dirtyPlugins'")
+		return nil, err
+	})
+	_, err := open(t, root, func(*sql.Conn, string) (any, error) {
+		t.Error("an operation ran on a newer schema")
+		return nil, nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "schema 2 is newer") {
+		t.Fatalf("err = %v", err)
+	}
+	db, _ := sql.Open("sqlite", fileURI(filepath.Join(root, "dirty_plugins.sqlite3")))
+	defer db.Close()
+	var version int
+	if db.QueryRow("SELECT version FROM dirty_schema_versions").Scan(&version); version != 2 {
+		t.Fatalf("version = %d", version)
+	}
+}
+
+func TestReplaceChecksRevisionsAndKeepsStaleWritesOut(t *testing.T) {
+	root := t.TempDir()
+	run := func(operation func(*sql.Conn) (any, error)) (any, error) {
+		return open(t, root, func(conn *sql.Conn, _ string) (any, error) { return operation(conn) })
+	}
+	first, _ := run(func(conn *sql.Conn) (any, error) { return Snapshot(conn, "multiscreen") })
+	if got, _ := json.Marshal(first); string(got) != `{"pluginId":"multiscreen","revision":0,"settings":{}}` {
+		t.Fatalf("new plugin snapshot = %s", got)
+	}
+	big := json.Number("123456789012345678901234567890")
+	if _, err := run(func(conn *sql.Conn) (any, error) {
+		return Replace(conn, "multiscreen", map[string]any{"big": big, "name": "ü ✓", "list": []any{}}, "0")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := run(func(conn *sql.Conn) (any, error) {
+		return Replace(conn, "multiscreen", map[string]any{"stale": true}, "0")
+	})
+	want := "Settings for multiscreen changed in another session (expected revision 0, found 1). Reload and retry."
+	if err == nil || err.Error() != want {
+		t.Fatalf("stale write error = %v", err)
+	}
+	// Clearing every setting keeps the revision, so later writers still see the change.
+	if _, err := run(func(conn *sql.Conn) (any, error) { return Replace(conn, "multiscreen", map[string]any{}, "") }); err != nil {
+		t.Fatal(err)
+	}
+	all, _ := run(func(conn *sql.Conn) (any, error) { return Snapshot(conn, "") })
+	if got, _ := json.Marshal(all); string(got) != `{"pluginRevisions":{"multiscreen":2},"revision":2,"settings":{}}` {
+		t.Fatalf("snapshot after clearing = %s", got)
+	}
+	run(func(conn *sql.Conn) (any, error) {
+		return Replace(conn, "multiscreen", map[string]any{"big": big}, "2")
+	})
+	one, _ := run(func(conn *sql.Conn) (any, error) { return Snapshot(conn, "multiscreen") })
+	if got, _ := json.Marshal(one); !strings.Contains(string(got), `"big":123456789012345678901234567890`) {
+		t.Fatalf("large integers must stay exact: %s", got)
+	}
+}
+
+func TestBackupIncludesCommittedWALChangesAndNeverOverwrites(t *testing.T) {
+	root := t.TempDir()
+	result, err := open(t, root, func(conn *sql.Conn, path string) (any, error) {
+		if _, err := Replace(conn, "dirtyRank", map[string]any{"mode": "wal"}, ""); err != nil {
+			return nil, err
+		}
+		if _, err := os.Stat(path + "-wal"); err != nil {
+			t.Errorf("the write should still be in the WAL: %v", err)
+		}
+		return Backup(conn, path)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup := result.(map[string]string)["path"]
+	if filepath.Dir(backup) != root || !strings.HasPrefix(filepath.Base(backup), "dirty_plugins-backup-") {
+		t.Fatalf("backup path = %s", backup)
+	}
+	t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", backup)
+	copied, err := open(t, root, func(conn *sql.Conn, _ string) (any, error) {
+		if got := pragma(t, conn, "integrity_check"); got != "ok" {
+			t.Errorf("integrity_check = %s", got)
+		}
+		return Snapshot(conn, "dirtyRank")
+	})
+	if got, _ := json.Marshal(copied); err != nil || !strings.Contains(string(got), `"mode":"wal"`) {
+		t.Fatalf("backup snapshot = %s, %v", got, err)
+	}
+
+	existing := filepath.Join(root, "existing.sqlite3")
+	os.WriteFile(existing, []byte("keep"), 0o600)
+	t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", "")
+	_, err = open(t, root, func(conn *sql.Conn, _ string) (any, error) { return nil, backupTo(conn, existing) })
+	if data, _ := os.ReadFile(existing); err == nil || string(data) != "keep" {
+		t.Fatalf("an existing file was overwritten: %v, %q", err, data)
+	}
+}

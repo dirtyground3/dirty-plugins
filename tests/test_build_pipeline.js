@@ -70,11 +70,12 @@ function fails(pattern, message) {
   assert.match(result.stderr, pattern);
   assert.deepEqual(snapshot(output), before, "a failed build leaves every previous install file intact");
 }
-function identity(directory) {
+function identity(directory, native = false) {
   return run(
     "-e",
-    "const lib = require('./scripts/build-lib.cjs'); console.log(lib.sourceMetadata(lib.pluginFor(process.argv[1])).identity)",
+    "const lib = require('./scripts/build-lib.cjs'); console.log(lib.sourceMetadata(lib.pluginFor(process.argv[1]), { native: process.argv[2] === 'native' }).identity)",
     directory,
+    native ? "native" : "",
   ).stdout.trim();
 }
 try {
@@ -162,11 +163,16 @@ try {
   assert(metadata.identity.startsWith(sharedCommit + "-"));
   assert.equal(metadata.date, "2020-01-02 00:00:00");
 
-  // Only the hub's package and launcher identity depend on the Go module.
+  // Only a hub package that ships the Go module depends on it; its tests never count.
+  const hubIdentity = sharedIdentities[lib.registry.findIndex(p => p.id === "dirtyPlugins")];
+  const nativeIdentity = identity("DirtyPlugins", true);
+  write("native/dirtyplugins/hub_test.go", "package hub");
+  assert.equal(identity("DirtyPlugins", true), nativeIdentity);
   write("native/dirtyplugins/go.sum", "fixture");
-  assert.notEqual(identity("DirtyPlugins"), sharedIdentities[lib.registry.findIndex(p => p.id === "dirtyPlugins")]);
+  assert.notEqual(identity("DirtyPlugins", true), nativeIdentity);
+  assert.equal(identity("DirtyPlugins"), hubIdentity, "the published Python hub ignores the Go module");
   assert.equal(identity("DirtyRank"), metadata.identity);
-  fs.unlinkSync(path.join(fixture, "native/dirtyplugins/go.sum"));
+  fs.rmSync(path.join(fixture, "native"), { recursive: true });
 
   // An installed hub should work with new plugin definitions without a new hub package or update date.
   const hubBeforeSchemaChange = snapshot(path.join(fixture, ".build/plugins/DirtyPlugins"));
