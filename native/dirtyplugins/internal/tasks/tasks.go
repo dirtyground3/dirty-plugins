@@ -6,6 +6,7 @@ package tasks
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -26,41 +27,65 @@ type Plan struct {
 	Scenes    []int64  `json:"scenes"`
 }
 
-// Perform runs a plan's actions. Organization, tagging, encoding and backups
-// are still Python; the install probe replaces this to record each plan.
-var Perform = func(conn *sql.Conn, connection map[string]any, plan Plan) (any, error) {
-	return nil, fmt.Errorf("DirtyTasks cannot run %s from the Go backend yet", strings.Join(plan.Actions, ", "))
+// Perform runs a plan's actions. The install probe replaces it to record plans.
+var Perform = perform
+
+func perform(conn *sql.Conn, path string, connection map[string]any, plan Plan, log io.Writer) (any, error) {
+	results := make(map[string]any)
+	var pending []string
+	var err error
+	for _, action := range plan.Actions {
+		if action == "backup" {
+			results[action], err = runBackup(conn, path, connection, plan.Trigger, log)
+		} else {
+			pending = append(pending, action)
+		}
+	}
+	if len(pending) > 0 {
+		return nil, errors.Join(err, fmt.Errorf("DirtyTasks cannot run %s from the Go backend yet", strings.Join(pending, ", ")))
+	}
+	return results, err
 }
 
 // Run serves the DirtyTasks operations the Go backend implements so far.
 func Run(mode string, request protocol.Request, root string, log io.Writer) (any, error) {
+	args, connection := request.Args, request.ServerConnection
 	switch mode {
-	case "sceneHook", "automation", "checkSchedules", "resolveMissedSchedules":
+	case "sceneHook", "automation", "checkSchedules", "resolveMissedSchedules", "getTaskSettings", "saveTaskSettings", "backupStatus":
 	default:
-		return nil, fmt.Errorf("Unsupported DirtyTasks operation mode: %s", mode)
+		if args["task"] != "backup" {
+			return nil, fmt.Errorf("Unsupported DirtyTasks operation mode: %s", mode)
+		}
+		mode = "backup"
 	}
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
 	}
-	args, connection := request.Args, request.ServerConnection
-	return storage.WithDatabase(root, func(conn *sql.Conn, _ string) (any, error) {
+	return storage.WithDatabase(root, func(conn *sql.Conn, path string) (any, error) {
 		switch mode {
 		case "sceneHook":
 			return hook(conn, connection, args)
 		case "automation":
-			return automation(conn, connection, args, log)
+			return automation(conn, path, connection, args, log)
 		case "checkSchedules":
 			return checkSchedules(conn)
-		default:
+		case "resolveMissedSchedules":
 			return resolveMissed(conn, connection, args["choices"], func(message string) { protocol.Log(log, 'i', message) })
+		case "backupStatus":
+			return backupStatus(conn)
+		case "backup":
+			trigger, _ := args["automationTrigger"].(string)
+			return runBackup(conn, path, connection, trigger, log)
+		default:
+			return taskSettings(conn, mode, args)
 		}
 	})
 }
 
 // automation is the job a hook or a schedule queued. A hook's job takes the
 // scenes recorded for its source; actions follow the settings at run time.
-func automation(conn *sql.Conn, connection map[string]any, args map[string]any, log io.Writer) (any, error) {
+func automation(conn *sql.Conn, path string, connection map[string]any, args map[string]any, log io.Writer) (any, error) {
 	actions, err := automatic(conn)
 	if err != nil {
 		return nil, err
@@ -103,5 +128,5 @@ func automation(conn *sql.Conn, connection map[string]any, args map[string]any, 
 		detail = fmt.Sprintf(" for %d scene(s) from %s #%s", len(plan.Scenes), title(plan.Trigger), plan.JobID)
 	}
 	protocol.Log(log, 'i', "DirtyTasks runs "+strings.Join(plan.Actions, ", ")+detail+".")
-	return Perform(conn, connection, plan)
+	return Perform(conn, path, connection, plan, log)
 }

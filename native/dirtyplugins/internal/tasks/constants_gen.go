@@ -5,3 +5,14 @@ package tasks
 const graceMinutes = 10
 
 var runModes = []string{"manual", "scan", "identify", "schedule"}
+
+const backupKeepMax = 1000
+
+var defaultBackup = backupOptions{
+	Folder:        "",
+	Keep:          0,
+	Blobs:         true,
+	Scrapers:      true,
+	Configuration: true,
+	DirtyPlugins:  true,
+}

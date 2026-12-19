@@ -1,0 +1,244 @@
+package tasks
+
+import (
+	"archive/zip"
+	"database/sql"
+	"encoding/json"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
+)
+
+func TestBackupTaskCopiesLiveDatabasesAndSavedFiles(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", "")
+	stashDB := filepath.Join(root, "stash.sqlite")
+	live, err := sql.Open("sqlite", stashDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer live.Close()
+	if _, err := live.Exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE scenes (title TEXT); INSERT INTO scenes VALUES ('committed to WAL')"); err != nil {
+		t.Fatal(err)
+	}
+	uncommitted, err := live.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer uncommitted.Rollback()
+	if _, err := uncommitted.Exec("INSERT INTO scenes VALUES ('uncommitted')"); err != nil {
+		t.Fatal(err)
+	}
+	hubRoot := filepath.Join(root, "dirtyPlugins")
+	destination := filepath.Join(root, "scrapers", "backups")
+	for name, content := range map[string]string{
+		"config.yml": "test config", "custom.css": "test css", "blobs/ab/test": "image",
+		"scrapers/example.yml": "test scraper", "scrapers/backups/notes.txt": "keep notes",
+		"scrapers/backups/.dirty-backup-left/file":                  "interrupted copy",
+		"scrapers/backups/dirty-backup-20260101_000000.zip":         "old backup",
+		"scrapers/backups/dirty-backup-20260101_000000.zip.partial": "interrupted zip",
+		"scrapers/__pycache__/example.pyc":                          "cache",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldCall := call
+	t.Cleanup(func() { call = oldCall })
+	dbPath := stashDB
+	call = func(_ map[string]any, query string, _ map[string]any, target any) error {
+		if query != backupQuery {
+			t.Fatalf("unexpected GraphQL call %q", query)
+		}
+		data := target.(*stashBackup)
+		general := &data.Configuration.General
+		general.DatabasePath = dbPath
+		general.BackupDirectoryPath = filepath.Join(root, "unused")
+		general.ConfigFilePath = filepath.Join(root, "config.yml")
+		general.BlobsStorage = "FILESYSTEM"
+		general.BlobsPath = filepath.Join(root, "blobs")
+		general.ScrapersPath = filepath.Join(root, "scrapers")
+		version := "0.32.0"
+		data.Version.Version = &version
+		return nil
+	}
+	at := clock(t, time.Date(2026, 12, 19, 13, 30, 0, 0, time.Local))
+	run := func(mode string, args map[string]any) (any, error) {
+		return Run(mode, protocol.Request{Args: args}, hubRoot, io.Discard)
+	}
+	_, err = storage.WithDatabase(hubRoot, func(conn *sql.Conn, _ string) (any, error) {
+		save(t, conn, map[string]any{"backup": map[string]any{"folder": destination, "keep": 1}})
+		return nil, storage.PutMetadata(conn, "dirtyTasks.secrets", "legacy", "discard-this-secret")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, err := run("", map[string]any{"task": "backup"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup := value.(backupResult)
+	if backup.Removed != 1 || backup.Files != 7 || backup.Size == 0 || filepath.Dir(backup.Path) != destination {
+		t.Fatalf("unexpected backup result %+v", backup)
+	}
+	verifyBackupZip(t, backup.Path, destination)
+	if _, err := run("", map[string]any{"task": "backup"}); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("a backup in the same second should leave the previous archive intact: %v", err)
+	}
+	verifyBackupZip(t, backup.Path, destination)
+	status, err := run("backupStatus", nil)
+	if err != nil || len(status.(map[string]any)) != 2 {
+		t.Fatalf("a failed backup must preserve the previous success: %v, %v", status, err)
+	}
+	if result, err := run("", map[string]any{"task": "backup", "automationTrigger": "identify"}); err != nil || result.(map[string]bool)["skipped"] != true {
+		t.Fatalf("changed trigger must skip the queued backup: %v, %v", result, err)
+	}
+	*at = at.Add(time.Minute)
+	dbPath = filepath.Join(root, "invalid.sqlite")
+	if err := os.WriteFile(dbPath, []byte("not a SQLite database"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run("", map[string]any{"task": "backup"}); err == nil || !strings.Contains(err.Error(), "Could not copy the Stash database") {
+		t.Fatalf("corrupt database must fail without exposing its path: %v", err)
+	}
+	files, err := os.ReadDir(destination)
+	if err != nil || len(files) != 4 {
+		t.Fatalf("failure must clean up its temporary files: %v, %v", files, err)
+	}
+	dbPath = stashDB
+	if _, err := run("saveTaskSettings", map[string]any{
+		"section": "execution", "expectedRevision": json.Number("0"),
+		"settings": map[string]any{"backup": "identify", "encoding": map[string]any{}, "schedules": map[string]any{}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	source := job{"identify", "19", at.Format(time.RFC3339)}
+	if _, err := storage.WithDatabase(hubRoot, func(conn *sql.Conn, _ string) (any, error) {
+		return record(conn, "identify-fixture", source, 5)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := run("automation", map[string]any{"source": "identify-fixture"})
+	if err != nil || result.(map[string]any)["backup"].(backupResult).Size == 0 {
+		t.Fatalf("Identify automation must make a backup: %v, %v", result, err)
+	}
+	repeated, err := run("automation", map[string]any{"source": "identify-fixture"})
+	if err != nil || repeated.(map[string]any)["skipped"] != "nothing recorded" {
+		t.Fatalf("an Identify job can only take the recorded backup once: %v, %v", repeated, err)
+	}
+	status, err = run("backupStatus", nil)
+	if err != nil || len(status.(map[string]any)) != 1 || status.(map[string]any)["success"] == nil {
+		t.Fatalf("success must clear an earlier failure: %v, %v", status, err)
+	}
+}
+
+func verifyBackupZip(t *testing.T, path, destination string) {
+	t.Helper()
+	archive, err := zip.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	var names []string
+	for _, file := range archive.File {
+		names = append(names, file.Name)
+		if file.Name == "blobs/ab/test" && file.Method != zip.Store {
+			t.Error("blob should use ZIP store")
+		}
+	}
+	slices.Sort(names)
+	want := []string{"backup.json", "blobs/ab/test", "config.yml", "custom.css", "dirty_plugins.sqlite3", "scrapers/backups/notes.txt", "scrapers/example.yml", "stash.sqlite"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("backup members: got %v, want %v", names, want)
+	}
+	var manifest backupManifest
+	raw, err := fs.ReadFile(&archive.Reader, "backup.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil || manifest.Files != 5 ||
+		manifest.StashVersion == nil || *manifest.StashVersion != "0.32.0" ||
+		manifest.RestoreTo["scrapers"] != filepath.Dir(destination) {
+		t.Fatalf("backup manifest: %+v, %v", manifest, err)
+	}
+	dir := t.TempDir()
+	for _, check := range []struct {
+		name, query, want string
+	}{
+		{"stash.sqlite", "SELECT group_concat(title) FROM scenes", "committed to WAL"},
+		{"dirty_plugins.sqlite3", "SELECT count(*) FROM dirty_metadata WHERE namespace='dirtyTasks.secrets'", "0"},
+	} {
+		data, err := fs.ReadFile(&archive.Reader, check.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), "discard-this-secret") {
+			t.Fatal("legacy backup credentials remain in the SQLite file")
+		}
+		path := filepath.Join(dir, check.name)
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		db, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var actual string
+		err = db.QueryRow(check.query).Scan(&actual)
+		db.Close()
+		if err != nil || actual != check.want {
+			t.Fatalf("%s: got %q, want %q (%v)", check.name, actual, check.want, err)
+		}
+	}
+}
+
+func TestTaskSettingsKeepLegacySectionsAndRevisions(t *testing.T) {
+	database(t, func(conn *sql.Conn) {
+		save(t, conn, map[string]any{
+			"organization": map[string]any{"approvedPlanDigest": "existing"},
+			"execution": map[string]any{"move": "generate", "encoding": map[string]any{"a": "scan"},
+				"schedules": map[string]any{"backup": map[string]any{"time": "03:00", "days": []any{6, 0, true, 6}}}},
+		})
+		if err := storage.PutMetadata(conn, settingsNamespace, "backup", 11); err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := taskSettings(conn, "getTaskSettings", map[string]any{"section": "execution"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		execution := snapshot.(sectionSnapshot).Settings.(map[string]any)
+		if execution["move"] != "manual" || !slices.Equal(execution["schedules"].(map[string]Schedule)["backup"].Days, []int{0, 6}) {
+			t.Fatalf("legacy execution normalized incorrectly: %v", execution)
+		}
+		args := map[string]any{"section": "backup", "settings": map[string]any{"folder": "relative", "keep": json.Number("3")},
+			"expectedRevision": json.Number("11")}
+		if _, err := taskSettings(conn, "saveTaskSettings", args); err == nil || !strings.Contains(err.Error(), "full backup folder path") {
+			t.Fatalf("relative folder should be rejected: %v", err)
+		}
+		args["settings"] = map[string]any{"folder": "", "keep": json.Number("3"), "blobs": false}
+		snapshot, err = taskSettings(conn, "saveTaskSettings", args)
+		if err != nil || snapshot.(sectionSnapshot).Revision != 12 || snapshot.(sectionSnapshot).Settings.(backupOptions).Blobs {
+			t.Fatalf("backup save failed: %v, %v", snapshot, err)
+		}
+		if _, err := taskSettings(conn, "saveTaskSettings", args); err == nil || !strings.Contains(err.Error(), "another session") {
+			t.Fatalf("stale section save should be rejected: %v", err)
+		}
+		organization, err := readSection(conn, "organization")
+		revision, revErr := storage.Revision(conn, PluginID)
+		if err != nil || revErr != nil || organization["approvedPlanDigest"] != "existing" || revision != 2 {
+			t.Fatalf("saving backup must preserve organization and advance shared revision once: %v, %d, %v, %v", organization, revision, err, revErr)
+		}
+	})
+}

@@ -11,6 +11,9 @@ import (
 // Do not hold this transaction while calling Stash or launching children.
 func Write(conn *sql.Conn, fn func() error) error { return transaction(conn, true, fn) }
 
+// Read keeps related settings and metadata reads in the same snapshot.
+func Read(conn *sql.Conn, fn func() error) error { return transaction(conn, false, fn) }
+
 func Metadata(conn *sql.Conn, namespace, key string, target any) error {
 	var value string
 	err := conn.QueryRowContext(context.Background(), "SELECT value FROM dirty_metadata WHERE namespace=? AND key=?", namespace, key).Scan(&value)

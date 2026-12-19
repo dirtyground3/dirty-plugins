@@ -79,7 +79,7 @@ func TestAutomaticActions(t *testing.T) {
 			"execution": map[string]any{"move": "scan", "rename": "identify", "tags": "scan", "performers": "generate",
 				"backup": "schedule", "listener": "python",
 				"encoding":  map[string]any{"a": "scan", "b": "scan", "c": "schedule"},
-				"schedules": map[string]any{"backup": map[string]any{"time": "03:00", "days": []int{6, 0, 6}}, "encoding:c": map[string]any{"time": "3:00", "days": []int{1}}}},
+				"schedules": map[string]any{"backup": map[string]any{"time": "03:00", "days": []any{6, true, 6}}, "encoding:c": map[string]any{"time": "3:00", "days": []int{1}}}},
 			"organization": map[string]any{"renameEnabled": true, "tagUpdateEnabled": true, "taggerEndpoint": ""},
 			"encoding":     map[string]any{"rules": []any{map[string]any{"id": "a", "enabled": true}, map[string]any{"id": "b", "enabled": false}, map[string]any{"id": "c", "enabled": true}}},
 		})
@@ -95,7 +95,7 @@ func TestAutomaticActions(t *testing.T) {
 		if want := []string{"move=scan", "rename=identify", "backup=schedule", "encoding:a=scan"}; !slices.Equal(got, want) {
 			t.Fatalf("got %v, want %v", got, want)
 		}
-		if s := actions[2].schedule; s == nil || !slices.Equal(s.Days, []int{0, 6}) || actions[3].label != "Encoding rule" {
+		if s := actions[2].schedule; s == nil || !slices.Equal(s.Days, []int{6}) || actions[3].label != "Encoding rule" {
 			t.Fatalf("schedule %+v, label %q", s, actions[3].label)
 		}
 	})
@@ -162,18 +162,21 @@ func TestHookQueuesOneJobPerScan(t *testing.T) {
 		var plan Plan
 		previous := Perform
 		t.Cleanup(func() { Perform = previous })
-		Perform = func(_ *sql.Conn, _ map[string]any, p Plan) (any, error) { plan = p; return p, nil }
+		Perform = func(_ *sql.Conn, _ string, _ map[string]any, p Plan, _ io.Writer) (any, error) {
+			plan = p
+			return p, nil
+		}
 		raw, _ := json.Marshal(args)
 		var decoded map[string]any
 		json.Unmarshal(raw, &decoded)
-		if _, err := automation(conn, nil, decoded, io.Discard); err != nil {
+		if _, err := automation(conn, "", nil, decoded, io.Discard); err != nil {
 			t.Fatal(err)
 		}
 		if plan.Trigger != "scan" || plan.JobID != "3" || !slices.Equal(plan.Scenes, []int64{5, 7, 9}) || !slices.Equal(plan.Actions, []string{"move"}) {
 			t.Fatalf("%+v", plan)
 		}
 		plan = Plan{}
-		if result, err := automation(conn, nil, decoded, io.Discard); err != nil || plan.Trigger != "" || result.(map[string]any)["skipped"] != "nothing recorded" {
+		if result, err := automation(conn, "", nil, decoded, io.Discard); err != nil || plan.Trigger != "" || result.(map[string]any)["skipped"] != "nothing recorded" {
 			t.Fatal("the recorded scenes ran twice", result, err)
 		}
 		// Identify is a separate source with its own job.

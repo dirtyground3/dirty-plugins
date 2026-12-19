@@ -109,22 +109,39 @@ func Replace(conn *sql.Conn, id string, values map[string]any, expected string) 
 		}
 		stamp := timestamp()
 		for key, value := range values {
-			// Python keeps request key order and literal <>&; both decode to the same value.
-			encoded, err := json.Marshal(value)
-			if err != nil {
-				return err
-			}
-			if _, err = conn.ExecContext(ctx, "INSERT INTO dirty_plugin_settings(plugin_id,setting_key,value_json,updated_at) VALUES (?,?,?,?)", id, key, string(encoded), stamp); err != nil {
+			if err = putSection(conn, id, key, value, stamp); err != nil {
 				return err
 			}
 		}
 		next = rev + 1
-		_, err = conn.ExecContext(ctx, `INSERT INTO dirty_metadata(namespace,key,value) VALUES (?,?,?)
-     ON CONFLICT(namespace,key) DO UPDATE SET value=excluded.value`, namespace, prefix+id, strconv.FormatInt(next, 10))
-		return err
+		return PutMetadata(conn, namespace, prefix+id, next)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{"pluginId": id, "revision": next, "settings": values}, nil
+}
+
+// PutSection changes one setting and advances the plugin revision within the
+// caller's Write transaction. Other sections retain their exact stored values.
+func PutSection(conn *sql.Conn, id, key string, value any) error {
+	rev, err := revision(conn, id)
+	if err != nil {
+		return err
+	}
+	if err := putSection(conn, id, key, value, timestamp()); err != nil {
+		return err
+	}
+	return PutMetadata(conn, namespace, prefix+id, rev+1)
+}
+
+func putSection(conn *sql.Conn, id, key string, value any, stamp string) error {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	_, err = conn.ExecContext(context.Background(), `INSERT INTO dirty_plugin_settings(plugin_id,setting_key,value_json,updated_at)
+ VALUES (?,?,?,?) ON CONFLICT(plugin_id,setting_key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at`,
+		id, key, string(encoded), stamp)
+	return err
 }

@@ -250,7 +250,7 @@ func TestBackupWaitsForAnotherConnectionsLock(t *testing.T) {
 	defer conn.Close()
 	conn.ExecContext(context.Background(), "PRAGMA busy_timeout=0")
 	target := filepath.Join(root, "waited.sqlite3")
-	if err := backupTo(conn, target); err != nil {
+	if err := BackupTo(conn, target); err != nil {
 		t.Fatalf("backup after %v: %v", time.Since(started), err)
 	}
 	t.Logf("backup waited %v", time.Since(started))
@@ -305,7 +305,7 @@ func TestBackupIncludesCommittedWALChangesAndNeverOverwrites(t *testing.T) {
 	existing := filepath.Join(root, "existing.sqlite3")
 	os.WriteFile(existing, []byte("keep"), 0o600)
 	t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", "")
-	_, err = open(t, root, func(conn *sql.Conn, _ string) (any, error) { return nil, backupTo(conn, existing) })
+	_, err = open(t, root, func(conn *sql.Conn, _ string) (any, error) { return nil, BackupTo(conn, existing) })
 	if data, _ := os.ReadFile(existing); err == nil || string(data) != "keep" {
 		t.Fatalf("an existing file was overwritten: %v, %q", err, data)
 	}

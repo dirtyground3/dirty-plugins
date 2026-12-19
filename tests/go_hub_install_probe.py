@@ -17,7 +17,7 @@ working directory and on its PATH, missing, denied and unsupported binaries, an 
 executable runs, and recovery with saved settings intact.
 With FFmpeg available to Stash, it also scans and identifies synthetic videos with no browser open:
 the DirtyTasks probe's scene hooks must queue one job per Scan or Identify for exactly the changed
-scenes, and a due schedule must run once. The probe build records each plan instead of running it.
+scenes, and a due schedule must create one backup. The probe records plans and runs their backup actions.
 Each check prints PASS, FAIL or INFO; the exit status is 1 if any check failed.
 """
 import argparse
@@ -610,6 +610,18 @@ def scenario(stash, source):
     check("Go updates the Python revision", saved["revision"] == 2)
     backup = stash.op("backupDatabase")["path"]
     check("Go creates an online backup beside the database", stash.exists(Path(backup).name))
+    backup_settings = stash.op("getTaskSettings", caller="dirtyTasks", section="backup")
+    saved_backup = stash.op("saveTaskSettings", caller="dirtyTasks", section="backup",
+                            settings=dict(backup_settings["settings"], folder=str(stash.plugin_dir)),
+                            expectedRevision=backup_settings["revision"])
+    check("DirtyTasks saves backup options through Go", saved_backup["revision"] == backup_settings["revision"] + 1)
+    stash.gql("mutation{runPluginTask(plugin_id:\"dirtyTasks\",description:\"DirtyTasks: backup: install probe\",args_map:{task:\"backup\"})}")
+    wait_for(lambda: not stash.gql("{jobQueue{id}}")["jobQueue"])
+    backup_status = stash.op("backupStatus", caller="dirtyTasks")
+    archive = backup_status.get("success", {})
+    check("the DirtyTasks Stash job creates a backup without Python",
+          archive.get("size", 0) > 0 and archive.get("files", 0) >= 2 and stash.exists(Path(archive["path"]).name),
+          json.dumps(backup_status, ensure_ascii=False))
 
     def executable_bits(step):
         modes = stash.modes()
@@ -700,13 +712,21 @@ def automation(stash, source):
     def settle():
         wait_for(lambda: not stash.gql("{jobQueue{id}}")["jobQueue"])
 
-    def configure(schedules):
-        execution = {"move": "scan", "rename": "identify", "backup": "schedule" if schedules else "manual",
+    def configure(schedules, backup_trigger="manual"):
+        execution = {"move": "scan", "rename": "identify", "backup": "schedule" if schedules else backup_trigger,
                      "encoding": {}, "schedules": schedules}
-        stash.op("setSettings", pluginId="dirtyTasks",
-                 settings={"execution": execution, "organization": {"moveEnabled": True, "renameEnabled": True}})
+        current = stash.op("getTaskSettings", caller="dirtyTasks", section="execution")
+        stash.op("saveTaskSettings", caller="dirtyTasks", section="execution",
+                 settings=execution, expectedRevision=current["revision"])
 
-    configure({})
+    def backup_success():
+        return stash.op("backupStatus", caller="dirtyTasks").get("success", {})
+
+    existing = stash.op("getSettings", pluginId="dirtyTasks")["settings"]
+    stash.op("setSettings", pluginId="dirtyTasks",
+             settings=dict(existing, organization={"moveEnabled": True, "renameEnabled": True}))
+    backup_before = backup_success()
+    configure({}, "scan")
     for name, color in (("first", "red"), ("second", "blue")):
         stash.put("media/" + name + ".mp4", synthetic(color))
     stash.put("scrapers/dirtyProbe.yml", SCRAPER.format(url=stash.source_url.rsplit("/", 1)[0]).encode())
@@ -726,7 +746,9 @@ def automation(stash, source):
     scenes = sorted(int(item["id"]) for item in stash.gql("{findScenes(filter:{per_page:-1}){scenes{id}}}")["findScenes"]["scenes"])
     found = runs()
     check("with no browser open, a Scan queues one DirtyTasks job for exactly its new scenes",
-          len(scenes) == 2 and summary(found) == [("scan", str(job), scenes, ["move"])], json.dumps(found))
+          len(scenes) == 2 and summary(found) == [("scan", str(job), scenes, ["move", "backup"])], json.dumps(found))
+    after_scan = backup_success()
+    check("the Scan automation job creates a backup", after_scan.get("time", 0) > backup_before.get("time", 0), json.dumps(after_scan))
     scan()
     check("a Scan that changes nothing queues nothing", len(runs()) == 1, json.dumps(runs()))
     stash.gql("mutation($id:ID!){sceneUpdate(input:{id:$id,details:\"Edited by hand\"}){id}}", {"id": str(scenes[0])})
@@ -755,6 +777,8 @@ def automation(stash, source):
     found = [item for item in runs() if item["trigger"] == "schedule"]
     check("a due schedule runs once across simultaneous calls from any plugin",
           [item["actions"] for item in found] == [["backup"]] and abs(time.time() - found[0]["slot"]) < 300, json.dumps(found))
+    after_schedule = backup_success()
+    check("the scheduled job creates a backup", after_schedule.get("time", 0) > after_scan.get("time", 0), json.dumps(after_schedule))
 
 
 def main():

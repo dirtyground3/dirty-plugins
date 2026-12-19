@@ -59,11 +59,7 @@ func automatic(conn *sql.Conn) ([]action, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var execution struct {
-		Triggers  map[string]any      `json:"-"`
-		Encoding  map[string]any      `json:"encoding"`
-		Schedules map[string]Schedule `json:"schedules"`
-	}
+	var execution map[string]any
 	var organization struct {
 		MoveEnabled            *bool  `json:"moveEnabled"`
 		RenameEnabled          bool   `json:"renameEnabled"`
@@ -87,8 +83,10 @@ func automatic(conn *sql.Conn) ([]action, error) {
 		// Unmarshal skips values of the wrong type, as the Python normalizers ignore them.
 		switch key {
 		case "execution":
-			json.Unmarshal([]byte(raw), &execution.Triggers)
-			json.Unmarshal([]byte(raw), &execution)
+			execution, err = decodeSection([]byte(raw))
+			if err != nil {
+				return nil, err
+			}
 		case "organization":
 			json.Unmarshal([]byte(raw), &organization)
 		case "encoding":
@@ -105,27 +103,27 @@ func automatic(conn *sql.Conn) ([]action, error) {
 		"performers": organization.PerformerUpdateEnabled && organization.PerformerEndpoint != "",
 		"backup":     true,
 	}
-	schedule := func(key, trigger string) *Schedule {
-		if s, ok := execution.Schedules[key].valid(); ok && trigger == "schedule" {
-			return &s
-		}
-		return nil
-	}
+	schedules, _ := execution["schedules"].(map[string]any)
+	encodingTriggers, _ := execution["encoding"].(map[string]any)
 	var result []action
 	add := func(key, label string, raw any) {
-		trigger, _ := raw.(string)
-		if !slices.Contains(runModes, trigger) || trigger == "manual" {
+		mode := trigger(raw)
+		if mode == "manual" {
 			return
 		}
-		item := action{key: key, label: label, trigger: trigger, schedule: schedule(key, trigger)}
-		// A schedule trigger without a valid schedule never runs.
-		if trigger != "schedule" || item.schedule != nil {
-			result = append(result, item)
+		item := action{key: key, label: label, trigger: mode}
+		if mode == "schedule" {
+			schedule, ok := scheduleSetting(schedules[key])
+			if !ok {
+				return
+			}
+			item.schedule = &schedule
 		}
+		result = append(result, item)
 	}
 	for _, key := range actionKeys {
 		if enabled[key] {
-			add(key, labels[key], execution.Triggers[key])
+			add(key, labels[key], execution[key])
 		}
 	}
 	for _, rule := range encoding.Rules {
@@ -135,7 +133,7 @@ func automatic(conn *sql.Conn) ([]action, error) {
 			label = "Encoding rule"
 		}
 		if rule.Enabled && rule.ID != nil {
-			add("encoding:"+id, label, execution.Encoding[id])
+			add("encoding:"+id, label, encodingTriggers[id])
 		}
 	}
 	return result, nil

@@ -24,7 +24,7 @@ user data must still work in Go.
 | --- | --- |
 | Steps 1–3, prototype and Go hub | The installation prototype ran on five targets. Go implements all four hub operations. Windows passed Go and npm tests, six paired contract tests and 25 install checks with per-build names. |
 | Step 4, shared executable | Fixed-name routing, version checks, recovery notices, concurrent Go writes and interrupted-writer backup tests implemented. A separate sibling probe passed on Windows x64 and Linux x64 and arm64. The new macOS checks await CI. |
-| Steps 5–7, migration and release | DirtyTasks goes first. Decided 2026-12-19: no background process. The listener is removed in Go, Python and the UI. Go runs Scan and Identify hook triggers and checks schedules on every call: 40 Windows and 44 Linux install checks passed. The remaining DirtyTasks operations, the other five ports and production packaging are open. All seven public manifests still invoke Python. |
+| Steps 5–7, migration and release | The DirtyTasks listener is removed in Go, Python and the UI. Go implements Scan and Identify hook triggers, per-call schedule checks, backup and execution settings, and the backup task. Organization, encoding, tag and performer updates, the legacy settings migration, the other five ports and production packaging are open. All seven public manifests still invoke Python. |
 
 ## Decisions for the shared executable
 
@@ -134,8 +134,8 @@ Use SQLite's backup API so committed WAL changes are included.
 
 ## 4. Shared executable and data safety
 
-The production command now accepts the seven installed caller IDs. Only
-`dirtyPlugins` has a registered handler so far. Add each port to `backends`
+The production command now accepts the seven installed caller IDs.
+`dirtyPlugins` and the in-progress `dirtyTasks` port have registered handlers. Add each port to `backends`
 in [main.go](../native/dirtyplugins/cmd/dirty-plugins-hub/main.go) with its
 contract version, default mode and handler. The handler receives the hub
 root. The request keeps the original caller directory. Go includes
@@ -318,6 +318,23 @@ Stash serializes jobs, so no hook from a Scan or Identify runs during a
 package job. A manual edit or page load during an update can still meet
 it; test that case and keep the reinstall recovery.
 
+### DirtyTasks backup
+
+The Go backup task reads the existing backup and execution sections and
+preserves per-section revisions. It creates a ZIP from online SQLite snapshots
+of Stash and DirtyPlugins, plus the selected configuration, scraper and blob
+files. It removes the legacy credentials namespace from the DirtyPlugins copy,
+writes the existing restore manifest and status record, and applies retention
+after the archive is closed and published. Manual jobs and automation plans
+use the same backup code. A queued backup rechecks its trigger when it starts.
+
+The Go fixture keeps a database open in WAL mode with both committed and
+uncommitted data. It opens the archived databases, checks retention and secret
+removal, and exercises failed-copy cleanup and stale settings revisions. The
+disposable Stash probe runs the manual backup task and executes the backup
+actions in the Scan and schedule checks without Python. On 2026-12-19, the
+probe passed 44 checks on Windows x64 and 48 on Linux x64 as uid 65534.
+
 ## 6. Build and verify the actual packages
 
 - Update the registry, settings generator, build, `build_site.sh`, package
@@ -412,14 +429,13 @@ python -B tests/go_hub_install_probe.py --docker linux/amd64 --user 65534:65534
 ```
 
 The installer test builds with `-tags hubprobe` for identification, a
-deliberately long call and a DirtyTasks stand-in that records each
-automation plan instead of running media work. Normal builds omit those
-operations. Each probe run prints PASS, FAIL or INFO per check and ends
-with the totals. On 2026-12-19, without the listener, Windows passed 40 and
-Linux 44 checks. They include a Scan and an Identify with no browser open,
-each queuing one job for exactly the scenes it changed, a Scan that changes
-nothing, a manual edit, and a due schedule claimed once across simultaneous
-calls from different plugins.
+deliberately long call and recording DirtyTasks automation plans. The probe
+executes backup actions and records the remaining actions without running media
+work. Normal builds omit the probe operations. Each probe run prints PASS,
+FAIL or INFO per check and ends with the totals. The checks include a Scan and
+an Identify with no browser open, each queuing one job for exactly the scenes
+it changed, a Scan that changes nothing, a manual edit, and a due schedule
+claimed once across simultaneous calls from different plugins.
 
 ## Installation results on Stash v0.32.0
 

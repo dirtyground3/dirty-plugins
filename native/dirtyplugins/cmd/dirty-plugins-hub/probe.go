@@ -5,8 +5,10 @@ package main
 import (
 	"database/sql"
 	"fmt"
+	"io"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"time"
 
@@ -18,16 +20,22 @@ import (
 // Version identifies the probe build; the install test sets it with -ldflags -X.
 var Version = "dev"
 
-// Record each automation plan instead of running media work on the test machine.
+// Record each automation plan and run its backup, if any, on the fixture.
 func init() {
-	tasks.Perform = func(conn *sql.Conn, _ map[string]any, plan tasks.Plan) (any, error) {
-		return plan, storage.Write(conn, func() error {
+	perform := tasks.Perform
+	tasks.Perform = func(conn *sql.Conn, path string, connection map[string]any, plan tasks.Plan, log io.Writer) (any, error) {
+		err := storage.Write(conn, func() error {
 			var runs []tasks.Plan
 			if err := storage.Metadata(conn, "dirtyTasks.probe", "runs", &runs); err != nil {
 				return err
 			}
 			return storage.PutMetadata(conn, "dirtyTasks.probe", "runs", append(runs, plan))
 		})
+		if err != nil || !slices.Contains(plan.Actions, "backup") {
+			return plan, err
+		}
+		plan.Actions = []string{"backup"}
+		return perform(conn, path, connection, plan, log)
 	}
 }
 
