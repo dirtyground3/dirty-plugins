@@ -19,9 +19,8 @@ import dirty_tasks_settings as settings
 import dirty_tasks_lock as reservation
 import dirty_compactor as encoding
 import dirty_tasks_schedule as schedule
-import dirty_tasks_listener as listener
 # Organization (dirty_tidy) and backup (dirty_tasks_backup) load only in the modes that use them:
-# the browser checks schedules on every page, and importing them was most of that call's time.
+# schedules are checked on every page, and importing them was most of that call's time.
 
 
 def acquire_organization(client, owner, reporter):
@@ -54,7 +53,7 @@ def acquire_organization(client, owner, reporter):
 
 
 def queue_scheduled(client, reporter, group, keys, slot):
-    """Queue one group of due scheduled actions through the same paths as Scan/Generate automation."""
+    """Queue one group of due scheduled actions through the same paths as Scan/Identify automation."""
     import dirty_tidy as organization
     import dirty_tasks_backup as backup
 
@@ -88,32 +87,13 @@ def run(payload, reporter=None):
     if mode == "getTaskSettings":
         return settings.snapshot(args.get("section"))
     if mode == "saveTaskSettings":
-        result = settings.save_section(args.get("section"), args.get("settings"), args.get("expectedRevision"))
-        if args.get("section") == "execution" and result["settings"].get("listener") == "python":
-            listener.ensure(payload["server_connection"])
-        return result
-    if mode == "listenerStatus":
-        return dict(listener.status(), python=sys.version.split()[0])
-    if mode == "restartListener":
-        return listener.ensure(payload["server_connection"], restart=True)
-    if mode == "startListener":
-        # The opt-in startup helper: keeps a healthy worker and respects the saved Browser mode.
-        return listener.ensure(payload["server_connection"])
-    if mode in ("queueAutomation", "checkSchedules") and "listenerToken" in args:
-        if not args["listenerToken"] or not listener.accepts(args["listenerToken"]):
-            return {"revoked": True}
+        return settings.save_section(args.get("section"), args.get("settings"), args.get("expectedRevision"))
     if mode == "migrationStatus":
         import json
         return json.loads(settings.storage.get_metadata(settings.NAMESPACE, "migrated"))
     if mode == "dismissMigrationNotice":
         return settings.dismiss_migration_notice()
     if mode == "checkSchedules":
-        if "listenerToken" not in args and settings.get_section("execution").get("listener") == "python":
-            health = listener.ensure(payload["server_connection"])
-            if health["state"] == "connected" and not health.get("failed"):
-                # The worker queues due slots. Browsers still offer overdue ones for confirmation.
-                _, missed, upcoming = schedule.due()
-                return {"queued": [], "missed": missed, "next": upcoming}
         return schedule.check(client, reporter or protocol.Reporter(), queue_scheduled)
     if mode == "resolveMissedSchedules":
         return schedule.resolve(client, reporter or protocol.Reporter(), queue_scheduled, args.get("choices"))
@@ -133,9 +113,7 @@ def run(payload, reporter=None):
         import dirty_tidy as organization
         import dirty_tasks_backup as backup
 
-        if "listenerToken" not in args and not listener.accepts(None):
-            return {"skipped": True, "reason": "Handled by the Python listener."}
-        # Both listeners share the same server-side claims for each task.
+        # Each task keeps its own server-side claim for the completed job.
         errors = []
         files = {"skipped": True}
         try:
@@ -144,7 +122,7 @@ def run(payload, reporter=None):
             errors.append(str(error))
         compact = {"skipped": True}
         saved = {"skipped": True}
-        if args.get("automationTrigger") in ("scan", "generate"):
+        if args.get("automationTrigger") in ("scan", "identify"):
             try:
                 compact = encoding.dispatch(client, {"mode": "startAutomaticRun", "automationTrigger": args.get("automationTrigger"), "jobId": args.get("sourceJobId"),
                                                      "startTime": args.get("sourceStartTime")})

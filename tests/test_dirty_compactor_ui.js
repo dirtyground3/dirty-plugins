@@ -83,7 +83,7 @@ async function registration() {
   const bundle = fs.readFileSync(runtimePath("DirtyTasks", "dirtyTasks.js"), "utf8");
   assert(!bundle.includes("sourceMappingURL"), "release bundles carry no source map");
   // Importing a component module registers nothing and needs no host to evaluate.
-  assert.equal(typeof runSource("DirtyTasks", "src/automation.tsx", { window: {} }).AutomationMonitor, "function");
+  assert.equal(typeof runSource("DirtyTasks", "src/schedules.tsx", { window: {} }).ScheduleMonitor, "function");
 }
 
 async function editingAndSaving() {
@@ -283,23 +283,12 @@ async function jobsReviewAndCleanup() {
   historyButton.props.onClick();
   await h.flush();
   assert.equal(h.calls.filter(call => call.mode === "getRun").at(-1).id, run.id);
-  // Failed/incomplete/generation events never queue compaction.
-  const event = {
+  // Finished Scans queue automation on the server, never from the page.
+  await h.event({
     type: "REMOVE",
     job: { id: "scan-1", startTime: "2026-10-04T09:00:00Z", status: "FINISHED", description: "Scanning..." },
-  };
-  await h.event({ ...event, type: "UPDATE" });
-  await h.event({ ...event, job: { ...event.job, status: "FAILED" } });
+  });
   assert.equal(h.calls.filter(call => call.mode === "queueAutomation").length, 0);
-  await h.event(event);
-  await h.event({ ...event });
-  assert.equal(h.calls.filter(call => call.mode === "queueAutomation").length, 1);
-  await h.event({ ...event, job: { ...event.job, startTime: "2026-10-04T10:00:00Z" } });
-  assert.equal(
-    h.calls.filter(call => call.mode === "queueAutomation").length,
-    2,
-    "new startTime distinguishes reused job IDs",
-  );
   const before = h.calls.length;
   h.unmount();
   await h.advance(4000);

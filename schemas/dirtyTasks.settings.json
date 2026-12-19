@@ -497,8 +497,8 @@
           "label": "Run after Scan"
         },
         {
-          "value": "generate",
-          "label": "Run after Generate"
+          "value": "identify",
+          "label": "Run after Identify"
         },
         {
           "value": "schedule",

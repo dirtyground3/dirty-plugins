@@ -23,6 +23,14 @@ Newest first. Each GitHub Release of DirtyTasks uses the entry that names its ve
   - Encoding converts WMA audio to AAC. The new **Convert WMA audio (copy video)** action
     keeps the video unchanged for files with browser-compatible video.
   - Stash loads the DirtyTasks settings panel only when you open it.
+  - Automatic triggers run on the Stash server with no open tab and no
+    background process. The Settings tab, the Python listener and the Docker
+    startup helper are removed.
+  - **Run after Identify** replaces **Run after Generate**, which Stash does not
+    report to plugins. Saved after-Generate triggers become **Manual only**.
+  - Schedules run during any Dirty plugin activity on the server. A time
+    reached while Stash was idle runs at the next activity within ten minutes;
+    later, Stash asks first.
 
 - **DirtyTasks 1.0.16:** the schedule check that runs on every Stash page is faster.
   - Organization, backup and the tag source load only for the tasks that use them.

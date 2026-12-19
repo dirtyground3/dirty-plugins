@@ -1,6 +1,6 @@
 import { constants } from "@generated/dirtyTasks.settings";
 import { asObject } from "../../DirtyPlugins/src/shared/values";
-export type RunMode = "manual" | "scan" | "generate" | "schedule";
+export type RunMode = "manual" | "scan" | "identify" | "schedule";
 export type OrganizationAction = "move" | "rename" | "tags" | "performers";
 export type ScheduledAction = OrganizationAction | "backup";
 /** A time ("HH:MM", Stash server time) on the chosen weekdays, 0 = Monday. */
@@ -9,8 +9,6 @@ export interface Schedule {
   days: number[];
 }
 export interface ExecutionSettings extends Record<string, unknown> {
-  /** Existing installations use the browser unless explicitly opted in. */
-  listener?: "python";
   move: RunMode;
   rename: RunMode;
   tags: RunMode;
@@ -45,8 +43,8 @@ export function normalizeExecution(value: Record<string, unknown>): ExecutionSet
     const schedule = normalizeSchedule(item);
     if (schedule) schedules[key] = schedule;
   }
+  // A retired trigger such as Generate reads as Manual; a saved listener choice is dropped.
   return {
-    ...(value.listener === "python" ? { listener: "python" as const } : {}),
     move: mode(value.move),
     rename: mode(value.rename),
     tags: mode(value.tags),

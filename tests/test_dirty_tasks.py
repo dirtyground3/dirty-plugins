@@ -64,7 +64,7 @@ class TaskSettingsTests(unittest.TestCase):
         summary = json.loads(storage.get_metadata(tasks.settings.NAMESPACE, "migrated"))
         self.assertEqual(summary["removedDeleteRules"], 1)
         execution = tasks.settings.snapshot("execution")
-        tasks.settings.save_section("execution", triggers("generate"), execution["revision"])
+        tasks.settings.save_section("execution", triggers("identify"), execution["revision"])
         tasks.settings.migrate()
         self.assertFalse(tasks.settings.get_section("encoding")["automationPaused"])
         self.assertEqual(storage.get_plugin_settings("dirtyTidy"), organization, "old data remains available for recovery")
@@ -95,17 +95,31 @@ class TaskSettingsTests(unittest.TestCase):
         self.assertFalse(current["encoding"]["rules"][0]["enabled"])
         self.assertTrue(tasks.settings.get_section("encoding")["automationPaused"])
 
+    def test_retired_generate_trigger_and_listener_choice_read_as_manual(self):
+        tasks.settings.migrate()
+        saved = storage.get_plugin_settings("dirtyTasks")
+        saved["execution"] = {**triggers("scan"), "rename": "generate", "listener": "python",
+                              "encoding": {"rule-1": "generate"}}
+        storage.set_plugin_settings("dirtyTasks", saved)
+        execution = tasks.settings.get_section("execution")
+        self.assertEqual((execution["move"], execution["rename"]), ("scan", "manual"))
+        self.assertEqual(execution["encoding"], {"rule-1": "manual"})
+        self.assertNotIn("listener", execution)
+        with self.assertRaisesRegex(ValueError, "Choose Manual, Scan, Identify"):
+            tasks.settings.save_section("execution", {**triggers(), "rename": "generate"},
+                                        tasks.settings.snapshot("execution")["revision"])
+
     def test_triggers_are_the_only_persisted_schedule_and_stale_section_flags_cannot_change_it(self):
         tasks.settings.migrate()
         organization = tasks.settings.snapshot("organization")
-        tasks.settings.save_section("organization", {"automationMode": "generate"}, organization["revision"])
+        tasks.settings.save_section("organization", {"automationMode": "identify"}, organization["revision"])
         encoding_snapshot = tasks.settings.snapshot("encoding")
         tasks.settings.save_section("encoding", {"rules": [encoding_tests.rule()], "automationPaused": False}, encoding_snapshot["revision"])
         self.assertEqual(tasks.settings.get_section("organization")["automationMode"], "manual")
         self.assertTrue(tasks.settings.get_section("encoding")["automationPaused"])
         execution = tasks.settings.snapshot("execution")
-        tasks.settings.save_section("execution", triggers("generate"), execution["revision"])
-        self.assertEqual(tasks.settings.get_section("organization")["automationMode"], "generate")
+        tasks.settings.save_section("execution", triggers("identify"), execution["revision"])
+        self.assertEqual(tasks.settings.get_section("organization")["automationMode"], "identify")
         self.assertFalse(tasks.settings.get_section("encoding")["automationPaused"])
         with self.assertRaisesRegex(RuntimeError, "another session"):
             tasks.settings.save_section("execution", triggers("scan"), execution["revision"])
@@ -129,26 +143,26 @@ class TaskSettingsTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=8) as workers:
             self.assertEqual(list(workers.map(load, range(16))), ["scan"] * 16)
 
-    def test_tags_and_organization_follow_generate_and_recheck_manual_before_queued_work(self):
+    def test_tags_and_organization_follow_identify_and_recheck_manual_before_queued_work(self):
         tasks.settings.migrate()
         organization = dirty_tidy.normalize_settings({"tagUpdateEnabled": True, "taggerEndpoint": "https://example.test/graphql"})
         organization["approvedStrategyHash"] = dirty_tidy.strategy_hash(organization)
         tasks.settings.save_section("organization", organization, tasks.settings.snapshot("organization")["revision"])
-        tasks.settings.save_section("execution", triggers("generate"), tasks.settings.snapshot("execution")["revision"])
+        tasks.settings.save_section("execution", triggers("identify"), tasks.settings.snapshot("execution")["revision"])
         client = unittest.mock.Mock()
         client.call.side_effect = [{"runPluginTask": "100"}, {"runPluginTask": "101"}]
-        args = {"mode": "queueAutomation", "automationTrigger": "generate", "sourceJobId": "5", "sourceStartTime": "start"}
+        args = {"mode": "queueAutomation", "automationTrigger": "identify", "sourceJobId": "5", "sourceStartTime": "start"}
         with patch.object(dirty_tidy, "StashClient", return_value=client):
             result = dirty_tidy.run({"args": args})
         self.assertEqual(result["queuedJobIds"], ["100", "101"])
-        self.assertEqual([call.args[1]["args"]["automationTrigger"] for call in client.call.call_args_list], ["generate", "generate"])
+        self.assertEqual([call.args[1]["args"]["automationTrigger"] for call in client.call.call_args_list], ["identify", "identify"])
         tasks.settings.save_section("execution", triggers(), tasks.settings.snapshot("execution")["revision"])
         with patch.object(dirty_tidy, "StashClient", return_value=client), patch.object(dirty_tidy, "update_scene_tags") as update:
-            skipped = dirty_tidy.run({"args": {"mode": "updateTags", "automationTrigger": "generate"}})
+            skipped = dirty_tidy.run({"args": {"mode": "updateTags", "automationTrigger": "identify"}})
             self.assertTrue(skipped["skipped"])
             update.assert_not_called()
 
-    def test_scan_moves_and_generate_renames_using_the_same_approved_strategy(self):
+    def test_scan_moves_and_identify_renames_using_the_same_approved_strategy(self):
         tasks.settings.migrate()
         source = self.folder / "original.mp4"
         source.write_bytes(b"preserve original")
@@ -168,39 +182,39 @@ class TaskSettingsTests(unittest.TestCase):
             "hierarchyLevels": ["Organized"], "renamePattern": "{title}"})
         organization["approvedStrategyHash"] = dirty_tidy.strategy_hash(organization)
         tasks.settings.save_section("organization", organization, tasks.settings.snapshot("organization")["revision"])
-        schedule = {**triggers(rule_ids=()), "move": "scan", "rename": "generate"}
+        schedule = {**triggers(rule_ids=()), "move": "scan", "rename": "identify"}
         tasks.settings.save_section("execution", schedule, tasks.settings.snapshot("execution")["revision"])
         with patch.object(dirty_tidy, "StashClient", return_value=MovingClient()):
             moved = dirty_tidy.run({"args": {"mode": "automation", "automationTrigger": "scan"}})
             self.assertEqual(moved["completed"], 1)
             self.assertTrue((self.folder / "Organized" / "original.mp4").is_file())
             self.assertFalse((self.folder / "Organized" / "Renamed.mp4").exists())
-            renamed = dirty_tidy.run({"args": {"mode": "automation", "automationTrigger": "generate"}})
+            renamed = dirty_tidy.run({"args": {"mode": "automation", "automationTrigger": "identify"}})
             self.assertEqual(renamed["completed"], 1)
             self.assertEqual((self.folder / "Organized" / "Renamed.mp4").read_bytes(), b"preserve original")
             self.assertEqual(moved["strategy_hash"], renamed["strategy_hash"])
             self.assertEqual(renamed["strategy_hash"], organization["approvedStrategyHash"])
         self.assertEqual(tasks.settings.get_section("execution"), schedule)
 
-    def test_tags_can_run_after_generate_while_file_actions_are_manual(self):
+    def test_tags_can_run_after_identify_while_file_actions_are_manual(self):
         tasks.settings.migrate()
         tasks.settings.save_section("organization", {"tagUpdateEnabled": True, "taggerEndpoint": "https://example.test/graphql"}, tasks.settings.snapshot("organization")["revision"])
-        tasks.settings.save_section("execution", {**triggers(rule_ids=()), "tags": "generate"}, tasks.settings.snapshot("execution")["revision"])
+        tasks.settings.save_section("execution", {**triggers(rule_ids=()), "tags": "identify"}, tasks.settings.snapshot("execution")["revision"])
         client = unittest.mock.Mock()
         client.call.return_value = {"runPluginTask": "100"}
         args = {"mode": "queueAutomation", "sourceJobId": "7", "sourceStartTime": "start"}
         with patch.object(dirty_tidy, "StashClient", return_value=client):
             self.assertNotIn("queuedJobId", dirty_tidy.run({"args": {**args, "automationTrigger": "scan"}}))
-            result = dirty_tidy.run({"args": {**args, "automationTrigger": "generate"}})
+            result = dirty_tidy.run({"args": {**args, "automationTrigger": "identify"}})
         self.assertEqual(result["queuedJobIds"], ["100"])
         self.assertEqual(client.call.call_args.args[1]["args"]["mode"], "updateTags")
 
     def test_deferred_organization_preserves_both_job_kinds(self):
         client = unittest.mock.Mock()
-        for kind in ("scan", "generate"):
+        for kind in ("scan", "identify"):
             tasks.reservation.defer_organization({"task": "organization", "mode": "automation", "automationTrigger": kind})
         tasks.reservation.queue_pending(client)
-        self.assertEqual([call.args[1]["automationTrigger"] for call in client.queue.call_args_list], ["scan", "generate"])
+        self.assertEqual([call.args[1]["automationTrigger"] for call in client.queue.call_args_list], ["scan", "identify"])
         tasks.reservation.queue_pending(client)
         self.assertEqual(client.queue.call_count, 2)
 
@@ -737,7 +751,7 @@ class AdditionalEncodingTests(unittest.TestCase):
         self.assertEqual(public["originalBytes"], len(self.case.original))
         listed = encoding.list_runs(self.case.client, {})[0]
         self.assertEqual((listed["originalBytes"], listed["counts"]), (len(self.case.original), {"completed": 1}))
-        self.case.set_rules([encoding_tests.rule(id="recreated-rule", trigger="generate")])
+        self.case.set_rules([encoding_tests.rule(id="recreated-rule", trigger="identify")])
         again = self.case.preview()
         self.assertTrue(all(op["status"] == "unchanged" for op in again["operations"]), again)
         self.assertEqual(len(list(self.case.folder.glob("*.mp4"))), 2)
@@ -819,25 +833,25 @@ class AdditionalEncodingTests(unittest.TestCase):
         self.assertEqual(manual["operations"][0]["status"], "ready")
         self.assertEqual(manual["operations"][0]["rule"]["id"], "rule-1")
 
-    def test_deferred_encoding_preserves_scan_and_generate_work(self):
-        self.case.set_rules([encoding_tests.rule(trigger="scan"), encoding_tests.rule(id="second", trigger="generate")])
+    def test_deferred_encoding_preserves_scan_and_identify_work(self):
+        self.case.set_rules([encoding_tests.rule(trigger="scan"), encoding_tests.rule(id="second", trigger="identify")])
         tasks.reservation.acquire("organization", "moving")
-        for kind in ("scan", "generate"):
+        for kind in ("scan", "identify"):
             result = encoding.handle_automatic_trigger(self.case.client, {"mode": "pendingAutomatic", "trigger": kind, "automationTrigger": kind})
             self.assertTrue(result["coalesced"])
         tasks.reservation.release("organization", "moving")
         encoding.queue_pending(self.case.client)
-        self.assertEqual([job["automationTrigger"] for job in self.case.client.jobs], ["scan", "generate"])
+        self.assertEqual([job["automationTrigger"] for job in self.case.client.jobs], ["scan", "identify"])
         encoding.queue_pending(self.case.client)
         self.assertEqual(len(self.case.client.jobs), 2)
 
-    def test_encoding_rule_generate_trigger_and_pending_work_recheck(self):
+    def test_encoding_rule_identify_trigger_and_pending_work_recheck(self):
         values = storage.get_plugin_settings("dirtyTasks")
-        values["execution"] = triggers("generate")
+        values["execution"] = triggers("identify")
         storage.set_plugin_settings("dirtyTasks", values)
-        args = {"mode": "startAutomaticRun", "automationTrigger": "generate", "jobId": "7", "startTime": "start"}
+        args = {"mode": "startAutomaticRun", "automationTrigger": "identify", "jobId": "7", "startTime": "start"}
         encoding.handle_automatic_trigger(self.case.client, args)
-        self.assertEqual(self.case.client.jobs[-1]["automationTrigger"], "generate")
+        self.assertEqual(self.case.client.jobs[-1]["automationTrigger"], "identify")
         self.assertTrue(encoding.handle_automatic_trigger(self.case.client, args)["duplicate"])
         values["execution"] = triggers()
         storage.set_plugin_settings("dirtyTasks", values)
@@ -1019,7 +1033,7 @@ class BackupTests(unittest.TestCase):
         again = dirty_tasks_backup.queue_automation(client, tasks.protocol.Reporter(), "scan", "5", "start")
         self.assertEqual((first, again["reason"]), ({"queuedJobId": "42"}, "duplicate"))
         self.assertEqual(client.queue.call_args.args[1], {"task": "backup", "automationTrigger": "scan"})
-        self.assertTrue(dirty_tasks_backup.queue_automation(client, tasks.protocol.Reporter(), "generate", "6", "start")["skipped"])
+        self.assertTrue(dirty_tasks_backup.queue_automation(client, tasks.protocol.Reporter(), "identify", "6", "start")["skipped"])
         tasks.settings.save_section("execution", triggers(rule_ids=()), tasks.settings.snapshot("execution")["revision"])
         self.assertTrue(dirty_tasks_backup.run(self.client(), tasks.protocol.Reporter(), {"automationTrigger": "scan"})["skipped"])
         self.assertTrue(Path(dirty_tasks_backup.run(self.client(), tasks.protocol.Reporter(), {})["path"]).is_file(),

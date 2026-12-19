@@ -104,7 +104,7 @@ def prune(folder, keep, reporter):
 
 
 def queue_automation(client, reporter, trigger, job_id, start_time):
-    """Queue one backup after a completed Scan or Generate observed by any tab."""
+    """Queue one backup after a completed Scan or Identify."""
     if settings.get_section("execution")["backup"] != trigger:
         return {"skipped": True, "reason": "disabled"}
     if storage.internal_scan_check(job_id, start_time):

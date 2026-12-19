@@ -6,7 +6,6 @@ import { Settings as Encoding } from "./encoding/components/Settings";
 import { loadSettings, saveSettings } from "./settings";
 import { TriggerSelect } from "./TriggerSelect";
 import { OrganizationRecovery } from "./OrganizationRecovery";
-import { ListenerSettings } from "./ListenerSettings";
 import { Backup } from "./Backup";
 import { createTaskHistory, type TaskTab } from "./history";
 import { TaskPanel, TaskTabs, useTaskTab } from "./TaskTabs";
@@ -91,15 +90,6 @@ export function Settings(props: PanelProps) {
   const tagsDirty = React.useCallback((dirty: boolean) => report("tags", dirty), [report]);
   const encodingDirty = React.useCallback((_id: string, dirty: boolean) => report("encoding", dirty), [report]);
   const backupDirty = React.useCallback((dirty: boolean) => report("backup", dirty), [report]);
-  const python = execution.draft.listener === "python";
-  function setListener(enabled: boolean) {
-    execution.setDraft(current => {
-      const next = { ...current };
-      if (enabled) next.listener = "python";
-      else delete next.listener;
-      return next;
-    });
-  }
   // A trigger belongs to just one action. Undoing it must not replace another tab's settings.
   function trigger(key: ScheduledAction | `encoding:${string}`, label: string) {
     const ruleId = key.startsWith("encoding:") ? key.slice("encoding:".length) : "";
@@ -139,7 +129,6 @@ export function Settings(props: PanelProps) {
     }
     return (
       <TriggerSelect
-        python={python}
         key={key}
         label={label}
         value={value || "manual"}
@@ -174,7 +163,7 @@ export function Settings(props: PanelProps) {
           <ui.IconButton ariaLabel="Dismiss import summary" fallback="×" onClick={dismissMigration} />
         </div>
       )}
-      <TaskTabs {...tab} history={history} panel={panel} dirty={{ ...pending.current, settings: execution.dirty }} />
+      <TaskTabs {...tab} history={history} panel={panel} dirty={pending.current} />
       {(execution.dirty || execution.error) && (
         <div className="dirty-ui-toolbar">
           <ui.SaveStatus
@@ -231,22 +220,6 @@ export function Settings(props: PanelProps) {
           configuration={asObject(props.configuration.backup)}
           onDirtyChange={backupDirty}
           trigger={trigger("backup", "Back up library data")}
-        />
-      </TaskPanel>
-      <TaskPanel
-        active={tab.active}
-        tab="settings"
-        description="Choose how DirtyTasks starts automatic tasks for this Stash server."
-      >
-        <ListenerSettings
-          python={python}
-          active={tab.active === "settings"}
-          disabled={execution.status.state === "loading" || !!execution.error}
-          saving={execution.dirty}
-          onChange={enabled => {
-            history.record("settings", python, enabled, setListener, "execution");
-            setListener(enabled);
-          }}
         />
       </TaskPanel>
     </div>

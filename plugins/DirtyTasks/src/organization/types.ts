@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { PanelProps, SceneCondition } from "../../../DirtyPlugins/src/types";
 import type { TaskHistory, TaskTab } from "../history";
-export type AutomationMode = "manual" | "scan" | "generate" | "schedule";
+export type AutomationMode = "manual" | "scan" | "identify" | "schedule";
 export interface MoveRule {
   name: string;
   condition: SceneCondition;

@@ -15,10 +15,14 @@ manifest, Unix a POSIX launcher that execs bin/dirty-plugins-hub-<os>-<arch>. Py
 unavailable for every Go call. The run then checks updates, reload, restart, lookalikes in Stash's
 working directory and on its PATH, missing, denied and unsupported binaries, an update while the
 executable runs, and recovery with saved settings intact.
+With FFmpeg available to Stash, it also scans and identifies synthetic videos with no browser open:
+the DirtyTasks probe's scene hooks must queue one job per Scan or Identify for exactly the changed
+scenes, and a due schedule must run once. The probe build records each plan instead of running it.
 Each check prints PASS, FAIL or INFO; the exit status is 1 if any check failed.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from functools import partial
 import hashlib
 import http.server
@@ -47,6 +51,27 @@ PYTHON_EXEC = 'exec:\n  - python\n  - "{pluginDir}/dirty_plugins.py"\n'
 GO_EXEC = 'exec:\n  - ./dirty-plugins-hub\n'
 PLUGIN_DIRECTORY = "plug ins \u00fc"
 RESULTS = []
+# The DirtyTasks probe's hooks, as the Go DirtyTasks manifest will declare them.
+TASKS_HOOKS = """hooks:
+  - name: Queue automation after Scan or Identify
+    description: Records each scene a running Scan or Identify changes and queues one DirtyTasks job.
+    triggeredBy:
+      - Scene.Create.Post
+      - Scene.Update.Post
+    defaultArgs:
+      mode: sceneHook
+"""
+SCRAPER = """name: Dirty probe
+sceneByFragment:
+  action: scrapeJson
+  queryURL: {url}/scene.json
+  scraper: probe
+jsonScrapers:
+  probe:
+    scene:
+      Title: title
+"""
+IDENTIFIED = "Identified by the probe"
 
 
 def report(status, name, detail=""):
@@ -105,13 +130,14 @@ class Source:
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.port = self.server.server_address[1]
         self.sizes = {}
+        (self.root / "scene.json").write_text(json.dumps({"title": IDENTIFIED}), encoding="utf-8")
         # The sibling has no executable of its own. Its manifest never changes.
         self.sibling = ""
         for plugin in ("dirtyStats", "dirtyTasks"):
             sibling = self.root / (plugin + ".zip")
             with zipfile.ZipFile(sibling, "w") as archive:
                 archive.writestr(plugin + ".yml", "name: Sibling probe " + plugin + "\nversion: 1.0.0\ninterface: raw\n"
-                                 "exec:\n  - ../dirtyPlugins/dirty-plugins-hub\n")
+                                 "exec:\n  - ../dirtyPlugins/dirty-plugins-hub\n" + (TASKS_HOOKS if plugin == "dirtyTasks" else ""))
             self.sibling += (f"- id: {plugin}\n  name: Sibling probe {plugin}\n  version: '1.0.0'\n"
                              f"  date: '2026-01-01 00:00:00'\n  path: '{plugin}.zip'\n"
                              f"  sha256: '{hashlib.sha256(sibling.read_bytes()).hexdigest()}'\n")
@@ -296,6 +322,12 @@ class LocalStash(Stash):
         self.gql("mutation($path:String){configureGeneral(input:{pythonPath:$path}){pythonPath}}",
                  {"path": sys.executable if available else ""})
 
+    def put(self, relative, data):
+        (self.root / relative).write_bytes(data)
+
+    def media_tools(self):
+        return all(shutil.which(name, path=self.environment["PATH"]) for name in ("ffmpeg", "ffprobe"))
+
     def executable(self):
         return str(self.plugin_dir / (self.source.hub + ".exe"))
 
@@ -349,6 +381,10 @@ class UnixStash(LocalStash):
             found = shutil.which(name)
             assert found, "the launcher needs " + name + " on PATH"
             os.symlink(found, tools / name)
+        # Stash scans the synthetic videos with FFmpeg when the machine has it.
+        for name in ("ffmpeg", "ffprobe"):
+            if shutil.which(name):
+                os.symlink(shutil.which(name), tools / name)
         return [str(tools)]
 
     def norm(self, path):
@@ -451,6 +487,14 @@ class DockerStash(Stash):
     def log_tail(self):
         return subprocess.run(["docker", "logs", "--tail", "40", self.name], capture_output=True, text=True, errors="replace").stdout
 
+    def put(self, relative, data):
+        owner = self.user or "0:0"
+        subprocess.run(["docker", "exec", "-i", "-u", "0", self.name, "/bin/busybox", "sh", "-c",
+                        'cat > "$1" && chown ' + owner + ' "$1"', "sh", "/data/" + relative], input=data, check=True)
+
+    def media_tools(self):
+        return True
+
     def set_python(self, available):
         source, target = ("{}.off", "{}") if available else ("{}", "{}.off")
         for path in ("/usr/bin/python3", "/usr/bin/python"):
@@ -541,30 +585,16 @@ def scenario(stash, source):
     installed = stash.install(package="dirtyTasks")
     check("a sibling installs independently", "dirtyTasks" in installed, str(installed))
     probe("go-1", "the sibling reaches the same executable with its own identity", "dirtyTasks")
-    def tasks(mode, **args):
-        return stash.op(mode, caller="dirtyTasks", **args)
-
-    def background(enabled):
-        stash.op("setSettings", pluginId="dirtyTasks", settings={"execution": {"listener": "python"} if enabled else {}})
-
-    def connected():
-        state = tasks("listenerStatus")
-        return state["state"] == "connected" and not state["failed"]
-
-    check("Browser mode starts no worker", tasks("startListener")["state"] == "browser")
-    background(True)
     stash.gql("mutation{setPluginsEnabled(enabledMap:{dirtyPlugins:false,dirtyTasks:true})}")
     try:
         states = {p["id"]: p["enabled"] for p in stash.gql("{plugins{id enabled}}")["plugins"]}
         check("the hub and sibling have independent enable switches", states == {"dirtyPlugins": False, "dirtyTasks": True}, str(states))
         report("INFO", "Stash response with the hub disabled", stash.failure("probe"))
-        failure = stash.failure("startListener", caller="dirtyTasks")
-        check("a disabled hub prevents a listener start", "disabled or missing" in failure, failure)
         probe("go-1", "an enabled sibling can still use the installed executable", "dirtyTasks")
     finally:
         stash.gql("mutation{setPluginsEnabled(enabledMap:{dirtyPlugins:true,dirtyTasks:true})}")
     failure = stash.failure("setSettings", caller="dirtyTasks", pluginId="dirtyPlugins", settings={"wrong": True})
-    check("a sibling cannot dispatch a hub write", "Update DirtyPlugins" in failure, failure)
+    check("a sibling cannot dispatch a hub write", "Unsupported DirtyTasks operation mode" in failure, failure)
     go_ms = stash.timed("getSettings", pluginId="dirtyPlugins")
     report("INFO", "median getSettings through Stash: Python %.0f ms, Go %.0f ms" % (python_ms, go_ms))
     report("INFO", "ZIP size: Python hub %.0f KB, Go hub with five binaries %.1f MB; update job %.1f s (builds %.0f s)"
@@ -589,48 +619,15 @@ def scenario(stash, source):
                   ", ".join(modes.get(name, "missing") + " " + name for name in wanted))
 
     executable_bits("install")
-    go_files = source.publish("go", "go-2")
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        starts = list(pool.map(lambda _: tasks("startListener"), range(5)))
-    wait_for(connected, timeout=16)
-    check("simultaneous tabs claim one detached worker", sum(s["state"] == "starting" for s in starts) >= 1
-          and all(s["state"] in ("starting", "connected") for s in starts), str(starts))
-    wait_for(lambda: tasks("listenerProbe")["checks"] > 0, timeout=10)
-
-    def launches():
-        return tasks("listenerProbe")["launches"]
-
-    check("simultaneous tabs launch exactly one process", launches() == 1, str(launches()))
-    check("the worker holds its lock", tasks("listenerLock")["held"])
-    check("a stale worker cannot queue automation", tasks("queueAutomation", listenerToken="stale").get("revoked"))
     installed = stash.install(package="dirtyStats")
-    check("the listener stays up during another plugin install", "dirtyStats" in installed and connected(), str(installed))
-    scan = stash.gql("mutation{metadataScan(input:{scanGenerateCovers:false})}")["metadataScan"]
-    generate = stash.gql("mutation{metadataGenerate(input:{})}")["metadataGenerate"]
-    wait_for(lambda: len(tasks("listenerProbe")["actions"] or []) >= 2, timeout=12)
+    check("another sibling installs independently", "dirtyStats" in installed, str(installed))
+    go_files = source.publish("go", "go-2")
     installed = stash.install("updatePackages")
-    check("the detached listener exits on the hub update", tasks("listenerStatus")["state"] == "offline"
-          and not tasks("listenerLock")["held"])
-    actions = tasks("listenerProbe")["actions"] or []
-    check("the listener saw Scan and Generate exactly once before the update",
-          [(a["automationTrigger"], a["sourceJobId"]) for a in actions] == [("scan", str(scan)), ("generate", str(generate))]
-          and all(a["mode"] == "queueAutomation" and a["sourceStartTime"] for a in actions), str(actions))
-    check("Stash replaced the watched executable without a reinstall", installed.get("dirtyPlugins") == "go-2", str(installed))
-    probe("go-2", "a Go to Go update replaces the running build")
+    check("Stash replaced the idle executable without a reinstall", installed.get("dirtyPlugins") == "go-2", str(installed))
+    probe("go-2", "a Go to Go update replaces the installed build")
     probe("go-2", "the unchanged sibling uses the updated hub", "dirtyTasks")
     executable_bits("update")
-    before = tasks("listenerProbe")["checks"]
-    tasks("startListener")
-    wait_for(lambda: connected() and tasks("listenerProbe")["checks"] > before, timeout=16)
-    check("the new build starts its worker after the update", connected() and launches() == 2, str(launches()))
-    tasks("restartListener")
-    wait_for(lambda: connected() and launches() == 3, timeout=16)
-    check("a restart replaces the worker with one new process", launches() == 3, str(launches()))
-    background(False)
-    wait_for(lambda: tasks("listenerStatus")["state"] == "browser", timeout=10)
-    wait_for(lambda: not tasks("listenerLock")["held"], timeout=10)
-    check("switching to Browser ends the worker", not tasks("listenerLock")["held"]
-          and tasks("startListener")["state"] == "browser" and launches() == 3, str(launches()))
+    automation(stash, source)
     stash.gql("mutation{reloadPlugins}")
     probe("go-2", "the Go hub runs after reloadPlugins")
     stash.restart()
@@ -680,6 +677,84 @@ def scenario(stash, source):
     check("busy update recovery preserves settings and revision", read == saved, json.dumps(read, ensure_ascii=False))
     write = stash.op("setSettings", pluginId="dirtyPlugins", settings={"probe": "after recovery"}, expectedRevision=read["revision"])
     check("and saves again", write["revision"] == read["revision"] + 1)
+
+
+def synthetic(color):
+    with tempfile.TemporaryDirectory(prefix="dirty-go-hub-media-") as folder:
+        path = Path(folder) / "video.mp4"
+        subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "color=c=" + color + ":size=160x90:rate=25",
+                        "-t", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path)], check=True)
+        return path.read_bytes()
+
+
+def automation(stash, source):
+    """DirtyTasks without a browser or background process: scene hooks during a Scan or Identify
+    queue one job each, and every DirtyPlugins call checks the schedules."""
+    if not (stash.media_tools() and shutil.which("ffmpeg")):
+        report("INFO", "Scan, Identify and schedule checks skipped: FFmpeg is not available to Stash")
+        return
+
+    def runs():
+        return stash.op("automationRuns", caller="dirtyTasks")
+
+    def settle():
+        wait_for(lambda: not stash.gql("{jobQueue{id}}")["jobQueue"])
+
+    def configure(schedules):
+        execution = {"move": "scan", "rename": "identify", "backup": "schedule" if schedules else "manual",
+                     "encoding": {}, "schedules": schedules}
+        stash.op("setSettings", pluginId="dirtyTasks",
+                 settings={"execution": execution, "organization": {"moveEnabled": True, "renameEnabled": True}})
+
+    configure({})
+    for name, color in (("first", "red"), ("second", "blue")):
+        stash.put("media/" + name + ".mp4", synthetic(color))
+    stash.put("scrapers/dirtyProbe.yml", SCRAPER.format(url=stash.source_url.rsplit("/", 1)[0]).encode())
+    stash.gql("mutation{reloadScrapers}")
+    scan_input = {key: False for key in ("scanGenerateCovers", "scanGeneratePreviews", "scanGenerateImagePreviews",
+                                         "scanGenerateSprites", "scanGeneratePhashes", "scanGenerateThumbnails")}
+
+    def scan():
+        job = stash.gql("mutation($input:ScanMetadataInput!){metadataScan(input:$input)}", {"input": scan_input})["metadataScan"]
+        settle()
+        return job
+
+    def summary(items):
+        return [(item["trigger"], item.get("jobId"), item["scenes"], item["actions"]) for item in items]
+
+    job = scan()
+    scenes = sorted(int(item["id"]) for item in stash.gql("{findScenes(filter:{per_page:-1}){scenes{id}}}")["findScenes"]["scenes"])
+    found = runs()
+    check("with no browser open, a Scan queues one DirtyTasks job for exactly its new scenes",
+          len(scenes) == 2 and summary(found) == [("scan", str(job), scenes, ["move"])], json.dumps(found))
+    scan()
+    check("a Scan that changes nothing queues nothing", len(runs()) == 1, json.dumps(runs()))
+    stash.gql("mutation($id:ID!){sceneUpdate(input:{id:$id,details:\"Edited by hand\"}){id}}", {"id": str(scenes[0])})
+    settle()
+    check("a manual edit queues nothing", len(runs()) == 1, json.dumps(runs()))
+    identify = {"sources": [{"source": {"scraper_id": "dirtyProbe"}}], "sceneIDs": [str(scenes[1])],
+                "options": {"fieldOptions": [{"field": "title", "strategy": "OVERWRITE"}]}}
+    job = stash.gql("mutation($input:IdentifyMetadataInput!){metadataIdentify(input:$input)}", {"input": identify})["metadataIdentify"]
+    settle()
+    title = stash.gql("query($id:ID!){findScene(id:$id){title}}", {"id": str(scenes[1])})["findScene"]["title"]
+    found = runs()
+    check("an Identify queues one DirtyTasks job for exactly the scene it changed",
+          title == IDENTIFIED and summary(found[1:]) == [("identify", str(job), [scenes[1]], ["rename"])], title + " " + json.dumps(found))
+
+    # Schedules: the next whole minute of Stash's own clock, all week.
+    clock = datetime.fromisoformat(stash.op("probe")["localTime"])
+    slot = (clock + timedelta(minutes=2 if clock.second > 40 else 1)).replace(second=0)
+    configure({"backup": {"time": slot.strftime("%H:%M"), "days": list(range(7))}})
+    stash.op("probe", caller="dirtyStats")  # The first call after the change starts the schedule from now.
+    time.sleep((slot - clock).total_seconds() + 2)
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        list(pool.map(lambda caller: stash.op("probe", caller=caller), ["dirtyStats", "dirtyPlugins"] * 3))
+    settle()
+    stash.op("getSettings", pluginId="dirtyPlugins")
+    settle()
+    found = [item for item in runs() if item["trigger"] == "schedule"]
+    check("a due schedule runs once across simultaneous calls from any plugin",
+          [item["actions"] for item in found] == [["backup"]] and abs(time.time() - found[0]["slot"]) < 300, json.dumps(found))
 
 
 def main():

@@ -24,7 +24,7 @@ def release(kind, owner):
 
 
 def queue_pending(client):
-    for key in ("pendingOrganization", "pendingOrganization:scan", "pendingOrganization:generate",
+    for key in ("pendingOrganization", "pendingOrganization:scan", "pendingOrganization:identify",
                 "pendingOrganization:schedule"):
         raw = storage.get_metadata(NAMESPACE, key)
         if raw:

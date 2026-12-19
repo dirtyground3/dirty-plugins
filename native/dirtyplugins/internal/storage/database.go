@@ -41,6 +41,16 @@ func fileURI(path string) string {
 
 // WithDatabase pins one configured connection until the operation completes.
 func WithDatabase(root string, operation func(*sql.Conn, string) (any, error)) (any, error) {
+	return withDatabase(root, true, operation)
+}
+
+// WithExistingDatabase skips the operation when there is no database yet, so a
+// call that stores nothing never creates one.
+func WithExistingDatabase(root string, operation func(*sql.Conn, string) (any, error)) (any, error) {
+	return withDatabase(root, false, operation)
+}
+
+func withDatabase(root string, create bool, operation func(*sql.Conn, string) (any, error)) (any, error) {
 	path := os.Getenv("DIRTY_PLUGINS_DATABASE_PATH")
 	if path == "" {
 		path = filepath.Join(root, "dirty_plugins.sqlite3")
@@ -49,7 +59,11 @@ func WithDatabase(root string, operation func(*sql.Conn, string) (any, error)) (
 	if err != nil {
 		return nil, err
 	}
-	if err = os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+	if !create {
+		if _, err := os.Stat(path); err != nil {
+			return nil, nil
+		}
+	} else if err = os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return nil, err
 	}
 	path = resolve(path)

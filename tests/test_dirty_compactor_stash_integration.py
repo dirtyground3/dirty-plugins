@@ -280,8 +280,8 @@ def exercise(fixture):
     rule.update(width=160, height=90)
     fixture.settings([rule])
     execution = fixture.op("getTaskSettings", section="execution")
-    fixture.op("saveTaskSettings", section="execution", settings={**execution["settings"], "encoding": {rule["id"]: "generate"}}, expectedRevision=execution["revision"])
-    trigger = {"automationTrigger": "generate", "jobId": "synthetic-generate", "startTime": datetime.now(timezone.utc).isoformat()}
+    fixture.op("saveTaskSettings", section="execution", settings={**execution["settings"], "encoding": {rule["id"]: "identify"}}, expectedRevision=execution["revision"])
+    trigger = {"automationTrigger": "identify", "jobId": "synthetic-identify", "startTime": datetime.now(timezone.utc).isoformat()}
     fixture.op("startAutomaticRun", **trigger)
     automatic = wait_for(lambda: next((r for r in fixture.op("listRuns") if r["automatic"]), None))
     automatic = fixture.wait_record("getRun", automatic["id"], {"completed"})
@@ -292,7 +292,7 @@ def exercise(fixture):
     fixture.op("saveTaskSettings", section="execution", settings={**execution["settings"], "encoding": {rule["id"]: "manual"}}, expectedRevision=execution["revision"])
     assert fixture.op("startAutomaticRun", **dict(trigger, jobId="manual-skip"))["paused"]
     assert source.read_bytes() == original
-    print("PASS: per-rule Generate trigger runs encoding, deduplicates events and Manual blocks automation", flush=True)
+    print("PASS: per-rule Identify trigger runs encoding, deduplicates events and Manual blocks automation", flush=True)
 
     def manage(mode, run_id):
         queued = fixture.op(mode, id=run_id, **({"confirmed": True} if mode == "deleteOriginals" else {}))

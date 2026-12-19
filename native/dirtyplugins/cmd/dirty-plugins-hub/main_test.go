@@ -57,7 +57,11 @@ func TestCallerRouting(t *testing.T) {
 		}
 		// A sibling may not select hub operations even with the hub's ID in args.
 		req := protocol.Request{Args: map[string]any{"pluginId": hubID, "settings": map[string]any{}}}
-		if _, err := dispatch("setSettings", req, from); err == nil || !strings.Contains(err.Error(), "Update DirtyPlugins") {
+		want := "Update DirtyPlugins"
+		if _, ported := backends[id]; ported {
+			want = "Unsupported"
+		}
+		if _, err := dispatch("setSettings", req, from); err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("%s: %v", id, err)
 		}
 	}

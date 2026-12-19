@@ -1,0 +1,315 @@
+package tasks
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
+)
+
+// fakeStash answers the two requests DirtyTasks sends and counts them.
+type fakeStash struct {
+	jobs    []map[string]string
+	queued  []map[string]any
+	queries int
+	fail    error
+}
+
+func (f *fakeStash) install(t *testing.T) {
+	previous := call
+	t.Cleanup(func() { call = previous })
+	call = func(_ map[string]any, query string, variables map[string]any, target any) error {
+		f.queries++
+		var raw []byte
+		if strings.Contains(query, "jobQueue") {
+			raw, _ = json.Marshal(map[string]any{"jobQueue": f.jobs})
+		} else {
+			if f.fail != nil {
+				return f.fail
+			}
+			f.queued = append(f.queued, variables)
+			raw, _ = json.Marshal(map[string]any{"runPluginTask": "90"})
+		}
+		return json.Unmarshal(raw, target)
+	}
+}
+
+func database(t *testing.T, test func(*sql.Conn)) {
+	t.Helper()
+	t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", "")
+	if _, err := storage.WithDatabase(t.TempDir(), func(conn *sql.Conn, _ string) (any, error) {
+		test(conn)
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func save(t *testing.T, conn *sql.Conn, values map[string]any) {
+	t.Helper()
+	encoded, _ := json.Marshal(values)
+	var decoded map[string]any
+	json.Unmarshal(encoded, &decoded)
+	if _, err := storage.Replace(conn, PluginID, decoded, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func clock(t *testing.T, at time.Time) *time.Time {
+	current := at
+	previous := now
+	now = func() time.Time { return current }
+	t.Cleanup(func() { now = previous })
+	return &current
+}
+
+func sceneHook(id string, input any) map[string]any {
+	return map[string]any{"hookContext": map[string]any{"id": json.Number(id), "type": "Scene.Update.Post", "input": input}}
+}
+
+func TestAutomaticActions(t *testing.T) {
+	database(t, func(conn *sql.Conn) {
+		save(t, conn, map[string]any{
+			"execution": map[string]any{"move": "scan", "rename": "identify", "tags": "scan", "performers": "generate",
+				"backup": "schedule", "listener": "python",
+				"encoding":  map[string]any{"a": "scan", "b": "scan", "c": "schedule"},
+				"schedules": map[string]any{"backup": map[string]any{"time": "03:00", "days": []int{6, 0, 6}}, "encoding:c": map[string]any{"time": "3:00", "days": []int{1}}}},
+			"organization": map[string]any{"renameEnabled": true, "tagUpdateEnabled": true, "taggerEndpoint": ""},
+			"encoding":     map[string]any{"rules": []any{map[string]any{"id": "a", "enabled": true}, map[string]any{"id": "b", "enabled": false}, map[string]any{"id": "c", "enabled": true}}},
+		})
+		actions, err := automatic(conn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, a := range actions {
+			got = append(got, a.key+"="+a.trigger)
+		}
+		// Generate is retired, tags lack an endpoint, rule b is off and rule c has an invalid schedule.
+		if want := []string{"move=scan", "rename=identify", "backup=schedule", "encoding:a=scan"}; !slices.Equal(got, want) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+		if s := actions[2].schedule; s == nil || !slices.Equal(s.Days, []int{0, 6}) || actions[3].label != "Encoding rule" {
+			t.Fatalf("schedule %+v, label %q", s, actions[3].label)
+		}
+	})
+}
+
+func TestScheduleValidation(t *testing.T) {
+	for _, tc := range []struct {
+		time string
+		ok   bool
+	}{{"00:00", true}, {"23:59", true}, {"24:00", false}, {"12:60", false}, {"+1:00", false}, {"1:00", false}, {"12-00", false}} {
+		if _, ok := (Schedule{Time: tc.time, Days: []int{0}}).valid(); ok != tc.ok {
+			t.Errorf("%s: %v", tc.time, ok)
+		}
+	}
+	if _, ok := (Schedule{Time: "12:00", Days: []int{7, -1}}).valid(); ok {
+		t.Error("a schedule needs a valid day")
+	}
+}
+
+func TestHookQueuesOneJobPerScan(t *testing.T) {
+	stash := &fakeStash{}
+	stash.install(t)
+	database(t, func(conn *sql.Conn) {
+		// Nothing runs after Scan or Identify: Stash is never asked.
+		if result, _ := hook(conn, nil, sceneHook("1", nil)); stash.queries != 0 || !strings.Contains(result.(map[string]any)["ignored"].(string), "no action") {
+			t.Fatal(result, stash.queries)
+		}
+		save(t, conn, map[string]any{"execution": map[string]any{"move": "scan", "rename": "identify"},
+			"organization": map[string]any{"renameEnabled": true}})
+		for _, args := range []map[string]any{{}, {"hookContext": map[string]any{"id": json.Number("1"), "type": "Performer.Update.Post"}}} {
+			if result, err := hook(conn, nil, args); err != nil || result.(map[string]any)["ignored"] != "not a scene hook" {
+				t.Fatal(result, err)
+			}
+		}
+		for _, jobs := range [][]map[string]string{nil,
+			{{"id": "4", "status": "RUNNING", "description": "Running plugin task: DirtyTasks: after Scan #3", "startTime": "2026-12-19T10:00:00Z"}},
+			{{"id": "3", "status": "READY", "description": "Scanning...", "startTime": ""}}} {
+			stash.jobs = jobs
+			if result, err := hook(conn, nil, sceneHook("1", nil)); err != nil || result.(map[string]any)["ignored"] != "no Scan or Identify is running" {
+				t.Fatal(jobs, result, err)
+			}
+		}
+		stash.jobs = []map[string]string{{"id": "3", "status": "RUNNING", "description": "Scanning...", "startTime": "2026-12-19T10:00:00+01:00"}}
+		if result, _ := hook(conn, nil, sceneHook("1", map[string]any{"title": "edited"})); result.(map[string]any)["ignored"] != "an edit during the Scan" {
+			t.Fatal(result)
+		}
+		stash.fail = errors.New("plugin dirtyTasks is disabled")
+		if _, err := hook(conn, nil, sceneHook("7", nil)); err == nil || !strings.Contains(err.Error(), "disabled") {
+			t.Fatal(err)
+		}
+		stash.fail = nil
+		for _, id := range []string{"7", "5", "7", "9"} {
+			if _, err := hook(conn, nil, sceneHook(id, nil)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(stash.queued) != 1 {
+			t.Fatalf("queued %d jobs: %v", len(stash.queued), stash.queued)
+		}
+		args := stash.queued[0]["args"].(map[string]any)
+		if stash.queued[0]["description"] != "DirtyTasks: after Scan #3" || args["mode"] != "automation" {
+			t.Fatal(stash.queued[0])
+		}
+		var plan Plan
+		previous := Perform
+		t.Cleanup(func() { Perform = previous })
+		Perform = func(_ *sql.Conn, _ map[string]any, p Plan) (any, error) { plan = p; return p, nil }
+		raw, _ := json.Marshal(args)
+		var decoded map[string]any
+		json.Unmarshal(raw, &decoded)
+		if _, err := automation(conn, nil, decoded, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		if plan.Trigger != "scan" || plan.JobID != "3" || !slices.Equal(plan.Scenes, []int64{5, 7, 9}) || !slices.Equal(plan.Actions, []string{"move"}) {
+			t.Fatalf("%+v", plan)
+		}
+		plan = Plan{}
+		if result, err := automation(conn, nil, decoded, io.Discard); err != nil || plan.Trigger != "" || result.(map[string]any)["skipped"] != "nothing recorded" {
+			t.Fatal("the recorded scenes ran twice", result, err)
+		}
+		// Identify is a separate source with its own job.
+		stash.jobs = []map[string]string{{"id": "8", "status": "RUNNING", "description": "Identifying...", "startTime": "2026-12-19T11:00:00Z"}}
+		if _, err := hook(conn, nil, sceneHook("5", map[string]any{"id": "5", "title": "Identified"})); err != nil || len(stash.queued) != 2 {
+			t.Fatal(err, stash.queued)
+		}
+	})
+}
+
+func TestHookSkipsInternalScans(t *testing.T) {
+	stash := &fakeStash{jobs: []map[string]string{{"id": "3", "status": "RUNNING", "description": "Scanning...", "startTime": "2026-12-19T10:00:01Z"}}}
+	stash.install(t)
+	database(t, func(conn *sql.Conn) {
+		save(t, conn, map[string]any{"execution": map[string]any{"backup": "scan"}})
+		started, _ := time.Parse(time.RFC3339, "2026-12-19T10:00:00Z")
+		registered, _ := json.Marshal(seconds(started))
+		conn.ExecContext(ctx(), "INSERT INTO dirty_metadata(namespace,key,value) VALUES (?,?,?)", internalScans, "3", string(registered))
+		if result, err := hook(conn, nil, sceneHook("1", nil)); err != nil || len(stash.queued) != 0 || !strings.Contains(result.(map[string]any)["ignored"].(string), "Dirty plugin") {
+			t.Fatal(result, err)
+		}
+		// Job IDs restart with Stash: a registration from another day is someone else's job.
+		stash.jobs[0]["startTime"] = "2026-12-21T10:00:00Z"
+		if _, err := hook(conn, nil, sceneHook("1", nil)); err != nil || len(stash.queued) != 1 {
+			t.Fatal(err, stash.queued)
+		}
+	})
+}
+
+func TestSchedulesRunOncePerSlot(t *testing.T) {
+	stash := &fakeStash{}
+	stash.install(t)
+	monday := time.Date(2026, 12, 21, 2, 30, 0, 0, time.Local)
+	at := clock(t, monday)
+	database(t, func(conn *sql.Conn) {
+		// No DirtyTasks settings: one read, no write, no Stash request.
+		if queued, err := CheckDue(conn, nil); err != nil || queued != nil || stash.queries != 0 {
+			t.Fatal(queued, err)
+		}
+		var stored string
+		if conn.QueryRowContext(ctx(), "SELECT value FROM dirty_metadata WHERE namespace=?", dueNamespace).Scan(&stored) != sql.ErrNoRows {
+			t.Fatal("the check wrote without schedules")
+		}
+		save(t, conn, map[string]any{"execution": map[string]any{"backup": "schedule", "move": "schedule",
+			"schedules": map[string]any{"backup": map[string]any{"time": "03:00", "days": []int{0}}, "move": map[string]any{"time": "02:00", "days": []int{0}}}}})
+		// A new schedule starts now: today's 02:00 slot is not due.
+		if queued, err := CheckDue(conn, nil); err != nil || len(queued) != 0 || stash.queries != 0 {
+			t.Fatal(queued, err)
+		}
+		*at = monday.Add(31 * time.Minute)
+		if queued, err := CheckDue(conn, nil); err != nil || !slices.Equal(queued, []string{"backup"}) {
+			t.Fatal(queued, err)
+		}
+		for range 3 {
+			if queued, err := CheckDue(conn, nil); err != nil || queued != nil {
+				t.Fatal("ran twice", queued, err)
+			}
+		}
+		args := stash.queued[0]["args"].(map[string]any)
+		if len(stash.queued) != 1 || args["automationTrigger"] != "schedule" || !slices.Equal(args["actions"].([]string), []string{"backup"}) {
+			t.Fatal(stash.queued)
+		}
+		// A week later both slots are more than the grace period late: missed, not run.
+		*at = monday.Add(7*24*time.Hour + 2*time.Hour)
+		if queued, err := CheckDue(conn, nil); err != nil || len(queued) != 0 {
+			t.Fatal(queued, err)
+		}
+		result, err := checkSchedules(conn)
+		missed := result.(map[string]any)["missed"].([]Missed)
+		if err != nil || len(missed) != 2 || missed[0].Key != "move" || missed[1].Key != "backup" {
+			t.Fatal(result, err)
+		}
+		choices := []any{
+			map[string]any{"key": "move", "slot": json.Number(jsonNumber(missed[0].Slot)), "run": true},
+			map[string]any{"key": "backup", "slot": json.Number(jsonNumber(missed[1].Slot)), "run": false},
+		}
+		resolved, err := resolveMissed(conn, nil, choices, func(string) {})
+		if err != nil || !slices.Equal(resolved.(map[string]any)["queued"].([]string), []string{"move"}) || len(stash.queued) != 2 {
+			t.Fatal(resolved, err)
+		}
+		if result, _ := checkSchedules(conn); len(result.(map[string]any)["missed"].([]Missed)) != 0 {
+			t.Fatal("answered slots are still offered", result)
+		}
+	})
+}
+
+func jsonNumber(f float64) string { raw, _ := json.Marshal(f); return string(raw) }
+
+func TestFailedScheduleQueueRetriesLater(t *testing.T) {
+	stash := &fakeStash{fail: errors.New("plugin dirtyTasks is disabled")}
+	stash.install(t)
+	start := time.Date(2026, 12, 21, 2, 59, 0, 0, time.Local)
+	at := clock(t, start)
+	database(t, func(conn *sql.Conn) {
+		save(t, conn, map[string]any{"execution": map[string]any{"backup": "schedule",
+			"schedules": map[string]any{"backup": map[string]any{"time": "03:00", "days": []int{0, 1, 2, 3, 4, 5, 6}}}}})
+		CheckDue(conn, nil)
+		*at = start.Add(2 * time.Minute)
+		if _, err := CheckDue(conn, nil); err == nil || stash.queries != 1 {
+			t.Fatal("a failed queue must be reported", err)
+		}
+		// The slot was released, and the next attempt waits for the retry interval.
+		*at = start.Add(2*time.Minute + retry/2)
+		if _, err := CheckDue(conn, nil); err != nil || stash.queries != 1 {
+			t.Fatal("retried too early", err, stash.queries)
+		}
+		stash.fail = nil
+		*at = start.Add(2*time.Minute + retry)
+		if queued, err := CheckDue(conn, nil); err != nil || !slices.Equal(queued, []string{"backup"}) {
+			t.Fatal(queued, err)
+		}
+		// Once the grace period passes, a slot that could not be queued waits for the user.
+		stash.fail = errors.New("plugin dirtyTasks is disabled")
+		*at = start.Add(24*time.Hour + 2*time.Minute)
+		if _, err := CheckDue(conn, nil); err == nil {
+			t.Fatal("a failed queue must be reported")
+		}
+		*at = start.Add(24*time.Hour + 15*time.Minute)
+		if queued, err := CheckDue(conn, nil); err != nil || len(queued) != 0 {
+			t.Fatal(queued, err)
+		}
+		if result, _ := checkSchedules(conn); len(result.(map[string]any)["missed"].([]Missed)) != 1 {
+			t.Fatal(result)
+		}
+	})
+}
+
+func TestScheduleSlotsFollowLocalTime(t *testing.T) {
+	s := Schedule{Days: []int{0, 4}, Time: "03:00"} // Monday and Friday
+	wednesday := time.Date(2026, 12, 23, 12, 0, 0, 0, time.Local)
+	latest, ok1 := s.latest(wednesday)
+	next, ok2 := s.next(wednesday)
+	if !ok1 || !ok2 || latest.Weekday() != time.Monday || next.Weekday() != time.Friday || next.Hour() != 3 {
+		t.Fatal(latest, next)
+	}
+	if latest, _ := s.latest(time.Date(2026, 12, 21, 3, 0, 0, 0, time.Local)); latest.Day() != 21 {
+		t.Fatal("a slot at exactly now is the latest", latest)
+	}
+}

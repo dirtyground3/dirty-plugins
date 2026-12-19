@@ -155,7 +155,7 @@ def exercise(fixture):
     print("PASS: stale approval rejected; earlier preview stays immutable after a later preview; native confined move/rename skips restored/new unreviewed files and collisions", flush=True)
 
     automated = dict(values, moveRules=move_rules("Automated", "{studio}"), automationMode="scan",
-                     moveTrigger="scan", renameTrigger="generate")
+                     moveTrigger="scan", renameTrigger="identify")
     reviewed = preview(fixture, automated)
     automated.update(approvedStrategyHash=reviewed["strategy_hash"], approvedPlanDigest=reviewed["plan_digest"])
     settings(fixture, automated)
@@ -176,10 +176,10 @@ def exercise(fixture):
     assert not future.exists()
     assert (fixture.root / "media" / "Automated" / "Unknown" / "future.mp4").exists()
     assert operation(fixture, "dirtyTasks", **args)["reason"] == "duplicate"
-    generated = operation(fixture, "dirtyTasks", **dict(args, automationTrigger="generate"))
+    generated = operation(fixture, "dirtyTasks", **dict(args, automationTrigger="identify"))
     finish(fixture, generated["queuedJobId"])
     assert (fixture.root / "media" / "Automated" / "Unknown" / "Future.mp4").exists()
-    print("PASS: Scan moves without renaming; Generate renames independently under the same approval; job deduplication preserved", flush=True)
+    print("PASS: Scan moves without renaming; Identify renames independently under the same approval; job deduplication preserved", flush=True)
 
     current = scenes(fixture)
     by_id = {scene["id"]: scene for scene in current}

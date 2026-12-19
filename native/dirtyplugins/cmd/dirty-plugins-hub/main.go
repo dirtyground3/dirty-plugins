@@ -2,6 +2,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,10 +11,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/hub"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/tasks"
 )
 
 const hubID = "dirtyPlugins"
@@ -21,28 +25,30 @@ const hubID = "dirtyPlugins"
 // Stash sets PluginDir from the manifest. args.pluginId is only a settings target.
 type caller struct {
 	id, root string
+	log      io.Writer
 }
 
-// Routine player polls and timed autosaves only log failures.
+// Routine player polls, timed autosaves and DirtyTasks, whose hooks run once
+// per changed scene, only log failures.
 func (c caller) quiet(mode string) bool {
-	return c.id == "dirtyCaptions" || c.id == "multiscreen" && mode == "gridRecent"
+	return c.id == "dirtyCaptions" || c.id == tasks.PluginID || c.id == "multiscreen" && mode == "gridRecent"
 }
 
 type backend struct {
 	version     int
 	defaultMode string
-	run         func(string, protocol.Request, string) (any, error)
+	run         func(mode string, request protocol.Request, root string, log io.Writer) (any, error)
 }
 
 // Only advertise implemented handlers. Each sibling can evolve independently.
 var backends = map[string]backend{
-	hubID: {1, "getAllSettings", hub.Run},
+	hubID: {1, "getAllSettings", func(mode string, request protocol.Request, root string, _ io.Writer) (any, error) {
+		return hub.Run(mode, request, root)
+	}},
+	tasks.PluginID: {1, "", tasks.Run},
 }
 
 func main() {
-	if auxiliary() {
-		return
-	}
 	os.Exit(serve(os.Stdin, os.Stdout, os.Stderr))
 }
 
@@ -57,10 +63,12 @@ func serve(stdin io.Reader, stdout, stderr io.Writer) int {
 		} else {
 			dir, _ := request.ServerConnection["PluginDir"].(string)
 			from, err = locate(dir, executable)
+			from.log = stderr
 		}
 	}
 	mode := "unknown"
 	if err == nil {
+		checkSchedules(from, request.ServerConnection)
 		mode = request.Mode(backends[from.id].defaultMode)
 		if !from.quiet(mode) {
 			protocol.Log(stderr, 'i', from.id+" backend started: mode="+mode)
@@ -96,7 +104,11 @@ func dispatch(mode string, request protocol.Request, from caller) (any, error) {
 			return nil, fmt.Errorf("Update DirtyPlugins to run the %s backend", from.id)
 		}
 	}
-	result, err := handler.run(mode, request, from.root)
+	log := from.log
+	if log == nil {
+		log = io.Discard
+	}
+	result, err := handler.run(mode, request, from.root, log)
 	if err == nil && from.id == hubID && mode == "getAllSettings" {
 		versions := make(map[string]int, len(backends))
 		for id, b := range backends {
@@ -105,6 +117,22 @@ func dispatch(mode string, request protocol.Request, from caller) (any, error) {
 		result.(map[string]any)["backendVersions"] = versions
 	}
 	return result, err
+}
+
+// Every call, from any plugin, queues the DirtyTasks schedules that are due.
+// The common case is one read; a failure never fails the call itself.
+// Without a database there are no schedules, and none is created.
+func checkSchedules(from caller, connection map[string]any) {
+	_, err := storage.WithExistingDatabase(from.root, func(conn *sql.Conn, _ string) (any, error) {
+		queued, err := tasks.CheckDue(conn, connection)
+		if len(queued) > 0 {
+			protocol.Log(from.log, 'i', "DirtyTasks queued its scheduled "+strings.Join(queued, ", ")+".")
+		}
+		return nil, err
+	})
+	if err != nil {
+		protocol.Log(from.log, 'w', "DirtyTasks schedule check: "+err.Error())
+	}
 }
 
 // Resolve relative paths before checking identity. The caller and the hub must
@@ -130,7 +158,7 @@ func locate(dir, executable string) (caller, error) {
 	if !sameDirectory(filepath.Dir(executable), want) {
 		return caller{}, errors.New("Stash started a stray dirty-plugins-hub outside the DirtyPlugins folder. Check the package layout and Stash's working directory or PATH")
 	}
-	return caller{id, root}, nil
+	return caller{id: id, root: root}, nil
 }
 
 // sameDirectory compares the directories themselves, so relative plugin paths, symlinks

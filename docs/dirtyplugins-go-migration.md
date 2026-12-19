@@ -8,9 +8,10 @@ Media operations still use FFmpeg and ffprobe.
 
 **Next milestone on `go-hub-macos-check`.** Run DirtyTasks and DirtyPlugins
 through the same executable on disposable Stash without Python. Start with
-the background listener and Windows updates, then prove scheduling, safe
-file operations and recovery before porting the smaller plugins. Publish
-only after all seven are ready. Leave the user's Stash untouched during development.
+[DirtyTasks automation without a background process](#dirtytasks-automation-without-a-background-process),
+then prove scheduling, safe file operations and recovery before porting the
+smaller plugins. Publish only after all seven are ready. Leave the user's
+Stash untouched during development.
 
 **Development reference.** Use a separate checkout of `471ed82` for the
 legacy Python behavior or capture its outputs as fixtures. Python may run
@@ -23,7 +24,7 @@ user data must still work in Go.
 | --- | --- |
 | Steps 1–3, prototype and Go hub | The installation prototype ran on five targets. Go implements all four hub operations. Windows passed Go and npm tests, six paired contract tests and 25 install checks with per-build names. |
 | Step 4, shared executable | Fixed-name routing, version checks, recovery notices, concurrent Go writes and interrupted-writer backup tests implemented. A separate sibling probe passed on Windows x64 and Linux x64 and arm64. The new macOS checks await CI. |
-| Steps 5–7, migration and release | DirtyTasks goes first. The Go job subscriber, startup check and detached worker run in the test harness: 46 Windows and 50 Linux install checks passed. The remaining operations, other five ports and production packaging are open. All seven public manifests still invoke Python. |
+| Steps 5–7, migration and release | DirtyTasks goes first. Decided 2026-12-19: no background process. The listener is removed in Go, Python and the UI. Go runs Scan and Identify hook triggers and checks schedules on every call: 40 Windows and 44 Linux install checks passed. The remaining DirtyTasks operations, the other five ports and production packaging are open. All seven public manifests still invoke Python. |
 
 ## Decisions for the shared executable
 
@@ -31,8 +32,9 @@ user data must still work in Go.
   Windows x64 `dirty-plugins-hub.exe`, an LF POSIX launcher
   `dirty-plugins-hub` and four binaries under `bin/` for Linux and macOS
   on amd64 and arm64. No runtime downloads, platform selection or Python
-  fallback. Retain one process per Stash request and the existing optional
-  background listener.
+  fallback. Retain one process per Stash request. No plugin keeps a
+  process running: Stash can always replace the hub's executable once its
+  calls end.
 - Each plugin keeps its own package, manifest and enable switch. Use
   `./dirty-plugins-hub` in the hub and `../dirtyPlugins/dirty-plugins-hub`
   in the six other manifests, with no arguments. Install from one source.
@@ -222,7 +224,7 @@ browser previews consistent with server validation.
 
 | Order and installed ID | What must pass before moving on |
 | --- | --- |
-| 1. DirtyTasks (`dirtyTasks`) | Preserve explicit organization preview and approval, recovery journals, reservations, encoding, backups, tag updates, scheduling and automation. Verify child containment, interruption and recovery on disposable files. Port the listener and container startup helper together. |
+| 1. DirtyTasks (`dirtyTasks`) | Preserve explicit organization preview and approval, recovery journals, reservations, encoding, backups, tag updates and scheduling. Replace the listener with hook triggers and the per-call schedule check. Verify child containment, interruption and recovery on disposable files. |
 | 2. DirtyStats (`dirtyStats`) | Match `capacity` validation, source ordering, partial errors and total bytes. Count each volume once across aliases, mounts and Windows shares. Check the dashboard and Growth page. |
 | 3. DirtyMultiscreen (`multiscreen`) | Round-trip grid sizes, saved grids, recent autosaves and layouts. Preserve the exact JSON text, UTF-8 byte limits, retention, rename and delete behavior, quiet autosaves and private errors. Reopen legacy and new saves. |
 | 4. DirtyRank (`dirtyRank`) | Compare deterministic rating and battle-fit fixtures, verdicts, pool updates, revisions and conflict handling. Check consistency with TypeScript calculations and large libraries. |
@@ -230,10 +232,11 @@ browser previews consistent with server validation.
 | 6. DirtyCaptions (`dirtyCaptions`) | Keep subtitle data in memory. Preserve timeouts, file-ID fingerprints, unchanged-file skips, forced reprobes, leases, unknown results, hook-loop protection, Scan deduplication and partial writes to owned fields. Check playback and filters. |
 
 **First milestone acceptance.** Install the hub, then add DirtyTasks independently.
-Exercise Browser and background modes with Python unavailable. Update
-each package separately, disable DirtyTasks and restart Stash. Check that
-the hub still works, then enable DirtyTasks and verify one eligible worker
-and a single execution per scheduled slot or qualifying completion.
+With Python unavailable and no browser open, run a Scan and an Identify and
+check that each queues one DirtyTasks job that processes exactly the changed
+scenes. Update each package separately, disable DirtyTasks and restart
+Stash. Check that the hub still works, then enable DirtyTasks and verify a
+single execution per scheduled slot.
 Add the remaining plugins to the Go test installation as each port is ready.
 
 **Media process checks.** For Extractor, Captions and Tasks, test both a
@@ -242,79 +245,78 @@ ffprobe work. Check for surviving children and incomplete files on each
 OS. Retain Windows kill-on-close job containment. Verify Unix behavior
 directly because killing the parent alone can leave a child running.
 
-### DirtyTasks and Windows package updates
+### DirtyTasks automation without a background process
 
-**First development check.** The [Go subscriber](../native/dirtyplugins/internal/tasks/subscription.go)
-and [startup check](../native/dirtyplugins/internal/tasks/start.go) ran in a
-foreground DirtyTasks probe on disposable Windows x64 and Linux x64 Stash.
-With Python unavailable, a disabled hub blocked startup. Installing DirtyStats
-left the subscription alive. Scan and Generate each produced one automation
-request with the correct job ID and start time.
-The subscriber then saw `Updating dirtyPlugins`, exited and let Stash replace
-the executable without a reinstall. The probe collects requests without
-queueing work.
+**Decided 2026-12-19.** DirtyTasks runs no background process and has no
+Browser mode or listener setting. Stash v0.32.0 offers no way to start
+plugin code at server startup: its hooks are entity events only
+([hooks.go](https://github.com/stashapp/stash/blob/v0.32.0/pkg/plugin/hook/hooks.go)),
+and tasks and operations run only when called. A resident process would
+need an operating-system autostart after every reboot or container restart
+and would keep the hub's executable locked during Windows updates. Instead,
+every trigger runs on the server inside a normal Stash call:
 
-**Detached worker.** The [Go worker](../native/dirtyplugins/internal/tasks/worker.go)
-now starts through the hub executable and receives its token and connection
-over stdin. Five simultaneous starts launched one process. The worker saw
-Scan and Generate once, released its lock on the hub update, restart and a
-switch to Browser, and a stale token could not queue work. Like the Python
-listener, it adopts the session cookie Stash renews and checks again before
-half its lifetime. It tolerates a briefly busy database and keeps running
-after sleep until another claim replaces its token, renewing its heartbeat
-by wall time before it dispatches. A failed completion is retried twice,
-which the receiver's job-ID deduplication makes safe, and an overdue
-schedule goes between retries. More than 64 queued completions still end
-the worker. Ports still to do:
+| Trigger | How it runs |
+| --- | --- |
+| Manual | Unchanged. |
+| After Scan | Scene hooks during a Scan queue one DirtyTasks job for the changed scenes. |
+| After Identify | Replaces After Generate. Scene hooks during an Identify queue one DirtyTasks job for the scenes it changed. |
+| Schedule | Best effort: checked on every DirtyPlugins call. A slot more than the grace period late is offered as missed, as today. |
 
-- `saveTaskSettings` must revoke the worker in the same transaction as a
-  switch to Browser, as [the Python handler](../plugins/DirtyTasks/dirty_tasks_settings.py)
-  does. The probe saves through the hub's generic `setSettings` instead.
-- The worker runs only in the `hubprobe` build with a two-minute limit. Repeat
-  these tests with actual tasks and a password-protected Stash.
+**Hook triggers.** Register `Scene.Create.Post` and `Scene.Update.Post`
+in the DirtyTasks manifest. A Scan fires them for each new or changed
+scene ([scan.go](https://github.com/stashapp/stash/blob/v0.32.0/pkg/scene/scan.go#L123)),
+and an Identify fires `Scene.Update.Post` for each scene whose metadata
+changed ([identify.go](https://github.com/stashapp/stash/blob/v0.32.0/internal/identify/identify.go#L330-L334)).
+An Identify covers the whole library, chosen paths or selected scenes, but
+only scenes; performers fire no hooks. Generate and Auto Tag fire none,
+so After Generate is removed.
 
-**Next steps.** Preserve Browser mode and the
-existing saved background selection (`python`). Interpret it as background
-mode in Go and remove the Python label from the UI. Revoke the old worker
-before starting the new one. Replace the Python Docker startup command with
-a Go entry point and document the one-time change. Keep bootstrap separate
-from manifest dispatch. Preserve the local address check before sending
-credentials, TLS verification, and the ban on proxies and redirects. Send
-worker credentials over a private pipe and keep them out of logs and storage.
+1. A hook finds its source from the running job in `jobQueue`:
+   `Scanning…` or `Identifying…`. Ignore hooks with no such job (manual
+   edits) and hooks fired by DirtyTasks' own jobs (loop protection).
+2. Record the scene ID for that source job, keyed by job ID and start
+   time. The first hook of a job also queues one DirtyTasks task with
+   `runPluginTask`. Stash runs one job at a time
+   ([manager.go](https://github.com/stashapp/stash/blob/v0.32.0/pkg/job/manager.go#L130-L160)),
+   so the task starts after the Scan or Identify finishes. It processes
+   exactly the recorded scenes, then clears them.
+3. Keep each hook call cheap. A large Scan runs the hub once per changed
+   scene: one `jobQueue` query and one insert, nothing else after the
+   first. A Scan or Identify that changes nothing fires no hook and queues
+   nothing.
 
-1. Keep the subscriber's `subTasks` check before the completion filter.
-   Include both `RUNNING` and `STOPPING` while a package step is active.
-   [Stash v0.32.0](https://github.com/stashapp/stash/blob/v0.32.0/internal/manager/task/packages.go)
-   labels the current package step `Installing dirtyPlugins`,
-   `Updating dirtyPlugins` or `Uninstalling dirtyPlugins`. Match the exact
-   step, including during Update all. Leave unrelated packages alone.
-2. Stash does not wait for the listener. Stop accepting work, release the
-   worker lock and exit promptly. Record the job ID and start time only
-   if it can be done without waiting on a busy database. Guard all restart
-   paths, including focus, timers, manual restart, settings saves, startup
-   helper and multiple tabs. Use the active package job to suppress calls
-   during replacement even if the worker could not save a pause. Recover
-   from a missed completion or Stash restart without leaving a stale pause.
-3. On completion, cancellation or failure, verify that the hub is present,
-   enabled and usable. Stash logs individual failures and can still mark
-   the job finished. If available, trigger the existing
-   [schedule check](../plugins/DirtyTasks/src/schedules.tsx) and let
-   the Go equivalent of `listener.ensure` claim one worker only when
-   background mode is selected. After removal or a
-   failed replacement leave it stopped. Test recovery on reinstall and
-   on the next page load if no tab stayed open.
-4. Verify the event timing on real Stash. Job serialization protects
-   queued tasks during the update itself. Fast installs, uninstall,
-   disconnected subscriptions, direct operations and the gap before
-   reconnect can still cause a locked file or missed completion. Stash
-   [throttles job updates](https://github.com/stashapp/stash/blob/v0.32.0/pkg/job/manager.go)
-   at 100 ms. Sending a subscription does not acknowledge server-side
-   registration. Recheck the active queue after reconnecting. Test
-   an immediately queued Scan or Generate and document any gap. Audit
-   long direct calls, including caption extraction and organization
-   previews. Force a late listener exit on Windows during a locked database
-   write. Verify that reinstalling after exit preserves settings, clears
-   any stale pause and starts exactly one eligible worker.
+**Schedules, best effort.** Every DirtyPlugins call, from any plugin's
+operations or hooks, compares the current time with a stored next-due
+time and stops there in the common case: one database read, no Stash
+query. Only a due slot claims it atomically, with the existing per-slot
+claims, and queues the DirtyTasks task. A slot runs on time when Stash is
+in use around it. Otherwise it runs within the grace period at the next
+activity, or later appears as missed for the user to run or skip. Pages
+start no timers of their own. Requires DirtyTasks installed and enabled.
+
+**Saved settings (done).** Python, TypeScript and Go ignore
+`execution.listener` and read a saved `generate` trigger as `manual`,
+after a read-only check of a copy of real data. The DirtyTasks 1.0.17
+release note says so. The listener status, Restart listener, the Settings
+tab, the Python label, the Docker startup helper and their README sections
+are gone, and the browser no longer listens for job completions.
+
+**Code removed (done).** The detached worker and job subscription from
+commit `8ff6c4e`, the `hubprobe` listener probe, the listener checks and
+their `tests/README.md` paragraph, the `coder/websocket` dependency and
+its license file, and the Python listener, subscription and startup
+helper. `internal/stash/connection.go` (local endpoint, no proxies or
+redirects) and `internal/storage/metadata.go` remain for the hook and
+schedule calls. The public DirtyTasks manifest still runs Python and
+declares no hooks, so until it switches to Go this branch has no
+automatic Scan or Identify triggers outside the test build.
+
+**Windows updates.** With no resident process, a hub update can only meet
+a call in progress, which the existing busy-update recovery covers.
+Stash serializes jobs, so no hook from a Scan or Identify runs during a
+package job. A manual edit or page load during an update can still meet
+it; test that case and keep the reinstall recovery.
 
 ## 6. Build and verify the actual packages
 
@@ -355,16 +357,16 @@ worker credentials over a private pipe and keep them out of logs and storage.
    database and sidecars in place.
 2. Also test Windows **Update all** with the legacy listener still running
    and a tab open. Simulate an interrupted batch, then finish the updates.
-   Verify that the old listener exits, stale tabs cannot duplicate work,
-   and the Go worker starts only once. This is a one-time development
-   test of the transition. No legacy worker ships in Go packages.
+   Verify that the old listener exits, stale tabs cannot duplicate work
+   and the hook triggers take over. This is a one-time development test
+   of the transition. No listener ships in Go packages.
 3. Release seven separate packages together. For the first Go upgrade,
    update DirtyPlugins and **every installed Dirty plugin** before resuming
    use. Users can still choose any subset. An old plugin can lose its
    Python imports when only the hub changes. Explain this in all seven
    release notes and the update guide. Refresh open tabs and verify
-   installed versions, settings, one new write and listener health before
-   resuming automation. Later Go releases can update independently.
+   installed versions, settings and one new write before resuming
+   automation. Later Go releases can update independently.
 4. When ready, follow [the release process](../README.md#releases).
    Version every changed runtime package once, update its changelog and
    the README table, then run `node scripts/release.mjs check prerelease`.
@@ -410,12 +412,14 @@ python -B tests/go_hub_install_probe.py --docker linux/amd64 --user 65534:65534
 ```
 
 The installer test builds with `-tags hubprobe` for identification, a
-deliberately long call and the DirtyTasks listener probe. Normal builds
-omit those operations. Each probe run prints PASS, FAIL or INFO per check
-and ends with the totals; on 2026-12-19 Windows passed 46 and Linux 50.
-`go test ./internal/tasks` covers the worker's ownership, status, dispatch
-choice and session renewal rules, but no unit test runs the `Listen` loop
-itself; only the two probes exercise it.
+deliberately long call and a DirtyTasks stand-in that records each
+automation plan instead of running media work. Normal builds omit those
+operations. Each probe run prints PASS, FAIL or INFO per check and ends
+with the totals. On 2026-12-19, without the listener, Windows passed 40 and
+Linux 44 checks. They include a Scan and an Identify with no browser open,
+each queuing one job for exactly the scenes it changed, a Scan that changes
+nothing, a manual edit, and a due schedule claimed once across simultaneous
+calls from different plugins.
 
 ## Installation results on Stash v0.32.0
 
@@ -502,9 +506,6 @@ once the workflow is on the default branch.
   code path and is still unchecked.
 - **Toolchain.** Go 1.27.5 cross-builds all five targets with
   `CGO_ENABLED=0`. The linker ad-hoc signs darwin/arm64. Linked modules
-  include MIT and BSD code. SQLite is public domain. DirtyTasks uses
-  [coder/websocket v1.8.17](https://pkg.go.dev/github.com/coder/websocket@v1.8.17)
-  because Go's standard library has no WebSocket client. The module is
-  linked into the probe at build time and requires no runtime download.
-  Its [ISC notice](../native/dirtyplugins/licenses/coder-websocket.txt)
-  ships in the hub probe ZIP.
+  include MIT and BSD code. SQLite is public domain. With the listener
+  removed, DirtyTasks needs no WebSocket client, and the module depends
+  only on the SQLite driver and its dependencies.

@@ -2,7 +2,6 @@ import { React, ui } from "../../DirtyPlugins/src/shared/host";
 import { Info } from "./Info";
 import { GRACE_MINUTES, RUN_MODES, WEEKDAYS, normalizeSchedule, type RunMode, type Schedule } from "./execution";
 export function TriggerSelect({
-  python,
   label,
   value,
   schedule,
@@ -10,7 +9,6 @@ export function TriggerSelect({
   onChange,
   onSchedule,
 }: {
-  python?: boolean;
   label: string;
   value: RunMode;
   schedule?: Schedule;
@@ -19,9 +17,7 @@ export function TriggerSelect({
   onSchedule?(value: Schedule): void;
 }) {
   const scheduleHelp =
-    (python
-      ? "Python runs this with the browser closed. "
-      : "If Stash is closed, the task runs when you next open Stash. ") +
+    "Runs when Stash is next in use after this time: a page, task, Scan or any Dirty plugin. " +
     "If it’s more than " +
     GRACE_MINUTES +
     " minutes late, you’ll be asked first.";
@@ -52,9 +48,9 @@ export function TriggerSelect({
           text={
             value === "schedule"
               ? scheduleHelp
-              : python
-                ? "Check that Python is connected in Settings when the job finishes."
-                : "Keep a Stash tab open when the job finishes, or choose Python in Settings."
+              : value === "scan"
+                ? "Runs on the server once each Scan finishes, for the scenes it added or changed. No tab needs to stay open."
+                : "Runs on the server once each Identify finishes, for the scenes it changed. No tab needs to stay open."
           }
         />
       )}

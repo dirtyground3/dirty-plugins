@@ -3,7 +3,6 @@ export const TASK_TABS = [
   ["tags", "Catalogue"],
   ["encoding", "Encoding"],
   ["backup", "Backup"],
-  ["settings", "Settings"],
 ] as const;
 export type TaskTab = (typeof TASK_TABS)[number][0];
 type Source = TaskTab | "execution";

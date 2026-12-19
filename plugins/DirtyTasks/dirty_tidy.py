@@ -33,8 +33,8 @@ TAG_AUTOMATION_NAMESPACE = "dirtyTidy.tagUpdateJobs"
 PERFORMER_AUTOMATION_NAMESPACE = "dirtyTidy.performerUpdateJobs"
 STRATEGY_VERSION = 7
 DEFAULT_SETTINGS = CONSTANTS["defaultSettings"]
-AUTOMATION_MODES = {"manual", "scan", "generate", "schedule"}
-TRIGGERS = {"scan", "generate", "schedule"}
+AUTOMATION_MODES = {"manual", "scan", "identify", "schedule"}
+TRIGGERS = {"scan", "identify", "schedule"}
 STRATEGY_SETTING_KEYS = (
     "moveEnabled",
     "renameEnabled",
@@ -713,7 +713,7 @@ def organization_actions(settings, trigger, scheduled=None):
 
 
 def queue_automation(client: StashClient, args: dict[str, Any], reporter: Reporter) -> dict[str, Any]:
-    """Claim a completed job across browser sessions before creating a task."""
+    """Claim a completed job once before creating a task."""
     trigger = str(args.get("automationTrigger") or "").strip().lower()
     job_id = str(args.get("sourceJobId") or "").strip()
     start_time = str(args.get("sourceStartTime") or "").strip()
@@ -845,7 +845,7 @@ def run(payload: dict[str, Any], reporter: Reporter | None = None) -> dict[str, 
         settings = normalize_settings(get_section("organization"))
         trigger = str(args.get("automationTrigger") or "").strip().lower()
         if trigger not in TRIGGERS:
-            raise PluginError("DirtyTasks organization automation requires a Scan, Generate or schedule trigger")
+            raise PluginError("DirtyTasks organization automation requires a Scan, Identify or schedule trigger")
 
         def skip(message: str) -> dict[str, Any]:
             reporter.info(message)

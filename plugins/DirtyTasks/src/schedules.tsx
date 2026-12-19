@@ -1,18 +1,13 @@
 import { hub, React, ui } from "../../DirtyPlugins/src/shared/host";
 import { SCHEDULES_CHANGED } from "./events";
 
-/** Bounds the wait for a schedule another tab may have changed. */
-const LONGEST_WAIT = 5 * 60 * 1000;
-
 interface Missed {
   key: string;
   label: string;
   slot: number;
 }
 interface ScheduleCheck {
-  queued: string[];
   missed: Missed[];
-  next: number | null;
 }
 
 const slotKey = (item: Missed) => item.key + "@" + item.slot;
@@ -25,10 +20,10 @@ const when = (slot: number) =>
     minute: "2-digit",
   });
 
-/** Asks the backend what is due: on-time slots run there, missed ones come back for the user. */
+/** Asks once per page load which slots were missed. The server runs due slots
+ * during any Stash call, so the page starts no timer. */
 function useSchedules() {
   const mounted = React.useRef(true);
-  const timer = React.useRef<number>();
   const running = React.useRef(false);
   const again = React.useRef(false);
   const [missed, setMissed] = React.useState<Missed[]>([]);
@@ -38,34 +33,26 @@ function useSchedules() {
       return;
     }
     running.current = true;
-    window.clearTimeout(timer.current);
-    let wait = LONGEST_WAIT;
     try {
       const result = await hub.runPluginOperation<ScheduleCheck>("dirtyTasks", { mode: "checkSchedules" });
-      if (!mounted.current) return;
-      setMissed(result.missed || []);
-      if (result.next) wait = Math.min(LONGEST_WAIT, Math.max(1000, result.next * 1000 - Date.now() + 1000));
+      if (mounted.current) setMissed(result.missed || []);
     } catch {
-      // Stash may be restarting; the next check retries.
+      // Stash may be restarting; the next page load asks again.
     } finally {
       running.current = false;
     }
-    if (!mounted.current) return;
-    if (again.current) {
+    if (mounted.current && again.current) {
       again.current = false;
       void check();
-    } else timer.current = window.setTimeout(() => void check(), wait);
+    }
   }, []);
   React.useEffect(() => {
     const onChange = () => void check();
     void check();
     window.addEventListener(SCHEDULES_CHANGED, onChange);
-    window.addEventListener("focus", onChange);
     return () => {
       mounted.current = false;
-      window.clearTimeout(timer.current);
       window.removeEventListener(SCHEDULES_CHANGED, onChange);
-      window.removeEventListener("focus", onChange);
     };
   }, [check]);
   return { missed, check, setMissed };
@@ -113,7 +100,7 @@ function MissedSchedules({
           onClick={() => setClosed(current => [...current, ...visible.map(slotKey)])}
         />
       </div>
-      <p className="dirty-ui-field-help">Stash was not open when these were due. Run them now?</p>
+      <p className="dirty-ui-field-help">Stash was not in use when these were due. Run them now?</p>
       {visible.map(item => (
         <ui.SettingsToggle
           key={slotKey(item)}
@@ -138,7 +125,7 @@ function MissedSchedules({
   );
 }
 
-/** Mounted once per page: runs schedules that are due and asks about missed ones. */
+/** Mounted once per page: asks about missed schedules. */
 export function ScheduleMonitor() {
   const schedules = useSchedules();
   // Documentation captures never show the prompt.

@@ -990,7 +990,7 @@ def automatic_rules(kind, rule_ids=None):
 
 
 def queue_pending(client):
-    for key in ("pending", "pending:scan", "pending:generate", "pending:schedule"):
+    for key in ("pending", "pending:scan", "pending:identify", "pending:schedule"):
         pending = records.get("control", key)
         if pending and pending.get("trigger"):
             kind = pending.get("automationTrigger", "scan")
@@ -1477,8 +1477,8 @@ def start_run_handler(client, args):
 def handle_automatic_trigger(client, args):
     mode = args.get("mode")
     kind = args.get("automationTrigger") or "scan"
-    if kind not in ("scan", "generate", "schedule"):
-        raise PluginError("A Scan, Generate or schedule trigger is required")
+    if kind not in ("scan", "identify", "schedule"):
+        raise PluginError("A Scan, Identify or schedule trigger is required")
     rule_ids = [str(item) for item in args.get("ruleIds") or []] if kind == "schedule" else None
     scheduled = {"ruleIds": rule_ids} if kind == "schedule" else {}
     if not automatic_rules(kind, rule_ids):

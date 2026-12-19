@@ -616,12 +616,12 @@ class DirtyTidyTests(unittest.TestCase):
         automated = dirty_tidy.normalize_settings(
             {
                 "hierarchyLevels": ["{studio}"],
-                "automationMode": "generate",
+                "automationMode": "identify",
                 "approvedStrategyHash": approved,
             }
         )
 
-        self.assertEqual(automated["automationMode"], "generate")
+        self.assertEqual(automated["automationMode"], "identify")
         self.assertEqual(automated["approvedStrategyHash"], approved)
         self.assertEqual(dirty_tidy.strategy_hash(manual), dirty_tidy.strategy_hash(automated))
 
@@ -1135,7 +1135,7 @@ class DirtyTidyPlanIntegrityTests(unittest.TestCase):
                             file_info["basename"] = destination.name
                 return True
 
-        for trigger in ("scan", "generate"):
+        for trigger in ("scan", "identify"):
             for keep_preview_digest in (True, False):
                 with self.subTest(trigger=trigger, preview_digest=keep_preview_digest), \
                         tempfile.TemporaryDirectory() as temporary:
@@ -1196,7 +1196,7 @@ class DirtyTidyPlanIntegrityTests(unittest.TestCase):
             ({"approvedStrategyHash": ""}, "scan"),
             ({"approvedStrategyHash": approved_hash, "renamePattern": "{title} changed"}, "scan"),
             ({"approvedStrategyHash": approved_hash, "automationMode": "manual"}, "scan"),
-            ({"approvedStrategyHash": approved_hash}, "generate"),
+            ({"approvedStrategyHash": approved_hash}, "identify"),
         )
         for changes, trigger in cases:
             with self.subTest(changes=changes, trigger=trigger):
@@ -1331,7 +1331,7 @@ class DirtyTidyAutomationQueueTests(unittest.TestCase):
         cases = (
             (True, True, "scan", "move and rename scene files"),
             (True, False, "scan", "organize scene files into folders"),
-            (False, True, "generate", "rename scene files"),
+            (False, True, "identify", "rename scene files"),
         )
         for index, (move, rename, trigger, action) in enumerate(cases):
             with self.subTest(action=action):
@@ -1391,7 +1391,7 @@ class DirtyTidyAutomationQueueTests(unittest.TestCase):
         values = self.client.call.call_args.args[1]
         self.assertEqual(values["args"]["mode"], "updateTags")
         self.assertIn("update scene tags", values["description"])
-        self.assertEqual(self.queue(automationTrigger="generate")["reason"], "disabled")
+        self.assertEqual(self.queue(automationTrigger="identify")["reason"], "disabled")
         self.assertEqual(self.client.call.call_count, 1)
         self.assertEqual(self.queue(sourceStartTime="2026-10-03T20:42:00Z")["queuedJobId"], "100")
 

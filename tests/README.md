@@ -46,15 +46,7 @@ for a disposable hub and separate DirtyTasks and DirtyStats probe installs,
 or `--docker linux/amd64 --user 65534:65534` for Stash's Linux image as an
 unprivileged user. The [migration plan](../docs/dirtyplugins-go-migration.md)
 lists the full Go command sequence.
-The `hubprobe` build alone exposes the listener probe operations. They start
-the detached Go DirtyTasks worker with a two-minute limit and record what it
-would queue instead of running tasks. The probe checks that a disabled hub
-prevents startup, that simultaneous tabs launch one process, and that Scan and
-Generate arrive once through a real subscription. It also checks that the
-worker releases its lock on the hub update, restart and a switch to Browser.
-The separate busy-update case checks Windows reinstall. Run
-`go test ./internal/tasks` from `native/dirtyplugins` for both WebSocket
-protocols, cancellation, ownership, status and session renewal.
+The separate busy-update case checks Windows reinstall.
 The locked-writer case waits for SQLite's five-second timeout per backend.
 `npm run test:packages` honors the `PYTHON` environment variable for its
 package-content check.

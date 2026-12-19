@@ -34,7 +34,6 @@ def execution_settings(value):
     schedules = value.get("schedules") if isinstance(value.get("schedules"), dict) else {}
     # Keys are the actions and "encoding:<rule id>"; a schedule is kept while its action uses another trigger.
     return {**{key: mode(value.get(key)) for key in ACTIONS},
-            **({"listener": "python"} if value.get("listener") == "python" else {}),
             "encoding": {str(key): mode(item) for key, item in rules.items()},
             "schedules": {str(key): schedule for key, schedule in
                           ((key, schedule_value(item)) for key, item in schedules.items()) if schedule}}
@@ -207,13 +206,11 @@ def save_section(section, values, expected):
         values = backup_settings(values)
     else:
         modes = {item["value"] for item in CONSTANTS["execution"]["modes"]}
-        if values.get("listener", "browser") not in ("browser", "python"):
-            raise ValueError("Choose Browser or Python for automatic tasks")
         # An action added later is Manual for a tab that does not know it yet.
         if (any(values.get(key, "manual") not in modes for key in ACTIONS)
                 or not isinstance(values.get("encoding"), dict)
                 or any(item not in modes for item in values["encoding"].values())):
-            raise ValueError("Choose Manual, Scan, Generate, or a schedule")
+            raise ValueError("Choose Manual, Scan, Identify, or a schedule")
         schedules = values.get("schedules")
         if not isinstance(schedules, dict) or any(schedule_value(item) is None for item in schedules.values()):
             raise ValueError("Choose a time and at least one day for each schedule")
@@ -228,9 +225,6 @@ def save_section(section, values, expected):
         if expected is None or isinstance(expected, bool) or expected != revision:
             raise RuntimeError("These task settings changed in another session. Reload saved settings and retry.")
         settings = storage.get_plugin_settings(PLUGIN_ID, connection=connection)
-        if section == "execution" and not values.get("listener"):
-            # Revoke any in-flight worker before a later switch back to Python.
-            storage._put_metadata(connection, NAMESPACE, "listener", "{}")
         settings[section] = values
         storage.set_plugin_settings_on_connection(PLUGIN_ID, settings, connection)
         storage._put_metadata(connection, NAMESPACE, section, str(revision + 1))

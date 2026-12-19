@@ -14,7 +14,7 @@ async function main() {
   assert.deepEqual(h.patches, ["App"]);
   assert.deepEqual(
     h.nodes(node => node.type === "SettingsSection").map(node => node.props.title),
-    ["File organization", "Catalogue", "Encoding", "Backup", "Settings"],
+    ["File organization", "Catalogue", "Encoding", "Backup"],
   );
   assert.equal(
     h.nodes(node => node.type === "select" && node.props["aria-label"] === "Move into folders trigger").length,
@@ -38,14 +38,14 @@ async function main() {
   assert.equal(h.dirty.at(-1), true, "encoding becoming clean cannot clear organization's dirty report");
   h.nodes(node => node.type === "select" && node.props["aria-label"] === "Move into folders trigger")[0].props.onChange(
     {
-      target: { value: "generate" },
+      target: { value: "identify" },
     },
   );
   await h.advance(500);
   assert.deepEqual(
     h.writes[1],
     {
-      move: "generate",
+      move: "identify",
       rename: "manual",
       tags: "manual",
       performers: "manual",
@@ -74,14 +74,14 @@ async function main() {
       .props.onChange({ target: { value } });
   changeTrigger("Rename files", "scan");
   await h.flush();
-  changeTrigger("Update scene tags", "generate");
+  changeTrigger("Update scene tags", "identify");
   await h.flush();
   changeTrigger(rule.name, "scan");
   await h.advance(500);
   assert.deepEqual(h.writes.at(-1), {
-    move: "generate",
+    move: "identify",
     rename: "scan",
-    tags: "generate",
+    tags: "identify",
     performers: "manual",
     backup: "manual",
     encoding: { [rule.id]: "scan" },
@@ -290,7 +290,7 @@ async function main() {
   const prompted = createCompactorHarness({
     combined: true,
     operation: async args => {
-      if (args.mode === "checkSchedules") return { queued: [], missed, next: null };
+      if (args.mode === "checkSchedules") return { missed };
       if (args.mode === "resolveMissedSchedules") {
         answers.push(args.choices);
         missed = [];
@@ -318,7 +318,7 @@ async function main() {
   const captured = createCompactorHarness({
     combined: true,
     capture: true,
-    operation: async args => (args.mode === "checkSchedules" ? { queued: [], missed, next: null } : undefined),
+    operation: async args => (args.mode === "checkSchedules" ? { missed } : undefined),
   });
   missed = [{ key: "backup", label: "Back up library data", slot: 1767225600 }];
   captured.load();

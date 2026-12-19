@@ -1,7 +1,7 @@
-"""Time schedules: the browser or Python listener checks what is due; missed slots wait for the user's answer.
+"""Time schedules: each check runs what is due; missed slots wait for the user's answer.
 
-Each scheduled action keeps the last slot it handled. A slot is handled once across listeners:
-it runs automatically when a listener notices it within GRACE_SECONDS, otherwise it is listed as
+Each scheduled action keeps the last slot it handled. A slot is handled once across callers:
+it runs automatically when a check notices it within GRACE_SECONDS, otherwise it is listed as
 missed until someone runs or skips it. Changing a schedule starts it afresh from now.
 """
 from __future__ import annotations
@@ -68,7 +68,7 @@ def _state(key, schedule, now):
 
 
 def _claim(key, schedule, slot):
-    """Mark slot handled; only one listener gets True for each slot."""
+    """Mark slot handled; only one caller gets True for each slot."""
     token = uuid.uuid4().hex
     fingerprint = _fingerprint(schedule)
 

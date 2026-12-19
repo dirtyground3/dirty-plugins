@@ -177,7 +177,7 @@ try {
   write("native/dirtyplugins/go.sum", "fixture");
   const moduleIdentity = identity("DirtyPlugins", true);
   assert.notEqual(moduleIdentity, nativeIdentity);
-  write("native/dirtyplugins/licenses/coder-websocket.txt", "fixture license");
+  write("native/dirtyplugins/licenses/example.txt", "fixture license");
   assert.notEqual(identity("DirtyPlugins", true), moduleIdentity);
   assert.equal(identity("DirtyPlugins"), hubIdentity, "the published Python hub ignores the Go module");
   assert.equal(identity("DirtyRank"), metadata.identity);

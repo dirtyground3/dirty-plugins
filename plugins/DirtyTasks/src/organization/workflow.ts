@@ -1,7 +1,7 @@
 import { filterError, levelError, renameRuleError, ruleError, settingsFromConfiguration } from "./domain/settings";
 import type { DestinationOverrides, Preview, PreviewFilter, Settings } from "./types";
 import type { TaskHistory } from "../history";
-export const TRIGGER_LABELS = { manual: "", scan: "Scan", generate: "Generate", schedule: "Schedule" };
+export const TRIGGER_LABELS = { manual: "", scan: "Scan", identify: "Identify", schedule: "Schedule" };
 export interface WorkflowDependencies {
   history?: TaskHistory;
   getSettings(): Promise<Record<string, unknown>>;

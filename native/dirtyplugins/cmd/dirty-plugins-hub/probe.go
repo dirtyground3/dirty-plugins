@@ -11,18 +11,33 @@ import (
 	"time"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/tasks"
 )
 
 // Version identifies the probe build; the install test sets it with -ldflags -X.
 var Version = "dev"
 
+// Record each automation plan instead of running media work on the test machine.
+func init() {
+	tasks.Perform = func(conn *sql.Conn, _ map[string]any, plan tasks.Plan) (any, error) {
+		return plan, storage.Write(conn, func() error {
+			var runs []tasks.Plan
+			if err := storage.Metadata(conn, "dirtyTasks.probe", "runs", &runs); err != nil {
+				return err
+			}
+			return storage.PutMetadata(conn, "dirtyTasks.probe", "runs", append(runs, plan))
+		})
+	}
+}
+
 func run(mode string, request protocol.Request, from caller) (any, error) {
 	switch mode {
-	case "startListener", "restartListener", "listenerStatus", "listenerLock", "queueAutomation", "checkSchedules", "listenerProbe":
-		if from.id == "dirtyTasks" {
-			return probeListener(mode, request, from)
-		}
-		return dispatch(mode, request, from)
+	case "automationRuns":
+		return storage.WithDatabase(from.root, func(conn *sql.Conn, _ string) (any, error) {
+			runs := []tasks.Plan{}
+			return runs, storage.Metadata(conn, "dirtyTasks.probe", "runs", &runs)
+		})
 	case "probe":
 		return probe(request, from)
 	case "sleep":
@@ -58,6 +73,7 @@ func probe(request protocol.Request, from caller) (any, error) {
 		"pluginDir":        request.ServerConnection["PluginDir"],
 		"sqlite":           sqliteVersion,
 		"pid":              os.Getpid(),
+		"localTime":        time.Now().Format("2006-01-02T15:04:05"),
 	}, nil
 }
 

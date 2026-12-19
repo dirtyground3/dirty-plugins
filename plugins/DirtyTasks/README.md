@@ -22,85 +22,29 @@ operations or changes completed backups.
 
 Move into folders, Rename files, Update scene tags, Update performer details,
 each encoding rule and Back up library data have an independent **Manual only**,
-**Run after Scan**, **Run after Generate** or **Run on a schedule** selector.
-Triggers autosave. Queued work continues without the browser.
-Point to the ⓘ beside a trigger for details. Changing a trigger does not
-launch work. Manual Preview/Run, the Refresh buttons and Back up now remain
-available.
+**Run after Scan**, **Run after Identify** or **Run on a schedule** selector.
+Triggers autosave. Automatic tasks run on the Stash server, so no browser
+needs to stay open. Point to the ⓘ beside a trigger for details. Changing a
+trigger does not launch work. Manual Preview/Run, the Refresh buttons and
+Back up now remain available.
 
-## Settings
+### How automatic triggers run
 
-**Automation listener** applies to all automatic triggers on this Stash server.
-The choice saves automatically and leaves the triggers and approvals unchanged.
+DirtyTasks keeps no process running. Each trigger runs inside a normal Stash
+request, so nothing needs to start again after a machine or container restart.
 
-- **Browser** (default) listens on any open Stash page. Keep one tab connected
-  when a Scan or Generate job finishes or a scheduled task is due.
-- **Python (background)** starts a Python process alongside Stash. Wait for
-  **Connected**, then close the browser. The process uses the connection Stash
-  provides in memory, without saving a password or API key. It reconnects
-  after a Stash restart and keeps a signed-in session renewed. After a machine
-  or container restart, open Stash once to relaunch the listener, or
-  [start it with the container](#start-with-the-container). No operating system
-  startup service is installed.
+- **Run after Scan** handles the scenes a Scan adds or changes. Stash reports
+  each one to DirtyTasks, which queues one task that starts when the Scan
+  finishes. A Scan that changes nothing queues nothing. Scans started by Dirty
+  plugins and edits saved during a Scan do not count.
+- **Run after Identify** handles the scenes whose details an Identify changed,
+  whether it covers the whole library, chosen folders or selected scenes.
+  Stash does not report performer changes.
+- Generate and Auto Tag do not notify plugins, so they cannot start tasks. An
+  earlier **Run after Generate** choice now reads as **Manual only**.
 
-**Restart listener** reconnects using the current Stash session, for example
-after changing credentials. An open tab takes over when the Python process
-ends or reconnects. On filesystems without file locking, detecting an
-unexpected exit can take up to 50 seconds.
-A Scan or Generate completion missed by both listeners cannot be replayed.
-Switching to Browser stops the Python listener and leaves queued jobs running.
-
-### Server requirements
-
-Both modes need Python 3.9 or newer on the Stash server. The background listener
-reuses the interpreter that runs DirtyTasks, including a virtual environment.
-It needs no extra packages. A phone or computer used to browse a remote Stash
-server needs no Python installation.
-
-| Installation | What to check |
-| --- | --- |
-| Windows, macOS or Linux | If Stash cannot find Python, set **Settings → System → Python Executable Path** to the interpreter on that machine. |
-| Service or NAS | The Stash service account needs permission to run Python and write to the DirtyPlugins database. Choose Browser if the service blocks background processes. |
-| Docker | The official `stashapp/stash` image includes Python. Store the plugins and their database on persistent storage. The listener uses Stash's internal connection and needs no additional published port. |
-| HTTPS or reverse proxy | Python must trust the certificate on the connection Stash supplies. If a proxy handles that connection, allow WebSocket upgrades for the GraphQL endpoint. |
-
-If the job feed is unavailable, an open tab can handle job completions.
-Python can still check schedules while the regular Stash API remains reachable.
-The status in Settings distinguishes launch, certificate, authentication and
-connection errors. Selecting Browser always stops the background listener.
-
-### Start with the container
-
-Stash has no plugin hook for server startup, so a restarted container waits for
-a Stash page before the Python listener runs. To start it without a browser,
-launch the included helper beside Stash. In Docker Compose:
-
-```yaml
-services:
-  stash:
-    image: stashapp/stash:latest
-    init: true
-    command: ["sh", "-c", "(python3 /root/.stash/plugins/dirtyTasks/dirty_tasks_autostart.py &); exec stash"]
-```
-
-With `docker run`, add `--init` and put
-`sh -c "(python3 /root/.stash/plugins/dirtyTasks/dirty_tasks_autostart.py &); exec stash"`
-after the image name. Recreate the container to apply it.
-
-- Use the DirtyTasks folder inside the container. `/root/.stash/plugins` is the
-  official image's default plugins folder.
-- The helper waits for Stash, starts the listener only when **Python
-  (background)** is selected, writes one `DirtyTasks startup:` line to the
-  container log and exits. `init: true` lets Docker clean up after it.
-- If Stash requires a login, generate an API key under **Settings → Security**.
-  The helper reads it from the `config.yml` that Stash uses (`STASH_CONFIG_FILE`)
-  and sends it only to Stash on this container. It never stores, prints or passes
-  the key on a command line.
-- It finds Stash through `STASH_PORT` or the `port` in `config.yml`. It connects
-  directly to the local server and refuses redirects. For HTTPS, the certificate
-  must match the configured local host and Python must trust it.
-- Stash still starts if the helper is missing. To undo, remove the `command`
-  and `init` lines and recreate the container.
+Queued tasks appear in Stash's job queue and continue without the browser.
+DirtyTasks must stay installed and enabled for its triggers to run.
 
 ## Schedules
 
@@ -108,9 +52,11 @@ after the image name. Recreate the container to apply it.
 03:00. Times are the Stash server's local time. A schedule keeps its time and
 days while its action uses another trigger.
 
-The selected listener queues each action at its scheduled time. If the listener
-reconnects within ten minutes of a missed time, the task runs automatically. Later, **Missed scheduled tasks**
-lets you run the selected ones now or skip them
+Schedules are checked whenever Stash runs a Dirty plugin, for example when a
+page opens, a plugin saves or a Scan reports a scene. A time reached while
+Stash is in use runs then. If Stash was idle, the task runs at the next
+activity within ten minutes of its time. Later, **Missed scheduled tasks** on
+the next page load lets you run the selected ones now or skip them
 until their next time. Closing the card asks again on the next page load. Each
 action offers only its latest missed time, and each time runs or is skipped
 once, whichever tab answers. A new or changed schedule starts from the moment
@@ -119,9 +65,9 @@ rules are not scheduled. Documentation captures (`?docsCapture=1`) never show
 the card.
 
 Move and Rename run only their scheduled action, using the approved file
-strategy. For example, Scan can move files and Generate can rename them. Tag
+strategy. For example, Scan can move files and Identify can rename them. Tag
 and performer updates use their own triggers and do not need file-organization approval.
-Queued work rechecks its trigger before starting. Deferred Scan, Generate and
+Queued work rechecks its trigger before starting. Deferred Scan, Identify and
 scheduled work are retained separately; waiting scheduled slots add up to one run.
 
 On upgrade from the shared running strategy, its selection is copied to every
@@ -197,8 +143,7 @@ Folder and filename strategies retain explicit Save and Preview/Confirm/Run.
 If you change options and then restore all saved values before saving, the
 existing automation approval returns. To run manually after an edit, generate
 and confirm a fresh preview. Automation applies the
-approved strategy after a successful Scan or Generate observed by the
-selected listener. Multiple files in a scene receive stable file-ID suffixes when renamed.
+approved strategy to the scenes a Scan or Identify changed. Multiple files in a scene receive stable file-ID suffixes when renamed.
 
 ## Catalogue
 

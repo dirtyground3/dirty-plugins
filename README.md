@@ -229,22 +229,20 @@ capture.
 - Optional updates of scene tags and performer details from a selected stash-box source,
   each merging with or replacing existing values, with bounded lookups, a one-day
   successful-check cache and **Refresh** buttons.
-- File organization, Catalogue, Encoding, Backup and Settings each have a tab with independent
+- File organization, Catalogue, Encoding and Backup each have a tab with independent
   settings history. Use Ctrl+Z to undo and Ctrl+Y to redo edits on the current tab.
   Catalogue, Encoding and Backup settings autosave. File strategies keep explicit approval.
-  Each action and encoding rule selects its own Manual, after Scan or after Generate trigger
+  Each action and encoding rule selects its own Manual, after Scan or after Identify trigger
   and autosaves that choice. Shared reservations prevent concurrent
   organization and encoding; internal scans never start another automation cycle.
 - Encoding runs can be paused and resumed. Cancellation and a small recovery
   journal handle interrupted encoding and attachment. There is no media Delete action or output-review stage.
-- **Settings** selects the default browser listener or a background Python listener
-  for automatic tasks with the browser closed. After a machine or container restart,
-  open Stash once to relaunch the Python listener, or add the optional Docker startup helper.
-- Each action can also **Run on a schedule** at a time on chosen weekdays. A schedule missed
-  while Stash was closed runs when you reopen it within ten minutes. Later, Stash asks first.
+- Automatic tasks run on the Stash server with no browser open and no background process.
+- Each action can also **Run on a schedule** at a time on chosen weekdays. A schedule reached
+  while Stash was idle runs at the next activity within ten minutes. Later, Stash asks first.
 - **Back up library data** writes one zip with the Stash database and, by choice, blobs,
   `config.yml`, custom CSS/JS/locales, scrapers and DirtyPlugins' database. It has its own
-  folder, keeps the newest backups you choose, and runs manually, after Scan/Generate or on a schedule.
+  folder, keeps the newest backups you choose, and runs manually, after Scan/Identify or on a schedule.
 
 [DirtyTasks documentation and upgrade instructions](plugins/DirtyTasks/).
 
