@@ -186,26 +186,40 @@ once the workflow is on the default branch.
 
 ### Selected layout
 
-Ship one universal archive. Name the launcher and adjacent Windows executable
-`dirty-plugins-hub-<commit>-<digest>` and the same name with `.exe`. Use the
-hub package identity (last relevant short Git commit or `local`, plus 12 hex
-digits of the input SHA-256). This covers repeated release candidates and
-local edits. The probe mixes each simulated release label into the digest.
-All 21 Windows checks passed with this layout, including the busy update.
-Cleanup considers only older regular files matching the generated name.
+Ship one universal archive in the DirtyPlugins package. Every plugin stays a
+separate package that users install one by one. All manifests run the hub
+program by a fixed name: `./dirty-plugins-hub` in DirtyPlugins and
+`../dirtyPlugins/dirty-plugins-hub` in the others, with no arguments. The
+program learns its caller from `server_connection.PluginDir`. Windows
+resolves `dirty-plugins-hub.exe`. Unix runs the POSIX launcher, which execs
+`bin/dirty-plugins-hub-<os>-<arch>`. Manifests never change when the hub
+changes. The other packages hold no program, so their updates never fail.
 
-Use `./` and keep both location checks. The hash makes accidental collisions
-unlikely. We accept the remaining risk that Stash can start an unrelated
-program placed under the exact name in its working directory. The name
-does not authenticate the executable. If Stash reports a launch failure,
-show the filename, suggest checking permissions and antivirus quarantine,
-and keep private server paths out of the message.
+On Windows, an update that arrives while the hub program runs fails. Stash
+deletes the package record and files, cannot write the open `.exe`, and
+fails the job. DirtyPlugins then disappears from the installed list; its
+database and settings remain. On 2026-12-19 the probe without `--versioned`
+showed that installing DirtyPlugins again recovers it. We accept this.
+Calls take about 15 ms, so only a long task or the listener makes it
+likely. When the hub is missing, each other plugin's browser code shows a
+single notice: wait for running tasks, then install DirtyPlugins again.
+Stash's `requires` only orders loading, so that code still runs. The
+DirtyTasks listener runs from a copy of the program outside the package
+files, so it never blocks an update. Per-build names and the shim
+alternatives are rejected. Per-build names would put the hub build in every
+manifest. A `.cmd` shim breaks on plugin paths containing `&`, `^` or `@`.
+A hub-maintained link is too complex.
+
+Use `./` and keep the location checks. We accept the remaining risk that
+Stash can start an unrelated program placed under the exact name in its
+working directory. If Stash reports a launch failure, show the filename,
+suggest checking permissions and antivirus quarantine, and keep private
+server paths out of the message.
 
 The release build
 must also set Unix modes in the ZIP and keep the launcher LF; the probe's
 `zipfile` packaging does both, `build_site.sh`'s `zip -qr` relies on the
-checkout. The stale-executable rule
-relies on Stash writing files with the current time, which it does today.
+checkout.
 A candidate that adds, edits or removes `go-hub-install.yml` must be released
 by hand (README, Releases): the workflow token cannot push workflow changes.
 
