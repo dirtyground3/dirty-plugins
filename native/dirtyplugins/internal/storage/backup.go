@@ -15,14 +15,24 @@ import (
 
 // Backup copies a consistent snapshot including committed WAL pages.
 func Backup(conn *sql.Conn, path string) (any, error) {
-	var id [16]byte
-	rand.Read(id[:])
-	name := fmt.Sprintf("dirty_plugins-backup-%s-%x.sqlite3", time.Now().UTC().Format("20060102T150405Z"), id)
-	target := filepath.Join(filepath.Dir(path), name)
+	target := backupPath(path)
 	if err := BackupTo(conn, target); err != nil {
 		return nil, err
 	}
 	return map[string]string{"path": target}, nil
+}
+
+// BackupBeforeMigration uses a separate reader while the schema writer holds
+// the lock. The snapshot contains the committed state before the migration.
+func BackupBeforeMigration(path string) error {
+	return SnapshotFile(path, backupPath(path))
+}
+
+func backupPath(path string) string {
+	var id [16]byte
+	rand.Read(id[:])
+	name := fmt.Sprintf("dirty_plugins-backup-%s-%x.sqlite3", time.Now().UTC().Format("20060102T150405Z"), id)
+	return filepath.Join(filepath.Dir(path), name)
 }
 
 // SnapshotFile copies a live SQLite database without opening it for writing.

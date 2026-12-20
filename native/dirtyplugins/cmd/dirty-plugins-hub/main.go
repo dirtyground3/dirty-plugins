@@ -16,6 +16,7 @@ import (
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/hub"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/rank"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/tasks"
@@ -48,6 +49,7 @@ var backends = map[string]backend{
 		return hub.Run(mode, request, root)
 	}, nil},
 	tasks.PluginID: {1, "", tasks.Run, tasks.ExitCode},
+	rank.PluginID:  {1, "record", rank.Run, nil},
 }
 
 func main() {

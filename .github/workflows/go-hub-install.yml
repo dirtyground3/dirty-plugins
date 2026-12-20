@@ -81,7 +81,7 @@ jobs:
         run: |
           export DIRTY_GO_HUB="$RUNNER_TEMP/dirty-plugins-hub"
           (cd native/dirtyplugins && CGO_ENABLED=0 go build -o "$DIRTY_GO_HUB" ./cmd/dirty-plugins-hub)
-          (cd tests && python -B -m unittest -v test_dirty_plugins_contract test_dirty_multiscreen_grids test_dirty_tasks_sources test_dirty_tasks_organization)
+          (cd tests && python -B -m unittest -v test_dirty_plugins_contract test_dirty_multiscreen_grids test_dirty_rank_go test_dirty_tasks_sources test_dirty_tasks_organization)
 
       - name: Install check, ./dirty-plugins-hub
         if: ${{ !cancelled() && steps.download.outcome == 'success' }}

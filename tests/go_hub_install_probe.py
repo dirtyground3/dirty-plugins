@@ -667,11 +667,19 @@ def scenario(stash, source):
     executable_bits("install")
     installed = stash.install(package="dirtyRank")
     check("another sibling installs independently", "dirtyRank" in installed, str(installed))
+    pair = dict(caller="dirtyRank", categoryId="appearance", cohort="FEMALE", leftId="2", rightId="1",
+                verdictId="go-install", backendVersion=1)
+    recorded = stash.op("record", **pair, score=2, leftLevel=4)
+    check("DirtyRank fits a levelled verdict in Stash without Python", recorded["verdict"] == ["1", "2", -2, 0]
+          and recorded["left"]["pool"]["rating"] > recorded["right"]["pool"]["rating"])
     go_files = source.publish("go", "go-2")
     installed = stash.install("updatePackages")
     check("Stash replaced the idle executable without a reinstall", installed.get("dirtyPlugins") == "go-2", str(installed))
     probe("go-2", "a Go to Go update replaces the installed build")
     probe("go-2", "the unchanged sibling uses the updated hub", "dirtyTasks")
+    undone = stash.op("undo", **pair)
+    check("DirtyRank can undo a verdict written before the hub update", undone["undone"] and undone["left"]["pool"] is None
+          and undone["right"]["pool"] is None)
     executable_bits("update")
     automation(stash, source)
     stash.gql("mutation{reloadPlugins}")

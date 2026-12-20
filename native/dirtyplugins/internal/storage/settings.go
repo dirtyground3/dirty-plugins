@@ -91,32 +91,59 @@ func Snapshot(conn *sql.Conn, id string) (map[string]any, error) {
 	return result, err
 }
 
+// Values reads stored settings inside a caller-owned transaction.
+func Values(conn *sql.Conn, id string) (map[string]json.RawMessage, error) {
+	values, err := readValues(conn, id)
+	if err != nil {
+		return nil, err
+	}
+	if values[id] == nil {
+		return map[string]json.RawMessage{}, nil
+	}
+	return values[id], nil
+}
+
 // Replace uses a decimal string for the optional precondition so huge request
 // integers can be reported exactly even when they cannot match a stored revision.
 func Replace(conn *sql.Conn, id string, values map[string]any, expected string) (any, error) {
-	var next int64
-	ctx := context.Background()
+	var result map[string]any
 	err := transaction(conn, true, func() error {
-		rev, err := revision(conn, id)
-		if err != nil {
-			return err
-		}
-		if expected != "" && expected != strconv.FormatInt(rev, 10) {
-			return fmt.Errorf("Settings for %s changed in another session (expected revision %s, found %d). Reload and retry.", id, expected, rev)
-		}
-		if _, err = conn.ExecContext(ctx, "DELETE FROM dirty_plugin_settings WHERE plugin_id=?", id); err != nil {
-			return err
-		}
-		stamp := timestamp()
-		for key, value := range values {
-			if err = putSection(conn, id, key, value, stamp); err != nil {
-				return err
-			}
-		}
-		next = rev + 1
-		return PutMetadata(conn, namespace, prefix+id, next)
+		var err error
+		result, err = ReplaceInWrite(conn, id, values, expected)
+		return err
 	})
 	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// CheckRevision validates a precondition inside a caller-owned transaction.
+func CheckRevision(conn *sql.Conn, id, expected string) (int64, error) {
+	rev, err := revision(conn, id)
+	if err == nil && expected != "" && expected != strconv.FormatInt(rev, 10) {
+		err = fmt.Errorf("Settings for %s changed in another session (expected revision %s, found %d). Reload and retry.", id, expected, rev)
+	}
+	return rev, err
+}
+
+// ReplaceInWrite updates settings together with other data in one Write.
+func ReplaceInWrite(conn *sql.Conn, id string, values map[string]any, expected string) (map[string]any, error) {
+	rev, err := CheckRevision(conn, id, expected)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = conn.ExecContext(context.Background(), "DELETE FROM dirty_plugin_settings WHERE plugin_id=?", id); err != nil {
+		return nil, err
+	}
+	stamp := timestamp()
+	for key, value := range values {
+		if err := putSection(conn, id, key, value, stamp); err != nil {
+			return nil, err
+		}
+	}
+	next := rev + 1
+	if err := PutMetadata(conn, namespace, prefix+id, next); err != nil {
 		return nil, err
 	}
 	return map[string]any{"pluginId": id, "revision": next, "settings": values}, nil

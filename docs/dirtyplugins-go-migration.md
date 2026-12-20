@@ -6,12 +6,12 @@ DirtyPlugins. Users need neither a Python nor a Go installation. Keep the
 existing TypeScript UI, Stash plugin IDs, tasks, hooks, settings and database.
 Media operations still use FFmpeg and ffprobe.
 
-**Next milestone on `go-hub-macos-check`.** Run DirtyTasks and DirtyPlugins
-through the same executable on disposable Stash without Python. Start with
-[DirtyTasks automation without a background process](#dirtytasks-automation-without-a-background-process),
-then prove scheduling, safe file operations and recovery before porting the
-smaller plugins. Publish only after all seven are ready. Leave the user's
-Stash untouched during development.
+**Next milestone on `go-hub-macos-check`.** Port **DirtyFileExtractor** and
+**DirtyCaptions** to Go,
+verifying Python-versus-Go parity and disposable Stash fixtures without Python
+for each before production packaging and the seven-package upgrade rehearsal.
+Publish only after all seven are ready. Leave the user's Stash untouched
+during development.
 
 **Development reference.** Use the old Python implementation to understand
 user workflows and existing data. Write idiomatic Go. Use typed values for
@@ -26,7 +26,7 @@ Skip mixed-runtime support, cross-language concurrency tests and a downgrade pat
 | --- | --- |
 | Steps 1–3, prototype and Go hub | The installation prototype ran on five targets. Go implements all four hub operations. Windows passed Go and npm tests, six paired contract tests and 25 install checks with per-build names. |
 | Step 4, shared executable | Fixed-name routing, version checks, recovery notices, concurrent Go writes and interrupted-writer backup tests implemented. A separate sibling probe passed on Windows x64 and Linux x64 and arm64. The new macOS checks await CI. |
-| Steps 5–7, migration and release | The hub serves DirtyStats capacity and DirtyMultiscreen persistence in both Python and Go. Go implements DirtyTasks settings, backups, organization, scene tag and performer updates, encoding and recovery. Windows disposable Stash runs encoding without Python, including Scan and Identify automation scoped to the scenes each job changed. Three backend ports, cross-platform runtime verification and production packaging remain. |
+| Steps 5–7, migration and release | The hub serves DirtyStats capacity and DirtyMultiscreen persistence in both Python and Go. Go implements DirtyTasks settings, backups, organization, scene tag and performer updates, encoding and recovery. Windows disposable Stash runs encoding without Python, including Scan and Identify automation scoped to the scenes each job changed. DirtyRank passes Python parity checks and its Python-free Windows Stash fixture. DirtyFileExtractor, DirtyCaptions and production packaging remain. |
 
 ## Decisions for the shared executable
 
@@ -451,6 +451,41 @@ removal, and exercises failed-copy cleanup and stale settings revisions. The
 disposable Stash probe runs the manual backup task and executes the backup
 actions in the Scan and schedule checks without Python. On 2026-12-19, the
 probe passed 44 checks on Windows x64 and 48 on Linux x64 as uid 65534.
+
+### DirtyRank
+
+The Go hub serves verdicts, confirmations, undo, pool reset and settings at
+backend version 1. It reads schema 4 directly and adds the nullable level
+columns on older schema 4 databases. For schemas 1–3 it backs up the old
+battles and ratings before starting verdict pools, as the Python backend did.
+Category renames move fitted ratings, scale thresholds and verdict history in
+the same transaction as the settings revision.
+
+The ordinal fit retains deterministic performer order, level priors and the
+existing rating and deviation scales. It calculates threshold derivatives in
+a form that stays finite at extreme log-odds. Changing fit settings commits
+the settings first and refits one pool per transaction. Go stores the
+remaining pool IDs in shared metadata. Settings reads and resets work
+during a refit failure, and resetting a pool removes it from the queue.
+A refit error after a save is logged separately from the settings result.
+Rating operations check the queue in their own transaction and resume
+interrupted refits before returning ratings.
+
+The paired tests cover category ID swaps, validation, undo history, backups,
+pre-level verdicts and a connected pool of 1,201 performers. A disposable
+Windows Stash v0.32.0 fixture exercised the Rank package with a native hub, synthetic
+performers and media, and no Python backend files. The install probe also
+records a verdict and undoes it after a hub update. The hub cross-compiles for
+Linux and macOS on amd64 and arm64. The install workflow runs the paired tests
+and the probe on Linux and macOS.
+
+```powershell
+npm run build
+go -C native/dirtyplugins build -trimpath -o ../../.build/dirty-plugins-hub.exe ./cmd/dirty-plugins-hub
+$env:DIRTY_GO_HUB = (Resolve-Path .build/dirty-plugins-hub.exe).Path
+python -B -m unittest discover -s tests -p test_dirty_rank_go.py -v
+python -B tests/test_dirty_rank_stash_integration.py --binary <stash-executable> --go-hub $env:DIRTY_GO_HUB
+```
 
 ## 6. Build and verify the actual packages
 
