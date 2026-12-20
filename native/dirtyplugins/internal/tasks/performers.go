@@ -28,30 +28,38 @@ var performerListFields = []string{"alias_list", "urls"}
 
 // stashBoxPerformer is a performer as a stash-box source returns it.
 type stashBoxPerformer struct {
-	ID      string    `json:"id"`
-	Aliases []*string `json:"aliases"`
-	Gender  string    `json:"gender"`
-	URLs    []struct {
-		URL string `json:"url"`
-	} `json:"urls"`
-	BirthDate       string             `json:"birth_date"`
-	DeathDate       string             `json:"death_date"`
-	Ethnicity       string             `json:"ethnicity"`
-	Country         string             `json:"country"`
-	EyeColor        string             `json:"eye_color"`
-	HairColor       string             `json:"hair_color"`
-	Height          int                `json:"height"`
-	CupSize         string             `json:"cup_size"`
-	BandSize        int                `json:"band_size"`
-	WaistSize       int                `json:"waist_size"`
-	HipSize         int                `json:"hip_size"`
-	BreastType      string             `json:"breast_type"`
-	CareerStartYear *int               `json:"career_start_year"`
-	CareerEndYear   *int               `json:"career_end_year"`
-	Tattoos         []bodyModification `json:"tattoos"`
-	Piercings       []bodyModification `json:"piercings"`
-	Deleted         bool               `json:"deleted"`
-	MergedIntoID    string             `json:"merged_into_id"`
+	ID              string              `json:"id"`
+	Aliases         []*string           `json:"aliases"`
+	Gender          string              `json:"gender"`
+	URLs            []*stashBoxURL      `json:"urls"`
+	BirthDate       string              `json:"birth_date"`
+	DeathDate       string              `json:"death_date"`
+	Ethnicity       string              `json:"ethnicity"`
+	Country         string              `json:"country"`
+	EyeColor        string              `json:"eye_color"`
+	HairColor       string              `json:"hair_color"`
+	Height          int                 `json:"height"`
+	CupSize         string              `json:"cup_size"`
+	BandSize        int                 `json:"band_size"`
+	WaistSize       int                 `json:"waist_size"`
+	HipSize         int                 `json:"hip_size"`
+	BreastType      string              `json:"breast_type"`
+	CareerStartYear *int                `json:"career_start_year"`
+	CareerEndYear   *int                `json:"career_end_year"`
+	Tattoos         []*bodyModification `json:"tattoos"`
+	Piercings       []*bodyModification `json:"piercings"`
+	Deleted         bool                `json:"deleted"`
+	MergedIntoID    string              `json:"merged_into_id"`
+}
+
+// hasNullItems tells whether a list holds null, which the source schema forbids.
+func (p *stashBoxPerformer) hasNullItems() bool {
+	return slices.Contains(p.Aliases, nil) || slices.Contains(p.URLs, nil) ||
+		slices.Contains(p.Tattoos, nil) || slices.Contains(p.Piercings, nil)
+}
+
+type stashBoxURL struct {
+	URL string `json:"url"`
 }
 
 type bodyModification struct {
@@ -81,7 +89,7 @@ func titleCase(text string) string {
 	return strings.Join(words, " ")
 }
 
-func modifications(items []bodyModification) string {
+func modifications(items []*bodyModification) string {
 	var parts []string
 	for _, item := range items {
 		if item.Location == "" {
@@ -308,7 +316,7 @@ func fetchPerformers(source *tagSource, ids []string) map[string]remotePerformer
 			results[id] = remotePerformer{err: err}
 		case failed:
 			results[id] = remotePerformer{err: sourceError("The source could not fetch this performer.")}
-		case json.Unmarshal(raw, &performer) != nil || performer != nil && slices.Contains(performer.Aliases, nil):
+		case json.Unmarshal(raw, &performer) != nil || performer != nil && performer.hasNullItems():
 			results[id] = remotePerformer{err: sourceError("The source returned an invalid performer.")}
 		case performer != nil && performer.ID != id:
 			results[id] = remotePerformer{err: sourceError("The source returned an unexpected performer identity.")}

@@ -208,7 +208,9 @@ func (s *tagSource) byIDs(ids []string) map[string]remoteMatch {
 		}
 		var scene *stashBoxScene
 		switch {
-		case json.Unmarshal(raw, &scene) != nil || scene != nil && scene.ID != id:
+		case json.Unmarshal(raw, &scene) != nil:
+			results[id] = remoteMatch{err: sourceError("The tagger returned an invalid scene match.")}
+		case scene != nil && scene.ID != id:
 			results[id] = remoteMatch{err: sourceError("The tagger returned an unexpected scene identity.")}
 		case scene == nil:
 			results[id] = remoteMatch{scenes: []stashBoxScene{}}
@@ -234,6 +236,8 @@ func (s *tagSource) byFingerprints(fingerprints [][]fingerprint) []remoteMatch {
 		for i := range batch {
 			if err != nil {
 				results = append(results, remoteMatch{err: err})
+			} else if matches[i] == nil {
+				results = append(results, remoteMatch{err: sourceError("The tagger returned an invalid scene match.")})
 			} else {
 				results = append(results, remoteMatch{scenes: matches[i]})
 			}
