@@ -16,6 +16,7 @@ import (
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/hub"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/tasks"
 )
@@ -62,7 +63,7 @@ func serve(stdin io.Reader, stdout, stderr io.Writer) int {
 		if lookupErr != nil {
 			err = errors.New("DirtyPlugins could not locate its executable")
 		} else {
-			dir, _ := request.ServerConnection["PluginDir"].(string)
+			dir := request.ServerConnection.PluginDir
 			from, err = locate(dir, executable)
 			from.log = stderr
 		}
@@ -126,7 +127,7 @@ func dispatch(mode string, request protocol.Request, from caller) (any, error) {
 // Every call, from any plugin, queues the DirtyTasks schedules that are due.
 // The common case is one read; a failure never fails the call itself.
 // Without a database there are no schedules, and none is created.
-func checkSchedules(from caller, connection map[string]any) {
+func checkSchedules(from caller, connection *stash.Connection) {
 	_, err := storage.WithExistingDatabase(from.root, func(conn *sql.Conn, _ string) (any, error) {
 		queued, err := tasks.CheckDue(conn, connection)
 		if len(queued) > 0 {

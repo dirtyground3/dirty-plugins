@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
 
@@ -169,7 +170,7 @@ func release(conn *sql.Conn, key string, slot float64) error {
 }
 
 // run claims each slot, then queues one DirtyTasks job for every claimed action.
-func run(conn *sql.Conn, connection map[string]any, actions []action, items []Missed) ([]string, error) {
+func run(conn *sql.Conn, connection *stash.Connection, actions []action, items []Missed) ([]string, error) {
 	byKey := make(map[string]action, len(actions))
 	for _, a := range actions {
 		byKey[a.key] = a
@@ -219,7 +220,7 @@ type nextDue struct {
 // CheckDue is the best-effort scheduler that every DirtyPlugins call runs. The
 // common case is one read of the stored next-due time: no Stash request and no write.
 // Only a due slot, or changed DirtyTasks settings, reads the schedules again.
-func CheckDue(conn *sql.Conn, connection map[string]any) (queued []string, err error) {
+func CheckDue(conn *sql.Conn, connection *stash.Connection) (queued []string, err error) {
 	var stored, revision sql.NullString
 	err = conn.QueryRowContext(ctx(), `SELECT
  (SELECT value FROM dirty_metadata WHERE namespace=? AND key='next'),
@@ -272,7 +273,7 @@ func checkSchedules(conn *sql.Conn) (any, error) {
 
 // resolveMissed runs or skips the missed slots the user answered. Slots that
 // another tab handled meanwhile are ignored.
-func resolveMissed(conn *sql.Conn, connection map[string]any, choices any, log func(string)) (any, error) {
+func resolveMissed(conn *sql.Conn, connection *stash.Connection, choices any, log func(string)) (any, error) {
 	actions, err := automatic(conn)
 	if err != nil {
 		return nil, err

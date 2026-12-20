@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"cmp"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -12,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
 
@@ -64,8 +66,59 @@ func releaseReservation(conn *sql.Conn, kind, owner string) error {
 
 var pendingKeys = []string{"pendingOrganization", "pendingOrganization:scan", "pendingOrganization:identify", "pendingOrganization:schedule"}
 
+// organizationRun is an automatic organization run: its trigger, the actions
+// due and, after a Scan or Identify, the scenes it recorded. Nil scenes plan
+// the whole library. A run that waits for the reservation is stored as is.
+type organizationRun struct {
+	Trigger string   `json:"automationTrigger"`
+	Actions []string `json:"actions,omitzero"`
+	Scenes  []int64  `json:"scenes,omitzero"`
+}
+
+// A scenes field that is present, even empty or null, never selects the whole
+// library: Stash can turn an empty list into null.
+func (run *organizationRun) UnmarshalJSON(data []byte) error {
+	type plain organizationRun
+	var value struct {
+		plain
+		Scenes json.RawMessage `json:"scenes"`
+	}
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*run = organizationRun(value.plain)
+	if len(value.Scenes) > 0 {
+		if err := json.Unmarshal(value.Scenes, &run.Scenes); err != nil {
+			return err
+		}
+		if run.Scenes == nil {
+			run.Scenes = []int64{}
+		}
+	}
+	return nil
+}
+
+// union merges two lists into sorted distinct values, never nil.
+func union[T cmp.Ordered](a, b []T) []T {
+	out := make([]T, 0, len(a)+len(b))
+	out = append(append(out, a...), b...)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func (run organizationRun) args() map[string]any {
+	args := map[string]any{"task": "organization", "mode": "automation", "automationTrigger": run.Trigger}
+	if run.Actions != nil {
+		args["actions"] = run.Actions
+	}
+	if run.Scenes != nil {
+		args["scenes"] = run.Scenes
+	}
+	return args
+}
+
 // queuePending queues the organization runs that waited for the reservation.
-func queuePending(conn *sql.Conn, connection map[string]any) error {
+func queuePending(conn *sql.Conn, connection *stash.Connection) error {
 	for _, key := range pendingKeys {
 		var raw json.RawMessage
 		if err := storage.Metadata(conn, workNamespace, key, &raw); err != nil {
@@ -74,11 +127,11 @@ func queuePending(conn *sql.Conn, connection map[string]any) error {
 		if len(raw) == 0 {
 			continue
 		}
-		args, err := decodeSection(raw)
-		if err != nil {
+		var run organizationRun
+		if err := decodeJSON(raw, &run); err != nil {
 			return err
 		}
-		if _, err := queue(connection, organizationPrefix+" deferred automatic task", args); err != nil {
+		if _, err := queue(connection, organizationPrefix+" deferred automatic task", run.args()); err != nil {
 			return err
 		}
 		if err := storage.Write(conn, func() error {
@@ -98,78 +151,29 @@ func queuePending(conn *sql.Conn, connection map[string]any) error {
 // deferOrganization keeps an automatic run that found the files in use. Waiting
 // runs of one trigger add up to one run: their actions, and their scenes unless
 // one of them covers every scene.
-func deferOrganization(conn *sql.Conn, args map[string]any) error {
-	key := "pendingOrganization:" + pyStr(args["automationTrigger"])
+func deferOrganization(conn *sql.Conn, run organizationRun) error {
+	key := "pendingOrganization:" + run.Trigger
 	return storage.Write(conn, func() error {
-		var current map[string]any
 		var raw json.RawMessage
 		if err := storage.Metadata(conn, workNamespace, key, &raw); err != nil {
 			return err
 		}
 		if len(raw) > 0 {
-			var err error
-			current, err = decodeSection(raw)
-			if err != nil {
+			var waiting organizationRun
+			if err := decodeJSON(raw, &waiting); err != nil {
 				return err
 			}
-		}
-		merged := map[string]any{}
-		for k, v := range args {
-			merged[k] = v
-		}
-		actions := set(append(strList(current["actions"]), strList(args["actions"])...))
-		delete(merged, "actions")
-		if len(actions) > 0 {
-			merged["actions"] = sortedKeys(actions)
-		}
-		if current != nil {
-			previous, incoming := sceneIDs(current), sceneIDs(args)
-			if previous == nil || incoming == nil {
-				delete(merged, "scenes")
+			if run.Actions != nil || waiting.Actions != nil {
+				run.Actions = union(waiting.Actions, run.Actions)
+			}
+			if waiting.Scenes == nil || run.Scenes == nil {
+				run.Scenes = nil
 			} else {
-				ids := append(previous, incoming...)
-				slices.Sort(ids)
-				merged["scenes"] = slices.Compact(ids)
+				run.Scenes = union(waiting.Scenes, run.Scenes)
 			}
 		}
-		return storage.PutMetadata(conn, workNamespace, key, merged)
+		return storage.PutMetadata(conn, workNamespace, key, run)
 	})
-}
-
-func strList(value any) []string {
-	var result []string
-	switch items := value.(type) {
-	case []any:
-		for _, item := range items {
-			if text, ok := item.(string); ok {
-				result = append(result, text)
-			}
-		}
-	case []string:
-		result = items
-	}
-	return result
-}
-
-// Only an omitted scenes field means the full library. An explicit null
-// can come from older deferred jobs that merged two empty lists.
-func sceneIDs(args map[string]any) []int64 {
-	value, present := args["scenes"]
-	if !present {
-		return nil
-	}
-	ids := []int64{}
-	switch items := value.(type) {
-	case []int64:
-		return append(ids, items...)
-	case []any:
-		for _, item := range items {
-			if id, ok := pyInt(item); ok {
-				ids = append(ids, id)
-			}
-		}
-	}
-	return ids
 }
 
 // A single hook or scheduled job can run several actions, including moves.
@@ -181,16 +185,14 @@ func mayOrganize(description string) bool {
 
 // interruptedOrganization returns the abandoned organization reservation, only
 // after Stash's queue shows no organization task running.
-func interruptedOrganization(conn *sql.Conn, connection map[string]any) (*reservation, error) {
+func interruptedOrganization(conn *sql.Conn, connection *stash.Connection) (*reservation, error) {
 	var current *reservation
 	if err := storage.Metadata(conn, workNamespace, "active", &current); err != nil || current == nil || current.Kind != "organization" {
 		return nil, err
 	}
-	var data struct {
-		JobQueue []struct {
-			Status      string `json:"status"`
-			Description string `json:"description"`
-		} `json:"jobQueue"`
+	var jobs []struct {
+		Status      string `json:"status"`
+		Description string `json:"description"`
 	}
 	var raw map[string]json.RawMessage
 	if err := call(connection, "{jobQueue{id status description}}", nil, &raw); err != nil {
@@ -198,10 +200,10 @@ func interruptedOrganization(conn *sql.Conn, connection map[string]any) (*reserv
 	}
 	// Stash returns null for an empty queue. A missing field is not an answer.
 	queue, present := raw["jobQueue"]
-	if !present || json.Unmarshal(mustJSON(map[string]json.RawMessage{"jobQueue": queue}), &data) != nil {
+	if !present || json.Unmarshal(queue, &jobs) != nil {
 		return nil, settingsError("Could not check the organization task status. Try again.")
 	}
-	for _, job := range data.JobQueue {
+	for _, job := range jobs {
 		if !slices.Contains([]string{"FINISHED", "FAILED", "CANCELLED"}, job.Status) && mayOrganize(job.Description) {
 			return nil, nil
 		}
@@ -213,7 +215,7 @@ func interruptedOrganization(conn *sql.Conn, connection map[string]any) (*reserv
 	return current, nil
 }
 
-func recoverOrganization(conn *sql.Conn, connection map[string]any) (any, error) {
+func recoverOrganization(conn *sql.Conn, connection *stash.Connection) (any, error) {
 	expected, err := interruptedOrganization(conn, connection)
 	if err != nil || expected == nil {
 		return map[string]any{"recovered": false}, err
@@ -236,16 +238,13 @@ func recoverOrganization(conn *sql.Conn, connection map[string]any) (any, error)
 
 // withOrganization runs work while holding the file reservation. An automatic
 // run that finds it taken waits as a deferred run instead of failing.
-func withOrganization(conn *sql.Conn, connection map[string]any, args map[string]any, automatic bool, log io.Writer, work func() (any, error)) (any, error) {
-	owner, _ := args["reservation"].(string)
-	if owner == "" {
-		owner = newOwner()
-	}
+func withOrganization(conn *sql.Conn, connection *stash.Connection, automatic *organizationRun, log io.Writer, work func() (any, error)) (any, error) {
+	owner := newOwner()
 	if err := acquire(conn, "organization", owner); err != nil {
-		if !errors.Is(err, errFileTaskActive) || !automatic {
+		if !errors.Is(err, errFileTaskActive) || automatic == nil {
 			return nil, err
 		}
-		if err := deferOrganization(conn, args); err != nil {
+		if err := deferOrganization(conn, *automatic); err != nil {
 			return nil, err
 		}
 		protocol.Log(log, 'i', "DirtyTasks organization is waiting: another file task is using the files. "+
@@ -258,21 +257,21 @@ func withOrganization(conn *sql.Conn, connection map[string]any, args map[string
 }
 
 // moveFile asks Stash to move a file; a move to another source checks the sources again first.
-func moveFile(connection map[string]any, operation map[string]any) (bool, error) {
-	if operation["cross_source"] == true {
+func moveFile(connection *stash.Connection, operation *fileOperation) (bool, error) {
+	if operation.crossesSources() {
 		roots, err := videoSources(connection)
 		if err != nil {
 			return false, err
 		}
 		n := normalizer{}
-		if findSourceRoot(operation["source_path"].(string), roots, n) != operation["source"] ||
-			targetError(operation["destination_root"].(string), operation["destination_folder"].(string), roots, n) != "" {
+		if findSourceRoot(operation.SourcePath, roots, n) != operation.Source ||
+			targetError(operation.DestinationRoot, operation.DestinationFolder, roots, n) != "" {
 			return false, settingsError("Stash sources changed after preview. Generate a new preview.")
 		}
 	}
-	input := map[string]any{"ids": []string{operation["file_id"].(string)}, "destination_folder": operation["destination_folder"]}
-	if operation["destination_basename"] != operation["source_basename"] {
-		input["destination_basename"] = operation["destination_basename"]
+	input := map[string]any{"ids": []string{operation.FileID}, "destination_folder": operation.DestinationFolder}
+	if operation.DestinationBasename != operation.SourceBasename {
+		input["destination_basename"] = operation.DestinationBasename
 	}
 	var data struct {
 		MoveFiles bool `json:"moveFiles"`
@@ -281,7 +280,7 @@ func moveFile(connection map[string]any, operation map[string]any) (bool, error)
 	return data.MoveFiles, err
 }
 
-func videoSources(connection map[string]any) ([]string, error) {
+func videoSources(connection *stash.Connection) ([]string, error) {
 	var config struct {
 		Configuration struct {
 			General struct {
@@ -304,7 +303,7 @@ func videoSources(connection map[string]any) ([]string, error) {
 	return roots, nil
 }
 
-func filePath(connection map[string]any, id string) (string, error) {
+func filePath(connection *stash.Connection, id string) (string, error) {
 	var data struct {
 		FindFiles struct {
 			Files []struct {
@@ -323,21 +322,16 @@ func filePath(connection map[string]any, id string) (string, error) {
 	return "", err
 }
 
-// Both fingerprints contain four json.Number integers. Compare their exact
-// digits, since adjacent file IDs and nanosecond timestamps can round to
-// the same float64.
-func sameFingerprint(expected []any, operation map[string]any) bool {
-	actual, _ := operation["source_fingerprint"].([]any)
-	return len(expected) == 4 && slices.Equal(expected, actual)
+// Keep the checked paths for the whole run. Resolving a link again after
+// another move must not grant approval to a different destination.
+type confirmedMove struct {
+	operation *fileOperation
+	key       operationKey
 }
 
 // executePlan applies a confirmed preview, or for automation the approved strategy.
-func executePlan(conn *sql.Conn, connection map[string]any, raw map[string]any, expectedHash, expectedDigest string,
-	plan map[string]any, automatic bool, log io.Writer) (map[string]any, error) {
-	settings, err := normalizeOrganization(raw)
-	if err != nil {
-		return nil, err
-	}
+func executePlan(conn *sql.Conn, connection *stash.Connection, settings organizationSettings, expectedHash, expectedDigest string,
+	plan *organizationPlan, automatic bool, log io.Writer) (map[string]any, error) {
 	digest, err := strategyHash(settings)
 	if err != nil {
 		return nil, err
@@ -346,8 +340,8 @@ func executePlan(conn *sql.Conn, connection map[string]any, raw map[string]any, 
 	if expectedHash == "" || expectedHash != digest {
 		return nil, stale
 	}
-	var reviewed map[[3]string][]any
-	overrides := map[string]any{}
+	var reviewed map[operationKey]fileFingerprint
+	var overrides map[string]string
 	if !automatic {
 		reviewed, overrides, err = loadReviewedPlan(conn, expectedDigest, expectedHash)
 		if err != nil {
@@ -358,58 +352,50 @@ func executePlan(conn *sql.Conn, connection map[string]any, raw map[string]any, 
 		}
 	}
 	if plan == nil {
-		roots, scenes, err := librarySnapshot(connection, settings, nil)
+		plan, err = buildPlan(connection, settings, nil, nil, overrides)
 		if err != nil {
 			return nil, err
 		}
-		if plan, err = buildPlan(roots, scenes, raw, nil, overrides); err != nil {
-			return nil, err
-		}
 	}
-	if expectedHash != plan["strategy_hash"] {
+	if expectedHash != plan.StrategyHash {
 		return nil, stale
 	}
-	operations := plan["operations"].([]map[string]any)
-	var ready []map[string]any
-	for _, operation := range operations {
-		if operation["status"] == "ready" {
-			ready = append(ready, operation)
-		}
+	if automatic && settings.ApprovedStrategyHash != plan.StrategyHash {
+		return nil, settingsError("The current strategy has not been approved for automation.")
 	}
+	ready := make([]confirmedMove, 0, plan.Summary.Ready)
 	unreviewed, reviewedMissing := 0, 0
-	if automatic {
-		// Automation approves the rules for future libraries, including newly scanned
-		// scenes. It is not tied to a preview's file list.
-		if settings["automationMode"] == "manual" || settings["approvedStrategyHash"] != plan["strategy_hash"] {
-			return nil, settingsError("The current strategy has not been approved for automation.")
+	for _, op := range plan.Operations {
+		if op.Status != "ready" {
+			continue
 		}
-	} else {
-		// Manual execution applies only the exact operations the user confirmed. A file
-		// that was a warning or blocked at preview time, or appeared later, never moves unseen.
-		var confirmed []map[string]any
-		for _, operation := range ready {
-			if fingerprint, ok := reviewed[operationKey(operation)]; ok && sameFingerprint(fingerprint, operation) {
-				confirmed = append(confirmed, operation)
+		key := op.key()
+		if !automatic {
+			if fingerprint, ok := reviewed[key]; !ok || fingerprint != op.Fingerprint {
+				unreviewed++
+				continue
 			}
 		}
-		unreviewed, reviewedMissing = len(ready)-len(confirmed), len(reviewed)-len(confirmed)
-		ready = confirmed
+		ready = append(ready, confirmedMove{op, key})
 	}
-	summary := plan["summary"].(map[string]any)
+	if !automatic {
+		reviewedMissing = len(reviewed) - len(ready)
+	}
+	summary := plan.Summary
 	approval := "confirmed preview"
 	if automatic {
 		approval = "approved strategy"
 	}
 	protocol.Log(log, 'i', fmt.Sprintf("DirtyTasks organization will apply %d operation(s) from the %s; %d operation(s) are not part of "+
 		"the confirmed preview, %v warning(s), %v blocked, and %v unchanged.", len(ready), approval, unreviewed,
-		summary["warnings"], summary["blocked"], summary["unchanged"]))
+		summary.Warnings, summary.Blocked, summary.Unchanged))
 	completed, failed := []map[string]any{}, []map[string]any{}
-	for i, operation := range ready {
-		key := operationKey(operation)
-		protocol.Log(log, 'i', fmt.Sprintf("[%d/%d] %s -> %s", i+1, len(ready), operation["source_path"], operation["destination_path"]))
-		entry := map[string]any{"file_id": operation["file_id"], "source_path": operation["source_path"], "destination_path": operation["destination_path"]}
-		if err := applyOperation(connection, operation, key); err != nil {
-			protocol.Log(log, 'e', fmt.Sprintf("Failed %s: %v", operation["source_path"], err))
+	for i, move := range ready {
+		operation := move.operation
+		protocol.Log(log, 'i', fmt.Sprintf("[%d/%d] %s -> %s", i+1, len(ready), operation.SourcePath, operation.DestinationPath))
+		entry := map[string]any{"file_id": operation.FileID, "source_path": operation.SourcePath, "destination_path": operation.DestinationPath}
+		if err := applyOperation(connection, move); err != nil {
+			protocol.Log(log, 'e', fmt.Sprintf("Failed %s: %v", operation.SourcePath, err))
 			entry["error"] = err.Error()
 			failed = append(failed, entry)
 		} else {
@@ -424,34 +410,35 @@ func executePlan(conn *sql.Conn, connection map[string]any, raw map[string]any, 
 		confirmedDigest = ""
 	}
 	return map[string]any{
-		"strategy_hash": plan["strategy_hash"], "plan_digest": plan["plan_digest"], "confirmed_plan_digest": confirmedDigest,
+		"strategy_hash": plan.StrategyHash, "plan_digest": plan.PlanDigest, "confirmed_plan_digest": confirmedDigest,
 		"completed": len(completed), "failed": len(failed), "unreviewed": unreviewed, "reviewed_missing": reviewedMissing,
-		"warnings": summary["warnings"], "blocked": summary["blocked"], "unchanged": summary["unchanged"],
+		"warnings": summary.Warnings, "blocked": summary.Blocked, "unchanged": summary.Unchanged,
 		"operations": completed, "failures": failed,
 	}, nil
 }
 
 // applyOperation rechecks one operation against Stash and the filesystem right before moving:
 // a long run must not rely on its first snapshot.
-func applyOperation(connection map[string]any, operation map[string]any, confirmed [3]string) error {
-	current, err := filePath(connection, operation["file_id"].(string))
+func applyOperation(connection *stash.Connection, move confirmedMove) error {
+	operation, confirmed := move.operation, move.key
+	current, err := filePath(connection, operation.FileID)
 	if err != nil {
 		return err
 	}
-	if current == "" || normalizePath(current) != confirmed[1] || operationKey(operation) != confirmed {
+	if current == "" || normalizePath(current) != confirmed.source || operation.key() != confirmed {
 		return settingsError("The source or destination path changed after the plan was checked.")
 	}
-	if !sameFingerprint(sourceFingerprint(operation["source_path"].(string)), operation) {
+	if currentFile, err := sourceFingerprint(operation.SourcePath); err != nil || currentFile != operation.Fingerprint {
 		return settingsError("The source file changed or became inaccessible after the plan was checked.")
 	}
-	checked := validateDestination(operation["source_path"].(string), operation["destination_root"].(string),
-		operation["source_basename"].(string), operation["destination_folder"].(string), operation["destination_basename"].(string), "ready", normalizer{})
+	checked := validateDestination(operation.SourcePath, operation.DestinationRoot,
+		operation.SourceBasename, operation.DestinationFolder, operation.DestinationBasename, "ready", normalizer{})
 	if checked.status != "ready" {
 		return settingsError("The destination is no longer safe: " + strings.Join(checked.warnings, " "))
 	}
-	checkCapacity([]map[string]any{operation})
-	if operation["status"] != "ready" {
-		warnings := operation["warnings"].([]string)
+	checkCapacity([]*fileOperation{operation})
+	if operation.Status != "ready" {
+		warnings := operation.Warnings
 		return settingsError(warnings[len(warnings)-1])
 	}
 	moved, err := moveFile(connection, operation)
@@ -466,32 +453,26 @@ func applyOperation(connection map[string]any, operation map[string]any, confirm
 
 // organizationActions are the enabled move and rename actions using trigger; a
 // schedule names the actions whose slot is due.
-func organizationActions(conn *sql.Conn, settings map[string]any, trigger string, scheduled []string) ([]string, error) {
-	execution, err := readSection(conn, "execution")
-	if err != nil {
-		return nil, err
-	}
-	triggers, err := executionSettings(execution, false)
+func organizationActions(conn *sql.Conn, settings organizationSettings, trigger string, scheduled []string) ([]string, error) {
+	execution, err := readExecution(conn)
 	if err != nil {
 		return nil, err
 	}
 	var actions []string
-	for _, key := range []string{"move", "rename"} {
-		if (trigger != "schedule" || slices.Contains(scheduled, key)) && settings[key+"Enabled"] == true && triggers[key] == trigger {
+	for key, enabled := range map[string]bool{"move": settings.MoveEnabled, "rename": settings.RenameEnabled} {
+		if enabled && execution.Triggers[key] == trigger && (trigger != "schedule" || slices.Contains(scheduled, key)) {
 			actions = append(actions, key)
 		}
 	}
+	slices.Sort(actions)
 	return actions, nil
 }
 
 // organizationAutomation applies the approved strategy after a Scan, an Identify or
 // on schedule. After a Scan or Identify it plans exactly the scenes it recorded.
-func organizationAutomation(conn *sql.Conn, connection map[string]any, trigger string, scheduled []string, scenes []int64, log io.Writer) (any, error) {
-	raw, err := readOrganization(conn)
-	if err != nil {
-		return nil, err
-	}
-	settings, err := normalizeOrganization(raw)
+func organizationAutomation(conn *sql.Conn, connection *stash.Connection, run organizationRun, log io.Writer) (any, error) {
+	trigger, scenes := run.Trigger, run.Scenes
+	settings, err := readOrganization(conn)
 	if err != nil {
 		return nil, err
 	}
@@ -502,33 +483,22 @@ func organizationAutomation(conn *sql.Conn, connection map[string]any, trigger s
 	if scenes != nil && len(scenes) == 0 {
 		return skip("DirtyTasks organization has no recorded scenes to process.")
 	}
-	actions, err := organizationActions(conn, settings, trigger, scheduled)
+	actions, err := organizationActions(conn, settings, trigger, run.Actions)
 	if err != nil {
 		return nil, err
 	}
 	if len(actions) == 0 {
 		return skip(fmt.Sprintf("DirtyTasks organization has no enabled actions for the %s trigger.", trigger))
 	}
-	approved := settings["approvedStrategyHash"].(string)
+	approved := settings.ApprovedStrategyHash
 	if approved == "" {
 		return skip("DirtyTasks organization skipped automation because this strategy has not been approved.")
 	}
-	snapshot := map[string]any{}
-	for key, value := range settings {
-		snapshot[key] = value
-	}
-	for _, action := range []string{"move", "rename"} {
-		snapshot[action+"Enabled"] = settings[action+"Enabled"] == true && slices.Contains(actions, action)
-	}
-	roots, rows, err := librarySnapshot(connection, snapshot, scenes)
+	plan, err := buildPlan(connection, settings, scenes, actions, nil)
 	if err != nil {
 		return nil, err
 	}
-	plan, err := buildPlan(roots, rows, settings, actions, nil)
-	if err != nil {
-		return nil, err
-	}
-	if approved != plan["strategy_hash"] {
+	if approved != plan.StrategyHash {
 		return skip("DirtyTasks organization skipped automation because the saved settings no longer match the approved strategy.")
 	}
 	protocol.Log(log, 'i', fmt.Sprintf("DirtyTasks organization is applying the strategy approved for completed %s jobs.", trigger))
@@ -536,23 +506,29 @@ func organizationAutomation(conn *sql.Conn, connection map[string]any, trigger s
 }
 
 // runOrganization serves the organization task and its operations.
-func runOrganization(conn *sql.Conn, connection map[string]any, mode string, args map[string]any, log io.Writer) (any, error) {
+func runOrganization(conn *sql.Conn, connection *stash.Connection, mode string, args map[string]any, log io.Writer) (any, error) {
 	switch mode {
-	case "ruleSummary":
-		settings, _ := args["settings"].(map[string]any)
+	case "ruleSummary", "preview":
+		// The panel plans its unsaved draft; a preview without one plans the saved settings.
+		var settings organizationSettings
+		var err error
+		if draft, ok := args["settings"].(map[string]any); ok {
+			settings, err = parseOrganization(mustJSON(draft))
+		} else if mode == "preview" {
+			settings, err = readOrganization(conn)
+		} else {
+			settings, err = parseOrganization(nil)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if mode == "preview" {
+			return previewPlan(conn, connection, settings, args["overrides"])
+		}
 		action, _ := args["action"].(string)
 		return ruleSummary(connection, settings, action, args["seed"])
-	case "preview":
-		settings, ok := args["settings"].(map[string]any)
-		if !ok {
-			var err error
-			if settings, err = readOrganization(conn); err != nil {
-				return nil, err
-			}
-		}
-		return previewPlan(conn, connection, settings, args["overrides"])
 	case "execute":
-		return withOrganization(conn, connection, args, false, log, func() (any, error) {
+		return withOrganization(conn, connection, nil, log, func() (any, error) {
 			settings, err := readOrganization(conn)
 			if err != nil {
 				return nil, err
@@ -562,24 +538,31 @@ func runOrganization(conn *sql.Conn, connection map[string]any, mode string, arg
 			return executePlan(conn, connection, settings, hash, digest, nil, false, log)
 		})
 	case "automation":
-		trigger := strings.ToLower(pyStrip(pyStr(orEmpty(args["automationTrigger"]))))
-		if trigger != "scan" && trigger != "identify" && trigger != "schedule" {
+		var run organizationRun
+		if err := decodeArgument(args, &run); err != nil {
+			return nil, settingsError("Invalid DirtyTasks organization automation arguments.")
+		}
+		run.Trigger = strings.ToLower(strings.TrimSpace(run.Trigger))
+		if run.Trigger != "scan" && run.Trigger != "identify" && run.Trigger != "schedule" {
 			return nil, settingsError("DirtyTasks organization automation requires a Scan, Identify or schedule trigger")
 		}
-		return withOrganization(conn, connection, args, true, log, func() (any, error) {
-			return organizationAutomation(conn, connection, trigger, strList(args["actions"]), sceneIDs(args), log)
+		return withOrganization(conn, connection, &run, log, func() (any, error) {
+			return organizationAutomation(conn, connection, run, log)
 		})
 	}
 	return nil, fmt.Errorf("Unsupported DirtyTasks organization operation mode: %s", mode)
 }
 
 // runPlanOrganization runs a plan's move and rename actions as one organization run.
-func runPlanOrganization(conn *sql.Conn, connection map[string]any, plan Plan, actions []string, log io.Writer) (any, error) {
-	args := map[string]any{"task": "organization", "mode": "automation", "automationTrigger": plan.Trigger, "actions": actions}
+func runPlanOrganization(conn *sql.Conn, connection *stash.Connection, plan Plan, actions []string, log io.Writer) (any, error) {
+	run := organizationRun{Trigger: plan.Trigger, Actions: actions}
 	if plan.Trigger == "scan" || plan.Trigger == "identify" {
-		args["scenes"] = plan.Scenes
+		run.Scenes = slices.Clone(plan.Scenes)
+		if run.Scenes == nil {
+			run.Scenes = []int64{}
+		}
 	}
-	return withOrganization(conn, connection, args, true, log, func() (any, error) {
-		return organizationAutomation(conn, connection, plan.Trigger, actions, sceneIDs(args), log)
+	return withOrganization(conn, connection, &run, log, func() (any, error) {
+		return organizationAutomation(conn, connection, run, log)
 	})
 }

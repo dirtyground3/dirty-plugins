@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
 
@@ -31,7 +32,7 @@ type Plan struct {
 // Perform runs a plan's actions. The install probe replaces it to record plans.
 var Perform = perform
 
-func perform(conn *sql.Conn, path string, connection map[string]any, plan Plan, log io.Writer) (any, error) {
+func perform(conn *sql.Conn, path string, connection *stash.Connection, plan Plan, log io.Writer) (any, error) {
 	results := make(map[string]any)
 	var pending []string
 	var err error
@@ -123,7 +124,7 @@ func Run(mode string, request protocol.Request, root string, log io.Writer) (any
 
 // automation is the job a hook or a schedule queued. A hook's job takes the
 // scenes recorded for its source; actions follow the settings at run time.
-func automation(conn *sql.Conn, path string, connection map[string]any, args map[string]any, log io.Writer) (any, error) {
+func automation(conn *sql.Conn, path string, connection *stash.Connection, args map[string]any, log io.Writer) (any, error) {
 	actions, err := automatic(conn)
 	if err != nil {
 		return nil, err

@@ -88,61 +88,101 @@ func scheduleSetting(value any) (Schedule, bool) {
 	return (Schedule{Time: at, Days: days}).valid()
 }
 
-func executionSettings(value map[string]any, validate bool) (map[string]any, error) {
+// executionConfig owns every automation choice: the trigger of each action and
+// encoding rule, and the schedules that use them.
+type executionConfig struct {
+	Triggers  map[string]string // action key to run mode
+	Encoding  map[string]string // encoding rule ID to run mode
+	Schedules map[string]Schedule
+}
+
+// The stored and edited section keeps the action triggers at the top level.
+func (e executionConfig) MarshalJSON() ([]byte, error) {
+	out := make(map[string]any, len(e.Triggers)+2)
+	for key, mode := range e.Triggers {
+		out[key] = mode
+	}
+	out["encoding"], out["schedules"] = e.Encoding, e.Schedules
+	return json.Marshal(out)
+}
+
+func readExecution(conn *sql.Conn) (executionConfig, error) {
+	value, err := readSection(conn, "execution")
+	if err != nil {
+		return executionConfig{}, err
+	}
+	return executionSettings(value, false)
+}
+
+// executionSettings reads the section; unknown triggers and incomplete schedules
+// count as Manual. With validate, the panel's input must be complete instead.
+func executionSettings(value map[string]any, validate bool) (executionConfig, error) {
 	invalidMode := errors.New("Choose Manual, Scan, Identify, or a schedule")
 	invalidSchedule := errors.New("Choose a time and at least one day for each schedule")
 	encoding, encodingOK := value["encoding"].(map[string]any)
 	configured, schedulesOK := value["schedules"].(map[string]any)
-	if validate && !encodingOK {
-		return nil, invalidMode
+	if validate && (!encodingOK || !schedulesOK) {
+		if !encodingOK {
+			return executionConfig{}, invalidMode
+		}
+		return executionConfig{}, invalidSchedule
 	}
-	selected := make(map[string]string, len(actionKeys)+len(encoding))
-	output := make(map[string]any, len(actionKeys)+2)
-	readTrigger := func(key string, raw any) error {
+	config := executionConfig{
+		Triggers:  make(map[string]string, len(actionKeys)),
+		Encoding:  make(map[string]string, len(encoding)),
+		Schedules: make(map[string]Schedule, len(configured)),
+	}
+	scheduled := false
+	readTrigger := func(raw any) (string, error) {
 		mode := trigger(raw)
 		if validate && raw != mode {
-			return invalidMode
+			return "", invalidMode
 		}
-		selected[key] = mode
-		return nil
+		scheduled = scheduled || mode == "schedule"
+		return mode, nil
 	}
 	for _, key := range actionKeys {
 		raw, found := value[key]
 		if !found {
 			raw = "manual"
 		}
-		if err := readTrigger(key, raw); err != nil {
-			return nil, err
+		mode, err := readTrigger(raw)
+		if err != nil {
+			return executionConfig{}, err
 		}
-		output[key] = selected[key]
+		config.Triggers[key] = mode
 	}
-	rules := make(map[string]string, len(encoding))
 	for key, raw := range encoding {
-		if err := readTrigger("encoding:"+key, raw); err != nil {
-			return nil, err
+		mode, err := readTrigger(raw)
+		if err != nil {
+			return executionConfig{}, err
 		}
-		rules[key] = selected["encoding:"+key]
+		config.Encoding[key] = mode
 	}
-	if validate && !schedulesOK {
-		return nil, invalidSchedule
-	}
-	schedules := make(map[string]Schedule, len(configured))
 	for key, raw := range configured {
 		if schedule, ok := scheduleSetting(raw); ok {
-			schedules[key] = schedule
+			config.Schedules[key] = schedule
 		} else if validate {
-			return nil, invalidSchedule
+			return executionConfig{}, invalidSchedule
 		}
 	}
-	if validate {
-		for key, mode := range selected {
-			if _, found := schedules[key]; mode == "schedule" && !found {
-				return nil, invalidSchedule
+	if validate && scheduled {
+		check := func(key, mode string) bool {
+			_, found := config.Schedules[key]
+			return mode != "schedule" || found
+		}
+		for key, mode := range config.Triggers {
+			if !check(key, mode) {
+				return executionConfig{}, invalidSchedule
+			}
+		}
+		for key, mode := range config.Encoding {
+			if !check("encoding:"+key, mode) {
+				return executionConfig{}, invalidSchedule
 			}
 		}
 	}
-	output["schedules"], output["encoding"] = schedules, rules
-	return output, nil
+	return config, nil
 }
 
 type sectionSnapshot struct {
@@ -154,7 +194,7 @@ type sectionSnapshot struct {
 // Project trigger choices from execution in the same transaction as the section.
 func sectionView(conn *sql.Conn, section string) (any, error) {
 	if section == "organization" {
-		return readOrganization(conn)
+		return organizationEditorView(conn)
 	}
 	value, err := readSection(conn, section)
 	if err != nil {
@@ -178,9 +218,11 @@ func sectionView(conn *sql.Conn, section string) (any, error) {
 func validateSection(section string, value map[string]any) (any, error) {
 	switch section {
 	case "organization":
-		normalized, err := normalizeOrganization(value)
-		delete(normalized, "automationMode")
-		return normalized, err
+		raw, err := json.Marshal(value)
+		if err != nil {
+			return nil, err
+		}
+		return parseOrganization(raw)
 	case "encoding":
 		return encodingSettings(value)
 	case "execution":

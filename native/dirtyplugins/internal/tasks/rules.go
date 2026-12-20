@@ -1,43 +1,89 @@
 package tasks
 
 import (
-	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 )
 
-const (
-	destinationKey = "_destination_rule"
-	renameKey      = "_rename_rule"
-)
+// Compile normalized settings once before visiting the library. Stash owns
+// the filter syntax, so the filter objects pass through to GraphQL unchanged.
+type organizationRule struct {
+	condition     ruleCondition
+	root, pattern string
+	levels        []string
+	required      []string
+}
+
+type ruleSet struct {
+	rules      []organizationRule
+	candidates map[string][]int // scene ID to one-based rule indexes
+}
+
+func compileRules(settings organizationSettings, action string, actions []string) ruleSet {
+	var result ruleSet
+	if actions != nil && !slices.Contains(actions, action) {
+		return result
+	}
+	add := func(header ruleHeader, rule organizationRule) {
+		rule.condition = header.Condition
+		if header.RequireVariables {
+			for _, template := range rule.templates() {
+				for _, match := range tokenPattern.FindAllStringSubmatch(template, -1) {
+					rule.required = append(rule.required, strings.ToLower(match[1]))
+				}
+			}
+		}
+		result.rules = append(result.rules, rule)
+	}
+	if action == "move" && settings.MoveEnabled {
+		for _, rule := range settings.MoveRules {
+			add(rule.ruleHeader, organizationRule{root: rule.DestinationRoot, levels: rule.HierarchyLevels})
+		}
+	}
+	if action == "rename" && settings.RenameEnabled {
+		for _, rule := range settings.RenameRules {
+			add(rule.ruleHeader, organizationRule{pattern: rule.Pattern})
+		}
+	}
+	return result
+}
+
+func (r organizationRule) templates() []string {
+	if r.pattern != "" {
+		return []string{r.pattern}
+	}
+	return r.levels
+}
 
 // matchScenes keeps ordered candidates until a rule matches unconditionally for
 // every file of a scene. Each scene gets the indexes of the rules it may use.
-func matchScenes(connection map[string]any, scenes []map[string]any, rules []any, key string) error {
-	unmatched := map[string]map[string]any{}
-	for _, scene := range scenes {
-		scene[key] = []int{}
-		unmatched[pyStr(scene["id"])] = scene
+func (set *ruleSet) matchScenes(connection *stash.Connection, scenes []organizationScene) error {
+	if len(set.rules) == 0 {
+		return nil
 	}
-	for index, raw := range rules {
-		rule := raw.(map[string]any)
-		condition := rule["condition"].(map[string]any)
+	set.candidates = make(map[string][]int, len(scenes))
+	unmatched := make(map[string]bool, len(scenes))
+	for _, scene := range scenes {
+		unmatched[scene.ID] = true
+	}
+	for index, rule := range set.rules {
+		condition := rule.condition
 		seen := map[string]bool{}
 		for page := 1; len(unmatched) > 0; page++ {
 			ids := map[string]bool{}
 			total := 0
-			if !hasFilter(condition) {
+			if !condition.hasFilter() {
 				for id := range unmatched {
 					ids[id] = true
 				}
 				total = len(ids)
 			} else {
-				find := map[string]any{}
-				for k, v := range condition["find"].(map[string]any) {
-					find[k] = v
-				}
+				find := maps.Clone(condition.Find)
 				find["page"], find["per_page"], find["sort"], find["direction"] = page, 500, "id", "ASC"
 				var data struct {
 					FindScenes struct {
@@ -49,7 +95,7 @@ func matchScenes(connection map[string]any, scenes []map[string]any, rules []any
 				}
 				err := call(connection, `query DirtyTasksRule($filter:FindFilterType, $scene:SceneFilterType) {
       findScenes(filter:$filter, scene_filter:$scene) { count scenes { id } }
-    }`, map[string]any{"filter": find, "scene": condition["scene"]}, &data)
+    }`, map[string]any{"filter": find, "scene": condition.Scene}, &data)
 				if err != nil {
 					return err
 				}
@@ -67,9 +113,9 @@ func matchScenes(connection map[string]any, scenes []map[string]any, rules []any
 			}
 			for id := range ids {
 				seen[id] = true
-				if scene, ok := unmatched[id]; ok {
-					scene[key] = append(scene[key].([]int), index+1)
-					if rule["requireVariables"] != true {
+				if unmatched[id] {
+					set.candidates[id] = append(set.candidates[id], index+1)
+					if len(rule.required) == 0 {
 						delete(unmatched, id)
 					}
 				}
@@ -82,51 +128,23 @@ func matchScenes(connection map[string]any, scenes []map[string]any, rules []any
 	return nil
 }
 
-// matchedRule is the first candidate rule whose required variables are known for
-// this file: file variables can make two files of a scene match different rules.
-func matchedRule(settings, scene map[string]any, variables map[string]string, key string) int {
-	rulesKey, templates := "moveRules", func(rule map[string]any) []string { return strs(rule["hierarchyLevels"]) }
-	if key == renameKey {
-		rulesKey, templates = "renameRules", func(rule map[string]any) []string { return []string{rule["pattern"].(string)} }
-	}
-	rules := settings[rulesKey].([]any)
-	candidates, found := scene[key].([]int)
-	if !found {
-		if len(rules) == 1 && !hasFilter(rules[0].(map[string]any)["condition"].(map[string]any)) {
-			candidates = []int{1}
-		}
-	}
-	for _, index := range candidates {
-		rule := rules[index-1].(map[string]any)
-		if rule["requireVariables"] != true {
-			return index
-		}
-		known := true
-		for _, template := range templates(rule) {
-			for _, match := range tokenPattern.FindAllStringSubmatch(template, -1) {
-				if value, ok := variables[strings.ToLower(match[1])]; !ok || value == unknownValue {
-					known = false
-				}
-			}
-		}
-		if known {
+// A multi-file scene may match a different rule for each file.
+func (set ruleSet) match(sceneID string, variables map[string]string) int {
+	for _, index := range set.candidates[sceneID] {
+		missing := slices.ContainsFunc(set.rules[index-1].required, func(name string) bool {
+			value, ok := variables[name]
+			return !ok || value == unknownValue
+		})
+		if !missing {
 			return index
 		}
 	}
 	return 0
 }
 
-func strs(value any) []string {
-	var result []string
-	for _, item := range value.([]any) {
-		result = append(result, item.(string))
-	}
-	return result
-}
-
 // checkCapacity counts all incoming bytes per destination volume, never assuming
 // that another move frees space.
-func checkCapacity(operations []map[string]any) {
+func checkCapacity(operations []*fileOperation) {
 	type receiving struct {
 		path   string
 		volume uint64
@@ -153,19 +171,19 @@ func checkCapacity(operations []map[string]any) {
 		volumes[folder] = result
 		return result
 	}
-	incoming := map[uint64][]map[string]any{}
+	incoming := map[uint64][]*fileOperation{}
 	paths := map[uint64]string{}
 	var order []uint64
 	for _, operation := range operations {
-		if operation["cross_source"] != true || operation["status"] != "ready" {
+		if !operation.crossesSources() || operation.Status != "ready" {
 			continue
 		}
-		target := receivingVolume(operation["destination_folder"].(string))
+		target := receivingVolume(operation.DestinationFolder)
 		if target.err != nil {
-			block(operation, "The destination folder is unavailable or not writable.")
+			operation.block("The destination folder is unavailable or not writable.")
 			continue
 		}
-		if fmt.Sprint(target.volume) != fmt.Sprint(operation["source_fingerprint"].([]any)[0]) {
+		if target.volume != operation.Fingerprint.Volume {
 			if _, known := incoming[target.volume]; !known {
 				order = append(order, target.volume)
 				paths[target.volume] = target.path
@@ -176,7 +194,7 @@ func checkCapacity(operations []map[string]any) {
 	for _, volume := range order {
 		var required uint64
 		for _, operation := range incoming[volume] {
-			required += numberValue(operation["source_fingerprint"].([]any)[2])
+			required += operation.Fingerprint.Size
 		}
 		free, err := freeBackupSpace(paths[volume])
 		if err == nil && free >= required {
@@ -187,20 +205,9 @@ func checkCapacity(operations []map[string]any) {
 			reason = "Could not check free space on the destination volume."
 		}
 		for _, operation := range incoming[volume] {
-			block(operation, reason)
+			operation.block(reason)
 		}
 	}
-}
-
-func block(operation map[string]any, warning string) {
-	operation["status"] = "blocked"
-	operation["warnings"] = append(operation["warnings"].([]string), warning)
-}
-
-func numberValue(value any) uint64 {
-	var n uint64
-	fmt.Sscan(pyStr(value), &n)
-	return n
 }
 
 func isDir(path string) bool {
@@ -219,29 +226,34 @@ func targetError(root, folder string, roots []string, n normalizer) string {
 	return ""
 }
 
-// normalizeOverrides checks the per-file destination sources a preview may choose.
-func normalizeOverrides(raw any) (map[string]any, error) {
+// Destination overrides come from the panel or a saved preview.
+func normalizeOverrides(raw any) (map[string]string, error) {
 	if raw == nil {
-		return map[string]any{}, nil
+		return nil, nil
 	}
 	values, ok := raw.(map[string]any)
-	invalid := settingsError("Choose a Stash video source for each file override.")
 	if !ok {
-		return nil, invalid
+		return nil, settingsError("Choose a Stash video source for each file override.")
 	}
-	result := map[string]any{}
+	result := make(map[string]string, len(values))
 	for key, root := range values {
-		if key == "" {
-			return nil, invalid
-		}
-		text, err := rootValue(root)
-		if err != nil {
-			return nil, err
-		}
-		if text == "" {
-			return nil, invalid
+		text, ok := root.(string)
+		if !ok {
+			return nil, settingsError("Choose a configured Stash video source.")
 		}
 		result[key] = text
 	}
-	return result, nil
+	return result, validateOverrides(result)
+}
+
+func validateOverrides(overrides map[string]string) error {
+	for id, root := range overrides {
+		if id == "" || root == "" {
+			return settingsError("Choose a Stash video source for each file override.")
+		}
+		if err := checkRoot(root); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/tasks"
 )
@@ -23,7 +24,7 @@ var Version = "dev"
 // Record each automation plan and run its backup, if any, on the fixture.
 func init() {
 	perform := tasks.Perform
-	tasks.Perform = func(conn *sql.Conn, path string, connection map[string]any, plan tasks.Plan, log io.Writer) (any, error) {
+	tasks.Perform = func(conn *sql.Conn, path string, connection *stash.Connection, plan tasks.Plan, log io.Writer) (any, error) {
 		err := storage.Write(conn, func() error {
 			var runs []tasks.Plan
 			if err := storage.Metadata(conn, "dirtyTasks.probe", "runs", &runs); err != nil {
@@ -78,7 +79,7 @@ func probe(request protocol.Request, from caller) (any, error) {
 		"caller":           from.id,
 		"hubRoot":          from.root,
 		"workingDirectory": working,
-		"pluginDir":        request.ServerConnection["PluginDir"],
+		"pluginDir":        request.ServerConnection.PluginDir,
 		"sqlite":           sqliteVersion,
 		"pid":              os.Getpid(),
 		"localTime":        time.Now().Format("2006-01-02T15:04:05"),

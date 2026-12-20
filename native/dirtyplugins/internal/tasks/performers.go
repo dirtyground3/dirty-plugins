@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 )
 
 const remotePerformerFields = "id name aliases gender urls { url } birth_date death_date ethnicity country " +
@@ -266,7 +267,7 @@ type localPerformer struct {
 }
 
 // performerPages yields the performers linked to the source, in pages sorted by ID.
-func performerPages(connection map[string]any, endpoint string, fields []string, each func([]localPerformer, int) error) error {
+func performerPages(connection *stash.Connection, endpoint string, fields []string, each func([]localPerformer, int) error) error {
 	for page, seen := 1, 0; ; page++ {
 		var data struct {
 			FindPerformers struct {
@@ -309,7 +310,7 @@ func performerPages(connection map[string]any, endpoint string, fields []string,
 }
 
 // callNumbers is call with JSON numbers kept as written, for values compared and sent back.
-func callNumbers(connection map[string]any, query string, variables map[string]any, target any) error {
+func callNumbers(connection *stash.Connection, query string, variables map[string]any, target any) error {
 	var raw json.RawMessage
 	if err := call(connection, query, variables, &raw); err != nil {
 		return err
@@ -349,7 +350,7 @@ func performerIdentity(links []string, mode string) string { return identity([]a
 // updatePerformers updates performer details from a stash-box source, for performers linked to it.
 // Merge only fills empty details and adds missing aliases and URLs; Replace lets the
 // source's values win but keeps details the source leaves empty. Names and images never change.
-func updatePerformers(conn *sql.Conn, connection map[string]any, endpoint, mode string, force bool, log io.Writer) (map[string]any, error) {
+func updatePerformers(conn *sql.Conn, connection *stash.Connection, endpoint, mode string, force bool, log io.Writer) (map[string]any, error) {
 	source, _, err := loadSource(connection, endpoint)
 	if err != nil {
 		return nil, err
@@ -431,7 +432,7 @@ func updatePerformers(conn *sql.Conn, connection map[string]any, endpoint, mode 
 	return result.result(), nil
 }
 
-func updatePerformer(connection map[string]any, p localPerformer, remote map[string]remotePerformer, careers bool, mode string, result *counters) error {
+func updatePerformer(connection *stash.Connection, p localPerformer, remote map[string]remotePerformer, careers bool, mode string, result *counters) error {
 	found := remote[p.links[0]]
 	if found.err != nil {
 		return found.err

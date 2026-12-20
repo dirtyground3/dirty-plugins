@@ -14,12 +14,12 @@ import (
 )
 
 // call sends one GraphQL request to the Stash that started this process.
-var call = func(connection map[string]any, query string, variables map[string]any, target any) error {
+var call = func(connection *stash.Connection, query string, variables map[string]any, target any) error {
 	body, err := json.Marshal(map[string]any{"query": query, "variables": variables})
 	if err != nil {
 		return err
 	}
-	req, err := stash.Request(connection, http.MethodPost, bytes.NewReader(body))
+	req, err := connection.Request(http.MethodPost, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -29,7 +29,7 @@ var call = func(connection map[string]any, query string, variables map[string]an
 		return errors.New("DirtyTasks could not reach Stash")
 	}
 	defer resp.Body.Close()
-	renewSession(connection, resp)
+	connection.Renew(resp)
 	var result struct {
 		Errors []struct{ Message string }
 		Data   json.RawMessage
@@ -47,21 +47,6 @@ var call = func(connection map[string]any, query string, variables map[string]an
 	return json.Unmarshal(result.Data, target)
 }
 
-// renewSession adopts the session Stash renews on each request, so a long task
-// stays signed in, like the Python client.
-func renewSession(connection map[string]any, resp *http.Response) {
-	cookie, _ := connection["SessionCookie"].(map[string]any)
-	name, _ := cookie["Name"].(string)
-	if name == "" {
-		return
-	}
-	for _, renewed := range resp.Cookies() {
-		if renewed.Name == name && renewed.Value != "" && renewed.MaxAge > 0 {
-			cookie["Value"] = renewed.Value
-		}
-	}
-}
-
 // job is a running Scan or Identify that DirtyTasks follows.
 type job struct {
 	trigger, id, startTime string
@@ -69,7 +54,7 @@ type job struct {
 
 // sourceJob finds the running Scan or Identify. Stash runs one job at a time,
 // so any other job, including DirtyTasks' own, or none means no automation.
-func sourceJob(connection map[string]any) (job, error) {
+func sourceJob(connection *stash.Connection) (job, error) {
 	var data struct {
 		JobQueue []struct {
 			ID          string
@@ -96,7 +81,7 @@ func sourceJob(connection map[string]any) (job, error) {
 }
 
 // queue adds one DirtyTasks job; Stash starts it after the jobs ahead of it.
-func queue(connection map[string]any, description string, args map[string]any) (string, error) {
+func queue(connection *stash.Connection, description string, args map[string]any) (string, error) {
 	var data struct{ RunPluginTask string }
 	err := call(connection, `mutation($id:ID!,$description:String,$args:Map){runPluginTask(plugin_id:$id,description:$description,args_map:$args)}`,
 		map[string]any{"id": PluginID, "description": description, "args": args}, &data)

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
 
@@ -58,7 +59,7 @@ func TestBackupTaskCopiesLiveDatabasesAndSavedFiles(t *testing.T) {
 	oldCall := call
 	t.Cleanup(func() { call = oldCall })
 	dbPath := stashDB
-	call = func(_ map[string]any, query string, _ map[string]any, target any) error {
+	call = func(_ *stash.Connection, query string, _ map[string]any, target any) error {
 		if query != backupQuery {
 			t.Fatalf("unexpected GraphQL call %q", query)
 		}
@@ -218,8 +219,8 @@ func TestTaskSettingsKeepLegacySectionsAndRevisions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		execution := snapshot.(sectionSnapshot).Settings.(map[string]any)
-		if execution["move"] != "manual" || !slices.Equal(execution["schedules"].(map[string]Schedule)["backup"].Days, []int{0, 6}) {
+		execution := snapshot.(sectionSnapshot).Settings.(executionConfig)
+		if execution.Triggers["move"] != "manual" || !slices.Equal(execution.Schedules["backup"].Days, []int{0, 6}) {
 			t.Fatalf("legacy execution normalized incorrectly: %v", execution)
 		}
 		args := map[string]any{"section": "backup", "settings": map[string]any{"folder": "relative", "keep": json.Number("3")},

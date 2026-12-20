@@ -16,9 +16,9 @@ import (
 // Ask Stash only when the caller needs definitions. Any failure falls back
 // to sibling packages. Never send a Stash session or API key through a proxy
 // or to a redirect destination: the request always targets the calling Stash.
-func pluginsPath(connection map[string]any) string {
+func pluginsPath(connection *stash.Connection) string {
 	body := strings.NewReader(`{"query":"{configuration{general{pluginsPath}}}","variables":{}}`)
-	req, err := stash.Request(connection, http.MethodPost, body)
+	req, err := connection.Request(http.MethodPost, body)
 	if err != nil {
 		return ""
 	}
@@ -43,7 +43,7 @@ func pluginsPath(connection map[string]any) string {
 	return result.Data.Configuration.General.PluginsPath
 }
 
-func definitions(root string, connection map[string]any) map[string]json.RawMessage {
+func definitions(root string, connection *stash.Connection) map[string]json.RawMessage {
 	result := make(map[string]json.RawMessage)
 	base := pluginsPath(connection)
 	if base == "" {

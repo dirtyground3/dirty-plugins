@@ -10,12 +10,14 @@ import (
 	"io"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 )
 
 // Request is the part of Stash's raw input the hub reads.
 type Request struct {
-	ServerConnection map[string]any `json:"server_connection"`
-	Args             map[string]any `json:"args"`
+	ServerConnection *stash.Connection `json:"server_connection"`
+	Args             map[string]any    `json:"args"`
 }
 
 // ReadRequest decodes the single JSON object Stash writes to stdin.
@@ -40,8 +42,17 @@ func ReadRequest(r io.Reader) (Request, error) {
 	if !ok {
 		return Request{}, errors.New("Plugin input must be a JSON object")
 	}
-	request := Request{}
-	request.ServerConnection, _ = object["server_connection"].(map[string]any)
+	request := Request{ServerConnection: &stash.Connection{}}
+	var envelope struct {
+		ServerConnection json.RawMessage `json:"server_connection"`
+	}
+	// A malformed connection fails only the calls that need Stash, with ErrEndpoint.
+	// PluginDir still identifies the caller.
+	if json.Unmarshal(raw, &envelope) == nil && json.Unmarshal(envelope.ServerConnection, request.ServerConnection) != nil {
+		var caller struct{ PluginDir string }
+		json.Unmarshal(envelope.ServerConnection, &caller)
+		request.ServerConnection = &stash.Connection{PluginDir: caller.PluginDir}
+	}
 	request.Args, _ = object["args"].(map[string]any)
 	if request.Args == nil && !empty(object["args"]) {
 		return Request{}, errors.New("Plugin arguments must be an object")

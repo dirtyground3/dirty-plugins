@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
 
@@ -34,7 +35,7 @@ const internalScans = "dirtyPlugins.internalScans"
 // hook records the scene behind a Scene.Create.Post or Scene.Update.Post during
 // a Scan or Identify. The first scene of a job queues one DirtyTasks job, which
 // Stash runs after the Scan or Identify finishes.
-func hook(conn *sql.Conn, connection map[string]any, args map[string]any) (any, error) {
+func hook(conn *sql.Conn, connection *stash.Connection, args map[string]any) (any, error) {
 	hookContext, _ := args["hookContext"].(map[string]any)
 	kind, _ := hookContext["type"].(string)
 	number, _ := hookContext["id"].(json.Number)

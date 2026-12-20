@@ -91,3 +91,22 @@ func TestDumpsReplacementCharacter(t *testing.T) {
 		}
 	}
 }
+
+func TestReadRequestToleratesAMalformedConnection(t *testing.T) {
+	for input, port := range map[string]string{
+		`{"server_connection":{"Scheme":"http","Port":9999,"PluginDir":"p"}}`: "9999",
+		`{"server_connection":{"Port":"bad"}}`:                                "",
+		`{"server_connection":null}`:                                          "",
+		`{"server_connection":"x"}`:                                           "",
+		`{}`:                                                                  "",
+	} {
+		request, err := ReadRequest(strings.NewReader(input))
+		if err != nil || request.ServerConnection == nil || request.ServerConnection.Port.String() != port {
+			t.Errorf("ReadRequest(%s) = %+v, %v", input, request.ServerConnection, err)
+		}
+	}
+	request, err := ReadRequest(strings.NewReader(`{"server_connection":{"PluginDir":"/plugins/x","Port":"bad"}}`))
+	if err != nil || request.ServerConnection.PluginDir != "/plugins/x" {
+		t.Fatalf("a malformed port must keep PluginDir: %+v, %v", request.ServerConnection, err)
+	}
+}

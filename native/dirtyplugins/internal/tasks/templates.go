@@ -1,7 +1,6 @@
 package tasks
 
 import (
-	"encoding/json"
 	"math"
 	"os"
 	"path/filepath"
@@ -37,8 +36,8 @@ var (
 	// variableNames are the menu's variables plus the documented {females_performers} alias.
 	variableNames = func() map[string]bool {
 		names := map[string]bool{"females_performers": true}
-		for _, item := range organizationConstants["variables"].([]any) {
-			names[item.([]any)[0].(string)] = true
+		for _, item := range organizationConstants.Variables {
+			names[item[0]] = true
 		}
 		return names
 	}()
@@ -55,14 +54,60 @@ func isPySpace(r rune) bool {
 	return strings.ContainsRune(" \t\n\v\f\r\x85\xa0     　", r) || r >= 0x1c && r <= 0x1f || r >= 0x2000 && r <= 0x200a
 }
 
-func cleanText(value any) string {
-	if value == nil {
-		return unknownValue
-	}
-	if text := pyStrip(pyStr(value)); text != "" {
+// organizationScene is the part of a Stash scene the organization templates use.
+// The planner requests only the fields its templates name; the others stay empty.
+type organizationScene struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Date      string `json:"date"`
+	Rating100 *int   `json:"rating100"`
+	Organized bool   `json:"organized"`
+	Studio    *struct {
+		Name         string `json:"name"`
+		ParentStudio *struct {
+			Name string `json:"name"`
+		} `json:"parent_studio"`
+	} `json:"studio"`
+	Performers []struct {
+		Name   string `json:"name"`
+		Gender string `json:"gender"`
+	} `json:"performers"`
+	Tags []struct {
+		Name string `json:"name"`
+	} `json:"tags"`
+	Groups []struct {
+		SceneIndex *int `json:"scene_index"`
+		Group      *struct {
+			Name string `json:"name"`
+		} `json:"group"`
+	} `json:"groups"`
+	StashIDs []struct {
+		StashID string `json:"stash_id"`
+	} `json:"stash_ids"`
+	Files []sceneFile `json:"files"`
+}
+
+type sceneFile struct {
+	ID         string   `json:"id"`
+	Path       string   `json:"path"`
+	Basename   string   `json:"basename"`
+	Duration   *float64 `json:"duration"`
+	Height     *int     `json:"height"`
+	VideoCodec string   `json:"video_codec"`
+}
+
+func cleanText(text string) string {
+	if text = strings.TrimSpace(text); text != "" {
 		return text
 	}
 	return unknownValue
+}
+
+func cleanNumber(value *int) string {
+	if value == nil {
+		return unknownValue
+	}
+	return strconv.Itoa(*value)
 }
 
 // sortedNames sorts distinct names without case, as Python's sorted(key=str.casefold).
@@ -97,64 +142,23 @@ func casefold(text string) string {
 	return folded.String()
 }
 
-func objects(value any) []map[string]any {
-	items, _ := value.([]any)
-	var result []map[string]any
-	for _, item := range items {
-		if object, ok := item.(map[string]any); ok {
-			result = append(result, object)
-		}
-	}
-	return result
-}
-
-func names(items []map[string]any) []string {
-	var values []string
-	for _, item := range items {
-		values = append(values, cleanText(item["name"]))
-	}
-	return sortedNames(values)
-}
-
-func pyFloat(value any) (float64, bool) {
-	switch v := value.(type) {
-	case bool:
-		if v {
-			return 1, true
-		}
-		return 0, true
-	case json.Number:
-		f, err := v.Float64()
-		return f, err == nil
-	case string:
-		f, err := strconv.ParseFloat(strings.ReplaceAll(pyStrip(v), "_", ""), 64)
-		return f, err == nil
-	}
-	return 0, false
-}
-
-func clamp100(value any) (int64, bool) {
-	rating, ok := pyInt(value)
-	return max(0, min(100, rating)), ok
-}
-
-func ratingBucket(value any) string {
-	rating, ok := clamp100(value)
-	if !ok {
+func ratingBucket(value *int) string {
+	if value == nil {
 		return unknownValue
 	}
+	rating := max(0, min(100, *value))
 	if rating >= 90 {
 		return "90-100"
 	}
 	lower := rating / 10 * 10
-	return strconv.FormatInt(lower, 10) + "-" + strconv.FormatInt(lower+9, 10)
+	return strconv.Itoa(lower) + "-" + strconv.Itoa(lower+9)
 }
 
-func grade(value any) string {
-	rating, ok := clamp100(value)
-	switch {
-	case !ok:
+func grade(value *int) string {
+	if value == nil {
 		return unknownValue
+	}
+	switch rating := max(0, min(100, *value)); {
 	case rating >= 90:
 		return "A"
 	case rating >= 80:
@@ -169,11 +173,11 @@ func grade(value any) string {
 	return "F"
 }
 
-func resolution(height any) string {
-	pixels, ok := pyInt(height)
-	switch {
-	case !ok:
+func resolution(height *int) string {
+	if height == nil {
 		return unknownValue
+	}
+	switch pixels := *height; {
 	case pixels >= 2160:
 		return "4K"
 	case pixels >= 1440:
@@ -185,17 +189,16 @@ func resolution(height any) string {
 	case pixels >= 480:
 		return "480p"
 	case pixels > 0:
-		return strconv.FormatInt(pixels, 10) + "p"
+		return strconv.Itoa(pixels) + "p"
 	}
 	return unknownValue
 }
 
-func durationBucket(value any) string {
-	seconds, ok := pyFloat(value)
-	minutes := seconds / 60
-	switch {
-	case !ok:
+func durationBucket(seconds *float64) string {
+	if seconds == nil {
 		return unknownValue
+	}
+	switch minutes := *seconds / 60; {
 	case minutes < 10:
 		return "Under 10m"
 	case minutes < 30:
@@ -220,23 +223,10 @@ func firstOr(values []string) string {
 	return values[0]
 }
 
-func byGender(items []map[string]any, gender string) []map[string]any {
-	var result []map[string]any
-	for _, item := range items {
-		if strings.ToUpper(pyStr(orEmpty(item["gender"]))) == gender && truthy(item["gender"]) {
-			result = append(result, item)
-		}
-	}
-	return result
-}
-
 // sceneTemplateVariables are the variables every file of a scene shares.
-func sceneTemplateVariables(scene map[string]any, separator string) map[string]string {
+func sceneTemplateVariables(scene organizationScene, separator string) map[string]string {
 	date, year, month, day := unknownValue, unknownValue, unknownValue, unknownValue
-	text := ""
-	if truthy(scene["date"]) {
-		text = pyStrip(pyStr(scene["date"]))
-	}
+	text := strings.TrimSpace(scene.Date)
 	if match := datePattern.FindStringSubmatch(text); match != nil {
 		date, year = text, match[1]
 		if match[2] != "" {
@@ -246,67 +236,66 @@ func sceneTemplateVariables(scene map[string]any, separator string) map[string]s
 			day = match[3]
 		}
 	}
-	performerItems := objects(scene["performers"])
-	performers := names(performerItems)
-	females := names(byGender(performerItems, "FEMALE"))
-	males := names(byGender(performerItems, "MALE"))
-	tags := names(objects(scene["tags"]))
-	studio, _ := scene["studio"].(map[string]any)
-	parent, _ := studio["parent_studio"].(map[string]any)
-	parentName := parent["name"]
-	if !truthy(parentName) {
-		parentName = studio["name"]
+	var performers, females, males []string
+	for _, performer := range scene.Performers {
+		name := cleanText(performer.Name)
+		performers = append(performers, name)
+		switch strings.ToUpper(performer.Gender) {
+		case "FEMALE":
+			females = append(females, name)
+		case "MALE":
+			males = append(males, name)
+		}
 	}
-	groups := objects(scene["groups"])
-	slices.SortStableFunc(groups, func(a, b map[string]any) int {
-		missingA, missingB := a["scene_index"] == nil, b["scene_index"] == nil
-		if missingA != missingB {
-			if missingA {
-				return 1
-			}
-			return -1
+	performers, females, males = sortedNames(performers), sortedNames(females), sortedNames(males)
+	var tags []string
+	for _, tag := range scene.Tags {
+		tags = append(tags, cleanText(tag.Name))
+	}
+	tags = sortedNames(tags)
+	studio, parentStudio := unknownValue, unknownValue
+	if scene.Studio != nil {
+		studio, parentStudio = cleanText(scene.Studio.Name), cleanText(scene.Studio.Name)
+		if parent := scene.Studio.ParentStudio; parent != nil && parent.Name != "" {
+			parentStudio = cleanText(parent.Name)
 		}
-		x, _ := pyFloat(orZero(a["scene_index"]))
-		y, _ := pyFloat(orZero(b["scene_index"]))
-		switch {
-		case x < y:
-			return -1
-		case x > y:
-			return 1
+	}
+	// The group is the one with the lowest scene position; groups without one come last.
+	group, position := unknownValue, unknownValue
+	var first *int
+	for i, item := range scene.Groups {
+		index := item.SceneIndex
+		if i > 0 && (index == nil || first != nil && *index >= *first) {
+			continue
 		}
-		return 0
-	})
-	var group map[string]any
-	var groupValue map[string]any
-	if len(groups) > 0 {
-		group = groups[0]
-		groupValue, _ = group["group"].(map[string]any)
+		first, position = index, cleanNumber(index)
+		group = unknownValue
+		if item.Group != nil {
+			group = cleanText(item.Group.Name)
+		}
 	}
 	var stashIDs []string
-	for _, item := range objects(scene["stash_ids"]) {
-		if truthy(item["stash_id"]) {
-			if value := pyStrip(pyStr(item["stash_id"])); value != "" {
-				stashIDs = append(stashIDs, value)
-			}
+	for _, item := range scene.StashIDs {
+		if value := strings.TrimSpace(item.StashID); value != "" {
+			stashIDs = append(stashIDs, value)
 		}
 	}
 	stashIDs = sortedNames(stashIDs)
 	organized := "Unorganized"
-	if truthy(scene["organized"]) {
+	if scene.Organized {
 		organized = "Organized"
 	}
-	rating := scene["rating100"]
 	return map[string]string{
-		"title":                  cleanText(scene["title"]),
-		"scene_id":               cleanText(scene["id"]),
+		"title":                  cleanText(scene.Title),
+		"scene_id":               cleanText(scene.ID),
 		"stash_id":               firstOr(stashIDs),
 		"date":                   date,
 		"year":                   year,
 		"month":                  month,
 		"day":                    day,
-		"rating":                 cleanText(rating),
-		"grade":                  grade(rating),
-		"rating_bucket":          ratingBucket(rating),
+		"rating":                 cleanNumber(scene.Rating100),
+		"grade":                  grade(scene.Rating100),
+		"rating_bucket":          ratingBucket(scene.Rating100),
 		"organized":              organized,
 		"performers":             joinOr(performers, separator),
 		"first_performer":        firstOr(performers),
@@ -316,20 +305,13 @@ func sceneTemplateVariables(scene map[string]any, separator string) map[string]s
 		"first_female_performer": firstOr(females),
 		"first_male_performer":   firstOr(males),
 		"performer_count":        strconv.Itoa(len(performers)),
-		"studio":                 cleanText(studio["name"]),
-		"parent_studio":          cleanText(parentName),
+		"studio":                 studio,
+		"parent_studio":          parentStudio,
 		"tags":                   joinOr(tags, separator),
 		"first_tag":              firstOr(tags),
-		"group":                  cleanText(groupValue["name"]),
-		"group_position":         cleanText(group["scene_index"]),
+		"group":                  group,
+		"group_position":         position,
 	}
-}
-
-func orZero(value any) any {
-	if !truthy(value) {
-		return json.Number("0")
-	}
-	return value
 }
 
 // baseName is Python's Path(path).name.
@@ -352,36 +334,37 @@ func suffix(name string) string {
 	return ""
 }
 
+// fileBasename is the name Stash reports, or the last element of the path.
+func (f sceneFile) basename() string {
+	if f.Basename != "" {
+		return f.Basename
+	}
+	return baseName(f.Path)
+}
+
 // sceneVariables adds a file's own variables to the scene's.
-func sceneVariables(scene, file map[string]any, sourceRoot, separator string, values map[string]string) map[string]string {
-	basename := pyStr(orEmpty(file["basename"]))
-	if !truthy(file["basename"]) {
-		basename = baseName(pyStr(orEmpty(file["path"])))
-	}
+func sceneVariables(file sceneFile, sourceRoot string, values map[string]string) map[string]string {
+	basename := file.basename()
 	extension := suffix(basename)
-	original := strings.TrimSuffix(basename, extension)
-	duration := unknownValue
-	if seconds, ok := pyFloat(file["duration"]); ok && !math.IsNaN(seconds) && !math.IsInf(seconds, 0) {
-		duration = strconv.FormatFloat(max(0, math.RoundToEven(seconds/60)), 'f', 0, 64)
-	}
-	if values == nil {
-		values = sceneTemplateVariables(scene, separator)
-	}
 	result := make(map[string]string, len(values)+8)
 	for key, value := range values {
 		result[key] = value
+	}
+	duration := unknownValue
+	if file.Duration != nil && !math.IsNaN(*file.Duration) && !math.IsInf(*file.Duration, 0) {
+		duration = strconv.FormatFloat(max(0, math.RoundToEven(*file.Duration/60)), 'f', 0, 64)
 	}
 	ext := strings.TrimLeft(extension, ".")
 	if ext == "" {
 		ext = unknownValue
 	}
-	result["resolution"] = resolution(file["height"])
-	result["height"] = cleanText(file["height"])
-	result["video_codec"] = cleanText(file["video_codec"])
+	result["resolution"] = resolution(file.Height)
+	result["height"] = cleanNumber(file.Height)
+	result["video_codec"] = cleanText(file.VideoCodec)
 	result["duration"] = duration
-	result["duration_bucket"] = durationBucket(file["duration"])
+	result["duration_bucket"] = durationBucket(file.Duration)
 	result["source"] = cleanText(baseName(sourceRoot))
-	result["original_name"] = cleanText(original)
+	result["original_name"] = cleanText(strings.TrimSuffix(basename, extension))
 	result["extension"] = ext
 	return result
 }
@@ -456,16 +439,16 @@ func sanitizeSegment(value string) string {
 	return value
 }
 
-func sanitizeFilename(rendered, extension string, maxLength int64) (string, string) {
+func sanitizeFilename(rendered, extension string, maxLength int) (string, string) {
 	stem := sanitizeSegment(rendered)
 	if extension != "" && !strings.HasPrefix(extension, ".") {
 		extension = "." + extension
 	}
-	available := maxLength - int64(len([]rune(extension)))
+	available := maxLength - len([]rune(extension))
 	if available < 1 {
 		return "", "The maximum filename length is too short for the file extension."
 	}
-	if stem = trimDotsSpaces(runes(stem, int(available))); stem == "" {
+	if stem = trimDotsSpaces(runes(stem, available)); stem == "" {
 		return "", "The rendered filename is empty after sanitization."
 	}
 	if reservedNames[strings.ToUpper(stem)] {
@@ -540,11 +523,11 @@ type rendering struct {
 	err              string
 }
 
-func renderFolder(root string, levels []any, variables map[string]string) rendering {
+func renderFolder(root string, levels []string, variables map[string]string) rendering {
 	destination := filepath.Clean(root)
 	result := rendering{}
 	for _, level := range levels {
-		rendered, missing, invalid := renderTemplate(level.(string), variables, unknownValue)
+		rendered, missing, invalid := renderTemplate(level, variables, unknownValue)
 		result.missing = append(result.missing, missing...)
 		result.invalid = append(result.invalid, invalid...)
 		segment := sanitizeSegment(rendered)
@@ -558,7 +541,7 @@ func renderFolder(root string, levels []any, variables map[string]string) render
 	return result
 }
 
-func renderFilename(basename, pattern string, variables map[string]string, maxLength int64) rendering {
+func renderFilename(basename, pattern string, variables map[string]string, maxLength int) rendering {
 	result := rendering{value: basename}
 	if pattern == "" {
 		result.err = "Renaming is enabled but the filename pattern is empty."

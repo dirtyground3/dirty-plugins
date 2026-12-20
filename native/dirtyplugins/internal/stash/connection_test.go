@@ -9,7 +9,7 @@ import (
 func TestRequest(t *testing.T) {
 	for _, tc := range []struct {
 		host, scheme string
-		port         any
+		port         json.Number
 		endpoint     string
 	}{
 		{"", "", json.Number("8080"), "http://127.0.0.1:8080/graphql"},
@@ -18,12 +18,12 @@ func TestRequest(t *testing.T) {
 		{"::1", "https", "123", "https://[::1]:123/graphql"},
 		{"[::1]", "http", "9876", "http://[::1]:9876/graphql"},
 		{"localhost", "ws", "8000", ""},
-		{"localhost", "http", nil, ""},
+		{"localhost", "http", "", ""},
 		{"localhost", "http", "0", ""},
 		{"localhost", "http", "65536", ""},
 		{"localhost", "http", "bad", ""},
 	} {
-		req, err := Request(map[string]any{"Scheme": tc.scheme, "Host": tc.host, "Port": tc.port}, http.MethodGet, nil)
+		req, err := (&Connection{Scheme: tc.scheme, Host: tc.host, Port: tc.port}).Request(http.MethodGet, nil)
 		if tc.endpoint == "" {
 			if req != nil || err != ErrEndpoint {
 				t.Errorf("%+v: invalid endpoint accepted", tc)

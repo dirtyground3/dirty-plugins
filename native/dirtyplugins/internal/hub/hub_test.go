@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 )
 
 func write(t *testing.T, path, contents string) {
@@ -37,7 +38,7 @@ func keys(values map[string]json.RawMessage) []string {
 }
 
 // testStash answers pluginsPath like Stash and records each request's credentials.
-func testStash(t *testing.T, pluginsPath string, status int) (map[string]any, *atomic.Int32, *http.Header) {
+func testStash(t *testing.T, pluginsPath string, status int) (*stash.Connection, *atomic.Int32, *http.Header) {
 	t.Helper()
 	var calls atomic.Int32
 	seen := &http.Header{}
@@ -52,8 +53,8 @@ func testStash(t *testing.T, pluginsPath string, status int) (map[string]any, *a
 	}))
 	t.Cleanup(server.Close)
 	_, port, _ := net.SplitHostPort(server.Listener.Addr().String())
-	connection := map[string]any{"Scheme": "http", "Host": "0.0.0.0", "Port": json.Number(port), "ApiKey": "private-key",
-		"SessionCookie": map[string]any{"Name": "session", "Value": "private-cookie"}}
+	connection := &stash.Connection{Scheme: "http", Host: "0.0.0.0", Port: json.Number(port), ApiKey: "private-key",
+		SessionCookie: &stash.Cookie{Name: "session", Value: "private-cookie"}}
 	return connection, &calls, seen
 }
 
@@ -109,7 +110,7 @@ func TestDefinitionsUseStashPluginsPathWithCredentials(t *testing.T) {
 		t.Fatalf("credentials = %q, %q", seen.Get("ApiKey"), seen.Get("Cookie"))
 	}
 
-	connection["ApiKey"] = ""
+	connection.ApiKey = ""
 	pluginsPath(connection)
 	if _, sent := (*seen)["Apikey"]; sent {
 		t.Fatal("an empty API key must not be sent")
@@ -125,7 +126,7 @@ func TestDefinitionsFallBackToTheHubsParentFolder(t *testing.T) {
 	if got := keys(definitions(hub, connection)); !slices.Equal(got, []string{"dirtyRank"}) {
 		t.Errorf("after an error status, definitions = %v", got)
 	}
-	if got := keys(definitions(hub, map[string]any{"Scheme": "file", "Host": "x"})); !slices.Equal(got, []string{"dirtyRank"}) {
+	if got := keys(definitions(hub, &stash.Connection{Scheme: "file", Host: "x"})); !slices.Equal(got, []string{"dirtyRank"}) {
 		t.Errorf("an unsupported scheme must fall back, got %v", got)
 	}
 }
@@ -214,7 +215,7 @@ func TestPluginsPathNeverFollowsRedirectsOrTrustsGraphQLErrors(t *testing.T) {
 	} {
 		server := httptest.NewServer(handler)
 		_, port, _ := net.SplitHostPort(server.Listener.Addr().String())
-		got := pluginsPath(map[string]any{"Scheme": "HTTP", "Host": "127.0.0.1", "Port": json.Number(port), "ApiKey": "private-key"})
+		got := pluginsPath(&stash.Connection{Scheme: "HTTP", Host: "127.0.0.1", Port: json.Number(port), ApiKey: "private-key"})
 		server.Close()
 		if got != "" {
 			t.Errorf("after %s, pluginsPath = %q", name, got)

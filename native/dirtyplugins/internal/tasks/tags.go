@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 )
 
 const tagPageSize = 100
@@ -41,7 +42,7 @@ type tagScene struct {
 const tagSceneFields = "id stash_ids { endpoint stash_id } tags { id } files { fingerprints { type value } }"
 
 // scenePages yields every scene, or only the given IDs, in pages sorted by ID.
-func scenePages(connection map[string]any, only []int64, each func([]tagScene, int) error) error {
+func scenePages(connection *stash.Connection, only []int64, each func([]tagScene, int) error) error {
 	for page := 1; ; page++ {
 		var data struct {
 			FindScenes struct {
@@ -148,7 +149,7 @@ func pyStrip(text string) string {
 
 // localTags matches source IDs first, then names and aliases, without per-tag reads.
 type localTags struct {
-	connection          map[string]any
+	connection          *stash.Connection
 	endpoint            string
 	ids, names, aliases map[string][]string
 }
@@ -160,7 +161,7 @@ type localTag struct {
 	StashIDs []stashID `json:"stash_ids"`
 }
 
-func loadLocalTags(connection map[string]any, endpoint string) (*localTags, error) {
+func loadLocalTags(connection *stash.Connection, endpoint string) (*localTags, error) {
 	tags := &localTags{connection: connection, endpoint: endpoint}
 	return tags, tags.reload()
 }
@@ -426,7 +427,7 @@ func (c *counters) result() map[string]any {
 
 // updateSceneTags merges the source's tags into scenes through ADD, or replaces
 // them through SET. After a Scan or Identify only the scenes it recorded are checked.
-func updateSceneTags(conn *sql.Conn, connection map[string]any, endpoint, mode string, force bool, only []int64, log io.Writer) (map[string]any, error) {
+func updateSceneTags(conn *sql.Conn, connection *stash.Connection, endpoint, mode string, force bool, only []int64, log io.Writer) (map[string]any, error) {
 	source, patterns, err := loadSource(connection, endpoint)
 	if err != nil {
 		return nil, err
@@ -485,7 +486,7 @@ func updateSceneTags(conn *sql.Conn, connection map[string]any, endpoint, mode s
 	return result.result(), nil
 }
 
-func updateScene(connection map[string]any, endpoint, mode string, scene tagScene, fetched sceneTags,
+func updateScene(connection *stash.Connection, endpoint, mode string, scene tagScene, fetched sceneTags,
 	exclusions []*regexp.Regexp, local **localTags, result *counters) error {
 	if fetched.err != nil {
 		return fetched.err

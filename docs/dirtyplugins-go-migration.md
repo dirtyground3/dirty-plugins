@@ -13,12 +13,14 @@ then prove scheduling, safe file operations and recovery before porting the
 smaller plugins. Publish only after all seven are ready. Leave the user's
 Stash untouched during development.
 
-**Development reference.** Use a separate checkout of `471ed82` for the
-legacy Python behavior or capture its outputs as fixtures. Python may run
-test tooling on the development machine. Keep it out of release builds and
-installed packages. Compare results on isolated data. Skip mixed-runtime
-support, cross-language concurrency tests and a downgrade path. Existing
-user data must still work in Go.
+**Development reference.** Use the old Python implementation to understand
+user workflows and existing data. Write idiomatic Go. Use typed values for
+domain logic and handle variable JSON at the Stash and storage boundaries.
+Preserve settings, approvals and public behavior. Document intended differences
+for user validation before adopting them. Test Go directly on isolated data.
+Use captured fixtures where an existing data format matters. Python can run
+development tooling but stays out of release builds and installed packages.
+Skip mixed-runtime support, cross-language concurrency tests and a downgrade path.
 
 | Work | Evidence as of 2026-12-19 |
 | --- | --- |
@@ -337,6 +339,27 @@ recovery on disposable files. An upgrade test executes a saved preview from a
 database snapshot, including a destination override and the original file
 identities. Go still needs the encoding worker and recovery for a stranded
 encoding reservation.
+
+#### DirtyTasks behavior to validate
+
+These are observable differences in the Go development build. The trigger
+changes were decided earlier and are documented above.
+
+| Case | What to expect |
+| --- | --- |
+| A rule matches several scenes | The example scene can differ because Go shuffles candidates differently. The same rules still select the files and determine the counts. |
+| A Windows preview contains an older, shortened volume ID | If the full ID differs, the file counts as unreviewed and stays in place. Generate a fresh preview to confirm it. |
+| A destination folder is redirected while an earlier file moves | Go rejects the affected move even if the new folder is inside the same source. Other independent moves can finish. |
+| A Windows folder has the read-only attribute | Go checks permission to add a file or create a subfolder as needed. The attribute alone does not block the preview. |
+| Organization settings hold a value of the wrong type, such as `"yes"` for a switch or `"120"` for the filename length | Saving, previewing or reading them fails with "Check the organization setting …". Python converted such values or used the default. The panel always sends typed values. Missing and null values still take their defaults, and a decimal length is truncated as the panel does. An invalid section disables only the organization actions; backups and encoding keep their schedules. |
+| A rule is `null`, or a folder rule has no `hierarchyLevels` | Saving fails, as in Python. An empty list still moves files into the source folder. |
+| An organization section saved before rules existed (`hierarchyLevels`, `renamePattern`, `moveRequireStashId` without `moveRules`) | Go uses the default rules. The live database was checked read-only on 2026-12-20: it stores rules, and Go reproduces its approved strategy hash. |
+| A scene title, studio or tag has only U+001C to U+001F around it | Go trims Unicode spaces only, so those characters stay until folder and file sanitizing removes them. |
+| The panel reads a fresh installation's organization settings | Go returns every setting with its default. Python returned only the default rules and the trigger. |
+| A preview returns the normalized draft | It omits `automationMode`. The panel already keeps its own trigger. |
+
+The redirected-folder and read-only cases are safety checks. The redirected-folder check also
+applies to automatic runs. The tests use temporary directories and files.
 
 ### DirtyTasks backup
 

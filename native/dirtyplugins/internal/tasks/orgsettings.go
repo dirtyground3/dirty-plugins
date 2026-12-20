@@ -1,36 +1,25 @@
 package tasks
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"path/filepath"
+	"reflect"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
 
 // strategyVersion changes when the same settings would plan different operations.
 const strategyVersion = 7
-
-var strategyKeys = []string{"moveEnabled", "renameEnabled", "maxFilenameLength", "multiValueSeparator"}
-
-var organizationConstants = func() map[string]any {
-	value, err := decodeSection([]byte(organizationJSON))
-	if err != nil {
-		panic(err)
-	}
-	return value
-}()
-
-func orgDefault(key string) any {
-	return organizationConstants["defaultSettings"].(map[string]any)[key]
-}
 
 var (
 	invalidPathChars = regexp.MustCompile(`[<>:"/\\|?*\x00-\x1f]`)
@@ -42,219 +31,255 @@ type settingsError string
 
 func (e settingsError) Error() string { return string(e) }
 
-// pyInt is Python's int() for a decoded JSON value.
-func pyInt(value any) (int64, bool) {
-	switch v := value.(type) {
-	case int:
-		return int64(v), true
-	case int64:
-		return v, true
-	case bool:
-		if v {
-			return 1, true
-		}
-		return 0, true
-	case json.Number:
-		if n, err := v.Int64(); err == nil {
-			return n, true
-		}
-		f, err := v.Float64()
-		if err != nil || math.IsInf(f, 0) || math.IsNaN(f) {
-			return 0, false
-		}
-		return int64(f), true
-	case string:
-		text := strings.ReplaceAll(pyStrip(v), "_", "")
-		n, err := strconv.ParseInt(text, 10, 64)
-		return n, err == nil && text != ""
-	}
-	return 0, false
+// ruleCondition is a Stash scene filter. Stash owns its syntax, so the filter
+// objects stay open and pass through to GraphQL unchanged.
+type ruleCondition struct {
+	Scene map[string]any `json:"scene"`
+	Find  map[string]any `json:"find"`
+	Query string         `json:"query"`
 }
 
-// pyStr is Python's str() for a decoded JSON value.
-func pyStr(value any) string {
-	if text, ok := value.(string); ok {
-		return text
-	}
-	return pythonString(value)
+func (c ruleCondition) hasFilter() bool {
+	q, _ := c.Find["q"].(string)
+	return len(c.Scene) > 0 || strings.TrimSpace(q) != ""
 }
 
-// runes slices text to at most n characters, as Python's text[:n] does.
+// ruleHeader is what every ordered rule has: a name, a scene filter and whether
+// a scene whose template variables are missing falls through to the next rule.
+type ruleHeader struct {
+	Name             string        `json:"name"`
+	Condition        ruleCondition `json:"condition"`
+	RequireVariables bool          `json:"requireVariables,omitempty"`
+}
+
+type moveRule struct {
+	ruleHeader
+	DestinationRoot string   `json:"destinationRoot"`
+	HierarchyLevels []string `json:"hierarchyLevels"`
+}
+
+type renameRule struct {
+	ruleHeader
+	Pattern string `json:"pattern"`
+}
+
+// organizationSettings is the stored organization section after validation.
+type organizationSettings struct {
+	MoveEnabled            bool         `json:"moveEnabled"`
+	MoveRules              []moveRule   `json:"moveRules"`
+	RenameEnabled          bool         `json:"renameEnabled"`
+	RenameRules            []renameRule `json:"renameRules"`
+	MaxFilenameLength      int          `json:"maxFilenameLength"`
+	MultiValueSeparator    string       `json:"multiValueSeparator"`
+	TagUpdateEnabled       bool         `json:"tagUpdateEnabled"`
+	TaggerEndpoint         string       `json:"taggerEndpoint"`
+	TagUpdateMode          string       `json:"tagUpdateMode"`
+	PerformerUpdateEnabled bool         `json:"performerUpdateEnabled"`
+	PerformerEndpoint      string       `json:"performerEndpoint"`
+	PerformerUpdateMode    string       `json:"performerUpdateMode"`
+	ApprovedStrategyHash   string       `json:"approvedStrategyHash"`
+	ApprovedPlanDigest     string       `json:"approvedPlanDigest"`
+}
+
+// organizationView is the section as the editor reads it. Only execution owns
+// triggers; automationMode reports the move and rename trigger.
+type organizationView struct {
+	organizationSettings
+	AutomationMode string `json:"automationMode"`
+}
+
+// organizationConstants are the shared constants generated from the settings schema.
+var organizationConstants = func() (constants struct {
+	RuleNameLength int `json:"ruleNameLength"`
+	DefaultFilters struct {
+		Condition        ruleCondition `json:"condition"`
+		RequireVariables bool          `json:"requireVariables"`
+	} `json:"defaultFilters"`
+	StashIDCondition ruleCondition        `json:"stashIdCondition"`
+	DefaultSettings  organizationSettings `json:"defaultSettings"`
+	Variables        [][]string           `json:"variables"`
+}) {
+	if err := decodeJSON([]byte(organizationJSON), &constants); err != nil {
+		panic(err)
+	}
+	return constants
+}()
+
+// decodeJSON decodes one value, keeping numbers as their literal so scene
+// filters reach Stash and the strategy hash exactly as they were saved.
+func decodeJSON(raw []byte, target any) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	return decodeAll(decoder, target)
+}
+
+// decodeArgument decodes a value of the plugin arguments into a Go type.
+func decodeArgument(value, target any) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return decodeJSON(raw, target)
+}
+
+// defaultOrganization is a fresh copy of the schema defaults.
+func defaultOrganization() organizationSettings {
+	var settings organizationSettings
+	if err := decodeJSON(mustJSON(organizationConstants.DefaultSettings), &settings); err != nil {
+		panic(err)
+	}
+	return settings
+}
+
+// parseOrganization validates organization settings from the panel or storage.
+// Missing and null fields take their defaults; values of the wrong type are errors.
+func parseOrganization(raw []byte) (organizationSettings, error) {
+	settings := defaultOrganization()
+	var input struct {
+		MoveEnabled            *bool             `json:"moveEnabled"`
+		MoveRules              []json.RawMessage `json:"moveRules"`
+		RenameEnabled          *bool             `json:"renameEnabled"`
+		RenameRules            []json.RawMessage `json:"renameRules"`
+		MaxFilenameLength      *float64          `json:"maxFilenameLength"`
+		MultiValueSeparator    string            `json:"multiValueSeparator"`
+		TagUpdateEnabled       *bool             `json:"tagUpdateEnabled"`
+		TaggerEndpoint         string            `json:"taggerEndpoint"`
+		TagUpdateMode          string            `json:"tagUpdateMode"`
+		PerformerUpdateEnabled *bool             `json:"performerUpdateEnabled"`
+		PerformerEndpoint      string            `json:"performerEndpoint"`
+		PerformerUpdateMode    string            `json:"performerUpdateMode"`
+		ApprovedStrategyHash   string            `json:"approvedStrategyHash"`
+		ApprovedPlanDigest     string            `json:"approvedPlanDigest"`
+	}
+	if len(bytes.TrimSpace(raw)) > 0 {
+		if err := decodeJSON(raw, &input); err != nil {
+			var typeError *json.UnmarshalTypeError
+			if errors.As(err, &typeError) && typeError.Field != "" {
+				return settings, settingsError("Check the organization setting " + typeError.Field + ".")
+			}
+			return settings, settingsError("Invalid organization settings.")
+		}
+	}
+	for _, flag := range []struct {
+		value  *bool
+		target *bool
+	}{
+		{input.MoveEnabled, &settings.MoveEnabled}, {input.RenameEnabled, &settings.RenameEnabled},
+		{input.TagUpdateEnabled, &settings.TagUpdateEnabled}, {input.PerformerUpdateEnabled, &settings.PerformerUpdateEnabled},
+	} {
+		if flag.value != nil {
+			*flag.target = *flag.value
+		}
+	}
+	if input.MoveRules != nil {
+		settings.MoveRules = make([]moveRule, len(input.MoveRules))
+		for i, raw := range input.MoveRules {
+			rule := &settings.MoveRules[i]
+			if err := parseRule(raw, rule, &rule.ruleHeader, len(input.MoveRules), i+1, "destination"); err != nil {
+				return settings, err
+			}
+			if err := rule.validate(i + 1); err != nil {
+				return settings, err
+			}
+		}
+	}
+	if input.RenameRules != nil {
+		settings.RenameRules = make([]renameRule, len(input.RenameRules))
+		for i, raw := range input.RenameRules {
+			rule := &settings.RenameRules[i]
+			if err := parseRule(raw, rule, &rule.ruleHeader, len(input.RenameRules), i+1, "filename"); err != nil {
+				return settings, err
+			}
+			// An empty pattern saves, so it never blocks other settings; planning reports it.
+			rule.Pattern = strings.TrimSpace(rule.Pattern)
+		}
+	}
+	if length := input.MaxFilenameLength; length != nil {
+		settings.MaxFilenameLength = int(max(16, min(255, math.Trunc(*length))))
+	}
+	if input.MultiValueSeparator != "" {
+		settings.MultiValueSeparator = runes(input.MultiValueSeparator, 10)
+	}
+	settings.TaggerEndpoint = strings.TrimSpace(input.TaggerEndpoint)
+	settings.PerformerEndpoint = strings.TrimSpace(input.PerformerEndpoint)
+	settings.TagUpdateMode = updateMode(input.TagUpdateMode)
+	settings.PerformerUpdateMode = updateMode(input.PerformerUpdateMode)
+	settings.ApprovedStrategyHash = digestValue(input.ApprovedStrategyHash)
+	settings.ApprovedPlanDigest = digestValue(input.ApprovedPlanDigest)
+	return settings, nil
+}
+
+func updateMode(mode string) string {
+	if mode == "replace" {
+		return mode
+	}
+	return "merge"
+}
+
+func digestValue(text string) string {
+	text = strings.ToLower(strings.TrimSpace(text))
+	if !hexDigest.MatchString(text) {
+		return ""
+	}
+	return text
+}
+
+// parseRule decodes one rule and checks the parts every rule shares. Only a
+// lone rule may match every scene.
+func parseRule(raw json.RawMessage, rule any, header *ruleHeader, count, index int, kind string) error {
+	if trimmed := bytes.TrimSpace(raw); len(trimmed) == 0 || trimmed[0] != '{' || decodeJSON(raw, rule) != nil {
+		return settingsError(fmt.Sprintf("Invalid %s rule %d.", kind, index))
+	}
+	if header.Condition.Scene == nil {
+		header.Condition.Scene = map[string]any{}
+	}
+	if header.Condition.Find == nil {
+		header.Condition.Find = map[string]any{}
+	}
+	if q, found := header.Condition.Find["q"]; found {
+		if _, ok := q.(string); !ok {
+			return settingsError(fmt.Sprintf("Check the scene filter for %s rule %d.", kind, index))
+		}
+	}
+	if count > 1 && !header.Condition.hasFilter() {
+		return settingsError(fmt.Sprintf("Choose a scene filter for %s rule %d.", kind, index))
+	}
+	header.Name = runes(strings.TrimSpace(header.Name), organizationConstants.RuleNameLength)
+	return nil
+}
+
+func (rule *moveRule) validate(index int) error {
+	if rule.HierarchyLevels == nil {
+		return settingsError(fmt.Sprintf("Check the folder levels for destination rule %d.", index))
+	}
+	levels := []string{}
+	for _, level := range rule.HierarchyLevels {
+		if invalidPathChars.MatchString(level) {
+			return settingsError(fmt.Sprintf("Use one valid folder name per level in destination rule %d.", index))
+		}
+		if level = strings.TrimSpace(level); level != "" {
+			levels = append(levels, level)
+		}
+	}
+	rule.HierarchyLevels = levels
+	return checkRoot(rule.DestinationRoot)
+}
+
+// checkRoot accepts an empty root, meaning the file's own source, or an absolute path.
+func checkRoot(root string) error {
+	if strings.ContainsRune(root, 0) || root != "" && !filepath.IsAbs(root) {
+		return settingsError("Choose a configured Stash video source.")
+	}
+	return nil
+}
+
+// runes slices text to at most n characters.
 func runes(text string, n int) string {
 	r := []rune(text)
 	if len(r) > n {
 		return string(r[:n])
 	}
 	return text
-}
-
-func rootValue(value any) (string, error) {
-	text, ok := value.(string)
-	if !ok || strings.ContainsRune(text, 0) || text != "" && !filepath.IsAbs(text) {
-		return "", settingsError("Choose a configured Stash video source.")
-	}
-	return text, nil
-}
-
-func hasFilter(condition map[string]any) bool {
-	find, _ := condition["find"].(map[string]any)
-	return truthy(condition["scene"]) || pyStrip(pyStr(orEmpty(find["q"]))) != ""
-}
-
-func orEmpty(value any) any {
-	if value == nil {
-		return ""
-	}
-	return value
-}
-
-// get is Python's dict.get(key, fallback): a key that is present keeps even a null value.
-func get(m map[string]any, key string, fallback any) any {
-	if value, found := m[key]; found {
-		return value
-	}
-	return fallback
-}
-
-// ruleBase is the name and scene filter every ordered rule has; only a lone rule may match every scene.
-func ruleBase(count, index int, raw any, kind string) (map[string]any, error) {
-	item, ok := raw.(map[string]any)
-	if !ok {
-		return nil, settingsError(fmt.Sprintf("Invalid %s rule %d.", kind, index))
-	}
-	invalid := settingsError(fmt.Sprintf("Check the scene filter for %s rule %d.", kind, index))
-	condition := map[string]any{}
-	if value, found := item["condition"]; found && value != nil {
-		if condition, ok = value.(map[string]any); !ok {
-			return nil, invalid
-		}
-	}
-	scene, find := condition["scene"], condition["find"]
-	if !truthy(scene) {
-		scene = map[string]any{}
-	}
-	if !truthy(find) {
-		find = map[string]any{}
-	}
-	sceneMap, sceneOK := scene.(map[string]any)
-	findMap, findOK := find.(map[string]any)
-	query := get(condition, "query", "")
-	_, queryOK := query.(string)
-	if q, found := findMap["q"]; !sceneOK || !findOK || !queryOK || found && !isString(q) {
-		return nil, invalid
-	}
-	condition = map[string]any{"scene": sceneMap, "find": findMap, "query": query}
-	if count > 1 && !hasFilter(condition) {
-		return nil, settingsError(fmt.Sprintf("Choose a scene filter for %s rule %d.", kind, index))
-	}
-	name := ""
-	if text, ok := item["name"].(string); ok {
-		name = runes(pyStrip(text), int(orgNumber("ruleNameLength")))
-	}
-	rule := map[string]any{"name": name, "condition": condition}
-	required, found := item["requireVariables"]
-	if found && !isBool(required) {
-		return nil, settingsError(fmt.Sprintf("Check the variable filter for %s rule %d.", kind, index))
-	}
-	if required == true {
-		rule["requireVariables"] = true
-	}
-	return rule, nil
-}
-
-func isString(value any) bool { _, ok := value.(string); return ok }
-func isBool(value any) bool   { _, ok := value.(bool); return ok }
-
-func orgNumber(key string) int64 {
-	n, _ := organizationConstants[key].(json.Number).Int64()
-	return n
-}
-
-// normalizeMoveRules gives the ordered move rules. Scenes that match no rule stay where they are.
-func normalizeMoveRules(raw any) ([]any, error) {
-	items, ok := raw.([]any)
-	if !ok {
-		return nil, settingsError("Destination rules must be a list.")
-	}
-	rules := []any{}
-	for i, item := range items {
-		rule, err := ruleBase(len(items), i+1, item, "destination")
-		if err != nil {
-			return nil, err
-		}
-		source := item.(map[string]any)
-		levels, ok := source["hierarchyLevels"].([]any)
-		check := settingsError(fmt.Sprintf("Check the folder levels for destination rule %d.", i+1))
-		if !ok {
-			return nil, check
-		}
-		for _, level := range levels {
-			if !isString(level) {
-				return nil, check
-			}
-		}
-		kept := []any{}
-		for _, level := range levels {
-			text := level.(string)
-			if invalidPathChars.MatchString(text) {
-				return nil, settingsError(fmt.Sprintf("Use one valid folder name per level in destination rule %d.", i+1))
-			}
-			if pyStrip(text) != "" {
-				kept = append(kept, pyStrip(text))
-			}
-		}
-		root, err := rootValue(get(source, "destinationRoot", ""))
-		if err != nil {
-			return nil, err
-		}
-		rule["destinationRoot"], rule["hierarchyLevels"] = root, kept
-		rules = append(rules, rule)
-	}
-	return rules, nil
-}
-
-// normalizeRenameRules gives the ordered filename rules. Scenes that match no rule keep their filenames.
-func normalizeRenameRules(raw any) ([]any, error) {
-	items, ok := raw.([]any)
-	if !ok {
-		return nil, settingsError("Filename rules must be a list.")
-	}
-	rules := []any{}
-	for i, item := range items {
-		rule, err := ruleBase(len(items), i+1, item, "filename")
-		if err != nil {
-			return nil, err
-		}
-		pattern, ok := get(item.(map[string]any), "pattern", "").(string)
-		if !ok {
-			return nil, settingsError(fmt.Sprintf("Enter a filename pattern for filename rule %d.", i+1))
-		}
-		// An empty pattern saves, like the former single pattern, so it never blocks other settings.
-		rule["pattern"] = pyStrip(pattern)
-		rules = append(rules, rule)
-	}
-	return rules, nil
-}
-
-// legacyStashID reads the pre-rule Stash ID requirement: words like as_bool, otherwise truth.
-func legacyStashID(value any) bool {
-	if text, ok := value.(string); ok {
-		switch strings.ToLower(pyStrip(text)) {
-		case "true", "1", "yes", "on":
-			return true
-		}
-		return false
-	}
-	return truthy(value)
-}
-
-func emptyCondition() map[string]any {
-	return map[string]any{"scene": map[string]any{}, "find": map[string]any{}, "query": ""}
-}
-
-func stashIDCondition() map[string]any {
-	copied, _ := decodeSection(mustJSON(organizationConstants["stashIdCondition"]))
-	return copied
 }
 
 func mustJSON(value any) []byte {
@@ -265,175 +290,58 @@ func mustJSON(value any) []byte {
 	return encoded
 }
 
-// legacyMoveRules reads settings saved before move rules held one destination.
-func legacyMoveRules(source map[string]any) ([]any, error) {
-	defaults := orgDefault("moveRules").([]any)[0].(map[string]any)["hierarchyLevels"].([]any)
-	levels := append([]any{}, defaults...)
-	if raw, found := source["hierarchyLevels"]; found {
-		if list, ok := raw.([]any); ok {
-			levels = []any{}
-			for _, item := range list {
-				if text, ok := item.(string); ok && pyStrip(text) != "" {
-					levels = append(levels, pyStrip(text))
-				}
+// legacySingle tells whether a lone unnamed rule equals the settings saved
+// before rules existed, with or without the Stash ID filter. Approvals made then
+// stay valid because such a rule hashes in the earlier shape.
+func legacySingle(header ruleHeader, count int) (stashID, ok bool) {
+	if count != 1 || header.Name != "" || header.RequireVariables {
+		return false, false
+	}
+	if q, _ := header.Condition.Find["q"].(string); strings.TrimSpace(q) != "" {
+		return false, false
+	}
+	if len(header.Condition.Scene) == 0 {
+		return false, true
+	}
+	if reflect.DeepEqual(header.Condition.Scene, organizationConstants.StashIDCondition.Scene) {
+		return true, true
+	}
+	return false, false
+}
+
+// strategyHash identifies what a strategy does. It hashes the settings as sorted,
+// compact JSON, so approvals saved by earlier versions stay valid.
+func strategyHash(settings organizationSettings) (string, error) {
+	values := map[string]any{
+		"moveEnabled":         settings.MoveEnabled,
+		"renameEnabled":       settings.RenameEnabled,
+		"maxFilenameLength":   settings.MaxFilenameLength,
+		"multiValueSeparator": settings.MultiValueSeparator,
+	}
+	if rules := settings.MoveRules; len(rules) == 1 {
+		if stashID, ok := legacySingle(rules[0].ruleHeader, 1); ok {
+			values["moveRequireStashId"], values["hierarchyLevels"] = stashID, rules[0].HierarchyLevels
+			if root := rules[0].DestinationRoot; root != "" {
+				values["destinationRoot"] = root
 			}
 		}
 	}
-	condition := emptyCondition()
-	if legacyStashID(source["moveRequireStashId"]) {
-		condition = stashIDCondition()
+	if _, legacy := values["hierarchyLevels"]; !legacy {
+		values["moveRules"] = settings.MoveRules
 	}
-	root, err := rootValue(get(source, "destinationRoot", ""))
-	if err != nil {
-		return nil, err
-	}
-	return []any{map[string]any{"name": "", "condition": condition, "destinationRoot": root, "hierarchyLevels": levels}}, nil
-}
-
-// legacyRenameRules reads settings saved before filename rules held one pattern.
-func legacyRenameRules(source map[string]any) []any {
-	pattern, found := source["renamePattern"]
-	if !found {
-		pattern = orgDefault("renameRules").([]any)[0].(map[string]any)["pattern"]
-	}
-	text := ""
-	if truthy(pattern) {
-		text = pyStr(pattern)
-	}
-	condition := emptyCondition()
-	if legacyStashID(source["renameRequireStashId"]) {
-		condition = stashIDCondition()
-	}
-	return []any{map[string]any{"name": "", "condition": condition, "pattern": pyStrip(text)}}
-}
-
-// legacySingle tells whether a lone unnamed rule equals the pre-rule settings,
-// so approvals made before rules existed stay valid; scene is its Stash ID filter.
-func legacySingle(rules []any) (rule map[string]any, stashID, ok bool) {
-	if len(rules) != 1 {
-		return nil, false, false
-	}
-	rule = rules[0].(map[string]any)
-	condition := rule["condition"].(map[string]any)
-	find := condition["find"].(map[string]any)
-	if rule["name"] != "" || rule["requireVariables"] == true || pyStrip(pyStr(orEmpty(find["q"]))) != "" {
-		return nil, false, false
-	}
-	scene := condition["scene"].(map[string]any)
-	if len(scene) == 0 {
-		return rule, false, true
-	}
-	if pythonEqual(scene, stashIDCondition()["scene"]) {
-		return rule, true, true
-	}
-	return nil, false, false
-}
-
-// normalizeOrganization is the Python backend's normalize_settings: the canonical
-// strategy settings that the settings panel mirrors.
-func normalizeOrganization(raw any) (map[string]any, error) {
-	source, _ := raw.(map[string]any)
-	if source == nil {
-		source = map[string]any{}
-	}
-	length, ok := pyInt(source["maxFilenameLength"])
-	if _, found := source["maxFilenameLength"]; !found {
-		length, ok = pyInt(orgDefault("maxFilenameLength"))
-	}
-	if !ok {
-		length, _ = pyInt(orgDefault("maxFilenameLength"))
-	}
-	separator := pyStr(orgDefault("multiValueSeparator"))
-	if value, found := source["multiValueSeparator"]; found && value != nil && pyStr(value) != "" {
-		separator = pyStr(value)
-	}
-	mode := strings.ToLower(pyStrip(pyStr(orEmpty(source["automationMode"]))))
-	if !truthy(source["automationMode"]) {
-		mode = "manual"
-	}
-	if mode != "manual" && mode != "scan" && mode != "identify" && mode != "schedule" {
-		mode = "manual"
-	}
-	digest := func(key string) string {
-		value := ""
-		if truthy(source[key]) {
-			value = strings.ToLower(pyStrip(pyStr(source[key])))
+	if rules := settings.RenameRules; len(rules) == 1 {
+		if stashID, ok := legacySingle(rules[0].ruleHeader, 1); ok {
+			values["renameRequireStashId"], values["renamePattern"] = stashID, rules[0].Pattern
 		}
-		if !hexDigest.MatchString(value) {
-			return ""
-		}
-		return value
 	}
-	endpoint := func(key string) string {
-		text, _ := source[key].(string)
-		return pyStrip(text)
+	if _, legacy := values["renamePattern"]; !legacy {
+		values["renameRules"] = settings.RenameRules
 	}
-	updateMode := func(key string) string {
-		if value := source[key]; value == "merge" || value == "replace" {
-			return value.(string)
-		}
-		return "merge"
-	}
-	var moveRules, renameRules []any
-	var err error
-	if raw, found := source["moveRules"]; found {
-		moveRules, err = normalizeMoveRules(raw)
-	} else {
-		moveRules, err = legacyMoveRules(source)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if raw, found := source["renameRules"]; found {
-		if renameRules, err = normalizeRenameRules(raw); err != nil {
-			return nil, err
-		}
-	} else {
-		renameRules = legacyRenameRules(source)
-	}
-	return map[string]any{
-		"moveEnabled":            asBool(source["moveEnabled"], true),
-		"moveRules":              moveRules,
-		"renameEnabled":          asBool(source["renameEnabled"], false),
-		"renameRules":            renameRules,
-		"maxFilenameLength":      max(16, min(255, length)),
-		"multiValueSeparator":    runes(separator, 10),
-		"automationMode":         mode,
-		"tagUpdateEnabled":       asBool(source["tagUpdateEnabled"], orgDefault("tagUpdateEnabled") == true),
-		"taggerEndpoint":         endpoint("taggerEndpoint"),
-		"tagUpdateMode":          updateMode("tagUpdateMode"),
-		"performerUpdateEnabled": asBool(source["performerUpdateEnabled"], false),
-		"performerEndpoint":      endpoint("performerEndpoint"),
-		"performerUpdateMode":    updateMode("performerUpdateMode"),
-		"approvedStrategyHash":   digest("approvedStrategyHash"),
-		"approvedPlanDigest":     digest("approvedPlanDigest"),
-	}, nil
-}
-
-// strategyHash identifies what a strategy does, as the Python backend and the panel compute it.
-func strategyHash(settings map[string]any) (string, error) {
-	normalized, err := normalizeOrganization(settings)
-	if err != nil {
+	var canonical any
+	if err := decodeJSON(mustJSON(map[string]any{"strategyVersion": strategyVersion, "settings": values}), &canonical); err != nil {
 		return "", err
 	}
-	values := map[string]any{}
-	for _, key := range strategyKeys {
-		values[key] = normalized[key]
-	}
-	if rule, stashID, ok := legacySingle(normalized["moveRules"].([]any)); ok {
-		values["moveRequireStashId"], values["hierarchyLevels"] = stashID, rule["hierarchyLevels"]
-		if root := rule["destinationRoot"]; root != "" {
-			values["destinationRoot"] = root
-		}
-	} else {
-		values["moveRules"] = normalized["moveRules"]
-	}
-	if rule, stashID, ok := legacySingle(normalized["renameRules"].([]any)); ok {
-		values["renameRequireStashId"], values["renamePattern"] = stashID, rule["pattern"]
-	} else {
-		values["renameRules"] = normalized["renameRules"]
-	}
-	encoded, err := protocol.Dumps(map[string]any{"strategyVersion": strategyVersion, "settings": values}, false, true)
+	encoded, err := protocol.Dumps(canonical, false, true)
 	if err != nil {
 		return "", err
 	}
@@ -441,57 +349,50 @@ func strategyHash(settings map[string]any) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// projectOrganization is the section as the editor reads it: defaults for a fresh
-// installation, and automationMode from the move and rename triggers.
-func projectOrganization(stored, execution map[string]any) (map[string]any, error) {
-	current := map[string]any{}
-	for key, value := range stored {
-		current[key] = value
+// readOrganization reads the stored section. A fresh installation starts from
+// rules that only match organized scenes with a Stash ID and complete variables.
+func readOrganization(conn *sql.Conn) (organizationSettings, error) {
+	var raw json.RawMessage
+	if err := storage.Section(conn, PluginID, "organization", &raw); err != nil {
+		return organizationSettings{}, err
 	}
-	fresh := true
-	for key, value := range current {
-		if key != "approvedStrategyHash" && key != "approvedPlanDigest" && key != "automationMode" || truthy(value) {
-			fresh = false
+	if trimmed := bytes.TrimSpace(raw); len(trimmed) == 0 || string(trimmed) == "{}" || string(trimmed) == "null" {
+		settings := defaultOrganization()
+		filters := organizationConstants.DefaultFilters
+		for i := range settings.MoveRules {
+			settings.MoveRules[i].Condition, settings.MoveRules[i].RequireVariables = filters.Condition, filters.RequireVariables
 		}
-	}
-	if fresh {
-		filters := organizationConstants["defaultFilters"].(map[string]any)
-		for _, key := range []string{"moveRules", "renameRules"} {
-			rule := map[string]any{}
-			for k, v := range orgDefault(key).([]any)[0].(map[string]any) {
-				rule[k] = v
-			}
-			for k, v := range filters {
-				rule[k] = v
-			}
-			copied, _ := decodeSection(mustJSON(rule))
-			current[key] = []any{copied}
+		for i := range settings.RenameRules {
+			settings.RenameRules[i].Condition, settings.RenameRules[i].RequireVariables = filters.Condition, filters.RequireVariables
 		}
+		// Decode into a fresh value: decoding into existing maps reuses them.
+		var fresh organizationSettings
+		err := decodeJSON(mustJSON(settings), &fresh)
+		return fresh, err
 	}
-	triggers, err := executionSettings(execution, false)
+	return parseOrganization(raw)
+}
+
+// organizationEditorView adds the move and rename trigger: the first enabled
+// action that runs automatically.
+func organizationEditorView(conn *sql.Conn) (organizationView, error) {
+	settings, err := readOrganization(conn)
 	if err != nil {
-		return nil, err
+		return organizationView{}, err
 	}
-	current["automationMode"] = "manual"
-	for _, key := range []string{"move", "rename"} {
-		enabled, found := current[key+"Enabled"]
-		if (!found || truthy(enabled)) && triggers[key] != "manual" {
-			current["automationMode"] = triggers[key]
+	execution, err := readExecution(conn)
+	if err != nil {
+		return organizationView{}, err
+	}
+	view := organizationView{settings, "manual"}
+	for _, item := range []struct {
+		enabled bool
+		key     string
+	}{{settings.MoveEnabled, "move"}, {settings.RenameEnabled, "rename"}} {
+		if trigger := execution.Triggers[item.key]; item.enabled && trigger != "manual" {
+			view.AutomationMode = trigger
 			break
 		}
 	}
-	return current, nil
-}
-
-// readOrganization reads the projected section, as the Python backend's get_section does.
-func readOrganization(conn *sql.Conn) (map[string]any, error) {
-	stored, err := readSection(conn, "organization")
-	if err != nil {
-		return nil, err
-	}
-	execution, err := readSection(conn, "execution")
-	if err != nil {
-		return nil, err
-	}
-	return projectOrganization(stored, execution)
+	return view, nil
 }

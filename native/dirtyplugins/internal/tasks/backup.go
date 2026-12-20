@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
 
@@ -42,7 +43,7 @@ func backupStatus(conn *sql.Conn) (map[string]any, error) {
 	return result, err
 }
 
-func runBackup(conn *sql.Conn, dirtyPath string, connection map[string]any, automationTrigger string, log io.Writer) (any, error) {
+func runBackup(conn *sql.Conn, dirtyPath string, connection *stash.Connection, automationTrigger string, log io.Writer) (any, error) {
 	var options backupOptions
 	var current string
 	if err := storage.Read(conn, func() error {
@@ -119,7 +120,7 @@ type backupManifest struct {
 	RestoreTo    map[string]string `json:"restoreTo"`
 }
 
-func createBackup(conn *sql.Conn, dirtyPath string, connection map[string]any, options backupOptions, log io.Writer) (backupResult, error) {
+func createBackup(conn *sql.Conn, dirtyPath string, connection *stash.Connection, options backupOptions, log io.Writer) (backupResult, error) {
 	var result backupResult
 	var stash stashBackup
 	if err := call(connection, backupQuery, nil, &stash); err != nil {

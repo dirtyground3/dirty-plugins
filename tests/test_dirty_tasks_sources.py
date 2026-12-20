@@ -308,7 +308,7 @@ class SourceUpdates(unittest.TestCase):
             for name, backend, stash in self.backends(str(careers)):
                 stash.careers = careers
                 performer_library(stash)
-                backend.settings(performerUpdateEnabled="yes", performerEndpoint=stash.endpoint, performerUpdateMode="merge")
+                backend.settings(performerUpdateEnabled=True, performerEndpoint=stash.endpoint, performerUpdateMode="merge")
                 result, _ = backend.run("updatePerformers")
                 self.assertEqual({key: result[key] for key in ("completed", "skipped", "unchanged", "failed")},
                                  {"completed": 1, "skipped": 3, "unchanged": 1, "failed": 0}, name)

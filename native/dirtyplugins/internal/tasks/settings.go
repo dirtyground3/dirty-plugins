@@ -60,7 +60,7 @@ func automatic(conn *sql.Conn) ([]action, error) {
 	}
 	defer rows.Close()
 	var execution map[string]any
-	var organization map[string]any
+	organization := defaultOrganization()
 	var encoding struct {
 		Rules []struct {
 			ID      any    `json:"id"`
@@ -73,7 +73,6 @@ func automatic(conn *sql.Conn) ([]action, error) {
 		if err := rows.Scan(&key, &raw); err != nil {
 			return nil, err
 		}
-		// Unmarshal skips values of the wrong type, as the Python normalizers ignore them.
 		switch key {
 		case "execution":
 			execution, err = decodeSection([]byte(raw))
@@ -81,9 +80,10 @@ func automatic(conn *sql.Conn) ([]action, error) {
 				return nil, err
 			}
 		case "organization":
-			organization, err = decodeSection([]byte(raw))
-			if err != nil {
-				return nil, err
+			// Invalid settings disable only the organization actions; running
+			// one reports the error. Backups and encoding keep their schedules.
+			if organization, err = parseOrganization([]byte(raw)); err != nil {
+				organization = organizationSettings{}
 			}
 		case "encoding":
 			json.Unmarshal([]byte(raw), &encoding)
@@ -92,28 +92,25 @@ func automatic(conn *sql.Conn) ([]action, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	endpoint := func(key string) bool {
-		value, _ := organization[key].(string)
-		return pyStrip(value) != ""
-	}
 	enabled := map[string]bool{
-		"move":       asBool(organization["moveEnabled"], true),
-		"rename":     asBool(organization["renameEnabled"], false),
-		"tags":       asBool(organization["tagUpdateEnabled"], false) && endpoint("taggerEndpoint"),
-		"performers": asBool(organization["performerUpdateEnabled"], false) && endpoint("performerEndpoint"),
+		"move":       organization.MoveEnabled,
+		"rename":     organization.RenameEnabled,
+		"tags":       organization.TagUpdateEnabled && organization.TaggerEndpoint != "",
+		"performers": organization.PerformerUpdateEnabled && organization.PerformerEndpoint != "",
 		"backup":     true,
 	}
-	schedules, _ := execution["schedules"].(map[string]any)
-	encodingTriggers, _ := execution["encoding"].(map[string]any)
+	config, err := executionSettings(execution, false)
+	if err != nil {
+		return nil, err
+	}
 	var result []action
-	add := func(key, label string, raw any) {
-		mode := trigger(raw)
-		if mode == "manual" {
+	add := func(key, label, mode string) {
+		if mode == "manual" || mode == "" {
 			return
 		}
 		item := action{key: key, label: label, trigger: mode}
 		if mode == "schedule" {
-			schedule, ok := scheduleSetting(schedules[key])
+			schedule, ok := config.Schedules[key]
 			if !ok {
 				return
 			}
@@ -123,7 +120,7 @@ func automatic(conn *sql.Conn) ([]action, error) {
 	}
 	for _, key := range actionKeys {
 		if enabled[key] {
-			add(key, labels[key], execution[key])
+			add(key, labels[key], config.Triggers[key])
 		}
 	}
 	for _, rule := range encoding.Rules {
@@ -133,7 +130,7 @@ func automatic(conn *sql.Conn) ([]action, error) {
 			label = "Encoding rule"
 		}
 		if rule.Enabled && rule.ID != nil {
-			add("encoding:"+id, label, encodingTriggers[id])
+			add("encoding:"+id, label, config.Encoding[id])
 		}
 	}
 	return result, nil

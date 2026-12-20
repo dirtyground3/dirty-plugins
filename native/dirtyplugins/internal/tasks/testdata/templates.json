@@ -36,8 +36,7 @@
      },
      {
       "name": "Unknown"
-     },
-     "x"
+     }
     ],
     "tags": [
      {
@@ -348,8 +347,7 @@
      },
      {
       "name": "Unknown"
-     },
-     "x"
+     }
     ],
     "tags": [
      {
@@ -397,8 +395,8 @@
    "file": {
     "id": "2",
     "path": "/m/.hidden",
-    "duration": "75",
-    "height": "2160"
+    "duration": 75.0,
+    "height": 2160
    },
    "root": "/m",
    "variables": {
@@ -662,8 +660,7 @@
      },
      {
       "name": "Unknown"
-     },
-     "x"
+     }
     ],
     "tags": [
      {
@@ -985,8 +982,7 @@
      },
      {
       "name": "Unknown"
-     },
-     "x"
+     }
     ],
     "tags": [
      {
@@ -1034,7 +1030,7 @@
    "file": {
     "id": "4",
     "basename": "a.",
-    "duration": 150,
+    "duration": 150.0,
     "height": 479
    },
    "root": "/m",
@@ -1265,10 +1261,10 @@
   },
   {
    "scene": {
-    "id": 7,
+    "id": "7",
     "title": null,
     "date": "2020",
-    "rating100": "55",
+    "rating100": 55,
     "studio": {
      "name": "Solo"
     }
@@ -1530,10 +1526,10 @@
   },
   {
    "scene": {
-    "id": 7,
+    "id": "7",
     "title": null,
     "date": "2020",
-    "rating100": "55",
+    "rating100": 55,
     "studio": {
      "name": "Solo"
     }
@@ -1541,8 +1537,8 @@
    "file": {
     "id": "2",
     "path": "/m/.hidden",
-    "duration": "75",
-    "height": "2160"
+    "duration": 75.0,
+    "height": 2160
    },
    "root": "/m",
    "variables": {
@@ -1795,10 +1791,10 @@
   },
   {
    "scene": {
-    "id": 7,
+    "id": "7",
     "title": null,
     "date": "2020",
-    "rating100": "55",
+    "rating100": 55,
     "studio": {
      "name": "Solo"
     }
@@ -2069,10 +2065,10 @@
   },
   {
    "scene": {
-    "id": 7,
+    "id": "7",
     "title": null,
     "date": "2020",
-    "rating100": "55",
+    "rating100": 55,
     "studio": {
      "name": "Solo"
     }
@@ -2080,7 +2076,7 @@
    "file": {
     "id": "4",
     "basename": "a.",
-    "duration": 150,
+    "duration": 150.0,
     "height": 479
    },
    "root": "/m",
@@ -2616,8 +2612,8 @@
    "file": {
     "id": "2",
     "path": "/m/.hidden",
-    "duration": "75",
-    "height": "2160"
+    "duration": 75.0,
+    "height": 2160
    },
    "root": "/m",
    "variables": {
@@ -3169,7 +3165,7 @@
    "file": {
     "id": "4",
     "basename": "a.",
-    "duration": 150,
+    "duration": 150.0,
     "height": 479
    },
    "root": "/m",
@@ -3435,7 +3431,7 @@
    "scene": {
     "id": "9",
     "title": "",
-    "rating100": 100.0,
+    "rating100": 100,
     "date": "2019-12"
    },
    "file": {
@@ -3455,7 +3451,7 @@
     "year": "2019",
     "month": "12",
     "day": "Unknown",
-    "rating": "100.0",
+    "rating": "100",
     "grade": "A",
     "rating_bucket": "90-100",
     "organized": "Unorganized",
@@ -3701,14 +3697,14 @@
    "scene": {
     "id": "9",
     "title": "",
-    "rating100": 100.0,
+    "rating100": 100,
     "date": "2019-12"
    },
    "file": {
     "id": "2",
     "path": "/m/.hidden",
-    "duration": "75",
-    "height": "2160"
+    "duration": 75.0,
+    "height": 2160
    },
    "root": "/m",
    "variables": {
@@ -3719,7 +3715,7 @@
     "year": "2019",
     "month": "12",
     "day": "Unknown",
-    "rating": "100.0",
+    "rating": "100",
     "grade": "A",
     "rating_bucket": "90-100",
     "organized": "Unorganized",
@@ -3967,7 +3963,7 @@
    "scene": {
     "id": "9",
     "title": "",
-    "rating100": 100.0,
+    "rating100": 100,
     "date": "2019-12"
    },
    "file": {
@@ -3986,7 +3982,7 @@
     "year": "2019",
     "month": "12",
     "day": "Unknown",
-    "rating": "100.0",
+    "rating": "100",
     "grade": "A",
     "rating_bucket": "90-100",
     "organized": "Unorganized",
@@ -4242,13 +4238,13 @@
    "scene": {
     "id": "9",
     "title": "",
-    "rating100": 100.0,
+    "rating100": 100,
     "date": "2019-12"
    },
    "file": {
     "id": "4",
     "basename": "a.",
-    "duration": 150,
+    "duration": 150.0,
     "height": 479
    },
    "root": "/m",
@@ -4260,7 +4256,7 @@
     "year": "2019",
     "month": "12",
     "day": "Unknown",
-    "rating": "100.0",
+    "rating": "100",
     "grade": "A",
     "rating_bucket": "90-100",
     "organized": "Unorganized",

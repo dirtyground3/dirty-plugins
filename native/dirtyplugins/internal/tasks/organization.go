@@ -3,26 +3,9 @@ package tasks
 import (
 	"database/sql"
 	"io"
-	"strings"
-)
 
-// asBool is the Python backend's as_bool: booleans, common words, and other values by truth.
-func asBool(value any, fallback bool) bool {
-	switch v := value.(type) {
-	case bool:
-		return v
-	case nil:
-		return fallback
-	case string:
-		switch strings.ToLower(strings.TrimSpace(v)) {
-		case "true", "1", "yes", "on":
-			return true
-		case "false", "0", "no", "off":
-			return false
-		}
-	}
-	return truthy(value)
-}
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
+)
 
 // sourceUpdate is one of the two source-driven organization actions.
 type sourceUpdate struct {
@@ -33,31 +16,22 @@ type sourceUpdate struct {
 }
 
 func readSourceUpdate(conn *sql.Conn, action string) (sourceUpdate, string, error) {
-	organization, err := readSection(conn, "organization")
+	settings, err := readOrganization(conn)
 	if err != nil {
 		return sourceUpdate{}, "", err
 	}
-	execution, err := readSection(conn, "execution")
+	execution, err := readExecution(conn)
 	if err != nil {
 		return sourceUpdate{}, "", err
 	}
-	triggers, err := executionSettings(execution, false)
-	if err != nil {
-		return sourceUpdate{}, "", err
+	update := sourceUpdate{action: action, enabled: settings.TagUpdateEnabled, endpoint: settings.TaggerEndpoint, mode: settings.TagUpdateMode}
+	if action == "performers" {
+		update.enabled, update.endpoint, update.mode = settings.PerformerUpdateEnabled, settings.PerformerEndpoint, settings.PerformerUpdateMode
 	}
-	prefix := map[string]string{"tags": "tag", "performers": "performer"}[action]
-	endpointKey := map[string]string{"tags": "taggerEndpoint", "performers": "performerEndpoint"}[action]
-	update := sourceUpdate{action: action, enabled: asBool(organization[prefix+"UpdateEnabled"], false), mode: "merge"}
-	if endpoint, ok := organization[endpointKey].(string); ok {
-		update.endpoint = pyStrip(endpoint)
-	}
-	if mode := organization[prefix+"UpdateMode"]; mode == "merge" || mode == "replace" {
-		update.mode = mode.(string)
-	}
-	return update, triggers[action].(string), nil
+	return update, execution.Triggers[action], nil
 }
 
-func (u sourceUpdate) run(conn *sql.Conn, connection map[string]any, force bool, only []int64, log io.Writer) (map[string]any, error) {
+func (u sourceUpdate) run(conn *sql.Conn, connection *stash.Connection, force bool, only []int64, log io.Writer) (map[string]any, error) {
 	if u.action == "performers" {
 		return updatePerformers(conn, connection, u.endpoint, u.mode, force, log)
 	}
@@ -82,7 +56,7 @@ func ExitCode(output any) int {
 
 // runSourceTask is the updateTags or updatePerformers task: queued by the settings
 // panel to refresh now, or by the Python backend's automation.
-func runSourceTask(conn *sql.Conn, connection map[string]any, mode string, args map[string]any, log io.Writer) (any, error) {
+func runSourceTask(conn *sql.Conn, connection *stash.Connection, mode string, args map[string]any, log io.Writer) (any, error) {
 	action := map[string]string{"updateTags": "tags", "updatePerformers": "performers"}[mode]
 	update, scheduled, err := readSourceUpdate(conn, action)
 	if err != nil {
@@ -98,12 +72,13 @@ func runSourceTask(conn *sql.Conn, connection map[string]any, mode string, args 
 		}
 		return map[string]any{"skipped": true, "reason": reason}, nil
 	}
-	return update.run(conn, connection, asBool(args["force"], false), nil, log)
+	force, _ := args["force"].(bool)
+	return update.run(conn, connection, force, nil, log)
 }
 
 // runPlanSource runs the tags or performers action of an automation plan. A
 // Scan or Identify updates the tags of exactly the scenes it recorded.
-func runPlanSource(conn *sql.Conn, connection map[string]any, plan Plan, action string, log io.Writer) (any, error) {
+func runPlanSource(conn *sql.Conn, connection *stash.Connection, plan Plan, action string, log io.Writer) (any, error) {
 	// Settings are read again before each action: an earlier one may have run long.
 	update, scheduled, err := readSourceUpdate(conn, action)
 	if err != nil {

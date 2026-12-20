@@ -349,6 +349,8 @@ class Organization(unittest.TestCase):
             self.assertEqual(preview["strategy_hash"], dirty_tasks_organization.strategy_hash(settings(stash)), name)
             stale = backend.call("execute", expectedStrategyHash=preview["strategy_hash"], expectedPlanDigest="0" * 64)
             result = backend.call("execute", expectedStrategyHash=preview["strategy_hash"], expectedPlanDigest=preview["plan_digest"])
+            # The panel keeps its own trigger; only Python repeated it in the normalized settings.
+            preview["settings"].pop("automationMode", None)
             outcomes.append((name, (portable(stash, preview), stale, portable(stash, result), backend.code, layout(stash))))
         self.assertSame(outcomes)
         preview, stale, result, code, files = outcomes[0][1]
@@ -365,14 +367,16 @@ class Organization(unittest.TestCase):
         for name, backend, stash in self.backends():
             backend.prepare({})
             fresh = backend.call("getTaskSettings", task=None, section="organization")
+            # A fresh installation starts from rules that need complete variables.
+            self.assertTrue(all(rule["requireVariables"] for rule in fresh["settings"]["moveRules"]), name)
             summary = backend.call("ruleSummary", settings=settings(stash), action="move", seed=4)
             counts = {key: summary[key] for key in ("unmatched", "total")}, [rule["count"] for rule in summary["rules"]]
-            saved = backend.call("saveTaskSettings", task=None, section="organization", settings=settings(stash, renameEnabled="no"),
+            saved = backend.call("saveTaskSettings", task=None, section="organization", settings=settings(stash, renameEnabled=False),
                                  expectedRevision=fresh["revision"])
             conflict = backend.call("saveTaskSettings", task=None, section="organization", settings={}, expectedRevision=0)
             invalid = backend.call("saveTaskSettings", task=None, section="organization",
                                    settings={"moveRules": [{"hierarchyLevels": []}, {"hierarchyLevels": []}]}, expectedRevision=1)
-            outcomes.append((name, portable(stash, (fresh, counts, saved, conflict, invalid))))
+            outcomes.append((name, portable(stash, (fresh["revision"], counts, saved, conflict, invalid))))
         self.assertSame(outcomes)
         fresh, counts, saved, conflict, invalid = outcomes[0][1]
         self.assertEqual(counts, [{"unmatched": 0, "total": 9}, [1, 8]])

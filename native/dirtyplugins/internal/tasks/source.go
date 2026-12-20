@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 )
 
 // sourceError is a failure the user may read: source URLs and keys never appear in it.
@@ -43,7 +45,7 @@ var sleep = time.Sleep
 var nextRequest = map[string]time.Time{}
 
 // loadSource reads the selected stash-box and Stash's tag exclusion patterns.
-func loadSource(connection map[string]any, endpoint string) (*tagSource, []string, error) {
+func loadSource(connection *stash.Connection, endpoint string) (*tagSource, []string, error) {
 	var data struct {
 		Configuration struct {
 			General struct {
