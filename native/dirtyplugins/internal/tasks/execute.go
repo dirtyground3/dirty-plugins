@@ -11,6 +11,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
@@ -41,27 +42,36 @@ func newOwner() string {
 // encoding workers. The holder may take it again.
 func acquire(conn *sql.Conn, kind, owner string) error {
 	return storage.Write(conn, func() error {
-		var current *reservation
-		if err := storage.Metadata(conn, workNamespace, "active", &current); err != nil {
-			return err
-		}
-		if current != nil && (current.Kind != kind || current.Owner != owner) {
-			return errFileTaskActive
-		}
-		return storage.PutMetadata(conn, workNamespace, "active", reservation{kind, owner})
+		return writeReservation(conn, reservation{kind, owner})
 	})
+}
+
+// writeReservation acquires file work within an existing write transaction.
+func writeReservation(conn *sql.Conn, wanted reservation) error {
+	var current *reservation
+	if err := storage.Metadata(conn, workNamespace, "active", &current); err != nil {
+		return err
+	}
+	if current != nil && *current != wanted {
+		return errFileTaskActive
+	}
+	return storage.PutMetadata(conn, workNamespace, "active", wanted)
 }
 
 func releaseReservation(conn *sql.Conn, kind, owner string) error {
 	return storage.Write(conn, func() error {
-		var current *reservation
-		if err := storage.Metadata(conn, workNamespace, "active", &current); err != nil || current == nil ||
-			current.Kind != kind || current.Owner != owner {
-			return err
-		}
-		_, err := conn.ExecContext(ctx(), "DELETE FROM dirty_metadata WHERE namespace=? AND key='active'", workNamespace)
-		return err
+		return deleteReservation(conn, reservation{kind, owner})
 	})
+}
+
+// deleteReservation releases only the specified owner within a write transaction.
+func deleteReservation(conn *sql.Conn, owner reservation) error {
+	var current *reservation
+	if err := storage.Metadata(conn, workNamespace, "active", &current); err != nil || current == nil || *current != owner {
+		return err
+	}
+	_, err := conn.ExecContext(ctx(), "DELETE FROM dirty_metadata WHERE namespace=? AND key='active'", workNamespace)
+	return err
 }
 
 var pendingKeys = []string{"pendingOrganization", "pendingOrganization:scan", "pendingOrganization:identify", "pendingOrganization:schedule"}
@@ -231,7 +241,7 @@ func recoverOrganization(conn *sql.Conn, connection *stash.Connection) (any, err
 		return err
 	})
 	if err == nil && recovered {
-		err = queuePending(conn, connection)
+		err = errors.Join(queuePending(conn, connection), encodingStore{conn, connection}.queueWaitingAutomatic())
 	}
 	return map[string]any{"recovered": recovered}, err
 }
@@ -240,7 +250,7 @@ func recoverOrganization(conn *sql.Conn, connection *stash.Connection) (any, err
 // run that finds it taken waits as a deferred run instead of failing.
 func withOrganization(conn *sql.Conn, connection *stash.Connection, automatic *organizationRun, log io.Writer, work func() (any, error)) (any, error) {
 	owner := newOwner()
-	if err := acquire(conn, "organization", owner); err != nil {
+	if err := acquireOrganization(conn, connection, owner, log); err != nil {
 		if !errors.Is(err, errFileTaskActive) || automatic == nil {
 			return nil, err
 		}
@@ -252,8 +262,34 @@ func withOrganization(conn *sql.Conn, connection *stash.Connection, automatic *o
 		return map[string]any{"coalesced": true}, nil
 	}
 	result, err := work()
-	err = errors.Join(err, releaseReservation(conn, "organization", owner), queuePending(conn, connection))
+	err = errors.Join(err, releaseReservation(conn, "organization", owner), queuePending(conn, connection),
+		encodingStore{conn, connection}.queueWaitingAutomatic())
 	return result, err
+}
+
+// acquireOrganization takes the file reservation. An encoding run that no Stash
+// task runs is paused rather than blocking organization.
+func acquireOrganization(conn *sql.Conn, connection *stash.Connection, owner string, log io.Writer) error {
+	err := acquire(conn, "organization", owner)
+	if !errors.Is(err, errFileTaskActive) {
+		return err
+	}
+	parked, parkErr := encodingStore{conn, connection}.releaseStranded()
+	if parkErr != nil || parked == nil {
+		// Without a reliable answer from Stash, or if the run changed meanwhile, it keeps the files.
+		return err
+	}
+	started := time.Unix(int64(parked.Created), 0).Format("2006-01-02 15:04")
+	switch parked.Status {
+	case runRecovery:
+		protocol.Log(log, 'i', "DirtyTasks stopped the encoding run started "+started+". Retry temporary file cleanup under Encoding.")
+	case runCancelled:
+		protocol.Log(log, 'i', "DirtyTasks cancelled the interrupted encoding run started "+started+".")
+	default:
+		protocol.Log(log, 'i', "DirtyTasks paused the encoding run started "+started+", which no Stash task was running, "+
+			"so organization can use the files. Resume or cancel it under Encoding.")
+	}
+	return acquire(conn, "organization", owner)
 }
 
 // moveFile asks Stash to move a file; a move to another source checks the sources again first.

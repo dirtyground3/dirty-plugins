@@ -22,11 +22,11 @@ Use captured fixtures where an existing data format matters. Python can run
 development tooling but stays out of release builds and installed packages.
 Skip mixed-runtime support, cross-language concurrency tests and a downgrade path.
 
-| Work | Evidence as of 2026-12-19 |
+| Work | Evidence as of 2026-12-20 |
 | --- | --- |
 | Steps 1–3, prototype and Go hub | The installation prototype ran on five targets. Go implements all four hub operations. Windows passed Go and npm tests, six paired contract tests and 25 install checks with per-build names. |
 | Step 4, shared executable | Fixed-name routing, version checks, recovery notices, concurrent Go writes and interrupted-writer backup tests implemented. A separate sibling probe passed on Windows x64 and Linux x64 and arm64. The new macOS checks await CI. |
-| Steps 5–7, migration and release | The hub serves DirtyStats capacity and DirtyMultiscreen persistence in both Python and Go. Those two packages now contain their UI and settings metadata. Go implements DirtyTasks Scan and Identify triggers, schedule checks, all four settings sections, backups, organization previews and moves, recovery, and scene tag and performer updates from a stash-box source (after a Scan or Identify, only the scenes it recorded). Encoding jobs, three other ports and production packaging are open. |
+| Steps 5–7, migration and release | The hub serves DirtyStats capacity and DirtyMultiscreen persistence in both Python and Go. Go implements DirtyTasks settings, backups, organization, scene tag and performer updates, encoding and recovery. Windows disposable Stash runs encoding without Python, including Scan and Identify automation scoped to the scenes each job changed. Three backend ports, cross-platform runtime verification and production packaging remain. |
 
 ## Decisions for the shared executable
 
@@ -363,6 +363,77 @@ user validates them.
 
 The redirected-folder and read-only cases are safety checks. The redirected-folder check also
 applies to automatic runs. The tests use temporary directories and files.
+
+### DirtyTasks encoding design
+
+Encoding keeps the Python backend's task sequence. Preview planning runs as `plan`. A run runs
+as `worker`: it prepares a batch of files, publishes one validated output and
+queues a Stash Scan of it. The following `finalize` task attaches that output
+to its scene and queues the next `worker`. File actions run as `runFileAction`.
+The panel's operations and the fields of their results stay as they are.
+
+**Stored data.** Go reads and writes the existing
+`dirty_tasks_encoding_records` table with the same record kinds, field names
+and revision checks: previews, runs, progress, cancel and pause requests, the
+active-run claim, triggers, and the completed, generated and quality-search
+records. The completed and quality-search keys are SHA-256 hashes of sorted
+ASCII JSON. Generated outputs keep their Stash file IDs as keys. Go reads all
+three in place. On 2026-12-20 the live database
+held 5 finished runs, 13 previews, 55 completed and 55 generated outputs, and
+20 quality measurements. Runs, previews and operations become Go structs.
+Rules keep their stored JSON as well, because their hashes cover every field,
+including fields Go does not use.
+
+**Concurrency and cancellation.** One coordinator goroutine owns the run
+journal and is the only writer of Stash progress lines and the progress
+record. Each file in a batch is prepared in its own goroutine on a private
+copy of its operation, as in Python. A shared budget limits concurrent
+processes, CPU threads, hardware encoders, probes, hashes and validations; a
+process takes all its slots at once and never waits while holding one. The
+stop monitor checks the cancel and pause records every quarter second and
+cancels a `context.Context` that every file goroutine and child process
+uses.
+
+**Child processes.** FFmpeg and ffprobe start through one helper. On
+cancellation Windows terminates the child. Linux and macOS send SIGTERM and
+give the child five seconds to exit. Children run at the configured priority.
+On Windows they launch without a console window and join a job object that
+kills them when the hub exits, including forced termination. Linux uses a
+parent-death signal. On macOS a forced parent termination can leave a child
+running until the encode finishes. Recovery discards unfinished outputs.
+
+**Journal and recovery.** Temporary output names are journaled before any
+child starts. Publication uses an exclusive rename on Windows and a hard link
+on Unix, and the published name is journaled first. A run whose Stash task
+disappeared stays `queued` or `running`. Pause and Cancel check the Stash queue
+before cleaning it up. Organization also checks the queue and can park a
+stranded run when it needs the file reservation. An output awaiting attachment
+keeps the reservation until recovery rescans and reattaches it. The shared file reservation keeps encoding and
+organization apart, and waiting automatic runs of either kind start when the
+other finishes.
+
+**Verification.** Go tests cover Python-compatible keys, planning, stream and
+container checks, batch selection, pause and recovery, a synthetic resize
+through attachment, and VMAF sampling when local FFmpeg provides libvmaf.
+On Windows, child-process tests check cancellation and forced parent
+termination. The disposable Stash fixture exercises the actual protocol,
+same-scene attachment, repeat-work skips, Identify and Scan automation, primary
+selection, original-file deletion, retention after an original changes, and
+two-file batches. Its audio-only check converts WMA to AAC and preserves the
+H.264 video. The Windows install probe passed 49 checks, including independent
+package installs, a single execution per scheduled slot and settings recovery
+after a busy update. Linux and macOS were cross-built for amd64 and arm64.
+
+Run the encoding fixture after a release build with the Go executable
+compiled for the local machine. This stages a private copy of both plugin
+manifests, installs the Go executable in the hub directory, removes the
+Python backend from the fixture, and restricts Stash's PATH.
+
+```powershell
+npm run build
+go -C native/dirtyplugins build -trimpath -o ../../.build/dirty-plugins-hub.exe ./cmd/dirty-plugins-hub
+python -B tests/test_dirty_tasks_stash_integration.py --binary <stash-executable> --go-hub .build/dirty-plugins-hub.exe
+```
 
 ### DirtyTasks backup
 

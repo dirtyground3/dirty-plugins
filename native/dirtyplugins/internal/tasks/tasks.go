@@ -56,10 +56,16 @@ func perform(conn *sql.Conn, path string, connection *stash.Connection, plan Pla
 		case "tags", "performers":
 			results[action], actionErr = runPlanSource(conn, connection, plan, action, log)
 		default:
-			pending = append(pending, action)
+			if !strings.HasPrefix(action, "encoding:") {
+				pending = append(pending, action)
+			}
 		}
 		// One failed action does not stop the others in the plan.
 		err = errors.Join(err, actionErr)
+	}
+	if rules := encodingActionIDs(plan.Actions); len(rules) > 0 {
+		result, encodingErr := (encodingStore{conn, connection}).encodingAutomation(plan, rules, log)
+		results["encoding"], err = result, errors.Join(err, encodingErr)
 	}
 	if len(pending) > 0 {
 		return nil, errors.Join(err, fmt.Errorf("DirtyTasks cannot run %s from the Go backend yet", strings.Join(pending, ", ")))
@@ -83,6 +89,8 @@ func Run(mode string, request protocol.Request, root string, log io.Writer) (any
 		mode == "migrationStatus", mode == "dismissMigrationNotice":
 	case args["task"] == "backup":
 		mode = "backup"
+	case args["task"] == "encoding":
+		mode = "encoding"
 	default:
 		return nil, fmt.Errorf("Unsupported DirtyTasks operation mode: %s", mode)
 	}
@@ -104,6 +112,8 @@ func Run(mode string, request protocol.Request, root string, log io.Writer) (any
 			return migrationNotice(conn, mode == "dismissMigrationNotice")
 		case "backupStatus":
 			return backupStatus(conn)
+		case "encoding":
+			return runEncoding(conn, connection, args, log)
 		case "backup":
 			trigger, _ := args["automationTrigger"].(string)
 			return runBackup(conn, path, connection, trigger, log)

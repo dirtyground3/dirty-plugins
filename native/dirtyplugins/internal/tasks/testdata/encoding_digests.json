@@ -1,0 +1,88 @@
+{
+ "rules": [
+  {
+   "id": "rule-a",
+   "name": "Wmv 4K ✓",
+   "enabled": true,
+   "action": "reencode",
+   "audio": "only",
+   "codec": "hevc",
+   "encoder": "auto",
+   "format": "keep",
+   "quality": "visual",
+   "vmaf": 95,
+   "mbps": 4,
+   "width": 3840,
+   "height": 2160,
+   "condition": {
+    "find": {},
+    "query": "",
+    "scene": {}
+   }
+  },
+  {
+   "id": "rule-b",
+   "name": "To 1080",
+   "enabled": false,
+   "action": "resize",
+   "codec": "hevc",
+   "encoder": "nvenc",
+   "format": "allow",
+   "quality": "custom",
+   "mbps": "10",
+   "width": 1920,
+   "height": 1080,
+   "maxFiles": 2,
+   "condition": {
+    "all": false,
+    "find": {
+     "direction": "ASC",
+     "q": "",
+     "sort": "date"
+    },
+    "query": "c=x",
+    "scene": {
+     "rating100": {
+      "modifier": "LESS_THAN",
+      "value": 70
+     }
+    }
+   }
+  },
+  {
+   "id": 7,
+   "name": "Legacy audio",
+   "enabled": true,
+   "action": "audio",
+   "codec": "h264",
+   "encoder": "cpu",
+   "format": "allow",
+   "mbps": 1.5,
+   "condition": {
+    "all": true
+   }
+  },
+  {
+   "id": "rule-d",
+   "name": "Keep",
+   "enabled": true,
+   "action": "reencode",
+   "audio": "aac",
+   "codec": "h264",
+   "encoder": "qsv",
+   "format": "keep",
+   "quality": "source",
+   "trigger": "scan",
+   "mode": "scan",
+   "condition": {}
+  }
+ ],
+ "rulesDigest": "9b1d80bb8037e8325fc42eaae568f5f7908c52aae6008631c64262676af4effc",
+ "actionKeys": [
+  "91c9ee3c69390c603acdf7c12ce92d51f95acf1bbc3c43341f326a6cdcae2e25",
+  "ca1719b20b1d2debb8b6677b69a23e7327ac8fedd55a38f1d5017763a72408b0",
+  "acaae7c02e66cb9bd7ef48eb2f3f155efc13ad0af7b56dd670d60d33778b8f9a",
+  "693fff8f5b2d0525cd84cd0d80be8c937c48ad9628b5dcddc8d80594eeecccdd"
+ ],
+ "completedKey": "f490d19c6b26752b81b7e87b21a72bbc193537e0f5f9b95a1e8673cf8a157d43"
+}

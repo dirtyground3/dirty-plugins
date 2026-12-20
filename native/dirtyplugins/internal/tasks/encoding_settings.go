@@ -43,18 +43,28 @@ func projectEncoding(stored, execution map[string]any) (map[string]any, error) {
 
 type encodingChoice[T comparable] struct{ Value T }
 type encodingSchema struct {
-	FieldOrder  []string
-	Qualities   []encodingChoice[string]
-	VMAFTargets []encodingChoice[float64]
-	Performance struct {
-		DefaultProfile                  string
-		Profiles, Priorities, Fallbacks []encodingChoice[string]
-		Fields                          map[string]struct {
+	FieldOrder      []string
+	Qualities       []encodingChoice[string]
+	VMAFTargets     []encodingChoice[float64]
+	CRF             map[string]map[string]float64 `json:"crf"`
+	QualityMbps1080 map[string]map[string]float64 `json:"qualityMbps1080p"`
+	Performance     struct {
+		DefaultProfile        string
+		DefaultFallback       string
+		Profiles              []performanceProfile
+		Priorities, Fallbacks []encodingChoice[string]
+		Fields                map[string]struct {
 			Label    string
 			Min, Max int64
 		}
 		MaxFolders int
 	}
+}
+
+type performanceProfile struct {
+	Value                                                                                            string
+	Files, Probes, Hashes, PerDrive, FFmpeg, Audio, Hardware, Software, Validation, Quality, Percent int
+	Priority                                                                                         string
 }
 
 var encodingSpec = func() encodingSchema {
@@ -87,7 +97,7 @@ func performanceSettings(raw any) (map[string]any, error) {
 	}
 	spec := encodingSpec.Performance
 	profile := get(value, "profile", spec.DefaultProfile)
-	if profile != "custom" && !validChoice(spec.Profiles, profile) {
+	if profile != "custom" && !slices.ContainsFunc(spec.Profiles, func(p performanceProfile) bool { return p.Value == profile }) {
 		return nil, errors.New("Choose a performance profile")
 	}
 	result := map[string]any{"profile": profile}
