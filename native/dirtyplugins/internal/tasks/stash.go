@@ -1,50 +1,20 @@
 package tasks
 
 import (
-	"bytes"
-	"encoding/json"
+	"context"
 	"errors"
-	"fmt"
-	"io"
-	"net/http"
-	"strings"
 	"time"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 )
 
-// call sends one GraphQL request to the Stash that started this process.
+// call remains replaceable by the DirtyTasks tests.
 var call = func(connection *stash.Connection, query string, variables map[string]any, target any) error {
-	body, err := json.Marshal(map[string]any{"query": query, "variables": variables})
-	if err != nil {
-		return err
-	}
-	req, err := connection.Request(http.MethodPost, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := stash.Client(120 * time.Second).Do(req)
-	if err != nil {
+	err := connection.Call(context.Background(), 120*time.Second, query, variables, target)
+	if errors.Is(err, stash.ErrUnreachable) {
 		return errors.New("DirtyTasks could not reach Stash")
 	}
-	defer resp.Body.Close()
-	connection.Renew(resp)
-	var result struct {
-		Errors []struct{ Message string }
-		Data   json.RawMessage
-	}
-	if resp.StatusCode != http.StatusOK || decodeAll(json.NewDecoder(io.LimitReader(resp.Body, 256<<20)), &result) != nil {
-		return fmt.Errorf("Stash answered with HTTP %d", resp.StatusCode)
-	}
-	if len(result.Errors) > 0 {
-		messages := make([]string, len(result.Errors))
-		for i, e := range result.Errors {
-			messages[i] = e.Message
-		}
-		return errors.New(strings.Join(messages, "; "))
-	}
-	return json.Unmarshal(result.Data, target)
+	return err
 }
 
 // job is a running Scan or Identify that DirtyTasks follows.

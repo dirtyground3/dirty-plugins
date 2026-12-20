@@ -1,7 +1,6 @@
 package tasks
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -110,62 +109,15 @@ func encodingCommand(op *encodingOperation, limits encodingLimits) ([]string, er
 	return append(args, "-progress", "pipe:1", "-f", op.Muxer, op.Output), nil
 }
 
-type tinyTail struct {
-	data  []byte
-	limit int
-}
-
-func (t *tinyTail) Write(p []byte) (int, error) {
-	if len(p) >= t.limit {
-		t.data = append(t.data[:0], p[len(p)-t.limit:]...)
-	} else {
-		if len(t.data)+len(p) > t.limit {
-			t.data = append(t.data[:0], t.data[len(t.data)+len(p)-t.limit:]...)
-		}
-		t.data = append(t.data, p...)
-	}
-	return len(p), nil
-}
-
-type ffmpegProgress struct {
-	line     []byte
-	duration float64
-	update   func(float64)
-	drop     bool
-}
-
-func (p *ffmpegProgress) Write(data []byte) (int, error) {
-	size := len(data)
-	for len(data) > 0 {
-		line, rest, complete := bytes.Cut(data, []byte("\n"))
-		if len(p.line)+len(line) > 256 {
-			p.drop = true
-		}
-		if !p.drop {
-			p.line = append(p.line, line...)
-		}
-		if complete {
-			if value, ok := bytes.CutPrefix(bytes.TrimSpace(p.line), []byte("out_time_us=")); ok && !p.drop {
-				if timestamp, err := strconv.ParseInt(string(value), 10, 64); err == nil {
-					p.update(min(1, max(0, float64(timestamp)/1e6/max(p.duration, 1))))
-				}
-			}
-			p.line, p.drop = p.line[:0], false
-		}
-		data = rest
-	}
-	return size, nil
-}
-
 func runFFmpeg(ctx context.Context, ffmpeg, priority string, args []string, output io.Writer) (string, error) {
 	command := exec.CommandContext(ctx, ffmpeg, args...)
-	tail := tinyTail{limit: 64 << 10}
+	var tail media.Tail
 	command.Stderr, command.Stdout = &tail, output
 	err := media.Run(command, priority)
 	if cause := context.Cause(ctx); cause != nil {
 		return "", cause
 	}
-	return string(tail.data), err
+	return tail.String(), err
 }
 
 func ffmpegFailure(stderr string) error {

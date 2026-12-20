@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/media"
 )
 
 var (
@@ -544,7 +546,7 @@ func (w *encodingWork) validateDecode(ctx context.Context) error {
 }
 
 func (w *encodingWork) process(ctx context.Context, stage string, args []string) error {
-	progress := ffmpegProgress{duration: w.op.Media.Duration, update: func(fraction float64) { w.report(stage, &fraction) }}
+	progress := media.Progress{Duration: max(1, w.op.Media.Duration), Update: func(fraction float64) { w.report(stage, &fraction) }}
 	stderr, err := runFFmpeg(ctx, w.batch.tools.FFmpeg, w.batch.limits.Priority, args, &progress)
 	if ctx.Err() != nil {
 		return context.Cause(ctx)

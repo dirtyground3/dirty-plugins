@@ -6,10 +6,9 @@ DirtyPlugins. Users need neither a Python nor a Go installation. Keep the
 existing TypeScript UI, Stash plugin IDs, tasks, hooks, settings and database.
 Media operations still use FFmpeg and ffprobe.
 
-**Next milestone on `go-hub-macos-check`.** Port **DirtyFileExtractor** and
-**DirtyCaptions** to Go,
-verifying Python-versus-Go parity and disposable Stash fixtures without Python
-for each before production packaging and the seven-package upgrade rehearsal.
+**Next milestone on `go-hub-macos-check`.** Port **DirtyCaptions** to Go,
+verify Python-versus-Go parity and run its disposable Stash fixture without
+Python before production packaging and the seven-package upgrade rehearsal.
 Publish only after all seven are ready. Leave the user's Stash untouched
 during development.
 
@@ -26,7 +25,7 @@ Skip mixed-runtime support, cross-language concurrency tests and a downgrade pat
 | --- | --- |
 | Steps 1–3, prototype and Go hub | The installation prototype ran on five targets. Go implements all four hub operations. Windows passed Go and npm tests, six paired contract tests and 25 install checks with per-build names. |
 | Step 4, shared executable | Fixed-name routing, version checks, recovery notices, concurrent Go writes and interrupted-writer backup tests implemented. A separate sibling probe passed on Windows x64 and Linux x64 and arm64. The new macOS checks await CI. |
-| Steps 5–7, migration and release | The hub serves DirtyStats capacity and DirtyMultiscreen persistence in both Python and Go. Go implements DirtyTasks settings, backups, organization, scene tag and performer updates, encoding and recovery. Windows disposable Stash runs encoding without Python, including Scan and Identify automation scoped to the scenes each job changed. DirtyRank passes Python parity checks and its Python-free Windows Stash fixture. DirtyFileExtractor, DirtyCaptions and production packaging remain. |
+| Steps 5–7, migration and release | The hub serves DirtyStats capacity and DirtyMultiscreen persistence in both Python and Go. Go implements DirtyTasks settings, backups, organization, scene tag and performer updates, encoding and recovery. Windows disposable Stash runs encoding without Python, including Scan and Identify automation scoped to the scenes each job changed. DirtyRank passes Python parity checks and its Python-free Windows Stash fixture. DirtyFileExtractor passes its Python-free fixture on Windows x64 and Linux x64. DirtyCaptions and production packaging remain. |
 
 ## Decisions for the shared executable
 
@@ -485,6 +484,42 @@ go -C native/dirtyplugins build -trimpath -o ../../.build/dirty-plugins-hub.exe 
 $env:DIRTY_GO_HUB = (Resolve-Path .build/dirty-plugins-hub.exe).Path
 python -B -m unittest discover -s tests -p test_dirty_rank_go.py -v
 python -B tests/test_dirty_rank_stash_integration.py --binary <stash-executable> --go-hub $env:DIRTY_GO_HUB
+```
+
+### DirtyFileExtractor
+
+The hub serves `extractScenes` through the shared settings database and
+Stash connection. It resolves scenes in batches of 25 ID criteria and
+markers and images in batches of 100 IDs. Deleted markers and images are
+reported individually even when Stash rejects their original batch. The hub
+preserves selection order, the primary scene file for clips, bounded marker
+intervals, and the rename, skip and overwrite policies. Copies retain file
+permissions and modification time. Overwrite skips a path that would replace
+another selected original.
+
+Stash v0.32.0 kills the raw plugin process on Stop. The hub starts a worker
+for the duration of extraction. The worker watches a liveness pipe and stops
+when the hub dies. It cancels and waits for FFmpeg through the shared media
+runner before removing the affected partial file, name reservation and any
+empty folders the run created. Output already published and existing overwrite
+targets survive cancellation.
+
+The Python-free disposable Stash fixture passed on Windows x64 and Linux x64
+(Ubuntu WSL). It checks mixed selections with 1,000 scene IDs, a dry run,
+byte-for-byte copies, the first frame and duration of an explicit clip, default
+clip length and end-of-file clamping, title folders, collision policies,
+progress and Stop during both a throttled copy and FFmpeg. It verifies source
+hashes, scene/file identity and metadata after extraction and cancellation.
+Antigravity's read-only review led to checking file identity across alternate
+paths before overwrite and normalizing failures when a worker dies by signal.
+Linux arm64 and both macOS architectures cross-compile. Extractor runtime
+coverage for those targets remains open. Production manifests and package
+staging switch together in the cutover.
+
+```powershell
+npm run build
+go -C native/dirtyplugins build -trimpath -o ../../.build/dirty-plugins-hub.exe ./cmd/dirty-plugins-hub
+python -B tests/test_dirty_file_extractor_stash_integration.py --binary <stash-executable> --go-hub .build/dirty-plugins-hub.exe
 ```
 
 ## 6. Build and verify the actual packages

@@ -7,14 +7,13 @@ import (
 	"encoding/json"
 	"io"
 	"math"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/media"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 )
 
 type encodingTools struct {
@@ -23,39 +22,11 @@ type encodingTools struct {
 }
 
 func (s encodingStore) mediaTools() (encodingTools, error) {
-	var data struct {
-		Configuration struct {
-			General struct {
-				FFmpegPath     string
-				FFprobePath    string
-				ConfigFilePath string
-			}
-		}
-	}
-	if err := call(s.connection, "{configuration{general{ffmpegPath ffprobePath configFilePath}}}", nil, &data); err != nil {
+	var data stash.MediaConfiguration
+	if err := call(s.connection, stash.MediaToolsQuery, nil, &data); err != nil {
 		return encodingTools{}, err
 	}
-	general := data.Configuration.General
-	find := func(name, configured string) string {
-		if path := strings.TrimSpace(configured); path != "" {
-			return path
-		}
-		if config := strings.TrimSpace(general.ConfigFilePath); config != "" {
-			if path, err := exec.LookPath(filepath.Join(filepath.Dir(config), name)); err == nil {
-				return path
-			}
-		}
-		if path, err := exec.LookPath(name); err == nil {
-			return path
-		}
-		if home, err := os.UserHomeDir(); err == nil {
-			if path, err := exec.LookPath(filepath.Join(home, ".stash", name)); err == nil {
-				return path
-			}
-		}
-		return ""
-	}
-	return encodingTools{find("ffmpeg", general.FFmpegPath), find("ffprobe", general.FFprobePath)}, nil
+	return encodingTools{data.FFmpeg(), data.FFprobe()}, nil
 }
 
 func missingTool(name string) error {

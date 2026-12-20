@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/extractor"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/hub"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/rank"
@@ -28,6 +30,7 @@ const hubID = "dirtyPlugins"
 type caller struct {
 	id, root string
 	log      io.Writer
+	ctx      context.Context
 }
 
 // Routine player polls, timed autosaves and DirtyTasks, whose hooks run once
@@ -39,40 +42,65 @@ func (c caller) quiet(mode string) bool {
 type backend struct {
 	version     int
 	defaultMode string
-	run         func(mode string, request protocol.Request, root string, log io.Writer) (any, error)
+	run         func(mode string, request protocol.Request, from caller) (any, error)
 	exitCode    func(output any) int // nil: a written result exits 0
 }
 
 // Only advertise implemented handlers. Each sibling can evolve independently.
 var backends = map[string]backend{
-	hubID: {2, "getAllSettings", func(mode string, request protocol.Request, root string, _ io.Writer) (any, error) {
-		return hub.Run(mode, request, root)
+	hubID: {2, "getAllSettings", func(mode string, request protocol.Request, from caller) (any, error) {
+		return hub.Run(mode, request, from.root)
 	}, nil},
-	tasks.PluginID: {1, "", tasks.Run, tasks.ExitCode},
-	rank.PluginID:  {1, "record", rank.Run, nil},
+	tasks.PluginID: {1, "", func(mode string, request protocol.Request, from caller) (any, error) {
+		return tasks.Run(mode, request, from.root, from.log)
+	}, tasks.ExitCode},
+	rank.PluginID: {1, "record", func(mode string, request protocol.Request, from caller) (any, error) {
+		return rank.Run(mode, request, from.root, from.log)
+	}, nil},
+	extractor.PluginID: {1, "copy", func(mode string, request protocol.Request, from caller) (any, error) {
+		return extractor.Run(from.ctx, mode, request, from.root, from.log)
+	}, nil},
 }
 
 func main() {
-	os.Exit(serve(os.Stdin, os.Stdout, os.Stderr))
+	if len(os.Args) == 2 && os.Args[1] == extractionWorkerArg {
+		os.Exit(serveExtractionWorker())
+	}
+	os.Exit(serve(context.Background(), os.Stdin, os.Stdout, os.Stderr, false))
 }
 
-func serve(stdin io.Reader, stdout, stderr io.Writer) int {
+func serve(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, worker bool) int {
 	started := time.Now()
 	request, err := protocol.ReadRequest(stdin)
 	var from caller
+	var executable string
 	if err == nil {
-		executable, lookupErr := os.Executable()
+		var lookupErr error
+		executable, lookupErr = os.Executable()
 		if lookupErr != nil {
 			err = errors.New("DirtyPlugins could not locate its executable")
 		} else {
 			dir := request.ServerConnection.PluginDir
 			from, err = locate(dir, executable)
-			from.log = stderr
+			from.log, from.ctx = stderr, ctx
+
+			if err == nil && worker && from.id != extractor.PluginID {
+				err = errors.New("Extraction worker requires the DirtyFileExtractor caller")
+			}
 		}
 	}
 	mode := "unknown"
-	if err == nil {
+	if err == nil && !worker {
 		checkSchedules(from, request.ServerConnection)
+		if from.id == extractor.PluginID {
+			code, workerErr := superviseExtraction(executable, request, stdout, stderr)
+			if workerErr == nil {
+				return code
+			}
+			err = workerErr
+		}
+	}
+	if err == nil {
 		mode = request.Mode(backends[from.id].defaultMode)
 		if !from.quiet(mode) {
 			protocol.Log(stderr, 'i', from.id+" backend started: mode="+mode)
@@ -111,11 +139,13 @@ func dispatch(mode string, request protocol.Request, from caller) (any, error) {
 			return nil, fmt.Errorf("Update DirtyPlugins to run the %s backend", from.id)
 		}
 	}
-	log := from.log
-	if log == nil {
-		log = io.Discard
+	if from.log == nil {
+		from.log = io.Discard
 	}
-	result, err := handler.run(mode, request, from.root, log)
+	if from.ctx == nil {
+		from.ctx = context.Background()
+	}
+	result, err := handler.run(mode, request, from)
 	if err == nil && from.id == hubID && mode == "getAllSettings" {
 		versions := make(map[string]int, len(backends))
 		for id, b := range backends {
