@@ -149,10 +149,21 @@ func (s *tagSource) call(query string, variables map[string]any) (sourceResponse
 	return result, nil
 }
 
-// remoteMatch is one source answer: a list of matching scenes, or an error.
+// stashBoxScene is a scene with its tags as a stash-box source returns it. Tags
+// is nil when the source left the list out, which fails the scene.
+type stashBoxScene struct {
+	ID   string         `json:"id"`
+	Tags *[]stashBoxTag `json:"tags"`
+}
+
+type stashBoxTag struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// remoteMatch is one source answer: the matching scenes, or an error.
 type remoteMatch struct {
-	scenes []any
-	list   bool
+	scenes []stashBoxScene
 	err    error
 }
 
@@ -195,17 +206,15 @@ func (s *tagSource) byIDs(ids []string) map[string]remoteMatch {
 			results[id] = remoteMatch{err: sourceError("The tagger could not fetch this scene's tags.")}
 			return
 		}
-		value := decodeValue(raw)
-		if value == nil {
-			results[id] = remoteMatch{scenes: []any{}, list: true}
-			return
-		}
-		scene, ok := value.(map[string]any)
-		if !ok || pythonString(scene["id"]) != id {
+		var scene *stashBoxScene
+		switch {
+		case json.Unmarshal(raw, &scene) != nil || scene != nil && scene.ID != id:
 			results[id] = remoteMatch{err: sourceError("The tagger returned an unexpected scene identity.")}
-			return
+		case scene == nil:
+			results[id] = remoteMatch{scenes: []stashBoxScene{}}
+		default:
+			results[id] = remoteMatch{scenes: []stashBoxScene{*scene}}
 		}
-		results[id] = remoteMatch{scenes: []any{scene}, list: true}
 	})
 	return results
 }
@@ -218,20 +227,16 @@ func (s *tagSource) byFingerprints(fingerprints [][]fingerprint) []remoteMatch {
 		result, err := s.call("query DirtyTasksFingerprintTags($fingerprints:[[FingerprintQueryInput!]!]!) { "+
 			"matches:findScenesBySceneFingerprints(fingerprints:$fingerprints) { "+remoteSceneFields+" } }",
 			map[string]any{"fingerprints": batch})
-		var matches []any
-		if err == nil {
-			matches, _ = decodeValue(result.Data["matches"]).([]any)
-			if len(result.Errors) > 0 || matches == nil || len(matches) != len(batch) {
-				err = sourceError("The tagger could not match this batch of scene fingerprints.")
-			}
+		var matches [][]stashBoxScene
+		if err == nil && (len(result.Errors) > 0 || json.Unmarshal(result.Data["matches"], &matches) != nil || len(matches) != len(batch)) {
+			err = sourceError("The tagger could not match this batch of scene fingerprints.")
 		}
 		for i := range batch {
 			if err != nil {
 				results = append(results, remoteMatch{err: err})
-				continue
+			} else {
+				results = append(results, remoteMatch{scenes: matches[i]})
 			}
-			list, ok := matches[i].([]any)
-			results = append(results, remoteMatch{scenes: list, list: ok})
 		}
 	}
 	return results
@@ -246,35 +251,4 @@ func decodeAll(decoder *json.Decoder, target any) error {
 		return errors.New("unexpected data after the JSON value")
 	}
 	return nil
-}
-
-func decodeValue(raw json.RawMessage) any {
-	if len(raw) == 0 {
-		return nil
-	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	var value any
-	decoder.Decode(&value)
-	return value
-}
-
-// pythonString formats a decoded JSON value like Python's str() for IDs: strings
-// as they are and numbers by their literal.
-func pythonString(value any) string {
-	switch v := value.(type) {
-	case string:
-		return v
-	case json.Number:
-		return v.String()
-	case nil:
-		return "None"
-	case bool:
-		if v {
-			return "True"
-		}
-		return "False"
-	default:
-		return fmt.Sprint(v)
-	}
 }

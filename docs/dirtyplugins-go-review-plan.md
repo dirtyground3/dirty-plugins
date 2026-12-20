@@ -14,7 +14,8 @@ installation steps and the decisions already made about triggers and packaging.
 
 ## Status
 
-Updated 2026-12-20. Organization and file safety is reviewed. These parts now
+Updated 2026-12-20. Organization and file safety is reviewed, and so are
+the tag and performer updates. These parts now
 use typed Go, and their remaining differences are listed in the migration plan:
 
 - organization settings, rules and the strategy hash
@@ -27,10 +28,13 @@ The Python strategy hashes in `testdata/strategy.json` and the approval
 saved in the live database still match. Fixtures that only checked Python's
 loose conversions were removed.
 
-Next are the tag and performer updates (`tags.go`, `performers.go`,
-`source.go`) and then encoding settings. Encoding settings will be rewritten
-with the encoding worker. Until then, `pyvalues.go` holds the loose
-conversions those files still use.
+The tag and performer updates followed. Stash-box answers and local
+performers now decode into structs; the field types come from the Stash
+schema. Malformed answers still fail their scene or performer. A missing tag
+list or a null alias fails rather than counting as checked.
+
+Next are encoding settings, which will be rewritten with the encoding worker.
+Until then, `pyvalues.go` holds the loose conversions they still use.
 
 ## 1. Establish the baseline
 

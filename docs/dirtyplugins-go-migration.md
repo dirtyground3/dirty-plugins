@@ -343,7 +343,9 @@ encoding reservation.
 #### DirtyTasks behavior to validate
 
 These are observable differences in the Go development build. The trigger
-changes were decided earlier and are documented above.
+changes were decided earlier and are documented above. The user accepted
+every case in this table on 2026-12-20. Add new cases as pending until the
+user validates them.
 
 | Case | What to expect |
 | --- | --- |
@@ -357,6 +359,7 @@ changes were decided earlier and are documented above.
 | A scene title, studio or tag has only U+001C to U+001F around it | Go trims Unicode spaces only, so those characters stay until folder and file sanitizing removes them. |
 | The panel reads a fresh installation's organization settings | Go returns every setting with its default. Python returned only the default rules and the trigger. |
 | A preview returns the normalized draft | It omits `automationMode`. The panel already keeps its own trigger. |
+| A stash-box performer has an alias or URL that is not a string | The performer fails with "The source returned an invalid performer." Python's message named the alias or URL. Nothing is written either way. |
 
 The redirected-folder and read-only cases are safety checks. The redirected-folder check also
 applies to automatic runs. The tests use temporary directories and files.

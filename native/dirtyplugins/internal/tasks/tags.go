@@ -209,15 +209,13 @@ func (l *localTags) add(tag localTag) {
 	}
 }
 
-type remoteTag struct{ id, name string }
-
-func (l *localTags) matched(tag remoteTag) (string, error) {
-	values := l.ids[tag.id]
+func (l *localTags) matched(tag stashBoxTag) (string, error) {
+	values := l.ids[tag.ID]
 	if len(values) == 0 {
-		values = l.names[fold(tag.name)]
+		values = l.names[fold(tag.Name)]
 	}
 	if len(values) == 0 {
-		values = l.aliases[fold(tag.name)]
+		values = l.aliases[fold(tag.Name)]
 	}
 	if len(values) > 1 {
 		return "", sourceError("A source tag matches multiple local tags; resolve the duplicate mapping first.")
@@ -229,11 +227,11 @@ func (l *localTags) matched(tag remoteTag) (string, error) {
 }
 
 // resolve finds the local tag for a source tag, creating it when it is missing.
-func (l *localTags) resolve(tag remoteTag) (string, error) {
+func (l *localTags) resolve(tag stashBoxTag) (string, error) {
 	if existing, err := l.matched(tag); err != nil || existing != "" {
 		return existing, err
 	}
-	created := localTag{Name: pyStrip(tag.name), StashIDs: []stashID{{l.endpoint, tag.id}}}
+	created := localTag{Name: pyStrip(tag.Name), StashIDs: []stashID{{l.endpoint, tag.ID}}}
 	var data struct {
 		TagCreate struct {
 			ID string `json:"id"`
@@ -261,7 +259,7 @@ func (l *localTags) resolve(tag remoteTag) (string, error) {
 
 // sceneTags is one scene's source answer: its tags, skip when nothing matches once, or an error.
 type sceneTags struct {
-	tags []remoteTag
+	tags []stashBoxTag
 	skip bool
 	err  error
 }
@@ -299,7 +297,7 @@ func fetchPage(source *tagSource, scenes []tagScene, inputs map[string]sceneInpu
 		} else if match, ok := byPrints[scene.ID]; ok {
 			candidates = []remoteMatch{match}
 		} else {
-			candidates = []remoteMatch{{scenes: []any{}, list: true}}
+			candidates = []remoteMatch{{scenes: []stashBoxScene{}}}
 		}
 		results[scene.ID] = sceneResult(candidates)
 	}
@@ -313,62 +311,23 @@ func sceneResult(candidates []remoteMatch) sceneTags {
 		}
 	}
 	for _, c := range candidates {
-		if !c.list {
-			return sceneTags{err: sourceError("The tagger returned an invalid scene match.")}
-		}
-	}
-	for _, c := range candidates {
 		if len(c.scenes) != 1 {
 			return sceneTags{skip: true} // Missing or ambiguous matches make no scene writes.
 		}
 	}
-	var raw []any
-	var err error
+	tags := []stashBoxTag{}
 	for _, c := range candidates {
-		value, _ := c.scenes[0].(map[string]any)
-		list, ok := value["tags"].([]any)
-		if value == nil || !ok {
-			err = sourceError("The tagger returned an incomplete tag list.")
-			break
+		if c.scenes[0].Tags == nil {
+			return sceneTags{err: sourceError("The tagger returned an incomplete tag list.")}
 		}
-		raw = append(raw, list...)
-	}
-	tags := make([]remoteTag, 0, len(raw))
-	for _, item := range raw {
-		tag, _ := item.(map[string]any)
-		name, isName := tag["name"].(string)
-		if tag == nil || !truthy(tag["id"]) || !isName || pyStrip(name) == "" {
-			return sceneTags{err: sourceError("The tagger returned an invalid tag.")}
+		for _, tag := range *c.scenes[0].Tags {
+			if tag.ID == "" || pyStrip(tag.Name) == "" {
+				return sceneTags{err: sourceError("The tagger returned an invalid tag.")}
+			}
+			tags = append(tags, tag)
 		}
-		tags = append(tags, remoteTag{pythonString(tag["id"]), name})
-	}
-	if err != nil {
-		return sceneTags{err: err}
 	}
 	return sceneTags{tags: tags}
-}
-
-// truthy follows Python's truth test for a decoded JSON value.
-func truthy(value any) bool {
-	switch v := value.(type) {
-	case nil:
-		return false
-	case bool:
-		return v
-	case string:
-		return v != ""
-	case interface{ Float64() (float64, error) }:
-		f, _ := v.Float64()
-		return f != 0
-	case int:
-		return v != 0
-	case []any:
-		return len(v) > 0
-	case map[string]any:
-		return len(v) > 0
-	default:
-		return true
-	}
 }
 
 func exclusionPatterns(patterns []string, log io.Writer) []*regexp.Regexp {
@@ -495,9 +454,9 @@ func updateScene(connection *stash.Connection, endpoint, mode string, scene tagS
 		result.add("skipped", 1)
 		return nil
 	}
-	var tags []remoteTag
+	var tags []stashBoxTag
 	for _, tag := range fetched.tags {
-		if !slices.ContainsFunc(exclusions, func(pattern *regexp.Regexp) bool { return pattern.MatchString(strings.ToLower(tag.name)) }) {
+		if !slices.ContainsFunc(exclusions, func(pattern *regexp.Regexp) bool { return pattern.MatchString(strings.ToLower(tag.Name)) }) {
 			tags = append(tags, tag)
 		}
 	}

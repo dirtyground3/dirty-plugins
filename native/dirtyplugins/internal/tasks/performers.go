@@ -3,9 +3,11 @@ package tasks
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
@@ -18,17 +20,58 @@ const remotePerformerFields = "id name aliases gender urls { url } birth_date de
 	"merged_into_id"
 
 // Names and disambiguations stay local: together they must be unique in Stash.
+// Every detail is a String in Stash except height_cm, an Int.
 var performerTextFields = []string{"gender", "birthdate", "death_date", "ethnicity", "country", "eye_color",
 	"hair_color", "height_cm", "measurements", "fake_tits", "tattoos", "piercings"}
 
 var performerListFields = []string{"alias_list", "urls"}
 
+// stashBoxPerformer is a performer as a stash-box source returns it.
+type stashBoxPerformer struct {
+	ID      string    `json:"id"`
+	Aliases []*string `json:"aliases"`
+	Gender  string    `json:"gender"`
+	URLs    []struct {
+		URL string `json:"url"`
+	} `json:"urls"`
+	BirthDate       string             `json:"birth_date"`
+	DeathDate       string             `json:"death_date"`
+	Ethnicity       string             `json:"ethnicity"`
+	Country         string             `json:"country"`
+	EyeColor        string             `json:"eye_color"`
+	HairColor       string             `json:"hair_color"`
+	Height          int                `json:"height"`
+	CupSize         string             `json:"cup_size"`
+	BandSize        int                `json:"band_size"`
+	WaistSize       int                `json:"waist_size"`
+	HipSize         int                `json:"hip_size"`
+	BreastType      string             `json:"breast_type"`
+	CareerStartYear *int               `json:"career_start_year"`
+	CareerEndYear   *int               `json:"career_end_year"`
+	Tattoos         []bodyModification `json:"tattoos"`
+	Piercings       []bodyModification `json:"piercings"`
+	Deleted         bool               `json:"deleted"`
+	MergedIntoID    string             `json:"merged_into_id"`
+}
+
+type bodyModification struct {
+	Location    string `json:"location"`
+	Description string `json:"description"`
+}
+
+// performerDetails are the Stash performer fields an update compares, by input
+// field name. An empty text or a zero height means no value.
+type performerDetails struct {
+	text   map[string]string
+	height int
+	lists  map[string][]string
+}
+
 // titleCase is Stash's enumToStringPtr(value, true): underscores become spaces,
 // then title case. NA is no value.
-func titleCase(value any) any {
-	text, _ := value.(string)
-	if text == "" || text == "NA" {
-		return nil
+func titleCase(text string) string {
+	if text == "NA" {
+		return ""
 	}
 	words := strings.Fields(strings.ToLower(strings.ReplaceAll(text, "_", " ")))
 	for i, word := range words {
@@ -38,123 +81,77 @@ func titleCase(value any) any {
 	return strings.Join(words, " ")
 }
 
-func modifications(value any) (any, error) {
-	items, _ := value.([]any)
+func modifications(items []bodyModification) string {
 	var parts []string
-	for _, raw := range items {
-		item, ok := raw.(map[string]any)
-		if !ok {
-			return nil, sourceError("The source returned an invalid tattoo or piercing.")
-		}
-		location, _ := item["location"].(string)
-		if location == "" {
+	for _, item := range items {
+		if item.Location == "" {
 			continue
 		}
-		if description, _ := item["description"].(string); description != "" {
-			location += ", " + description
-		}
-		parts = append(parts, location)
-	}
-	if len(parts) == 0 {
-		return nil, nil
-	}
-	return strings.Join(parts, "; "), nil
-}
-
-// orNone is Python's `value or None` for a decoded JSON value.
-func orNone(value any) any {
-	if !truthy(value) {
-		return nil
-	}
-	return value
-}
-
-func stringList(value any) []any {
-	items, _ := value.([]any)
-	if items == nil {
-		return []any{}
-	}
-	return items
-}
-
-// performerValue is one converted field, kept in Python's order.
-type performerValue struct {
-	key   string
-	value any
-}
-
-// convertPerformer gives Stash performer fields from a stash-box performer; nil means the source has no value.
-func convertPerformer(remote map[string]any, careers bool) ([]performerValue, error) {
-	var measurements any
-	if !slices.ContainsFunc([]string{"band_size", "cup_size", "waist_size", "hip_size"}, func(key string) bool { return !truthy(remote[key]) }) {
-		measurements = fmt.Sprintf("%s%s-%s-%s", pythonString(remote["band_size"]), pythonString(remote["cup_size"]),
-			pythonString(remote["waist_size"]), pythonString(remote["hip_size"]))
-	}
-	var height any
-	if number, ok := remote["height"].(json.Number); ok {
-		if n, err := number.Int64(); err == nil && n > 0 {
-			height = number
+		if item.Description != "" {
+			parts = append(parts, item.Location+", "+item.Description)
+		} else {
+			parts = append(parts, item.Location)
 		}
 	}
-	urls := []any{}
-	for _, raw := range stringList(remote["urls"]) {
-		item, ok := raw.(map[string]any)
-		if !ok {
-			return nil, sourceError("The source returned an invalid URL.")
+	return strings.Join(parts, "; ")
+}
+
+func year(value *int) string {
+	if value == nil {
+		return ""
+	}
+	return strconv.Itoa(*value)
+}
+
+// convertPerformer gives the Stash performer fields of a stash-box performer.
+func convertPerformer(remote stashBoxPerformer, careers bool) performerDetails {
+	measurements := ""
+	if remote.BandSize != 0 && remote.CupSize != "" && remote.WaistSize != 0 && remote.HipSize != 0 {
+		measurements = fmt.Sprintf("%d%s-%d-%d", remote.BandSize, remote.CupSize, remote.WaistSize, remote.HipSize)
+	}
+	aliases := []string{}
+	for _, alias := range remote.Aliases {
+		aliases = append(aliases, *alias)
+	}
+	urls := []string{}
+	for _, item := range remote.URLs {
+		if item.URL != "" {
+			urls = append(urls, item.URL)
 		}
-		if url := item["url"]; truthy(url) {
-			urls = append(urls, url)
-		}
 	}
-	tattoos, err := modifications(remote["tattoos"])
-	if err != nil {
-		return nil, err
+	details := performerDetails{
+		text: map[string]string{
+			"gender":       remote.Gender,
+			"birthdate":    remote.BirthDate,
+			"death_date":   remote.DeathDate,
+			"ethnicity":    titleCase(remote.Ethnicity),
+			"country":      remote.Country,
+			"eye_color":    titleCase(remote.EyeColor),
+			"hair_color":   titleCase(remote.HairColor),
+			"measurements": measurements,
+			"fake_tits":    titleCase(remote.BreastType),
+			"tattoos":      modifications(remote.Tattoos),
+			"piercings":    modifications(remote.Piercings),
+		},
+		height: max(0, remote.Height),
+		lists:  map[string][]string{"alias_list": aliases, "urls": urls},
 	}
-	piercings, err := modifications(remote["piercings"])
-	if err != nil {
-		return nil, err
-	}
-	values := []performerValue{
-		{"gender", orNone(remote["gender"])},
-		{"birthdate", orNone(remote["birth_date"])},
-		{"death_date", orNone(remote["death_date"])},
-		{"ethnicity", titleCase(remote["ethnicity"])},
-		{"country", orNone(remote["country"])},
-		{"eye_color", titleCase(remote["eye_color"])},
-		{"hair_color", titleCase(remote["hair_color"])},
-		{"height_cm", height},
-		{"measurements", measurements},
-		{"fake_tits", titleCase(remote["breast_type"])},
-		{"tattoos", tattoos},
-		{"piercings", piercings},
-		{"alias_list", stringList(orNone(remote["aliases"]))},
-		{"urls", urls},
-	}
-	start, end := remote["career_start_year"], remote["career_end_year"]
+	start, end := year(remote.CareerStartYear), year(remote.CareerEndYear)
 	switch {
 	case careers:
-		var from, to any
-		if start != nil {
-			from = pythonString(start)
-		}
-		if end != nil {
-			to = pythonString(end)
-		}
-		values = append(values, performerValue{"career_start", from}, performerValue{"career_end", to})
-	case start != nil && end == nil:
-		values = append(values, performerValue{"career_length", pythonString(start) + " -"})
-	case start == nil && end != nil:
-		values = append(values, performerValue{"career_length", "- " + pythonString(end)})
-	case start != nil:
-		values = append(values, performerValue{"career_length", pythonString(start) + " - " + pythonString(end)})
-	default:
-		values = append(values, performerValue{"career_length", nil})
+		details.text["career_start"], details.text["career_end"] = start, end
+	case start != "" && end == "":
+		details.text["career_length"] = start + " -"
+	case start == "" && end != "":
+		details.text["career_length"] = "- " + end
+	case start != "":
+		details.text["career_length"] = start + " - " + end
 	}
-	return values, nil
+	return details
 }
 
 // uniqueFold keeps values without repeats or the name; aliases compare without case, URLs exactly.
-func uniqueFold(values []any, name string, folded bool) ([]any, error) {
+func uniqueFold(values []string, name string, folded bool) []string {
 	key := pyStrip
 	if folded {
 		key = fold
@@ -163,119 +160,111 @@ func uniqueFold(values []any, name string, folded bool) ([]any, error) {
 	if name != "" {
 		seen[key(name)] = true
 	}
-	result := []any{}
-	for _, raw := range values {
-		value, ok := raw.(string)
-		if !ok {
-			return nil, sourceError("The source returned an invalid alias or URL.")
-		}
+	result := []string{}
+	for _, value := range values {
 		if pyStrip(value) != "" && !seen[key(value)] {
 			seen[key(value)] = true
 			result = append(result, pyStrip(value))
 		}
 	}
-	return result, nil
+	return result
 }
 
-// pythonEqual compares decoded JSON values the way Python compares them.
-func pythonEqual(a, b any) bool {
-	switch x := a.(type) {
-	case nil:
-		return b == nil
-	case json.Number:
-		y, ok := b.(json.Number)
-		if !ok {
-			return false
-		}
-		fx, errX := x.Float64()
-		fy, errY := y.Float64()
-		return errX == nil && errY == nil && fx == fy
-	case []any:
-		y, ok := b.([]any)
-		return ok && slices.EqualFunc(x, y, pythonEqual)
-	case map[string]any:
-		y, ok := b.(map[string]any)
-		if !ok || len(x) != len(y) {
-			return false
-		}
-		for key, value := range x {
-			other, found := y[key]
-			if !found || !pythonEqual(value, other) {
-				return false
-			}
-		}
-		return true
-	default:
-		return a == b
-	}
-}
-
-// emptyDetail is Python's `current in (None, "", 0)`.
-func emptyDetail(value any) bool {
-	switch v := value.(type) {
-	case nil:
-		return true
-	case string:
-		return v == ""
-	case json.Number:
-		f, err := v.Float64()
-		return err == nil && f == 0
-	case bool:
-		return !v
-	}
-	return false
-}
-
-// performerChanges gives the PerformerUpdateInput fields that differ; lists are never sent empty.
-func performerChanges(local map[string]any, remote []performerValue, mode string) (map[string]any, error) {
+// performerChanges gives the PerformerUpdateInput fields that differ. Merge only
+// fills empty details; Replace lets the source win where it has a value. Lists
+// are never sent empty.
+func performerChanges(local localPerformer, remote performerDetails, mode string) map[string]any {
 	update := map[string]any{}
-	for _, field := range remote {
-		current := local[field.key]
-		if slices.Contains(performerListFields, field.key) {
-			wanted, _ := field.value.([]any)
-			if len(wanted) == 0 {
-				continue
-			}
-			currentList := stringList(current)
-			// Aliases never repeat the local name, which this update keeps.
-			name := ""
-			if field.key == "alias_list" {
-				name, _ = local["name"].(string)
-			}
-			values := wanted
-			if mode != "replace" {
-				values = append(slices.Clone(currentList), wanted...)
-			}
-			values, err := uniqueFold(values, name, field.key == "alias_list")
-			if err != nil {
-				return nil, err
-			}
-			if len(values) > 0 && !pythonEqual(values, currentList) {
-				update[field.key] = values
-			}
-		} else if field.value != nil && !pythonEqual(current, field.value) && (mode == "replace" || emptyDetail(current)) {
-			update[field.key] = field.value
+	for key, wanted := range remote.text {
+		if current := local.details.text[key]; wanted != "" && current != wanted && (mode == "replace" || current == "") {
+			update[key] = wanted
 		}
 	}
-	return update, nil
+	if current := local.details.height; remote.height > 0 && current != remote.height && (mode == "replace" || current == 0) {
+		update["height_cm"] = remote.height
+	}
+	for _, key := range performerListFields {
+		wanted, current := remote.lists[key], local.details.lists[key]
+		if len(wanted) == 0 {
+			continue
+		}
+		values := wanted
+		if mode != "replace" {
+			values = append(slices.Clone(current), wanted...)
+		}
+		// Aliases never repeat the local name, which this update keeps.
+		name := ""
+		if key == "alias_list" {
+			name = local.name
+		}
+		values = uniqueFold(values, name, key == "alias_list")
+		if len(values) > 0 && !slices.Equal(values, nonNil(current)) {
+			update[key] = values
+		}
+	}
+	return update
 }
 
 type localPerformer struct {
-	id     string
-	values map[string]any
-	links  []string
+	id, name string
+	details  performerDetails
+	links    []string
+}
+
+// decodeLocalPerformer reads a performer with the text fields this update
+// requested; which ones exist depends on the Stash version.
+func decodeLocalPerformer(raw json.RawMessage, endpoint string, textFields []string) (localPerformer, error) {
+	var row struct {
+		ID        string    `json:"id"`
+		Name      string    `json:"name"`
+		HeightCM  int       `json:"height_cm"`
+		AliasList []string  `json:"alias_list"`
+		URLs      []string  `json:"urls"`
+		StashIDs  []stashID `json:"stash_ids"`
+	}
+	var fields map[string]json.RawMessage
+	if err := errors.Join(json.Unmarshal(raw, &row), json.Unmarshal(raw, &fields)); err != nil {
+		return localPerformer{}, fmt.Errorf("Stash returned an invalid performer: %w", err)
+	}
+	p := localPerformer{id: row.ID, name: row.Name, links: []string{}, details: performerDetails{
+		text:   make(map[string]string, len(textFields)),
+		height: row.HeightCM,
+		lists:  map[string][]string{"alias_list": row.AliasList, "urls": row.URLs},
+	}}
+	for _, key := range textFields {
+		var value *string
+		if raw, found := fields[key]; found && json.Unmarshal(raw, &value) != nil {
+			return localPerformer{}, fmt.Errorf("Stash returned an invalid performer %s", key)
+		}
+		if value != nil {
+			p.details.text[key] = *value
+		}
+	}
+	for _, link := range row.StashIDs {
+		if link.Endpoint == endpoint && link.StashID != "" && !slices.Contains(p.links, link.StashID) {
+			p.links = append(p.links, link.StashID)
+		}
+	}
+	slices.Sort(p.links)
+	return p, nil
 }
 
 // performerPages yields the performers linked to the source, in pages sorted by ID.
 func performerPages(connection *stash.Connection, endpoint string, fields []string, each func([]localPerformer, int) error) error {
+	var textFields []string
+	for _, key := range fields {
+		if key != "height_cm" && !slices.Contains(performerListFields, key) {
+			textFields = append(textFields, key)
+		}
+	}
 	for page, seen := 1, 0; ; page++ {
 		var data struct {
 			FindPerformers struct {
-				Count      int              `json:"count"`
-				Performers []map[string]any `json:"performers"`
+				Count      int               `json:"count"`
+				Performers []json.RawMessage `json:"performers"`
 			} `json:"findPerformers"`
 		}
-		err := callNumbers(connection, "query DirtyTasksPerformers($filter:FindFilterType!,$performer:PerformerFilterType) { "+
+		err := call(connection, "query DirtyTasksPerformers($filter:FindFilterType!,$performer:PerformerFilterType) { "+
 			"findPerformers(filter:$filter, performer_filter:$performer) { count performers { id name "+
 			strings.Join(fields, " ")+" stash_ids { endpoint stash_id } } } }",
 			map[string]any{"filter": map[string]any{"page": page, "per_page": tagPageSize, "sort": "id", "direction": "ASC"},
@@ -289,15 +278,9 @@ func performerPages(connection *stash.Connection, endpoint string, fields []stri
 		}
 		performers := make([]localPerformer, len(rows))
 		for i, row := range rows {
-			links := []string{}
-			for _, raw := range stringList(row["stash_ids"]) {
-				link, _ := raw.(map[string]any)
-				if link["endpoint"] == endpoint && truthy(link["stash_id"]) && !slices.Contains(links, pythonString(link["stash_id"])) {
-					links = append(links, pythonString(link["stash_id"]))
-				}
+			if performers[i], err = decodeLocalPerformer(row, endpoint, textFields); err != nil {
+				return err
 			}
-			slices.Sort(links)
-			performers[i] = localPerformer{pythonString(row["id"]), row, links}
 		}
 		if err := each(performers, data.FindPerformers.Count); err != nil {
 			return err
@@ -309,34 +292,25 @@ func performerPages(connection *stash.Connection, endpoint string, fields []stri
 	}
 }
 
-// callNumbers is call with JSON numbers kept as written, for values compared and sent back.
-func callNumbers(connection *stash.Connection, query string, variables map[string]any, target any) error {
-	var raw json.RawMessage
-	if err := call(connection, query, variables, &raw); err != nil {
-		return err
-	}
-	decoder := json.NewDecoder(strings.NewReader(string(raw)))
-	decoder.UseNumber()
-	return decoder.Decode(target)
-}
-
+// remotePerformer is one source answer: the performer, nil when it is missing, or an error.
 type remotePerformer struct {
-	value map[string]any
+	value *stashBoxPerformer
 	err   error
 }
 
-// fetchPerformers gives each stash-box ID its performer, nil when missing, or an error.
+// fetchPerformers gives each stash-box ID its performer.
 func fetchPerformers(source *tagSource, ids []string) map[string]remotePerformer {
 	results := map[string]remotePerformer{}
 	source.aliased(ids, "p", "findPerformer", remotePerformerFields, func(id string, raw json.RawMessage, err error, failed bool) {
-		value := decodeValue(raw)
-		performer, isPerformer := value.(map[string]any)
+		var performer *stashBoxPerformer
 		switch {
 		case err != nil:
 			results[id] = remotePerformer{err: err}
 		case failed:
 			results[id] = remotePerformer{err: sourceError("The source could not fetch this performer.")}
-		case value != nil && (!isPerformer || pythonString(performer["id"]) != id):
+		case json.Unmarshal(raw, &performer) != nil || performer != nil && slices.Contains(performer.Aliases, nil):
+			results[id] = remotePerformer{err: sourceError("The source returned an invalid performer.")}
+		case performer != nil && performer.ID != id:
 			results[id] = remotePerformer{err: sourceError("The source returned an unexpected performer identity.")}
 		default:
 			results[id] = remotePerformer{value: performer}
@@ -414,7 +388,7 @@ func updatePerformers(conn *sql.Conn, connection *stash.Connection, endpoint, mo
 				result.add("skipped", 1) // Several links to one source are ambiguous, and stay unchecked.
 				continue
 			}
-			if err := updatePerformer(connection, p, remote, careers, mode, result); err != nil {
+			if err := updatePerformer(connection, p, remote[p.links[0]], careers, mode, result); err != nil {
 				result.add("failed", 1)
 				protocol.Log(log, 'e', fmt.Sprintf("DirtyTasks could not update performer %s: %v", p.id, err))
 				continue
@@ -432,44 +406,34 @@ func updatePerformers(conn *sql.Conn, connection *stash.Connection, endpoint, mo
 	return result.result(), nil
 }
 
-func updatePerformer(connection *stash.Connection, p localPerformer, remote map[string]remotePerformer, careers bool, mode string, result *counters) error {
-	found := remote[p.links[0]]
+func updatePerformer(connection *stash.Connection, p localPerformer, found remotePerformer, careers bool, mode string, result *counters) error {
 	if found.err != nil {
 		return found.err
 	}
-	if found.value == nil || truthy(found.value["deleted"]) || truthy(found.value["merged_into_id"]) {
+	if found.value == nil || found.value.Deleted || found.value.MergedIntoID != "" {
 		result.add("skipped", 1) // Missing, deleted or merged on the source: relink in Stash first.
 		return nil
 	}
-	converted, err := convertPerformer(found.value, careers)
-	if err != nil {
-		return err
-	}
-	update, err := performerChanges(p.values, converted, mode)
-	if err != nil {
-		return err
-	}
+	update := performerChanges(p, convertPerformer(*found.value, careers), mode)
 	if len(update) == 0 {
 		result.add("unchanged", 1)
 		return nil
 	}
-	input := map[string]any{"id": p.id}
-	for key, value := range update {
-		input[key] = value
-	}
+	changed := len(update)
+	update["id"] = p.id
 	var data struct {
 		PerformerUpdate struct {
 			ID string `json:"id"`
 		} `json:"performerUpdate"`
 	}
 	if err := call(connection, "mutation DirtyTasksPerformer($input:PerformerUpdateInput!) { performerUpdate(input:$input) { id } }",
-		map[string]any{"input": input}, &data); err != nil {
+		map[string]any{"input": update}, &data); err != nil {
 		return err
 	}
 	if data.PerformerUpdate.ID != p.id {
 		return sourceError("Stash did not confirm the performer update.")
 	}
 	result.add("completed", 1)
-	result.add("fields_changed", len(update))
+	result.add("fields_changed", changed)
 	return nil
 }

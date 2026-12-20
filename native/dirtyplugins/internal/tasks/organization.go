@@ -38,11 +38,15 @@ func (u sourceUpdate) run(conn *sql.Conn, connection *stash.Connection, force bo
 	return updateSceneTags(conn, connection, u.endpoint, u.mode, force, only, log)
 }
 
-// ExitCode reports a task whose updates all failed as a failed Stash job, like the
-// Python backend: a result, or any action of a plan, with failures and nothing completed.
+// ExitCode reports a task whose updates all failed as a failed Stash job: a
+// result, or any action of a plan, with failures and nothing completed.
 func ExitCode(output any) int {
 	result, _ := output.(map[string]any)
-	failed := func(value map[string]any) bool { return truthy(value["failed"]) && !truthy(value["completed"]) }
+	failed := func(value map[string]any) bool {
+		failures, _ := value["failed"].(int)
+		completed, _ := value["completed"].(int)
+		return failures > 0 && completed == 0
+	}
 	if failed(result) {
 		return 1
 	}
