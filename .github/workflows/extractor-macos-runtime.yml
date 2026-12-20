@@ -1,0 +1,75 @@
+name: DirtyFileExtractor macOS runtime tests
+
+on:
+  push:
+    branches:
+      - codex/extractor-macos-runtime-4dff2d8
+
+permissions:
+  contents: read
+
+jobs:
+  extractor:
+    name: DirtyFileExtractor on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel]
+    env:
+      STASH_VERSION: v0.32.0
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24.13.0"
+          cache: npm
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: native/dirtyplugins/go.mod
+          cache-dependency-path: native/dirtyplugins/go.sum
+      - name: Install fixture prerequisites
+        working-directory: ${{ runner.temp }}
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            arch=$(uname -m)
+            if [ "$arch" = x86_64 ]; then arch=x64; fi
+            mkdir -p "$RUNNER_TEMP/bin"
+            ff_release="https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1"
+            for tool in ffmpeg ffprobe; do
+              curl -fsSL --retry 2 "$ff_release/$tool-darwin-$arch.gz" | gunzip > "$RUNNER_TEMP/bin/$tool"
+              chmod +x "$RUNNER_TEMP/bin/$tool"
+            done
+            printf '%s\n' "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+            export PATH="$RUNNER_TEMP/bin:$PATH"
+          fi
+          release="https://github.com/stashapp/stash/releases/download/$STASH_VERSION"
+          curl -fsSL --retry 2 -o stash-macos "$release/stash-macos"
+          curl -fsSL --retry 2 -o CHECKSUMS_SHA1 "$release/CHECKSUMS_SHA1"
+          tr -d '\r' < CHECKSUMS_SHA1 | grep -E ' [*]?stash-macos$' | shasum -a 1 -c -
+          chmod +x stash-macos
+          tmp=$(mktemp -d "$RUNNER_TEMP/dirty-extractor.XXXXXX")
+          printf 'TMPDIR=%s\n' "$(cd "$tmp" && pwd -P)" >> "$GITHUB_ENV"
+          uname -sm
+          ./stash-macos --version
+          ffmpeg -version | sed -n '1p'
+          ffprobe -version | sed -n '1p'
+      - name: Stage plugins
+        run: |
+          npm ci
+          npm run build
+      - name: Test and build the native Go hub
+        working-directory: native/dirtyplugins
+        run: |
+          go test ./...
+          go build -trimpath -o "$RUNNER_TEMP/dirty-plugins-hub" ./cmd/dirty-plugins-hub
+      - name: Extract and cancel in Stash without Python backends
+        run: |
+          python -B tests/test_dirty_file_extractor_stash_integration.py --binary "$RUNNER_TEMP/stash-macos" --go-hub "$RUNNER_TEMP/dirty-plugins-hub"
