@@ -25,7 +25,7 @@ Skip mixed-runtime support, cross-language concurrency tests and a downgrade pat
 | --- | --- |
 | Steps 1–3, prototype and Go hub | The installation prototype ran on five targets. Go implements all four hub operations. Windows passed Go and npm tests, six paired contract tests and 25 install checks with per-build names. |
 | Step 4, shared executable | Fixed-name routing, version checks, recovery notices, concurrent Go writes and interrupted-writer backup tests implemented. A separate sibling probe passed on Windows x64 and Linux x64 and arm64. The new macOS checks await CI. |
-| Steps 5–7, migration and release | The hub serves DirtyStats capacity and DirtyMultiscreen persistence in both Python and Go. Go implements DirtyTasks settings, backups, organization, scene tag and performer updates, encoding and recovery. Windows disposable Stash runs encoding without Python, including Scan and Identify automation scoped to the scenes each job changed. DirtyRank passes Python parity checks and its Python-free Windows Stash fixture. DirtyFileExtractor passes its Python-free fixture on Windows x64 and Linux x64. DirtyCaptions and production packaging remain. |
+| Steps 5–7, migration and release | The hub serves DirtyStats capacity and DirtyMultiscreen persistence in both Python and Go. Go implements DirtyTasks settings, backups, organization, scene tag and performer updates, encoding and recovery. Disposable Stash v0.32.0 on Windows x64, Linux x64, macOS arm64 and macOS amd64 runs DirtyTasks encoding without Python, including Scan and Identify automation scoped to changed scenes, pause/resume and forced hub termination recovery. DirtyRank passes Python parity checks and its Python-free Windows Stash fixture. DirtyFileExtractor passes its Python-free fixture on Windows x64 and Linux x64. DirtyCaptions and production packaging remain. |
 
 ## Decisions for the shared executable
 
@@ -336,8 +336,7 @@ section saves, stale writes and the import notice on an already migrated
 database. They also compare organization previews, approvals, moves and
 recovery on disposable files. An upgrade test executes a saved preview from a
 database snapshot, including a destination override and the original file
-identities. Go still needs the encoding worker and recovery for a stranded
-encoding reservation.
+identities.
 
 #### DirtyTasks behavior to validate
 
@@ -414,14 +413,20 @@ other finishes.
 **Verification.** Go tests cover Python-compatible keys, planning, stream and
 container checks, batch selection, pause and recovery, a synthetic resize
 through attachment, and VMAF sampling when local FFmpeg provides libvmaf.
-On Windows, child-process tests check cancellation and forced parent
-termination. The disposable Stash fixture exercises the actual protocol,
-same-scene attachment, repeat-work skips, Identify and Scan automation, primary
-selection, original-file deletion, retention after an original changes, and
-two-file batches. Its audio-only check converts WMA to AAC and preserves the
-H.264 video. The Windows install probe passed 49 checks, including independent
-package installs, a single execution per scheduled slot and settings recovery
-after a busy update. Linux and macOS were cross-built for amd64 and arm64.
+Child-process tests check cancellation and forced parent termination on Windows
+and Linux, and cancellation on macOS. On Stash v0.32.0 across Windows x64,
+Linux x64 (Ubuntu WSL), macOS arm64 (`macos-26`) and macOS amd64
+(`macos-26-intel`), the Python-free disposable Stash fixture passed the actual
+protocol, same-scene attachment, repeat-work skips, Identify and Scan
+automation, primary selection, original-file deletion, retention after an
+original changes, two-file batches and WMA-to-AAC audio conversion. Pause and
+forced hub termination checks also passed on all four targets: pause stops
+FFmpeg and removes the temporary file everywhere; forced parent termination
+stops FFmpeg immediately on Windows and Linux and leaves FFmpeg running until
+exit on macOS, after which `retryRecovery` discards the journaled temporary
+output, keeps the original bytes and completes the run. The Windows install
+probe passed 49 checks, including independent package installs, a single
+execution per scheduled slot and settings recovery after a busy update.
 
 Run the encoding fixture after a release build with the Go executable
 compiled for the local machine. This stages a private copy of both plugin
