@@ -25,7 +25,7 @@ Skip mixed-runtime support, cross-language concurrency tests and a downgrade pat
 | --- | --- |
 | Steps 1–3, prototype and Go hub | The installation prototype ran on five targets. Go implements all four hub operations. Windows passed Go and npm tests, six paired contract tests and 25 install checks with per-build names. |
 | Step 4, shared executable | Fixed-name routing, version checks, recovery notices, concurrent Go writes and interrupted-writer backup tests implemented. A separate sibling probe passed on Windows x64 and Linux x64 and arm64. The new macOS checks await CI. |
-| Steps 5–7, migration and release | The hub serves DirtyStats capacity and DirtyMultiscreen persistence in both Python and Go. Go implements DirtyTasks settings, backups, organization, scene tag and performer updates, encoding and recovery. Disposable Stash v0.32.0 on Windows x64, Linux x64, macOS arm64 and macOS amd64 runs DirtyTasks encoding without Python, including Scan and Identify automation scoped to changed scenes, pause/resume and forced hub termination recovery. DirtyRank passes Python parity checks and its Python-free Windows Stash fixture. DirtyFileExtractor passes its Python-free fixture on Windows x64, Linux x64, macOS arm64 and macOS amd64. DirtyCaptions passes its Python-free fixture on Windows x64 and Linux x64. Production packaging remains. |
+| Steps 5–7, migration and release | The hub serves DirtyStats capacity and DirtyMultiscreen persistence in both Python and Go. Go implements DirtyTasks settings, backups, organization, scene tag and performer updates, encoding and recovery. Disposable Stash v0.32.0 on Windows x64, Linux x64, macOS arm64 and macOS amd64 runs DirtyTasks encoding without Python, including Scan and Identify automation scoped to changed scenes, pause/resume and forced hub termination recovery. DirtyRank passes Python parity checks and its Python-free Stash fixture on Windows x64 and Linux x64. DirtyFileExtractor passes its Python-free fixture on Windows x64, Linux x64, macOS arm64 and macOS amd64. DirtyCaptions passes its Python-free fixture on Windows x64 and Linux x64. Production packaging remains. |
 
 ## Decisions for the shared executable
 
@@ -476,9 +476,11 @@ Rating operations check the queue in their own transaction and resume
 interrupted refits before returning ratings.
 
 The paired tests cover category ID swaps, validation, undo history, backups,
-pre-level verdicts and a connected pool of 1,201 performers. A disposable
-Windows Stash v0.32.0 fixture exercised the Rank package with a native hub, synthetic
-performers and media, and no Python backend files. The install probe also
+pre-level verdicts and a connected pool of 1,201 performers. Disposable
+Stash v0.32.0 fixtures on Windows x64 and Linux x64 (Ubuntu WSL) exercised the
+Rank package with a native hub, synthetic performers and media, and no Python
+backend files. Under WSL, the fixture's TypeScript step needs a Linux esbuild
+through `ESBUILD_BINARY_PATH`, because `node_modules` holds the Windows binary. The install probe also
 records a verdict and undoes it after a hub update. The hub cross-compiles for
 Linux and macOS on amd64 and arm64. The install workflow runs the paired tests
 and the probe on Linux and macOS.
