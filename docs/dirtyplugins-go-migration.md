@@ -92,8 +92,11 @@ Preserve the raw protocol from `dirty_plugins_protocol.py` in the legacy checkou
 Read one request from stdin. Write one JSON envelope to stdout with a JSON
 string in `output` on success or an `error` string on failure. Preserve exit
 codes 0 and 1 and send diagnostics to stderr. Keep credentials and settings
-out of logs. Cover malformed requests, unknown modes and IDs, revision
-coercion, nulls, empty objects and arrays, Unicode and integers above 2⁵³.
+out of logs. Cover malformed requests, unknown modes and IDs, nulls, empty
+objects and arrays, Unicode and integers above 2⁵³. Each backend decodes its
+arguments into one Go type before it opens the database. A value of another type
+fails with "Invalid plugin arguments: … has the wrong type". Python converted
+some of them, such as the revision `"1"`; the browser always sends typed values.
 Check empty lists against `[]` and preserve literal `&<>`, paths and regexes
 in decoded strings. Compare embedded JSON text byte for byte where the
 plugin stores it verbatim.
@@ -342,7 +345,7 @@ identities.
 
 These are observable differences in the Go development build. The trigger
 changes were decided earlier and are documented above. The user accepted
-every case in this table on 2026-12-20. Add new cases as pending until the
+every other case in this table on 2026-12-20. Add new cases as pending until the
 user validates them.
 
 | Case | What to expect |
@@ -353,11 +356,13 @@ user validates them.
 | A Windows folder has the read-only attribute | Go checks permission to add a file or create a subfolder as needed. The attribute alone does not block the preview. |
 | Organization settings hold a value of the wrong type, such as `"yes"` for a switch or `"120"` for the filename length | Saving, previewing or reading them fails with "Check the organization setting …". Python converted such values or used the default. The panel always sends typed values. Missing and null values still take their defaults, and a decimal length is truncated as the panel does. An invalid section disables only the organization actions; backups and encoding keep their schedules. |
 | A rule is `null`, or a folder rule has no `hierarchyLevels` | Saving fails, as in Python. An empty list still moves files into the source folder. |
-| An organization section saved before rules existed (`hierarchyLevels`, `renamePattern`, `moveRequireStashId` without `moveRules`) | Go uses the default rules. The live database was checked read-only on 2026-12-20: it stores rules, and Go reproduces its approved strategy hash. |
+| An organization section saved by DirtyTasks 1.0.16 (`hierarchyLevels`, `renamePattern`, `moveRequireStashId`, `renameRequireStashId` without rules) | Go reads it as one folder rule and one filename rule. The folder levels, pattern, Stash ID requirement and approved strategy stay. If only empty approvals were saved, the panel starts from the fresh installation defaults, as in Python. |
 | A scene title, studio or tag has only U+001C to U+001F around it | Go trims Unicode spaces only, so those characters stay until folder and file sanitizing removes them. |
 | The panel reads a fresh installation's organization settings | Go returns every setting with its default. Python returned only the default rules and the trigger. |
 | A preview returns the normalized draft | It omits `automationMode`. The panel already keeps its own trigger. |
 | A stash-box performer has an alias or URL that is not a string | The performer fails with "The source returned an invalid performer." Python's message named the alias or URL. Nothing is written either way. |
+| Two tag names differ only by a rare letter that folds to several, such as `ŉ` or a Greek vowel with a subscript iota | Pending your validation. Go treats `ᾳ` and `αι` as different names; Python matched them. Upper and lower case still match, as do `ß` and `ss`, the Turkish `İ`, and joined letters such as `ﬁ`. |
+| Encoding or backup settings hold a value of the wrong type, such as `1` for a switch or `"3"` for the number of backups | Pending your validation. Saving them fails and changes nothing. Python converted some of these values. The panel always sends typed values, and rule bitrates and dimensions may still be numeric text. A stored encoding section that cannot be read reports an error. A stored backup value of the wrong type uses its default. |
 
 The redirected-folder and read-only cases are safety checks. The redirected-folder check also
 applies to automatic runs. The tests use temporary directories and files.
@@ -459,11 +464,9 @@ probe passed 44 checks on Windows x64 and 48 on Linux x64 as uid 65534.
 ### DirtyRank
 
 The Go hub serves verdicts, confirmations, undo, pool reset and settings at
-backend version 1. It reads schema 4 directly and adds the nullable level
-columns on older schema 4 databases. For schemas 1–3 it backs up the old
-battles and ratings before starting verdict pools, as the Python backend did.
-Category renames move fitted ratings, scale thresholds and verdict history in
-the same transaction as the settings revision.
+backend version 1. It reads schema 4 and refuses older schemas without
+changing them. A category keeps its stored ID when it is renamed, so its
+ratings, scale thresholds and verdict history stay where they are.
 
 The ordinal fit retains deterministic performer order, level priors and the
 existing rating and deviation scales. It calculates threshold derivatives in
@@ -475,8 +478,8 @@ A refit error after a save is logged separately from the settings result.
 Rating operations check the queue in their own transaction and resume
 interrupted refits before returning ratings.
 
-The paired tests cover category ID swaps, validation, undo history, backups,
-pre-level verdicts and a connected pool of 1,201 performers. Disposable
+The paired tests cover category renames, validation, undo history and a
+connected pool of 1,201 performers. Disposable
 Stash v0.32.0 fixtures on Windows x64 and Linux x64 (Ubuntu WSL) exercised the
 Rank package with a native hub, synthetic performers and media, and no Python
 backend files. Under WSL, the fixture's TypeScript step needs a Linux esbuild

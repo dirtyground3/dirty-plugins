@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"unicode/utf8"
+	"unicode/utf16"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 )
@@ -17,7 +17,17 @@ import (
 // Request is the part of Stash's raw input the hub reads.
 type Request struct {
 	ServerConnection *stash.Connection `json:"server_connection"`
-	Args             map[string]any    `json:"args"`
+	Args             json.RawMessage   `json:"args"`
+	Mode             string            `json:"-"`
+	BackendVersion   *int              `json:"-"`
+}
+
+// Hook is the context Stash adds to a hook's arguments.
+type Hook struct {
+	ID          int64    `json:"id"`
+	Type        string   `json:"type"`
+	Input       any      `json:"input"` // an object, a list for a bulk edit, or nil when Stash made the change
+	InputFields []string `json:"inputFields"`
 }
 
 // ReadRequest decodes the single JSON object Stash writes to stdin.
@@ -29,84 +39,60 @@ func ReadRequest(r io.Reader) (Request, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return Request{}, errors.New("Stash did not provide plugin input")
 	}
-	var value any
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if err := decoder.Decode(&value); err != nil {
-		return Request{}, fmt.Errorf("Invalid plugin input: %w", err)
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return Request{}, errors.New("Invalid plugin input: extra data after the JSON object")
-	}
-	object, ok := value.(map[string]any)
-	if !ok {
-		return Request{}, errors.New("Plugin input must be a JSON object")
-	}
-	request := Request{ServerConnection: &stash.Connection{}}
 	var envelope struct {
 		ServerConnection json.RawMessage `json:"server_connection"`
+		Args             json.RawMessage `json:"args"`
 	}
+	var wrongType *json.UnmarshalTypeError
+	if err := json.Unmarshal(raw, &envelope); errors.As(err, &wrongType) {
+		return Request{}, errors.New("Plugin input must be a JSON object")
+	} else if err != nil {
+		return Request{}, fmt.Errorf("Invalid plugin input: %w", err)
+	}
+	request := Request{ServerConnection: &stash.Connection{}, Args: envelope.Args}
 	// A malformed connection fails only the calls that need Stash, with ErrEndpoint.
 	// PluginDir still identifies the caller.
-	if json.Unmarshal(raw, &envelope) == nil && json.Unmarshal(envelope.ServerConnection, request.ServerConnection) != nil {
+	if len(envelope.ServerConnection) > 0 && json.Unmarshal(envelope.ServerConnection, request.ServerConnection) != nil {
 		var caller struct{ PluginDir string }
 		json.Unmarshal(envelope.ServerConnection, &caller)
 		request.ServerConnection = &stash.Connection{PluginDir: caller.PluginDir}
 	}
-	request.Args, _ = object["args"].(map[string]any)
-	if request.Args == nil && !empty(object["args"]) {
-		return Request{}, errors.New("Plugin arguments must be an object")
+	var common struct {
+		Mode           string `json:"mode"`
+		BackendVersion *int   `json:"backendVersion"`
 	}
-	return request, nil
+	err = request.Decode(&common)
+	request.Mode, request.BackendVersion = common.Mode, common.BackendVersion
+	return request, err
 }
 
-// Mode returns the requested mode, or fallback when the request names none.
-func (r Request) Mode(fallback string) string {
-	if empty(r.Args["mode"]) {
-		return fallback
+// Decode reads the arguments a backend uses into its own type. Numbers in
+// untyped values keep the text the browser sent.
+func (r Request) Decode(target any) error {
+	if len(r.Args) == 0 {
+		return nil
 	}
-	return Text(r.Args["mode"])
-}
-
-// Text matches Python's str(value or "") for the scalars a request carries.
-func Text(value any) string {
-	if empty(value) {
-		return ""
+	decoder := json.NewDecoder(bytes.NewReader(r.Args))
+	decoder.UseNumber()
+	err := decoder.Decode(target)
+	var wrongType *json.UnmarshalTypeError
+	if errors.As(err, &wrongType) {
+		if wrongType.Field == "" {
+			return errors.New("Plugin arguments must be an object")
+		}
+		return fmt.Errorf("Invalid plugin arguments: %s has the wrong type", wrongType.Field)
 	}
-	if value == true {
-		return "True"
-	}
-	return fmt.Sprint(value)
-}
-
-// Python's payload.get("args") or {} and args.get("mode") or default.
-func empty(value any) bool {
-	switch v := value.(type) {
-	case nil:
-		return true
-	case bool:
-		return !v
-	case string:
-		return v == ""
-	case []any:
-		return len(v) == 0
-	case map[string]any:
-		return len(v) == 0
-	case json.Number:
-		number, _ := v.Float64()
-		return number == 0
-	}
-	return false
+	return err
 }
 
 // WriteOutput writes the success envelope. Like the Python hub, the result travels as a
 // JSON string so Stash's Go maps cannot reorder its keys.
 func WriteOutput(w io.Writer, output any) error {
-	inner, err := asciiJSON(output)
+	inner, err := JSON(output, true)
 	if err != nil {
 		return err
 	}
-	envelope, err := asciiJSON(map[string]string{"output": string(inner)})
+	envelope, err := JSON(map[string]string{"output": string(inner)}, true)
 	if err != nil {
 		return err
 	}
@@ -116,7 +102,7 @@ func WriteOutput(w io.Writer, output any) error {
 
 // WriteError writes the failure envelope.
 func WriteError(w io.Writer, message string) error {
-	envelope, err := asciiJSON(map[string]string{"error": message})
+	envelope, err := JSON(map[string]string{"error": message}, true)
 	if err != nil {
 		return err
 	}
@@ -142,12 +128,9 @@ func Log(w io.Writer, level byte, message string) {
 	}
 }
 
-// PythonJSON encodes value like Python's json.dumps with compact separators: ASCII only,
-// with map keys sorted, so hashes of it match the ones Python stored.
-func PythonJSON(value any) ([]byte, error) { return asciiJSON(value) }
-
-// asciiJSON encodes value as JSON that contains only ASCII, matching Python's json.dumps.
-func asciiJSON(value any) ([]byte, error) {
+// JSON encodes value compactly with sorted map keys and unescaped <>&. Hashes of
+// it name stored approvals, checks and encoding results, so its bytes must not change.
+func JSON(value any, ascii bool) ([]byte, error) {
 	var buffer bytes.Buffer
 	encoder := json.NewEncoder(&buffer)
 	encoder.SetEscapeHTML(false)
@@ -155,20 +138,20 @@ func asciiJSON(value any) ([]byte, error) {
 		return nil, err
 	}
 	encoded := bytes.TrimRight(buffer.Bytes(), "\n")
-	var out bytes.Buffer
-	out.Grow(len(encoded))
-	for len(encoded) > 0 {
-		r, size := utf8.DecodeRune(encoded)
-		encoded = encoded[size:]
-		switch {
-		case r < 0x7f:
-			out.WriteRune(r)
-		case r > 0xFFFF:
-			r -= 0x10000
-			fmt.Fprintf(&out, `\u%04x\u%04x`, 0xD800+(r>>10), 0xDC00+(r&0x3FF))
-		default:
-			fmt.Fprintf(&out, `\u%04x`, r)
+	if !ascii {
+		// encoding/json always escapes these two characters; the stored hashes do not.
+		literal := strings.NewReplacer(`\\`, `\\`, `\u2028`, "\u2028", `\u2029`, "\u2029")
+		return []byte(literal.Replace(string(encoded))), nil
+	}
+	var out []byte
+	for _, r := range string(encoded) {
+		if r < 0x7f {
+			out = append(out, byte(r))
+			continue
+		}
+		for _, unit := range utf16.Encode([]rune{r}) {
+			out = fmt.Appendf(out, `\u%04x`, unit)
 		}
 	}
-	return out.Bytes(), nil
+	return out, nil
 }

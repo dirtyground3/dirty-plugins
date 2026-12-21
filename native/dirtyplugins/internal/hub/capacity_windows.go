@@ -113,13 +113,3 @@ func mappedNetworkPath(drive string) (string, error) {
 		}
 	}
 }
-
-func readVolumeCapacity(path string) (uint64, error) {
-	name, err := windows.UTF16PtrFromString(strings.TrimRight(path, "\\/") + "\\")
-	if err != nil {
-		return 0, err
-	}
-	var total uint64
-	err = windows.GetDiskFreeSpaceEx(name, nil, &total, nil)
-	return total, err
-}

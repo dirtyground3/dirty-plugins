@@ -101,16 +101,15 @@ func (s encodingStore) checkEncodingTrigger(run *encodingRun, op *encodingOperat
 	if !run.Automatic {
 		return nil
 	}
-	execution, err := readSection(s.conn, "execution")
+	execution, err := readExecution(s.conn)
 	if err != nil {
 		return err
 	}
-	choices, _ := execution["encoding"].(map[string]any)
 	kind := "scan"
 	if run.AutomationTrigger != nil {
 		kind = *run.AutomationTrigger
 	}
-	if trigger(choices[op.Rule.ID]) != kind {
+	if execution.Encoding[op.Rule.ID] != kind {
 		return errEncodingTriggerChanged
 	}
 	return nil

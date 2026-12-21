@@ -7,10 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
@@ -35,12 +35,8 @@ const internalScans = storage.InternalScansNamespace
 // hook records the scene behind a Scene.Create.Post or Scene.Update.Post during
 // a Scan or Identify. The first scene of a job queues one DirtyTasks job, which
 // Stash runs after the Scan or Identify finishes.
-func hook(conn *sql.Conn, connection *stash.Connection, args map[string]any) (any, error) {
-	hookContext, _ := args["hookContext"].(map[string]any)
-	kind, _ := hookContext["type"].(string)
-	number, _ := hookContext["id"].(json.Number)
-	scene, err := strconv.ParseInt(string(number), 10, 64)
-	if kind != "Scene.Create.Post" && kind != "Scene.Update.Post" || err != nil || scene <= 0 {
+func hook(conn *sql.Conn, connection *stash.Connection, scene protocol.Hook) (any, error) {
+	if scene.Type != "Scene.Create.Post" && scene.Type != "Scene.Update.Post" || scene.ID <= 0 {
 		return map[string]any{"ignored": "not a scene hook"}, nil
 	}
 	actions, err := automatic(conn)
@@ -64,7 +60,7 @@ func hook(conn *sql.Conn, connection *stash.Connection, args map[string]any) (an
 	case !used(source.trigger):
 		return map[string]any{"ignored": "no action runs after this job"}, nil
 	// A Scan's own hooks carry no input; an edit saved meanwhile does.
-	case source.trigger == "scan" && hookContext["input"] != nil:
+	case source.trigger == "scan" && scene.Input != nil:
 		return map[string]any{"ignored": "an edit during the Scan"}, nil
 	}
 	if source.trigger == "scan" {
@@ -73,9 +69,9 @@ func hook(conn *sql.Conn, connection *stash.Connection, args map[string]any) (an
 		}
 	}
 	key, _ := json.Marshal([]string{source.trigger, source.id, source.startTime})
-	claimed, err := record(conn, string(key), source, scene)
+	claimed, err := record(conn, string(key), source, scene.ID)
 	if err != nil || !claimed {
-		return map[string]any{"recorded": scene}, err
+		return map[string]any{"recorded": scene.ID}, err
 	}
 	description := fmt.Sprintf(hookPrefix+"%s #%s", title(source.trigger), source.id)
 	queued, err := queue(connection, description, map[string]any{"mode": "automation", "source": string(key)})
@@ -87,7 +83,7 @@ func hook(conn *sql.Conn, connection *stash.Connection, args map[string]any) (an
 		})
 		return nil, fmt.Errorf("DirtyTasks could not queue its job after %s #%s: %w", title(source.trigger), source.id, err)
 	}
-	return map[string]any{"recorded": scene, "queuedJobId": queued}, nil
+	return map[string]any{"recorded": scene.ID, "queuedJobId": queued}, nil
 }
 
 func ctx() context.Context { return context.Background() }
@@ -143,20 +139,9 @@ func take(conn *sql.Conn, key string) (job, []int64, bool, error) {
 			return err
 		}
 		found = true
-		rows, err := conn.QueryContext(ctx(), "SELECT scene_id FROM dirty_tasks_automation_scenes WHERE source=? ORDER BY scene_id", key)
+		scenes, err = storage.Query(conn, func(row storage.Row, id *int64) error { return row.Scan(id) },
+			"SELECT scene_id FROM dirty_tasks_automation_scenes WHERE source=? ORDER BY scene_id", key)
 		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var id int64
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return err
-			}
-			scenes = append(scenes, id)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
 			return err
 		}
 		_, err = conn.ExecContext(ctx(), "DELETE FROM dirty_tasks_automation WHERE source=?", key)

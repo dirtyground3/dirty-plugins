@@ -111,30 +111,6 @@ export function ratingParameters(settings: RankSettingsDraft) {
   });
   return parameters;
 }
-export function slug(value: unknown) {
-  let normalized = String(value || "")
-    .trim()
-    .toLowerCase();
-  if (normalized.normalize) normalized = normalized.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
-  return (
-    normalized
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 64) || "category"
-  );
-}
-export function uniqueCategoryId(name: string, used: Set<string>) {
-  const base = slug(name);
-  let id = base;
-  let suffix = 1;
-  while (used.has(id)) {
-    const ending = "-" + suffix;
-    id = base.slice(0, 64 - ending.length).replace(/-+$/g, "") + ending;
-    suffix += 1;
-  }
-  used.add(id);
-  return id;
-}
 /**
  * A box saved before filters listed its genders. It becomes the filter for the same performers,
  * read as before: without valid genders, a gender box holds its own gender and others Female.
@@ -225,7 +201,7 @@ export function battleCohortFor(
 }
 function parseCategoryList(value: unknown) {
   const inputs = Array.isArray(value) ? value : DEFAULT_CATEGORY_DEFINITIONS;
-  const used = new Set(["overall"]);
+  const used = new Set(["", "overall"]);
   const categories: RankCategory[] = [];
   inputs.slice(0, 24).forEach(input => {
     const raw = asObject(input);
@@ -233,8 +209,9 @@ function parseCategoryList(value: unknown) {
     const name = String(raw.name || "")
       .trim()
       .slice(0, 80);
-    if (!name) return;
-    const id = uniqueCategoryId(name, used);
+    const id = String(raw.id || "").trim();
+    if (!name || used.has(id)) return;
+    used.add(id);
     categories.push({
       id,
       name,

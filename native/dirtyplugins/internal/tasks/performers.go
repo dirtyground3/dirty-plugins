@@ -1,16 +1,13 @@
 package tasks
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 )
 
@@ -265,7 +262,7 @@ func performerPages(connection *stash.Connection, endpoint string, fields []stri
 			textFields = append(textFields, key)
 		}
 	}
-	for page, seen := 1, 0; ; page++ {
+	return eachPage(func(filter map[string]any) (int, int, error) {
 		var data struct {
 			FindPerformers struct {
 				Count      int               `json:"count"`
@@ -275,29 +272,20 @@ func performerPages(connection *stash.Connection, endpoint string, fields []stri
 		err := call(connection, "query DirtyTasksPerformers($filter:FindFilterType!,$performer:PerformerFilterType) { "+
 			"findPerformers(filter:$filter, performer_filter:$performer) { count performers { id name "+
 			strings.Join(fields, " ")+" stash_ids { endpoint stash_id } } } }",
-			map[string]any{"filter": map[string]any{"page": page, "per_page": tagPageSize, "sort": "id", "direction": "ASC"},
+			map[string]any{"filter": filter,
 				"performer": map[string]any{"stash_id_endpoint": map[string]any{"endpoint": endpoint, "modifier": "NOT_NULL"}}}, &data)
-		if err != nil {
-			return err
-		}
 		rows := data.FindPerformers.Performers
-		if len(rows) == 0 {
-			return nil
+		if err != nil || len(rows) == 0 {
+			return 0, 0, err
 		}
 		performers := make([]localPerformer, len(rows))
 		for i, row := range rows {
 			if performers[i], err = decodeLocalPerformer(row, endpoint, textFields); err != nil {
-				return err
+				return 0, 0, err
 			}
 		}
-		if err := each(performers, data.FindPerformers.Count); err != nil {
-			return err
-		}
-		seen += len(rows)
-		if seen >= data.FindPerformers.Count {
-			return nil
-		}
-	}
+		return len(rows), data.FindPerformers.Count, each(performers, data.FindPerformers.Count)
+	})
 }
 
 // remotePerformer is one source answer: the performer, nil when it is missing, or an error.
@@ -332,11 +320,7 @@ func performerIdentity(links []string, mode string) string { return identity([]a
 // updatePerformers updates performer details from a stash-box source, for performers linked to it.
 // Merge only fills empty details and adds missing aliases and URLs; Replace lets the
 // source's values win but keeps details the source leaves empty. Names and images never change.
-func updatePerformers(conn *sql.Conn, connection *stash.Connection, endpoint, mode string, force bool, log io.Writer) (map[string]any, error) {
-	source, _, err := loadSource(connection, endpoint)
-	if err != nil {
-		return nil, err
-	}
+func (u *sourceUpdate) updatePerformers() error {
 	var schema struct {
 		Type struct {
 			Fields []struct {
@@ -344,8 +328,8 @@ func updatePerformers(conn *sql.Conn, connection *stash.Connection, endpoint, mo
 			} `json:"fields"`
 		} `json:"__type"`
 	}
-	if err := call(connection, `{ __type(name:"Performer") { fields { name } } }`, nil, &schema); err != nil {
-		return nil, err
+	if err := call(u.connection, `{ __type(name:"Performer") { fields { name } } }`, nil, &schema); err != nil {
+		return err
 	}
 	available := map[string]bool{}
 	for _, field := range schema.Type.Fields {
@@ -358,60 +342,29 @@ func updatePerformers(conn *sql.Conn, connection *stash.Connection, endpoint, mo
 	} else {
 		fields = append(fields, "career_length")
 	}
-	checks, err := newCheckCache(conn, endpoint, "performer")
-	if err != nil {
-		return nil, err
-	}
-	result := newCounters("completed", "failed", "skipped", "unchanged", "cached", "fields_changed")
-	processed := 0
-	err = performerPages(connection, endpoint, fields, func(performers []localPerformer, total int) error {
-		identities := map[string]string{}
-		for _, p := range performers {
-			identities[p.id] = performerIdentity(p.links, mode)
+	return performerPages(u.connection, u.source.endpoint, fields, func(performers []localPerformer, total int) error {
+		items := make([]check, len(performers))
+		for i, p := range performers {
+			items[i] = check{id: p.id, identity: performerIdentity(p.links, u.mode)}
 		}
-		fresh := map[string]bool{}
-		if !force {
-			var err error
-			if fresh, err = checks.fresh(identities); err != nil {
-				return err
+		var remote map[string]remotePerformer
+		return u.page(items, total, func(fresh map[string]bool) {
+			var wanted []string
+			for _, p := range performers {
+				if len(p.links) == 1 && !fresh[p.id] {
+					wanted = append(wanted, p.links[0])
+				}
 			}
-		}
-		var wanted []string
-		for _, p := range performers {
-			if len(p.links) == 1 && !fresh[p.id] && !slices.Contains(wanted, p.links[0]) {
-				wanted = append(wanted, p.links[0])
-			}
-		}
-		slices.Sort(wanted)
-		remote := fetchPerformers(source, wanted)
-		var successful []check
-		for _, p := range performers {
-			processed++
-			reportProgress(log, float64(processed)/float64(max(total, processed)))
-			if fresh[p.id] {
-				result.add("cached", 1)
-				continue
-			}
+			slices.Sort(wanted)
+			remote = fetchPerformers(u.source, slices.Compact(wanted))
+		}, func(i int) error {
+			p := performers[i]
 			if len(p.links) != 1 {
-				result.add("skipped", 1) // Several links to one source are ambiguous, and stay unchecked.
-				continue
+				return errAmbiguous
 			}
-			if err := updatePerformer(connection, p, remote[p.links[0]], careers, mode, result); err != nil {
-				result.add("failed", 1)
-				protocol.Log(log, 'e', fmt.Sprintf("DirtyTasks could not update performer %s: %v", p.id, err))
-				continue
-			}
-			successful = append(successful, check{p.id, identities[p.id], seconds(now())})
-		}
-		return checks.save(successful)
+			return updatePerformer(u.connection, p, remote[p.links[0]], careers, u.mode, u.result)
+		})
 	})
-	if err != nil {
-		return nil, err
-	}
-	result.set("requests", source.requests)
-	reportProgress(log, 1)
-	protocol.Log(log, 'i', fmt.Sprintf("DirtyTasks performer %s finished: %s", mode, result))
-	return result.result(), nil
 }
 
 func updatePerformer(connection *stash.Connection, p localPerformer, found remotePerformer, careers bool, mode string, result *counters) error {

@@ -271,9 +271,16 @@ func checkSchedules(conn *sql.Conn) (any, error) {
 	return map[string]any{"missed": missed, "next": upcoming}, err
 }
 
+// missedChoice is the panel's answer to one missed schedule.
+type missedChoice struct {
+	Key  string  `json:"key"`
+	Slot float64 `json:"slot"`
+	Run  bool    `json:"run"`
+}
+
 // resolveMissed runs or skips the missed slots the user answered. Slots that
 // another tab handled meanwhile are ignored.
-func resolveMissed(conn *sql.Conn, connection *stash.Connection, choices any, log func(string)) (any, error) {
+func resolveMissed(conn *sql.Conn, connection *stash.Connection, choices []missedChoice, log func(string)) (any, error) {
 	actions, err := automatic(conn)
 	if err != nil {
 		return nil, err
@@ -282,30 +289,25 @@ func resolveMissed(conn *sql.Conn, connection *stash.Connection, choices any, lo
 	for _, a := range actions {
 		byKey[a.key] = a
 	}
-	list, _ := choices.([]any)
 	var selected []Missed
 	skipped := []string{}
-	for _, raw := range list {
-		choice, _ := raw.(map[string]any)
-		key, _ := choice["key"].(string)
-		number, ok := choice["slot"].(json.Number)
-		slot, err := number.Float64()
-		a, known := byKey[key]
-		if !ok || err != nil || !known || a.schedule == nil {
+	for _, choice := range choices {
+		a, known := byKey[choice.Key]
+		if !known || a.schedule == nil || choice.Slot == 0 {
 			continue
 		}
-		item := Missed{key, a.label, slot}
-		if choice["run"] == true {
+		item := Missed{choice.Key, a.label, choice.Slot}
+		if choice.Run {
 			selected = append(selected, item)
 			continue
 		}
-		skipped = append(skipped, key)
-		ok, err = claim(conn, a, slot)
+		skipped = append(skipped, choice.Key)
+		ok, err := claim(conn, a, choice.Slot)
 		if err != nil {
 			return nil, err
 		}
 		if ok {
-			log("DirtyTasks skipped the missed " + a.label + " run scheduled for " + fromSeconds(slot).Format("Mon 2006-01-02 15:04") + ".")
+			log("DirtyTasks skipped the missed " + a.label + " run scheduled for " + fromSeconds(choice.Slot).Format("Mon 2006-01-02 15:04") + ".")
 		}
 	}
 	queued, err := run(conn, connection, actions, selected)

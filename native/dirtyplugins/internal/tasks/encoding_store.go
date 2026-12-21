@@ -107,31 +107,17 @@ func writeRecord(conn *sql.Conn, kind, id string, value any, expected int64) (in
 // recordTimestamp orders records by their last write, as the Python backend stored it.
 func recordTimestamp() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000000Z") }
 
-// listRecords returns the newest records of a kind first, with their revisions.
-func listRecords[T any](conn *sql.Conn, kind string, limit int) ([]T, []int64, error) {
+// listRecords returns the newest records of a kind first.
+func listRecords[T any](conn *sql.Conn, kind string, limit int) ([]T, error) {
 	if err := recordTable(conn); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	rows, err := conn.QueryContext(context.Background(),
-		"SELECT value_json, revision FROM dirty_tasks_encoding_records WHERE kind=? ORDER BY updated_at DESC LIMIT ?",
-		kind, max(1, min(limit, 1000)))
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-	var values []T
-	var revisions []int64
-	for rows.Next() {
+	return storage.Query(conn, func(row storage.Row, value *T) error {
 		var raw string
-		var revision int64
-		if err := rows.Scan(&raw, &revision); err != nil {
-			return nil, nil, err
+		if err := row.Scan(&raw); err != nil {
+			return err
 		}
-		var value T
-		if err := decodeJSON([]byte(raw), &value); err != nil {
-			return nil, nil, err
-		}
-		values, revisions = append(values, value), append(revisions, revision)
-	}
-	return values, revisions, rows.Err()
+		return decodeJSON([]byte(raw), value)
+	}, "SELECT value_json FROM dirty_tasks_encoding_records WHERE kind=? ORDER BY updated_at DESC LIMIT ?",
+		kind, max(1, min(limit, 1000)))
 }

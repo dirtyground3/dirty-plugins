@@ -59,20 +59,20 @@ class SavedGridTests(unittest.TestCase):
         saved = grids.save_grid("Kept", 2, 2, DATA)
         for change, message in [
             ({"name": "  "}, "Enter a name"),
-            ({"name": 7}, "Enter a name"),
+            ({"name": 7}, "Enter a name|name has the wrong type"),
             ({"name": "n" * 81}, "at most 80 characters"),
             ({"rows": 0}, "rows must be between 1 and 6"),
             ({"columns": 7}, "columns must be between 1 and 6"),
-            ({"rows": 1.5}, "rows must be a whole number"),
-            ({"rows": True}, "rows must be a whole number"),
-            ({"data": {"session": {}}}, "must be JSON text"),
+            ({"rows": 1.5}, "rows must be a whole number|rows has the wrong type"),
+            ({"rows": True}, "rows must be a whole number|rows has the wrong type"),
+            ({"data": {"session": {}}}, "must be JSON text|data has the wrong type"),
             ({"data": "{"}, "not valid JSON"),
             ({"data": "[]"}, "must be a JSON object"),
             ({"data": '{"x": NaN}'}, "not valid JSON"),
             ({"data": '{"x": -Infinity}'}, "not valid JSON"),
             ({"data": '{"pad": "' + "x" * grids.MAX_DATA_BYTES + '"}'}, "too large"),
             ({"id": 999}, "no longer exists"),
-            ({"id": "1"}, "Unknown saved grid"),
+            ({"id": "1"}, "Unknown saved grid|id has the wrong type"),
         ]:
             with self.subTest(change=str(change)[:40]):
                 request = {"mode": "gridSave", "name": "Other", "rows": 2, "columns": 2, "data": DATA, **change}
@@ -136,7 +136,7 @@ class SavedGridTests(unittest.TestCase):
         latest = [grid for grid in grids.list_grids() if grid["recent"]][0]
         with self.assertRaisesRegex(grids.GridError, 'Another saved grid is named "evening"'):
             self.run_mode(mode="gridKeep", id=latest["id"], name="  evening ")
-        with self.assertRaisesRegex(grids.GridError, "Unknown saved grid"):
+        with self.assertRaisesRegex(grids.GridError, "Unknown saved grid|replaceId has the wrong type"):
             self.run_mode(mode="gridKeep", id=latest["id"], name="evening", replaceId="1")
         self.assertEqual(grids.get_grid(named["id"])["name"], "Evening")
         kept = self.run_mode(mode="gridKeep", id=latest["id"], name="  evening ", replaceId=named["id"])
@@ -152,7 +152,7 @@ class SavedGridTests(unittest.TestCase):
         self.assertIsNone(recent("Off", keep=0))
         self.assertEqual([grid["name"] for grid in grids.list_grids()], ["evening"])
         for keep in (-1, 11, 1.5, True, "2"):
-            with self.subTest(keep=keep), self.assertRaisesRegex(grids.GridError, "between 0 and 10"):
+            with self.subTest(keep=keep), self.assertRaisesRegex(grids.GridError, "between 0 and 10|keep has the wrong type"):
                 recent("Bad", keep=keep)
 
     def test_new_autosaves_stay_newest_after_the_clock_goes_back(self):
@@ -220,11 +220,11 @@ class SavedGridTests(unittest.TestCase):
             ({"name": "n" * 81}, "A layout name has at most 80 characters"),
             ({"screens": 0}, "between 1 and 36 screens"),
             ({"screens": 37}, "between 1 and 36 screens"),
-            ({"screens": True}, "between 1 and 36 screens"),
+            ({"screens": True}, "between 1 and 36 screens|screens has the wrong type"),
             ({"data": "[]"}, "Layout data must be a JSON object"),
             ({"data": '{"pad": "' + "x" * grids.MAX_LAYOUT_BYTES + '"}'}, "This layout is too large"),
             ({"id": 999}, "This saved layout no longer exists"),
-            ({"id": "1"}, "Unknown saved layout"),
+            ({"id": "1"}, "Unknown saved layout|id has the wrong type"),
         ]:
             with self.subTest(change=str(change)[:40]):
                 request = {"mode": "layoutSave", "name": "Other", "screens": 2, "data": "{}", **change}
@@ -245,7 +245,7 @@ class SavedGridTests(unittest.TestCase):
         proxy, local = "https://stash.example.test", "http://localhost:9999"
         self.assertEqual(self.run_mode(mode="gridSizeGet", address=proxy), {"grid": None})
         self.run_mode(mode="gridSizeSave", address=proxy, rows=1, columns=3)
-        self.assertEqual(self.run_mode(mode="gridSizeSave", address=local, rows=4, columns=4.0),
+        self.assertEqual(self.run_mode(mode="gridSizeSave", address=local, rows=4, columns=4),
                          {"grid": {"rows": 4, "columns": 4}})
         self.assertEqual(self.run_mode(mode="gridSizeGet", address=proxy), {"grid": {"rows": 1, "columns": 3}})
         self.assertEqual(self.run_mode(mode="gridSizeGet", address=local), {"grid": {"rows": 4, "columns": 4}})

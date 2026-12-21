@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
@@ -77,7 +76,7 @@ func TestBackupTaskCopiesLiveDatabasesAndSavedFiles(t *testing.T) {
 	}
 	at := clock(t, time.Date(2026, 12, 19, 13, 30, 0, 0, time.Local))
 	run := func(mode string, args map[string]any) (any, error) {
-		return Run(mode, protocol.Request{Args: args}, hubRoot, io.Discard)
+		return Run(mode, request(args), hubRoot, io.Discard)
 	}
 	_, err = storage.WithDatabase(hubRoot, func(conn *sql.Conn, _ string) (any, error) {
 		save(t, conn, map[string]any{"backup": map[string]any{"folder": destination, "keep": 1}})
@@ -215,7 +214,7 @@ func TestTaskSettingsKeepLegacySectionsAndRevisions(t *testing.T) {
 		if err := storage.PutMetadata(conn, settingsNamespace, "backup", 11); err != nil {
 			t.Fatal(err)
 		}
-		snapshot, err := taskSettings(conn, "getTaskSettings", map[string]any{"section": "execution"})
+		snapshot, err := taskSettings(conn, "getTaskSettings", taskArgs{Section: "execution"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -223,12 +222,16 @@ func TestTaskSettingsKeepLegacySectionsAndRevisions(t *testing.T) {
 		if execution.Triggers["move"] != "manual" || !slices.Equal(execution.Schedules["backup"].Days, []int{0, 6}) {
 			t.Fatalf("legacy execution normalized incorrectly: %v", execution)
 		}
-		args := map[string]any{"section": "backup", "settings": map[string]any{"folder": "relative", "keep": json.Number("3")},
-			"expectedRevision": json.Number("11")}
+		args := taskArgs{Section: "backup", Settings: json.RawMessage(`{"folder":"relative","keep":3}`), ExpectedRevision: new(int64(11))}
 		if _, err := taskSettings(conn, "saveTaskSettings", args); err == nil || !strings.Contains(err.Error(), "full backup folder path") {
 			t.Fatalf("relative folder should be rejected: %v", err)
 		}
-		args["settings"] = map[string]any{"folder": "", "keep": json.Number("3"), "blobs": false}
+		for _, wrong := range []string{`{"keep":"3"}`, `{"keep":-1}`, `{"blobs":1}`, `[]`} {
+			if _, err := validateSection("backup", json.RawMessage(wrong)); err == nil {
+				t.Errorf("accepted backup settings %s", wrong)
+			}
+		}
+		args.Settings = json.RawMessage(`{"folder":"","keep":3,"blobs":false}`)
 		snapshot, err = taskSettings(conn, "saveTaskSettings", args)
 		if err != nil || snapshot.(sectionSnapshot).Revision != 12 || snapshot.(sectionSnapshot).Settings.(backupOptions).Blobs {
 			t.Fatalf("backup save failed: %v, %v", snapshot, err)
@@ -236,8 +239,9 @@ func TestTaskSettingsKeepLegacySectionsAndRevisions(t *testing.T) {
 		if _, err := taskSettings(conn, "saveTaskSettings", args); err == nil || !strings.Contains(err.Error(), "another session") {
 			t.Fatalf("stale section save should be rejected: %v", err)
 		}
-		organization, err := readSection(conn, "organization")
-		revision, revErr := storage.Revision(conn, PluginID)
+		var organization map[string]any
+		err = storage.Section(conn, PluginID, "organization", &organization)
+		revision, revErr := pluginRevision(conn)
 		if err != nil || revErr != nil || organization["approvedPlanDigest"] != "existing" || revision != 2 {
 			t.Fatalf("saving backup must preserve organization and advance shared revision once: %v, %d, %v, %v", organization, revision, err, revErr)
 		}

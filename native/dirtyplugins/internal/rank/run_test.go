@@ -15,10 +15,8 @@ import (
 func TestRatingReadKeepsTheRefitCheckOnItsOwnSnapshot(t *testing.T) {
 	t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", "")
 	root := t.TempDir()
-	record := protocol.Request{Args: map[string]any{
-		"categoryId": "appearance", "cohort": "FEMALE", "leftId": "1", "rightId": "2",
-		"score": json.Number("0"), "verdictId": "before-settings-save",
-	}}
+	record := protocol.Request{Args: json.RawMessage(`{"categoryId":"appearance","cohort":"FEMALE","leftId":"1","rightId":"2",
+		"score":0,"leftLevel":null,"verdictId":"before-settings-save"}`)}
 	if _, err := Run("record", record, root, io.Discard); err != nil {
 		t.Fatal(err)
 	}
@@ -31,9 +29,7 @@ func TestRatingReadKeepsTheRefitCheckOnItsOwnSnapshot(t *testing.T) {
 			// and its first query of the settings or ratings.
 			_, err := storage.WithDatabase(root, func(conn *sql.Conn, _ string) (any, error) {
 				writer := repository{context.Background(), conn}
-				return writer.saveSettings(map[string]any{
-					"settings": map[string]any{"initialRating": json.Number("1250")}, "expectedRevision": json.Number("0"),
-				})
+				return writer.saveSettings(rankRequest{Settings: map[string]any{"initialRating": json.Number("1250")}, ExpectedRevision: new(int64(0))})
 			})
 			if err != nil {
 				return nil, err

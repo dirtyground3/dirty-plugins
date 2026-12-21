@@ -48,4 +48,34 @@ func Section(conn *sql.Conn, id, key string, target any) error {
 	return json.Unmarshal([]byte(raw), target)
 }
 
-func Revision(conn *sql.Conn, id string) (int64, error) { return revision(conn, id) }
+// Row is one result row to scan.
+type Row interface{ Scan(...any) error }
+
+// Each calls scan for every row. The query is closed before Each returns.
+func Each(conn *sql.Conn, scan func(Row) error, query string, args ...any) error {
+	rows, err := conn.QueryContext(context.Background(), query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if err := scan(rows); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+// Query collects one value per row.
+func Query[T any](conn *sql.Conn, scan func(Row, *T) error, query string, args ...any) ([]T, error) {
+	var values []T
+	err := Each(conn, func(row Row) error {
+		var value T
+		if err := scan(row, &value); err != nil {
+			return err
+		}
+		values = append(values, value)
+		return nil
+	}, query, args...)
+	return values, err
+}

@@ -2,7 +2,6 @@
 
 Set DIRTY_GO_HUB to the production command built for this platform.
 """
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import json
 import math
@@ -90,9 +89,9 @@ class DirtyRankGoTests(unittest.TestCase):
         self.assert_parity(expected, actual)
         return actual
 
-    def test_verdicts_settings_and_pool_renames(self):
-        pool = dict(categoryId="elan-a", cohort="BOX-TEST")
-        categories = [{"id": "elan-a", "name": "E\u0301lan ⓐ"}, {"id": "other", "name": "Other"}]
+    def test_verdicts_settings_and_category_renames(self):
+        pool = dict(categoryId="first", cohort="BOX-TEST")
+        categories = [{"id": "first", "name": "E\u0301lan ⓐ"}, {"id": "other", "name": "Other"}]
         settings = {"genderBoxes": '[{"id":"BOX-TEST","enabled":true}]',
                     "categories": json.dumps({"BOX-TEST": categories}), "initialDeviation": "320"}
         self.assertEqual(self.paired("getSettings"), {"revision": 0, "settings": {}})
@@ -107,8 +106,11 @@ class DirtyRankGoTests(unittest.TestCase):
         self.paired("record", **dict(base, rightId="30"), score=-3, rightLevel=5, verdictId="third")
         self.paired("record", **dict(base, leftId="10", rightId="30"), score=0, verdictId="draw")
         self.paired("record", **dict(base, categoryId="other"), score=1, verdictId="other-pool")
-        for score in (4, True, 2.0, "2"):
-            self.assertIn("whole number", self.paired("record", **base, score=score, verdictId="invalid")["error"])
+        self.assertIn("whole number", self.paired("record", **base, score=4, verdictId="invalid")["error"])
+        for score in (True, 1.5, "2"):
+            invalid = dict(base, score=score, verdictId="invalid")
+            self.assertIn("whole number", self.python.run(mode="record", **invalid)["error"])
+            self.assertIn("score has the wrong type", self.go.run(mode="record", **invalid)["error"])
         self.assertIn("later verdict", self.paired("undo", **base, verdictId="first")["error"])
         self.paired("loadVerdicts", **pool)
         categories[0]["name"], categories[1]["name"] = categories[1]["name"], categories[0]["name"]
@@ -117,58 +119,20 @@ class DirtyRankGoTests(unittest.TestCase):
         self.paired("saveSettings", settings=settings, expectedRevision=1)
         self.assertIn("changed in another session", self.paired("saveSettings", settings=settings, expectedRevision=1)["error"])
         self.paired("loadAll")
-        renamed = dict(base, categoryId="other")
-        self.paired("undo", **renamed, verdictId="confirm")
-        self.paired("undo", **renamed, verdictId="first")
-        self.assertEqual(self.paired("resetPool", **pool, confirm="RESET"), {"reset": 2})
+        self.paired("undo", **base, verdictId="confirm")
+        self.paired("undo", **base, verdictId="first")
+        self.assertEqual(self.paired("resetPool", **pool, confirm="RESET"), {"reset": 3})
         self.assertEqual(self.paired("loadVerdicts", **pool)["placed"], [])
         self.paired("loadAll")
 
-    def test_go_opens_python_verdict_database_from_before_levels(self):
-        pool = dict(categoryId="appearance", cohort="FEMALE")
-        choice = dict(pool, leftId="1", rightId="2", verdictId="prior")
-        self.python.run(mode="record", **choice, score=2)
-        before = self.python.run(mode="loadAll")
-        with closing(sqlite3.connect(self.python.database)) as db, db:
-            for column in ("low_level", "high_level"):
-                db.execute(f"ALTER TABLE dirty_rank_verdict_log DROP COLUMN {column}")
-        self.python.copy_to(self.go)
-        self.assertEqual(self.go.run(mode="loadAll"), before)
-        self.assertEqual(self.paired("loadVerdicts", **pool)["placed"], ["1", "2"])
-        self.assertEqual(list(self.go.database.parent.glob("*backup*")), [])
-        self.paired("undo", **choice)
-        self.assertEqual(self.paired("loadAll")["states"], {})
-
-    def test_old_schemas_back_up_battles_and_settings(self):
-        self.python.run(mode="getSettings")
-        self.python.run(mode="saveSettings", expectedRevision=0, settings={"tau": 0.5, "groupTopCount": 15})
-        for version in (1, 2, 3):
-            with self.subTest(version=version):
-                path = self.root / str(version)
-                python = RankBackend(path / "python")
-                native = RankBackend(path / "go", Path(os.environ["DIRTY_GO_HUB"]).resolve())
-                self.python.copy_to(python)
-                with closing(sqlite3.connect(python.database)) as db, db:
-                    db.executescript("""
-                        DROP TABLE dirty_rank_verdicts;
-                        DROP TABLE dirty_rank_verdict_log;
-                        DROP TABLE dirty_rank_scales;
-                        CREATE TABLE dirty_rank_battles (battle_id TEXT PRIMARY KEY);
-                        INSERT INTO dirty_rank_battles VALUES ('kept in backup');
-                        INSERT INTO dirty_rank_pools VALUES ('7','appearance','FEMALE',1300,60,8,8,0,0,'then');
-                    """)
-                    db.execute("UPDATE dirty_schema_versions SET version=? WHERE plugin_id='dirtyRank'", (version,))
-                python.copy_to(native)
-                # Rechecking under BEGIN IMMEDIATE must produce one backup even when two reads launch together.
-                with ThreadPoolExecutor(2) as pool:
-                    outcomes = list(pool.map(lambda _: native.run(mode="loadAll"), range(2)))
-                self.assertEqual(outcomes, [python.run(mode="loadAll")] * 2)
-                self.assertEqual(native.run(mode="getSettings"), {"revision": 2, "settings": {"groupTopCount": 15}})
-                backups = list(native.database.parent.glob("dirty_plugins-backup-*.sqlite3"))
-                self.assertEqual(len(backups), 1)
-                with closing(sqlite3.connect(backups[0])) as backup:
-                    self.assertEqual(backup.execute("SELECT battle_id FROM dirty_rank_battles").fetchall(), [("kept in backup",)])
-                    self.assertEqual(backup.execute("SELECT rating FROM dirty_rank_pools").fetchone()[0], 1300)
+    def test_an_older_database_schema_is_refused_unchanged(self):
+        self.go.run(mode="loadAll")
+        with closing(sqlite3.connect(self.go.database)) as db, db:
+            db.execute("UPDATE dirty_schema_versions SET version=3 WHERE plugin_id='dirtyRank'")
+            before = list(db.iterdump())
+        self.assertIn("schema 3", self.go.run(mode="loadAll")["error"])
+        with closing(sqlite3.connect(self.go.database)) as db:
+            self.assertEqual(list(db.iterdump()), before)
 
     def test_large_pool_fits_the_same_and_refit_resumes_after_partial_failure(self):
         self.python.run(mode="getSettings")

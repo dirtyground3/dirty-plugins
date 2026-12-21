@@ -196,7 +196,7 @@ func checkCapacity(operations []*fileOperation) {
 		for _, operation := range incoming[volume] {
 			required += operation.Fingerprint.Size
 		}
-		free, err := freeBackupSpace(paths[volume])
+		free, err := freeSpace(paths[volume])
 		if err == nil && free >= required {
 			continue
 		}
@@ -227,25 +227,6 @@ func targetError(root, folder string, roots []string, n normalizer) string {
 }
 
 // Destination overrides come from the panel or a saved preview.
-func normalizeOverrides(raw any) (map[string]string, error) {
-	if raw == nil {
-		return nil, nil
-	}
-	values, ok := raw.(map[string]any)
-	if !ok {
-		return nil, settingsError("Choose a Stash video source for each file override.")
-	}
-	result := make(map[string]string, len(values))
-	for key, root := range values {
-		text, ok := root.(string)
-		if !ok {
-			return nil, settingsError("Choose a configured Stash video source.")
-		}
-		result[key] = text
-	}
-	return result, validateOverrides(result)
-}
-
 func validateOverrides(overrides map[string]string) error {
 	for id, root := range overrides {
 		if id == "" || root == "" {

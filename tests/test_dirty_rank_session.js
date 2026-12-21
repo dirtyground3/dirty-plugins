@@ -85,7 +85,7 @@ function createSession(options = {}) {
     Router: { useHistory: () => history, useLocation: () => location },
     battleCategoryPath: id => "/battle/" + id,
     battleCohortFor: () => "FEMALE",
-    battleId: () => "verdict-" + ++nextId,
+    newId: () => "verdict-" + ++nextId,
     categoriesForPerformer: () => [category],
     categoryConfidence: () => ({}),
     cohortLabel: value => value,

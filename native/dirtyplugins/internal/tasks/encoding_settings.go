@@ -1,44 +1,46 @@
 package tasks
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 )
 
-// Only execution owns automation choices. The panel and workers see the
-// effective trigger on each rule, including rules with no saved choice.
-func projectEncoding(stored, execution map[string]any) (map[string]any, error) {
-	current := map[string]any{}
-	maps.Copy(current, stored)
-	choices, _ := execution["encoding"].(map[string]any)
-	rules, ok := get(stored, "rules", []any{}).([]any)
-	if !ok {
-		return nil, errors.New("Rules must be a list")
-	}
-	projected := make([]any, 0, len(rules))
-	paused := true
-	for _, item := range rules {
-		rule, ok := item.(map[string]any)
-		if !ok || rule["id"] == nil {
-			return nil, errors.New("Each rule needs a unique ID")
-		}
-		mode := trigger(choices[pyStr(rule["id"])])
-		copyRule := maps.Clone(rule)
-		copyRule["trigger"] = mode
-		projected = append(projected, copyRule)
-		if truthy(rule["enabled"]) && mode != "manual" {
-			paused = false
+func decodeEncoding(raw json.RawMessage) (encodingSection, error) {
+	var section encodingSection
+	if given(raw) {
+		if err := decodeJSON(raw, &section); err != nil {
+			return encodingSection{}, fmt.Errorf("Check the encoding settings: %w", err)
 		}
 	}
-	current["rules"], current["automationPaused"] = projected, paused
-	return current, nil
+	if section.Rules == nil {
+		section.Rules = []encodingRule{}
+	}
+	if slices.ContainsFunc(section.Rules, func(r encodingRule) bool { return r.raw == nil }) {
+		return encodingSection{}, errors.New("Check the encoding settings: a rule is empty")
+	}
+	return section, nil
+}
+
+// project adds the trigger execution assigns to each rule, Manual when it has none.
+func (s encodingSection) project(execution executionConfig) encodingSettingsValue {
+	view := encodingSettingsValue{s, true}
+	for i := range s.Rules {
+		rule := &s.Rules[i]
+		rule.Trigger = cmp.Or(execution.Encoding[rule.ID], "manual")
+		rule.raw["trigger"] = rule.Trigger
+		if rule.Enabled && rule.Trigger != "manual" {
+			view.AutomationPaused = false
+		}
+	}
+	return view
 }
 
 type encodingChoice[T comparable] struct{ Value T }
@@ -75,208 +77,128 @@ var encodingSpec = func() encodingSchema {
 	return spec
 }()
 
-func validChoice[T comparable](choices []encodingChoice[T], raw any) bool {
-	value, ok := raw.(T)
-	return ok && slices.Contains(choices, encodingChoice[T]{value})
+func validChoice[T comparable](choices []encodingChoice[T], value T) bool {
+	return slices.Contains(choices, encodingChoice[T]{value})
 }
 
-func checkLimit(key string, value any) error {
+func checkLimit(key string, value int64) error {
 	field := encodingSpec.Performance.Fields[key]
-	number, _ := value.(json.Number)
-	n, err := number.Int64()
-	if err != nil || n < field.Min || n > field.Max {
+	if value < field.Min || value > field.Max {
 		return fmt.Errorf("%s must be a whole number from %d to %d", field.Label, field.Min, field.Max)
 	}
 	return nil
 }
 
-func performanceSettings(raw any) (map[string]any, error) {
-	value, ok := raw.(map[string]any)
-	if !ok {
-		return nil, errors.New("Invalid performance settings")
-	}
+func checkPerformance(raw json.RawMessage) error {
 	spec := encodingSpec.Performance
-	profile := get(value, "profile", spec.DefaultProfile)
-	if profile != "custom" && !slices.ContainsFunc(spec.Profiles, func(p performanceProfile) bool { return p.Value == profile }) {
-		return nil, errors.New("Choose a performance profile")
+	value := struct {
+		Profile, Priority, Fallback string
+		WaitForSpace                bool
+		Folders                     []folderLimit
+	}{Profile: spec.DefaultProfile, Priority: spec.Priorities[0].Value, Fallback: spec.DefaultFallback}
+	var limits map[string]json.RawMessage
+	if decodeJSON(raw, &value) != nil || decodeJSON(raw, &limits) != nil {
+		return errors.New("Invalid performance settings")
 	}
-	result := map[string]any{"profile": profile}
+	if value.Profile != "custom" && !slices.ContainsFunc(spec.Profiles, func(p performanceProfile) bool { return p.Value == value.Profile }) {
+		return errors.New("Choose a performance profile")
+	}
 	for _, key := range encodingSpec.FieldOrder {
-		if field, found := value[key]; found {
-			if err := checkLimit(key, field); err != nil {
-				return nil, err
+		if limit, found := limits[key]; found {
+			n, err := strconv.ParseInt(string(limit), 10, 64)
+			if err != nil {
+				n = -1
 			}
-			result[key] = field
+			if err := checkLimit(key, n); err != nil {
+				return err
+			}
 		}
 	}
-	if priority, found := value["priority"]; found {
-		if !validChoice(spec.Priorities, priority) {
-			return nil, errors.New("Invalid priority")
-		}
-		result["priority"] = priority
+	if !validChoice(spec.Priorities, value.Priority) {
+		return errors.New("Invalid priority")
 	}
-	if fallback, found := value["fallback"]; found {
-		if !validChoice(spec.Fallbacks, fallback) {
-			return nil, errors.New("Invalid fallback")
-		}
-		result["fallback"] = fallback
+	if !validChoice(spec.Fallbacks, value.Fallback) {
+		return errors.New("Invalid fallback")
 	}
-	if wait, found := value["waitForSpace"]; found {
-		if !isBool(wait) {
-			return nil, errors.New("Invalid free space policy")
-		}
-		result["waitForSpace"] = wait
-	}
-	folders, ok := get(value, "folders", []any{}).([]any)
-	if !ok || len(folders) > spec.MaxFolders {
-		return nil, errors.New("Invalid folder limits")
+	if len(value.Folders) > spec.MaxFolders {
+		return errors.New("Invalid folder limits")
 	}
 	seen := map[string]bool{}
-	var limits []any
-	for _, item := range folders {
-		folder, _ := item.(map[string]any)
-		path, _ := folder["path"].(string)
-		if !filepath.IsAbs(path) || strings.ContainsRune(path, 0) || slices.Contains(strings.Split(filepath.ToSlash(path), "/"), "..") {
-			return nil, errors.New("Choose a full folder path")
+	for _, folder := range value.Folders {
+		if !filepath.IsAbs(folder.Path) || strings.ContainsRune(folder.Path, 0) || slices.Contains(strings.Split(filepath.ToSlash(folder.Path), "/"), "..") {
+			return errors.New("Choose a full folder path")
 		}
-		key := filepath.Clean(path)
+		key := filepath.Clean(folder.Path)
 		if runtime.GOOS == "windows" {
 			key = strings.ToLower(key)
 		}
 		if seen[key] {
-			return nil, errors.New("Choose each folder only once")
+			return errors.New("Choose each folder only once")
 		}
 		seen[key] = true
-		if err := checkLimit("files", folder["files"]); err != nil {
-			return nil, err
-		}
-		limits = append(limits, map[string]any{"path": path, "files": folder["files"]})
-	}
-	if len(limits) > 0 {
-		result["folders"] = limits
-	}
-	return result, nil
-}
-
-// Preserve unknown rule fields when saving, including native Stash filters.
-// Older audio-only rules are now represented by the Reencode audio choice.
-func storedRule(input map[string]any) map[string]any {
-	rule := maps.Clone(input)
-	delete(rule, "mode")
-	delete(rule, "trigger")
-	if rule["action"] == "audio" {
-		rule["action"], rule["audio"] = "reencode", "only"
-	}
-	if rule["action"] != "reencode" || rule["audio"] == "aac" {
-		delete(rule, "audio")
-	}
-	if condition, ok := rule["condition"].(map[string]any); ok {
-		filter := maps.Clone(condition)
-		delete(filter, "all")
-		rule["condition"] = filter
-	}
-	return rule
-}
-
-func validateEncodingRule(rule map[string]any) error {
-	if files, found := rule["maxFiles"]; found {
-		if err := checkLimit("files", files); err != nil {
+		if err := checkLimit("files", int64(folder.Files)); err != nil {
 			return err
 		}
 	}
-	resize := rule["action"] == "resize"
-	if !resize && rule["action"] != "reencode" {
+	return nil
+}
+
+func (r encodingRule) check() error {
+	if _, found := r.raw["maxFiles"]; found {
+		if err := checkLimit("files", int64(r.MaxFiles)); err != nil {
+			return err
+		}
+	}
+	resize := r.Action == "resize"
+	if !resize && r.Action != "reencode" {
 		return errors.New("Invalid rule action")
 	}
-	audio := get(rule, "audio", "aac")
-	if audio != "aac" && audio != "keep" && audio != "only" {
+	if !slices.Contains([]string{"", "aac", "keep", "only"}, r.Audio) {
 		return errors.New("Invalid audio choice")
 	}
-	if raw := rule["condition"]; truthy(raw) {
-		condition, ok := raw.(map[string]any)
-		for _, key := range []string{"scene", "find"} {
-			if _, valid := get(condition, key, map[string]any{}).(map[string]any); !ok || !valid {
-				return errors.New("Invalid native scene filter")
-			}
-		}
-	}
-	if truthy(rule["enabled"]) && pyStrip(pyStr(get(rule, "name", ""))) == "" {
+	if r.Enabled && strings.TrimSpace(r.Name) == "" {
 		return errors.New("Enabled rules need a name")
 	}
-	encoder, _ := rule["encoder"].(string)
-	if (rule["codec"] != "h264" && rule["codec"] != "hevc") || !slices.Contains([]string{"auto", "cpu", "nvenc", "qsv", "amf"}, encoder) {
+	if (r.Codec != "h264" && r.Codec != "hevc") || !slices.Contains([]string{"auto", "cpu", "nvenc", "qsv", "amf"}, r.Encoder) {
 		return errors.New("Invalid codec or encoder")
 	}
-	if rule["format"] != "keep" && rule["format"] != "allow" {
+	if r.Format != "keep" && r.Format != "allow" {
 		return errors.New("Invalid format policy")
 	}
-	quality := get(rule, "quality", "custom")
-	if !validChoice(encodingSpec.Qualities, quality) {
+	if !validChoice(encodingSpec.Qualities, r.Quality) {
 		return errors.New("Invalid quality preset")
 	}
-	if audio != "only" && quality == "visual" {
-		target, ok := rule["vmaf"].(json.Number)
-		score, err := target.Float64()
-		if !ok || err != nil || !validChoice(encodingSpec.VMAFTargets, score) {
-			return errors.New("Choose a visual quality target")
-		}
+	if !r.audioOnly() && r.Quality == "visual" && !validChoice(encodingSpec.VMAFTargets, float64(r.VMAF)) {
+		return errors.New("Choose a visual quality target")
 	}
-	if resize && quality == "source" {
+	if resize && r.Quality == "source" {
 		return errors.New("Same bitrate works with Reencode only; choose a quality for Resize")
 	}
-	rate, width, height := 1.0, 2.0, 2.0
-	var ok bool
-	if audio != "only" && quality == "custom" {
-		if rate, ok = pyFloat(get(rule, "mbps", json.Number("0"))); !ok {
-			return errors.New("Enter valid bitrate and dimensions")
-		}
-	}
-	if resize {
-		var validHeight bool
-		width, ok = pyFloat(get(rule, "width", json.Number("0")))
-		height, validHeight = pyFloat(get(rule, "height", json.Number("0")))
-		if !ok || !validHeight {
-			return errors.New("Enter valid bitrate and dimensions")
-		}
-	}
-	validSize := func(n float64) bool { return n >= 2 && n <= 16384 && n == math.Trunc(n) }
-	if math.IsNaN(rate) || rate < 0.05 || rate > 1000 || !validSize(width) || !validSize(height) {
+	validSize := func(n number) bool { return n >= 2 && n <= 16384 && float64(n) == math.Trunc(float64(n)) }
+	if !r.audioOnly() && r.Quality == "custom" && !(r.Mbps >= 0.05 && r.Mbps <= 1000) ||
+		resize && (!validSize(r.Width) || !validSize(r.Height)) {
 		return errors.New("Bitrate must be 0.05–1000 Mbps; dimensions must be 2–16384")
 	}
 	return nil
 }
 
-func encodingSettings(value map[string]any) (map[string]any, error) {
-	inputs, ok := get(value, "rules", []any{}).([]any)
-	if !ok {
-		return nil, errors.New("Rules must be a list")
+// check validates the section and fills in its version and default profile.
+func (s *encodingSection) check() error {
+	if s.SchemaVersion = cmp.Or(s.SchemaVersion, 1); s.SchemaVersion != 1 {
+		return errors.New("Unsupported rule schema version")
 	}
-	if !equalInteger(get(value, "schemaVersion", json.Number("1")), 1) {
-		return nil, errors.New("Unsupported rule schema version")
-	}
-	seen := map[any]bool{}
-	rules := make([]any, 0, len(inputs))
-	for _, item := range inputs {
-		input, _ := item.(map[string]any)
-		id := input["id"]
-		switch id.(type) {
-		case string, json.Number:
-		default:
-			return nil, errors.New("Each rule needs a unique ID")
+	seen := map[string]bool{"": true}
+	for _, rule := range s.Rules {
+		if seen[rule.ID] {
+			return errors.New("Each rule needs a unique ID")
 		}
-		if !truthy(id) || seen[id] {
-			return nil, errors.New("Each rule needs a unique ID")
+		seen[rule.ID] = true
+		if err := rule.check(); err != nil {
+			return err
 		}
-		seen[id] = true
-		rule := storedRule(input)
-		if err := validateEncodingRule(rule); err != nil {
-			return nil, err
-		}
-		rules = append(rules, rule)
 	}
-	performance, err := performanceSettings(get(value, "performance", map[string]any{}))
-	if err != nil {
-		return nil, err
+	if !given(s.Performance) {
+		s.Performance = mustJSON(map[string]string{"profile": encodingSpec.Performance.DefaultProfile})
 	}
-	return map[string]any{"schemaVersion": 1, "rules": rules, "performance": performance}, nil
+	return checkPerformance(s.Performance)
 }

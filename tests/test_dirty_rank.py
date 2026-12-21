@@ -626,52 +626,7 @@ class DirtyRankOperationTests(unittest.TestCase):
         self.assertEqual(snapshot, {"revision": 1, "settings": {"initialRating": 1000}})
         self.assertEqual(latest, {"revision": 2, "settings": {"initialRating": 1200}})
 
-    def test_renamed_labels_move_ratings_verdicts_and_undo_through_id_swaps(self):
-        database = Path(self.temp_dir.name) / "rename-chain.sqlite3"
-        repository = dirty_rank.RatingRepository(database)
-        for category_id in ("appearance", "performance", "category-1"):
-            label = "Category 1" if category_id == "category-1" else category_id.title()
-            settings = dirty_rank.normalize_settings({"categories": json.dumps({
-                "FEMALE": [{"name": label}],
-            })})
-            self.record("verdict-" + category_id, repository=repository, settings=settings, categoryId=category_id)
-        current = {"FEMALE": [
-            {"id": "appearance", "name": "Appearance"},
-            {"id": "performance", "name": "Performance"},
-            {"id": "category-1", "name": "Category 1"},
-        ]}
-        dirty_rank.shared_storage.set_plugin_settings(
-            dirty_rank.PLUGIN_ID, {"categories": json.dumps(current)}, path=database
-        )
-        renamed = {"FEMALE": [
-            {"id": "appearance", "name": "Breasts"},
-            {"id": "performance", "name": "Face"},
-            {"id": "category-1", "name": "Performance"},
-        ]}
-        with mock.patch.dict(os.environ, {"DIRTY_PLUGINS_DATABASE_PATH": str(database)}):
-            snapshot = dirty_rank.run({"args": {"mode": "getSettings"}})
-            changed = dict(snapshot["settings"], categories=json.dumps(renamed))
-            result = dirty_rank.run({"args": {"mode": "saveSettings", "settings": changed,
-                                              "expectedRevision": snapshot["revision"]}})
-            states = dirty_rank.run({"args": {"mode": "loadAll"}})["states"]
-            self.assertEqual(
-                [item["id"] for item in json.loads(result["settings"]["categories"])["FEMALE"]],
-                ["breasts", "face", "performance"],
-            )
-            self.assertEqual(set(states["1"]["pools"]),
-                             {"breasts|FEMALE", "face|FEMALE", "performance|FEMALE"})
-            loaded = dirty_rank.run({"args": {"mode": "loadVerdicts", "categoryId": "breasts", "cohort": "FEMALE"}})
-            self.assertEqual(loaded["verdicts"], [["1", "2", 2, 0]])
-            dirty_rank.run({"args": {"mode": "undo", "leftId": "1", "rightId": "2",
-                                     "verdictId": "verdict-appearance", "categoryId": "breasts",
-                                     "cohort": "FEMALE"}})
-        with repository.connect() as connection:
-            self.assertIsNone(repository.pool(connection, "1", "breasts", "FEMALE"))
-            self.assertEqual(connection.execute(
-                "SELECT category_id FROM dirty_rank_verdict_log WHERE verdict_id='verdict-appearance'"
-            ).fetchone()[0], "breasts")
-
-    def test_saving_renamed_label_moves_existing_pool_and_rejects_stale_revision(self):
+    def test_renaming_a_category_keeps_its_id_and_ratings_and_rejects_stale_revision(self):
         database = Path(self.temp_dir.name) / "rename.sqlite3"
         repository = dirty_rank.RatingRepository(database)
         self.record(repository=repository)
@@ -685,16 +640,16 @@ class DirtyRankOperationTests(unittest.TestCase):
             changed["categories"] = json.dumps({"FEMALE": [{"id": "appearance", "name": "Étoile"}]})
             result = dirty_rank.run({"args": {"mode": "saveSettings", "settings": changed,
                                               "expectedRevision": snapshot["revision"]}})
-            self.assertEqual(json.loads(result["settings"]["categories"])["FEMALE"][0]["id"], "etoile")
+            self.assertEqual(json.loads(result["settings"]["categories"])["FEMALE"],
+                             [{"id": "appearance", "name": "Étoile"}])
             with self.assertRaises(dirty_rank.shared_storage.SettingsRevisionConflict):
                 dirty_rank.run({"args": {"mode": "saveSettings", "settings": changed,
                                           "expectedRevision": snapshot["revision"]}})
         with repository.connect() as connection:
-            self.assertIsNone(repository.pool(connection, "1", "appearance", "FEMALE"))
-            self.assertIsNotNone(repository.pool(connection, "1", "etoile", "FEMALE"))
+            self.assertIsNotNone(repository.pool(connection, "1", "appearance", "FEMALE"))
             self.assertEqual({row[0] for row in connection.execute(
                 "SELECT category_id FROM dirty_rank_scales UNION SELECT category_id FROM dirty_rank_verdicts"
-            )}, {"etoile"})
+            )}, {"appearance"})
 
     def test_adding_genders_preserves_existing_pools_and_verdicts(self):
         database = Path(self.temp_dir.name) / "mixed.sqlite3"
@@ -763,7 +718,7 @@ class DirtyRankOperationTests(unittest.TestCase):
         settings = dirty_rank.normalize_settings(saved["settings"])
         with repository.connect() as connection:
             after = repository.state(connection, "1")["pools"]
-        self.assertEqual(after["power|BOX-2"], before["appearance|BOX-2"])
+        self.assertEqual(after["appearance|BOX-2"], before["appearance|BOX-2"])
         self.assertEqual(after["appearance|BOX-1"], before["appearance|BOX-1"])
         settings["categoriesByCohort"]["BOX-1"][0]["enabled"] = False
         with self.assertRaisesRegex(dirty_rank.PluginError, "explicit RESET confirmation"):
@@ -772,9 +727,9 @@ class DirtyRankOperationTests(unittest.TestCase):
         dirty_rank.reset_pool(repository, {"categoryId": "appearance", "cohort": "BOX-1", "confirm": "RESET"},
                               settings, dirty_rank.Reporter())
         with repository.connect() as connection:
-            self.assertEqual(set(repository.state(connection, "1")["pools"]), {"power|BOX-2"})
-        self.assertEqual([row[:2] for row in self.stored_verdicts(repository)], [("power", "BOX-2")])
-        self.undo("verdict-BOX-2", repository=repository, settings=settings, categoryId="power", cohort="BOX-2")
+            self.assertEqual(set(repository.state(connection, "1")["pools"]), {"appearance|BOX-2"})
+        self.assertEqual([row[:2] for row in self.stored_verdicts(repository)], [("appearance", "BOX-2")])
+        self.undo("verdict-BOX-2", repository=repository, settings=settings, categoryId="appearance", cohort="BOX-2")
         with repository.connect() as connection:
             self.assertEqual(repository.state(connection, "1")["pools"], {})
         with self.assertRaises(dirty_rank.PluginError):
@@ -808,10 +763,10 @@ class SettingsTests(unittest.TestCase):
             {"id": "BOX-1", "name": "Shared", "filter": {"object": {"tags": {"value": ["7"]}}}},
             {"id": "box-1", "name": "Duplicate"},
             {"id": "not a box", "name": "Invalid"},
-        ], "categories": {"BOX-1": [{"name": "Shared category"}]}})
+        ], "categories": {"BOX-1": [{"id": "shared", "name": "Shared category"}]}})
         self.assertEqual(settings["genderBoxes"], [{"id": "BOX-1", "name": "Shared", "enabled": True}])
         self.assertEqual(settings["defaultCohort"], "BOX-1")
-        self.assertEqual(settings["categoriesByCohort"]["BOX-1"][0]["id"], "shared-category")
+        self.assertEqual(settings["categoriesByCohort"]["BOX-1"][0]["id"], "shared")
         # Pre-1.0 settings enabled cohorts without boxes; that shape is no longer read.
         legacy = dirty_rank.normalize_settings({"enabledCohorts": ["MALE", "FEMALE"]})
         self.assertEqual(legacy["enabledCohorts"], ["FEMALE"])
@@ -822,19 +777,15 @@ class SettingsTests(unittest.TestCase):
              ("BOX-NON-BINARY", "Non-binary and intersex")],
         )
 
-    def test_label_ids_are_sanitized_and_suffix_collisions(self):
-        settings = dirty_rank.normalize_settings({"categories": json.dumps({
-            "FEMALE": [
-                {"id": "unrelated", "name": "Étoile & Face"},
-                {"name": "Etoile Face"},
-                {"name": "Étoile--Face"},
-                {"name": "Overall"},
-            ]
-        })})
-        self.assertEqual(
-            [category["id"] for category in settings["categoriesByCohort"]["FEMALE"]],
-            ["etoile-face", "etoile-face-1", "etoile-face-2", "overall-1"],
-        )
+    def test_categories_keep_their_ids_and_ignore_missing_repeated_and_reserved_ones(self):
+        settings = dirty_rank.normalize_settings({"categories": {"FEMALE": [
+            {"id": "face", "name": "Étoile & Face"},
+            {"id": "category-1", "name": "Étoile & Face"},
+            {"id": "face", "name": "Repeated"},
+            {"id": "overall", "name": "Reserved"},
+            {"name": "No ID"},
+        ]}})
+        self.assertEqual([category["id"] for category in settings["categoriesByCohort"]["FEMALE"]], ["face", "category-1"])
 
     def test_categories_are_scoped_by_cohort_with_weights(self):
         settings = dirty_rank.normalize_settings(
@@ -842,11 +793,11 @@ class SettingsTests(unittest.TestCase):
                 "categories": json.dumps(
                     {
                         "FEMALE": [
-                            {"id": "My Category", "name": "First", "weight": 2.5},
-                            {"id": "my-category", "name": "Duplicate"},
-                            {"name": "Second Category", "weight": 0},
+                            {"id": "first", "name": "First", "weight": 2.5},
+                            {"id": "duplicate", "name": "Duplicate"},
+                            {"id": "second-category", "name": "Second Category", "weight": 0},
                         ],
-                        "MALE": [{"name": "Physique", "weight": 3}],
+                        "MALE": [{"id": "physique", "name": "Physique", "weight": 3}],
                     }
                 )
             }

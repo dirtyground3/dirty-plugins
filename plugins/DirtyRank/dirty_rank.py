@@ -8,8 +8,6 @@ import math
 import re
 import sqlite3
 import sys
-import unicodedata
-import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -122,37 +120,20 @@ def _maybe_json(value: Any) -> Any:
         return None
 
 
-def _slug(value: Any) -> str:
-    ascii_name = unicodedata.normalize("NFKD", str(value or "").strip().lower())
-    ascii_name = "".join(character for character in ascii_name if not unicodedata.combining(character))
-    return re.sub(r"[^a-z0-9]+", "-", ascii_name).strip("-")[:64] or "category"
-
-
-def _unique_category_id(name: str, used_ids: set[str]) -> str:
-    base = _slug(name)
-    candidate = base
-    suffix = 1
-    while candidate in used_ids:
-        ending = f"-{suffix}"
-        candidate = base[: 64 - len(ending)].rstrip("-") + ending
-        suffix += 1
-    used_ids.add(candidate)
-    return candidate
-
-
 def _parse_category_list(value: Any) -> list[dict[str, Any]]:
     if not isinstance(value, list):
         value = copy.deepcopy(DEFAULT_CATEGORY_DEFINITIONS)
 
     categories: list[dict[str, Any]] = []
-    used_ids: set[str] = {"overall"}
+    used_ids = {"", "overall"}
     for index, raw in enumerate(value[:24]):
         if not isinstance(raw, dict):
             continue
         name = str(raw.get("name") or "").strip()[:80]
-        if not name:
+        category_id = str(raw.get("id") or "").strip()
+        if not name or category_id in used_ids:
             continue
-        category_id = _unique_category_id(name, used_ids)
+        used_ids.add(category_id)
         categories.append(
             {
                 "id": category_id,
@@ -279,7 +260,7 @@ def iso_time(value: datetime) -> str:
 
 
 def pool_key(category_id: str, cohort: str) -> str:
-    return f"{_slug(category_id)}|{cohort.upper()}"
+    return f"{category_id}|{cohort}"
 
 
 class RatingRepository:
@@ -642,74 +623,7 @@ def _same_pool(row: Any, rating: Rating) -> bool:
     )
 
 
-def _category_settings_with_label_ids(raw_settings: dict[str, Any]) -> tuple[dict[str, Any], dict[str, dict[str, str]]]:
-    """Canonicalize category IDs while retaining each category's previous ID to move its ratings."""
-    result = dict(raw_settings)
-    raw_categories = _maybe_json(raw_settings.get("categories"))
-    if not isinstance(raw_categories, dict):
-        return result, {}
-    categories = copy.deepcopy(raw_categories)
-    remaps: dict[str, dict[str, str]] = {}
-    for cohort in categories:
-        if not _valid_box_id(cohort):
-            continue
-        items = categories.get(cohort)
-        if not isinstance(items, list):
-            continue
-        used_ids: set[str] = {"overall"}
-        remaps[cohort] = {}
-        for item in items[:24]:
-            if not isinstance(item, dict):
-                continue
-            name = str(item.get("name") or "").strip()[:80]
-            if not name:
-                continue
-            new_id = _unique_category_id(name, used_ids)
-            old_id = str(item.get("id") or "").strip()
-            item["id"] = new_id
-            if old_id and old_id != new_id:
-                if old_id in remaps[cohort]:
-                    raise PluginError(f"Duplicate existing category ID for {cohort}: {old_id}")
-                remaps[cohort][old_id] = new_id
-    result["categories"] = json.dumps(categories, ensure_ascii=False, separators=(",", ":"))
-    return result, remaps
-
-
 RATING_TABLES = ("dirty_rank_pools", "dirty_rank_verdicts", "dirty_rank_verdict_log", "dirty_rank_scales")
-
-
-def _move_category_rating_ids(connection: Any, remaps: dict[str, dict[str, str]]) -> bool:
-    changed = False
-    for cohort, mapping in remaps.items():
-        if not mapping:
-            continue
-        old_ids = set(mapping)
-        for new_id in mapping.values():
-            if new_id in old_ids:
-                continue
-            for table in RATING_TABLES:
-                if connection.execute(
-                    f"SELECT 1 FROM {table} WHERE cohort=? AND category_id=? LIMIT 1",
-                    (cohort, new_id),
-                ).fetchone():
-                    raise PluginError(
-                        f"Cannot rename a {cohort} category to {new_id}: ratings already use that ID"
-                    )
-        temporary = {old_id: "__dirty_rank_migration_" + uuid.uuid4().hex for old_id in mapping}
-        for old_id, temp_id in temporary.items():
-            for table in RATING_TABLES:
-                connection.execute(
-                    f"UPDATE {table} SET category_id=? WHERE cohort=? AND category_id=?",
-                    (temp_id, cohort, old_id),
-                )
-        for old_id, new_id in mapping.items():
-            for table in RATING_TABLES:
-                connection.execute(
-                    f"UPDATE {table} SET category_id=? WHERE cohort=? AND category_id=?",
-                    (new_id, cohort, temporary[old_id]),
-                )
-        changed = True
-    return changed
 
 
 def save_settings(repository: RatingRepository, connection: Any, args: dict[str, Any]) -> dict[str, Any]:
@@ -719,30 +633,20 @@ def save_settings(repository: RatingRepository, connection: Any, args: dict[str,
     expected_revision = args.get("expectedRevision")
     if isinstance(expected_revision, bool) or not isinstance(expected_revision, int):
         raise PluginError("DirtyRank settings require a revision from the latest read")
-    canonical, remaps = _category_settings_with_label_ids(values)
     connection.execute("BEGIN IMMEDIATE")
     try:
         current_revision = shared_storage.get_plugin_revision(PLUGIN_ID, connection=connection)
         if expected_revision != current_revision:
             raise shared_storage.SettingsRevisionConflict(PLUGIN_ID, expected_revision, current_revision)
         current = shared_storage.get_plugin_settings(PLUGIN_ID, connection=connection)
-        current_categories = _maybe_json(current.get("categories"))
-        if isinstance(current_categories, dict):
-            for cohort, mapping in remaps.items():
-                existing_ids = {str(item.get("id")) for item in current_categories.get(cohort, []) if isinstance(item, dict)}
-                remaps[cohort] = {old: new for old, new in mapping.items() if old in existing_ids}
-        else:
-            remaps = {}
-        if _move_category_rating_ids(connection, remaps):
-            repository.increment_revision(connection)
         response = shared_storage.set_plugin_settings_on_connection(
-            PLUGIN_ID, canonical, connection, expected_revision
+            PLUGIN_ID, values, connection, expected_revision
         )
         connection.commit()
     except Exception:
         connection.rollback()
         raise
-    previous, updated = normalize_settings(current), normalize_settings(canonical)
+    previous, updated = normalize_settings(current), normalize_settings(values)
     if any(previous[key] != updated[key] for key in FIT_SETTINGS):
         # New starting values and evidence apply to every verdict, not only future ones.
         # The settings are saved first; then each pool refits in a short write of its own.
@@ -753,9 +657,8 @@ def save_settings(repository: RatingRepository, connection: Any, args: dict[str,
 def _category(
     settings: dict[str, Any], category_id: str, cohort: str, *, require_enabled: bool = True
 ) -> dict[str, Any]:
-    normalized = _slug(category_id)
     for category in settings["categoriesByCohort"].get(cohort, []):
-        if category["id"] == normalized and (category["enabled"] or not require_enabled):
+        if category["id"] == category_id and (category["enabled"] or not require_enabled):
             return category
     raise PluginError(
         f"Unknown or disabled DirtyRank category for {cohort}: {category_id}"

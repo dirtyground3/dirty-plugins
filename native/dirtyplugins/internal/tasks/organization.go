@@ -2,40 +2,141 @@ package tasks
 
 import (
 	"database/sql"
+	"errors"
+	"fmt"
 	"io"
+	"strings"
 
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 )
 
-// sourceUpdate is one of the two source-driven organization actions.
+// sourceUpdate is one tags or performers update from a stash-box source.
 type sourceUpdate struct {
-	action   string // tags or performers
-	enabled  bool
-	endpoint string
-	mode     string
+	connection *stash.Connection
+	source     *tagSource
+	mode       string // merge or replace
+	item       string // names one item in the log
+	force      bool   // also update what was checked within the last day
+	checks     checkCache
+	result     *counters
+	processed  int
+	log        io.Writer
 }
 
-func readSourceUpdate(conn *sql.Conn, action string) (sourceUpdate, string, error) {
+// runSource updates tags or performers. A queued task names the trigger it was
+// queued for, which must still be the action's. After a Scan or Identify, tags
+// are updated only for the scenes it recorded.
+func runSource(conn *sql.Conn, connection *stash.Connection, action, trigger string, force bool, only []int64, log io.Writer) (any, error) {
+	skip := func(reason string) (any, error) { return map[string]any{"skipped": true, "reason": reason}, nil }
 	settings, err := readOrganization(conn)
 	if err != nil {
-		return sourceUpdate{}, "", err
+		return nil, err
 	}
 	execution, err := readExecution(conn)
 	if err != nil {
-		return sourceUpdate{}, "", err
+		return nil, err
 	}
-	update := sourceUpdate{action: action, enabled: settings.TagUpdateEnabled, endpoint: settings.TaggerEndpoint, mode: settings.TagUpdateMode}
+	if trigger != "" && trigger != execution.Triggers[action] {
+		return skip("Running strategy changed before the task started.")
+	}
+	kind, item, label, counted := "scene", "tags for scene", "Tag", []string{"tags_added", "tags_removed"}
+	enabled, endpoint, mode := settings.TagUpdateEnabled, settings.TaggerEndpoint, settings.TagUpdateMode
 	if action == "performers" {
-		update.enabled, update.endpoint, update.mode = settings.PerformerUpdateEnabled, settings.PerformerEndpoint, settings.PerformerUpdateMode
+		kind, item, label, counted = "performer", "performer", "Performer", []string{"fields_changed"}
+		enabled, endpoint, mode = settings.PerformerUpdateEnabled, settings.PerformerEndpoint, settings.PerformerUpdateMode
 	}
-	return update, execution.Triggers[action], nil
+	if !enabled || endpoint == "" {
+		return skip(label + " updates are disabled or no source is selected.")
+	}
+	source, patterns, err := loadSource(connection, endpoint)
+	if err != nil {
+		return nil, err
+	}
+	checks, err := newCheckCache(conn, endpoint, kind)
+	if err != nil {
+		return nil, err
+	}
+	update := &sourceUpdate{connection: connection, source: source, mode: mode, item: item, force: force, checks: checks, log: log,
+		result: newCounters(append(append([]string{"completed", "failed", "skipped", "unchanged", "cached"}, counted...), "requests")...)}
+	if action == "performers" {
+		err = update.updatePerformers()
+	} else {
+		err = update.updateTags(patterns, only)
+	}
+	if err != nil {
+		return nil, err
+	}
+	update.result.add("requests", source.requests)
+	reportProgress(log, 1)
+	protocol.Log(log, 'i', fmt.Sprintf("DirtyTasks %s %s finished: %s", strings.ToLower(label), mode, update.result))
+	return update.result.result(), nil
 }
 
-func (u sourceUpdate) run(conn *sql.Conn, connection *stash.Connection, force bool, only []int64, log io.Writer) (map[string]any, error) {
-	if u.action == "performers" {
-		return updatePerformers(conn, connection, u.endpoint, u.mode, force, log)
+// errAmbiguous skips an item without saving it as checked.
+var errAmbiguous = errors.New("several links to one source are ambiguous")
+
+// page updates the items that changed or were not checked within the last day.
+// fetch asks the source about them at once; update then handles one at a time.
+func (u *sourceUpdate) page(items []check, total int, fetch func(fresh map[string]bool), update func(i int) error) error {
+	fresh := map[string]bool{}
+	if !u.force {
+		var err error
+		if fresh, err = u.checks.fresh(items); err != nil {
+			return err
+		}
 	}
-	return updateSceneTags(conn, connection, u.endpoint, u.mode, force, only, log)
+	fetch(fresh)
+	var checked []check
+	for i, item := range items {
+		if fresh[item.id] {
+			u.result.add("cached", 1)
+		} else if err := update(i); err == errAmbiguous {
+			u.result.add("skipped", 1)
+		} else if err != nil {
+			u.result.add("failed", 1)
+			protocol.Log(u.log, 'e', fmt.Sprintf("DirtyTasks could not update %s %s: %v", u.item, item.id, err))
+		} else {
+			item.at = seconds(now())
+			checked = append(checked, item)
+		}
+		u.processed++
+		reportProgress(u.log, float64(u.processed)/float64(max(total, u.processed)))
+	}
+	// Cache writes share one transaction per fetched page, outside network I/O.
+	return u.checks.save(checked)
+}
+
+// counters keep their key order for the finished log line.
+type counters struct {
+	keys   []string
+	values map[string]int
+}
+
+func newCounters(keys ...string) *counters {
+	c := &counters{keys: keys, values: map[string]int{}}
+	for _, key := range keys {
+		c.values[key] = 0
+	}
+	return c
+}
+
+func (c *counters) add(key string, n int) { c.values[key] += n }
+
+func (c *counters) String() string {
+	parts := make([]string, len(c.keys))
+	for i, key := range c.keys {
+		parts[i] = fmt.Sprintf("%s=%d", key, c.values[key])
+	}
+	return strings.Join(parts, ", ")
+}
+
+func (c *counters) result() map[string]any {
+	result := make(map[string]any, len(c.values))
+	for key, value := range c.values {
+		result[key] = value
+	}
+	return result
 }
 
 // ExitCode reports a task whose updates all failed as a failed Stash job: a
@@ -56,47 +157,4 @@ func ExitCode(output any) int {
 		}
 	}
 	return 0
-}
-
-// runSourceTask is the updateTags or updatePerformers task: queued by the settings
-// panel to refresh now, or by the Python backend's automation.
-func runSourceTask(conn *sql.Conn, connection *stash.Connection, mode string, args map[string]any, log io.Writer) (any, error) {
-	action := map[string]string{"updateTags": "tags", "updatePerformers": "performers"}[mode]
-	update, scheduled, err := readSourceUpdate(conn, action)
-	if err != nil {
-		return nil, err
-	}
-	if trigger, _ := args["automationTrigger"].(string); trigger != "" && trigger != scheduled {
-		return map[string]any{"skipped": true, "reason": "Running strategy changed before the task started."}, nil
-	}
-	if !update.enabled || update.endpoint == "" {
-		reason := "Tag updates are disabled or no source is selected."
-		if action == "performers" {
-			reason = "Performer updates are disabled or no source is selected."
-		}
-		return map[string]any{"skipped": true, "reason": reason}, nil
-	}
-	force, _ := args["force"].(bool)
-	return update.run(conn, connection, force, nil, log)
-}
-
-// runPlanSource runs the tags or performers action of an automation plan. A
-// Scan or Identify updates the tags of exactly the scenes it recorded.
-func runPlanSource(conn *sql.Conn, connection *stash.Connection, plan Plan, action string, log io.Writer) (any, error) {
-	// Settings are read again before each action: an earlier one may have run long.
-	update, scheduled, err := readSourceUpdate(conn, action)
-	if err != nil {
-		return nil, err
-	}
-	if scheduled != plan.Trigger {
-		return map[string]any{"skipped": true, "reason": "Running strategy changed before the task started."}, nil
-	}
-	if !update.enabled || update.endpoint == "" {
-		return map[string]any{"skipped": true, "reason": "disabled"}, nil
-	}
-	var only []int64
-	if plan.Trigger == "scan" || plan.Trigger == "identify" {
-		only = plan.Scenes
-	}
-	return update.run(conn, connection, false, only, log)
 }

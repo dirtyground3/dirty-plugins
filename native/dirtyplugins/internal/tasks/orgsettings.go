@@ -113,14 +113,8 @@ func decodeJSON(raw []byte, target any) error {
 	return decodeAll(decoder, target)
 }
 
-// decodeArgument decodes a value of the plugin arguments into a Go type.
-func decodeArgument(value, target any) error {
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	return decodeJSON(raw, target)
-}
+// given reports whether the request or database holds a value.
+func given(raw json.RawMessage) bool { return len(raw) > 0 && string(raw) != "null" }
 
 // defaultOrganization is a fresh copy of the schema defaults.
 func defaultOrganization() organizationSettings {
@@ -129,6 +123,15 @@ func defaultOrganization() organizationSettings {
 		panic(err)
 	}
 	return settings
+}
+
+// stashIDCondition is a fresh copy of the filter for scenes with a Stash ID.
+func stashIDCondition() ruleCondition {
+	var condition ruleCondition
+	if err := decodeJSON(mustJSON(organizationConstants.StashIDCondition), &condition); err != nil {
+		panic(err)
+	}
+	return condition
 }
 
 // parseOrganization validates organization settings from the panel or storage.
@@ -150,6 +153,12 @@ func parseOrganization(raw []byte) (organizationSettings, error) {
 		PerformerUpdateMode    string            `json:"performerUpdateMode"`
 		ApprovedStrategyHash   string            `json:"approvedStrategyHash"`
 		ApprovedPlanDigest     string            `json:"approvedPlanDigest"`
+
+		// DirtyTasks 1.0.16 and earlier saved one folder layout and one filename pattern.
+		HierarchyLevels      []string `json:"hierarchyLevels"`
+		MoveRequireStashID   bool     `json:"moveRequireStashId"`
+		RenamePattern        *string  `json:"renamePattern"`
+		RenameRequireStashID bool     `json:"renameRequireStashId"`
 	}
 	if len(bytes.TrimSpace(raw)) > 0 {
 		if err := decodeJSON(raw, &input); err != nil {
@@ -182,6 +191,19 @@ func parseOrganization(raw []byte) (organizationSettings, error) {
 				return settings, err
 			}
 		}
+	} else {
+		rule := &settings.MoveRules[0]
+		if input.HierarchyLevels != nil {
+			rule.HierarchyLevels = []string{}
+			for _, level := range input.HierarchyLevels {
+				if level = strings.TrimSpace(level); level != "" {
+					rule.HierarchyLevels = append(rule.HierarchyLevels, level)
+				}
+			}
+		}
+		if input.MoveRequireStashID {
+			rule.Condition = stashIDCondition()
+		}
 	}
 	if input.RenameRules != nil {
 		settings.RenameRules = make([]renameRule, len(input.RenameRules))
@@ -192,6 +214,14 @@ func parseOrganization(raw []byte) (organizationSettings, error) {
 			}
 			// An empty pattern saves, so it never blocks other settings; planning reports it.
 			rule.Pattern = strings.TrimSpace(rule.Pattern)
+		}
+	} else {
+		rule := &settings.RenameRules[0]
+		if input.RenamePattern != nil {
+			rule.Pattern = strings.TrimSpace(*input.RenamePattern)
+		}
+		if input.RenameRequireStashID {
+			rule.Condition = stashIDCondition()
 		}
 	}
 	if length := input.MaxFilenameLength; length != nil {
@@ -337,11 +367,11 @@ func strategyHash(settings organizationSettings) (string, error) {
 	if _, legacy := values["renamePattern"]; !legacy {
 		values["renameRules"] = settings.RenameRules
 	}
-	var canonical any
+	var canonical any // sorted keys
 	if err := decodeJSON(mustJSON(map[string]any{"strategyVersion": strategyVersion, "settings": values}), &canonical); err != nil {
 		return "", err
 	}
-	encoded, err := protocol.Dumps(canonical, false, true)
+	encoded, err := protocol.JSON(canonical, false)
 	if err != nil {
 		return "", err
 	}
@@ -356,7 +386,13 @@ func readOrganization(conn *sql.Conn) (organizationSettings, error) {
 	if err := storage.Section(conn, PluginID, "organization", &raw); err != nil {
 		return organizationSettings{}, err
 	}
-	if trimmed := bytes.TrimSpace(raw); len(trimmed) == 0 || string(trimmed) == "{}" || string(trimmed) == "null" {
+	// 1.0.16 left only empty approvals when the settings had never been saved.
+	var saved map[string]any
+	fresh := len(raw) == 0 || decodeJSON(raw, &saved) == nil
+	for _, value := range saved {
+		fresh = fresh && value == ""
+	}
+	if fresh {
 		settings := defaultOrganization()
 		filters := organizationConstants.DefaultFilters
 		for i := range settings.MoveRules {
@@ -366,9 +402,9 @@ func readOrganization(conn *sql.Conn) (organizationSettings, error) {
 			settings.RenameRules[i].Condition, settings.RenameRules[i].RequireVariables = filters.Condition, filters.RequireVariables
 		}
 		// Decode into a fresh value: decoding into existing maps reuses them.
-		var fresh organizationSettings
-		err := decodeJSON(mustJSON(settings), &fresh)
-		return fresh, err
+		var defaults organizationSettings
+		err := decodeJSON(mustJSON(settings), &defaults)
+		return defaults, err
 	}
 	return parseOrganization(raw)
 }

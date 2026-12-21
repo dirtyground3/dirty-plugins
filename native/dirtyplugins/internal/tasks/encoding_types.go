@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"strconv"
 	"strings"
 
@@ -49,7 +50,7 @@ func (n *number) UnmarshalJSON(data []byte) error {
 	}
 	value, err := strconv.ParseFloat(text, 64)
 	if err != nil {
-		return fmt.Errorf("invalid number %s", data)
+		value = math.NaN() // rejected where the rule uses it
 	}
 	*n = number(value)
 	return nil
@@ -58,22 +59,22 @@ func (n *number) UnmarshalJSON(data []byte) error {
 // encodingRule is one encoding rule. Its hashes cover every stored field, so the
 // stored JSON is kept and written back unchanged beside the fields Go reads.
 type encodingRule struct {
-	ID        string
-	Name      string
-	Enabled   bool
-	Trigger   string // older runs stored the trigger in the rule
-	Action    string // resize or reencode
-	Audio     string // reencode only: aac (default), keep or only
-	Codec     string // h264 or hevc
-	Encoder   string // auto, cpu, nvenc, qsv or amf
-	Format    string // keep or allow
-	Quality   string // high, balanced, small, visual, source or custom
-	VMAF      number
-	Mbps      number
-	Width     number
-	Height    number
-	MaxFiles  int
-	Condition ruleCondition
+	ID        string        `json:"-"` // text or a number
+	Name      string        `json:"name"`
+	Enabled   bool          `json:"enabled"`
+	Trigger   string        `json:"trigger"` // older runs stored the trigger in the rule
+	Action    string        `json:"action"`  // resize or reencode
+	Audio     string        `json:"audio"`   // reencode only: aac (default), keep or only
+	Codec     string        `json:"codec"`   // h264 or hevc
+	Encoder   string        `json:"encoder"` // auto, cpu, nvenc, qsv or amf
+	Format    string        `json:"format"`  // keep or allow
+	Quality   string        `json:"quality"` // high, balanced, small, visual, source or custom
+	VMAF      number        `json:"vmaf"`
+	Mbps      number        `json:"mbps"`
+	Width     number        `json:"width"`
+	Height    number        `json:"height"`
+	MaxFiles  int           `json:"maxFiles"`
+	Condition ruleCondition `json:"condition"`
 	raw       map[string]any
 }
 
@@ -83,34 +84,15 @@ func (r *encodingRule) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	raw = fitRule(raw)
-	var fields struct {
-		ID        json.RawMessage `json:"id"`
-		Name      string          `json:"name"`
-		Enabled   bool            `json:"enabled"`
-		Trigger   string          `json:"trigger"`
-		Action    string          `json:"action"`
-		Audio     string          `json:"audio"`
-		Codec     string          `json:"codec"`
-		Encoder   string          `json:"encoder"`
-		Format    string          `json:"format"`
-		Quality   string          `json:"quality"`
-		VMAF      number          `json:"vmaf"`
-		Mbps      number          `json:"mbps"`
-		Width     number          `json:"width"`
-		Height    number          `json:"height"`
-		MaxFiles  int             `json:"maxFiles"`
-		Condition ruleCondition   `json:"condition"`
-	}
-	if err := json.Unmarshal(mustJSON(raw), &fields); err != nil {
+	type fields encodingRule // without this method
+	rule := fields{Quality: "custom", raw: raw}
+	if err := json.Unmarshal(mustJSON(raw), &rule); err != nil {
 		return fmt.Errorf("invalid encoding rule: %w", err)
 	}
-	*r = encodingRule{ID: strings.Trim(string(fields.ID), `"`), Name: fields.Name, Enabled: fields.Enabled,
-		Trigger: fields.Trigger, Action: fields.Action, Audio: fields.Audio, Codec: fields.Codec, Encoder: fields.Encoder,
-		Format: fields.Format, Quality: fields.Quality, VMAF: fields.VMAF, Mbps: fields.Mbps, Width: fields.Width,
-		Height: fields.Height, MaxFiles: fields.MaxFiles, Condition: fields.Condition, raw: raw}
-	if r.Quality == "" {
-		r.Quality = "custom"
+	if id := raw["id"]; id != nil {
+		rule.ID = fmt.Sprint(id)
 	}
+	*r = encodingRule(rule)
 	return nil
 }
 
@@ -222,12 +204,18 @@ type encodingOperation struct {
 	InvalidSourceIdentity *sourceIdentity `json:"invalidSourceIdentity,omitempty"`
 }
 
-// encodingSettingsValue is the encoding section a preview or run snapshots.
+// encodingSection is the stored encoding section.
+type encodingSection struct {
+	SchemaVersion int             `json:"schemaVersion,omitzero"`
+	Rules         []encodingRule  `json:"rules"`
+	Performance   json.RawMessage `json:"performance,omitempty"`
+}
+
+// encodingSettingsValue is the section with the triggers execution assigns, as
+// the panel reads it and a preview or run snapshots it.
 type encodingSettingsValue struct {
-	SchemaVersion    int             `json:"schemaVersion"`
-	Rules            []encodingRule  `json:"rules"`
-	AutomationPaused bool            `json:"automationPaused"`
-	Performance      json.RawMessage `json:"performance,omitempty"`
+	encodingSection
+	AutomationPaused bool `json:"automationPaused"`
 }
 
 // encodingPreview is a planned set of operations that a run may apply.
@@ -326,7 +314,7 @@ func digest(value any) string {
 	if err := decodeJSON(mustJSON(value), &canonical); err != nil {
 		panic(err)
 	}
-	encoded, err := protocol.Dumps(canonical, true, true)
+	encoded, err := protocol.JSON(canonical, true)
 	if err != nil {
 		panic(err)
 	}

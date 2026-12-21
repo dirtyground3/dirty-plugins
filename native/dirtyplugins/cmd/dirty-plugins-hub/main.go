@@ -2,16 +2,15 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -106,7 +105,7 @@ func serve(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, worke
 	}
 
 	if err == nil {
-		mode = request.Mode(backends[from.id].defaultMode)
+		mode = cmp.Or(request.Mode, backends[from.id].defaultMode)
 		if !from.quiet(mode) {
 			protocol.Log(stderr, 'i', from.id+" backend started: mode="+mode)
 		}
@@ -134,13 +133,11 @@ func dispatch(mode string, request protocol.Request, from caller) (any, error) {
 	if !ok {
 		return nil, fmt.Errorf("Update DirtyPlugins to run the %s backend", from.id)
 	}
-	if minimum, supplied := request.Args["backendVersion"]; supplied {
-		number, valid := minimum.(json.Number)
-		version, err := strconv.Atoi(string(number))
-		if !valid || err != nil || version < 1 {
+	if minimum := request.BackendVersion; minimum != nil {
+		if *minimum < 1 {
 			return nil, errors.New("backendVersion must be a positive integer")
 		}
-		if version > handler.version {
+		if *minimum > handler.version {
 			return nil, fmt.Errorf("Update DirtyPlugins to run the %s backend", from.id)
 		}
 	}
@@ -218,6 +215,5 @@ func needsMediaWorker(id string, request protocol.Request) bool {
 	if id == extractor.PluginID {
 		return true
 	}
-	mode := request.Mode("")
-	return id == captions.PluginID && (mode == "captions" || mode == "indexWorker")
+	return id == captions.PluginID && (request.Mode == "captions" || request.Mode == "indexWorker")
 }

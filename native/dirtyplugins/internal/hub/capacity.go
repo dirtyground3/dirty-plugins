@@ -1,6 +1,11 @@
 package hub
 
-import "errors"
+import (
+	"errors"
+	"slices"
+
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/disk"
+)
 
 type volumeCapacity struct {
 	Sources []string `json:"sources"`
@@ -23,24 +28,11 @@ type sourceVolume struct {
 	path string
 }
 
-func sourceCapacity(raw any) (capacityResult, error) {
-	list, ok := raw.([]any)
-	if !ok {
+func sourceCapacity(paths []string) (capacityResult, error) {
+	if paths == nil || slices.Contains(paths, "") {
 		return capacityResult{}, errors.New("Source paths must be a list of nonempty strings")
 	}
-	paths := make([]string, len(list))
-	for i, value := range list {
-		path, ok := value.(string)
-		if !ok || path == "" {
-			return capacityResult{}, errors.New("Source paths must be a list of nonempty strings")
-		}
-		paths[i] = path
-	}
-	return capacities(paths, identifyVolume, readVolumeCapacity), nil
-}
-
-// Keep source order and report partial results when a source is inaccessible.
-func capacities(paths []string, identify func(string) (sourceVolume, error), usage func(string) (uint64, error)) capacityResult {
+	// Keep source order and report partial results when a source is inaccessible.
 	result := capacityResult{Volumes: []volumeCapacity{}, Errors: []capacityError{}}
 	seen := make(map[string]bool)
 	volumes := make(map[string]int)
@@ -49,14 +41,14 @@ func capacities(paths []string, identify func(string) (sourceVolume, error), usa
 			continue
 		}
 		seen[path] = true
-		volume, err := identify(path)
+		volume, err := identifyVolume(path)
 		if err == nil {
 			if i, ok := volumes[volume.id]; ok {
 				result.Volumes[i].Sources = append(result.Volumes[i].Sources, path)
 				continue
 			}
 			var total uint64
-			total, err = usage(volume.path)
+			total, _, err = disk.Usage(volume.path)
 			if err == nil {
 				volumes[volume.id] = len(result.Volumes)
 				result.Volumes = append(result.Volumes, volumeCapacity{[]string{path}, total})
@@ -66,5 +58,5 @@ func capacities(paths []string, identify func(string) (sourceVolume, error), usa
 		}
 		result.Errors = append(result.Errors, capacityError{path, err.Error()})
 	}
-	return result
+	return result, nil
 }

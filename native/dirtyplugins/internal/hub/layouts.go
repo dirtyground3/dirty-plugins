@@ -5,22 +5,25 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
 
 const layoutColumns = "id,name,screens,updated_at,data"
 
-func scanLayout(row rowScanner) (savedLayout, error) {
-	var layout savedLayout
+func scanLayout(row storage.Row, layout *savedLayout) error {
 	err := row.Scan(&layout.ID, &layout.Name, &layout.Screens, &layout.UpdatedAt, &layout.Data)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = gridError("This saved layout no longer exists")
 	}
-	return layout, err
+	return err
 }
 
 func (s gridStore) layout(id int64) (savedLayout, error) {
-	return scanLayout(s.QueryRowContext(context.Background(),
-		"SELECT "+layoutColumns+" FROM dirty_multiscreen_layouts WHERE id=?", id))
+	var layout savedLayout
+	err := scanLayout(s.QueryRowContext(context.Background(),
+		"SELECT "+layoutColumns+" FROM dirty_multiscreen_layouts WHERE id=?", id), &layout)
+	return layout, err
 }
 
 func (s gridStore) layoutMode(mode string, request gridRequest) (any, error) {
@@ -30,31 +33,20 @@ func (s gridStore) layoutMode(mode string, request gridRequest) (any, error) {
 	}
 	switch mode {
 	case "layoutList":
-		rows, err := s.QueryContext(ctx, "SELECT "+layoutColumns+" FROM dirty_multiscreen_layouts ORDER BY name COLLATE NOCASE,id")
-		if err != nil {
-			return nil, err
-		}
-		defer rows.Close()
-		layouts := []savedLayout{}
-		for rows.Next() {
-			layout, err := scanLayout(rows)
-			if err != nil {
-				return nil, err
-			}
-			layouts = append(layouts, layout)
-		}
-		return map[string]any{"layouts": layouts}, rows.Err()
+		layouts, err := storage.Query(s.Conn, scanLayout,
+			"SELECT "+layoutColumns+" FROM dirty_multiscreen_layouts ORDER BY name COLLATE NOCASE,id")
+		return map[string]any{"layouts": append([]savedLayout{}, layouts...)}, err
 	case "layoutSave":
 		return s.saveLayout(request)
 	}
-	id := *request.id
+	id := *request.ID
 	if mode == "layoutDelete" {
 		return deleted(s.ExecContext(ctx, "DELETE FROM dirty_multiscreen_layouts WHERE id=?", id))
 	}
 	if _, err := s.layout(id); err != nil {
 		return nil, err
 	}
-	if _, err := s.ExecContext(ctx, "UPDATE dirty_multiscreen_layouts SET name=? WHERE id=?", request.name, id); err != nil {
+	if _, err := s.ExecContext(ctx, "UPDATE dirty_multiscreen_layouts SET name=? WHERE id=?", request.Name, id); err != nil {
 		return nil, err
 	}
 	return s.layout(id)
@@ -62,9 +54,9 @@ func (s gridStore) layoutMode(mode string, request gridRequest) (any, error) {
 
 func (s gridStore) saveLayout(request gridRequest) (any, error) {
 	ctx := context.Background()
-	values := []any{request.name, request.screens, request.data, gridTimestamp()}
-	if request.id != nil {
-		id := *request.id
+	values := []any{request.Name, request.Screens, request.Data, gridTimestamp()}
+	if request.ID != nil {
+		id := *request.ID
 		if _, err := s.layout(id); err != nil {
 			return nil, err
 		}

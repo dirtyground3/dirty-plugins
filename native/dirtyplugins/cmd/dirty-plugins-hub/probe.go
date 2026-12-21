@@ -4,12 +4,10 @@ package main
 
 import (
 	"database/sql"
-	"fmt"
 	"io"
 	"os"
 	"runtime"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
@@ -51,8 +49,11 @@ func run(mode string, request protocol.Request, from caller) (any, error) {
 		return probe(request, from)
 	case "sleep":
 		// Holds the executable open so the install test can update the package meanwhile.
-		seconds, _ := strconv.ParseFloat(fmt.Sprint(request.Args["seconds"]), 64)
-		time.Sleep(time.Duration(seconds * float64(time.Second)))
+		var args struct{ Seconds float64 }
+		if err := request.Decode(&args); err != nil {
+			return nil, err
+		}
+		time.Sleep(time.Duration(args.Seconds * float64(time.Second)))
 		return probe(request, from)
 	default:
 		return dispatch(mode, request, from)

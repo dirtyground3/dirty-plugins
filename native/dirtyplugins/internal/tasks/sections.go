@@ -1,12 +1,10 @@
 package tasks
 
 import (
-	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,44 +23,29 @@ type backupOptions struct {
 	DirtyPlugins  bool   `json:"dirtyPlugins"`
 }
 
-func backupSettings(value map[string]any) backupOptions {
+// backupSettings reads the stored section. A value of the wrong type keeps its default.
+func backupSettings(raw []byte) backupOptions {
 	options := defaultBackup
-	if folder, ok := value["folder"].(string); ok {
-		options.Folder = strings.TrimSpace(folder)
-	}
-	if keep, ok := value["keep"].(json.Number); ok {
-		if count, err := keep.Int64(); err == nil {
-			options.Keep = int(max(0, min(backupKeepMax, count)))
-		}
-	}
-	for key, field := range map[string]*bool{
-		"blobs": &options.Blobs, "scrapers": &options.Scrapers,
-		"configuration": &options.Configuration, "dirtyPlugins": &options.DirtyPlugins,
-	} {
-		if enabled, ok := value[key].(bool); ok {
-			*field = enabled
-		}
-	}
+	json.Unmarshal(raw, &options)
+	options.Folder = strings.TrimSpace(options.Folder)
+	options.Keep = max(0, min(backupKeepMax, options.Keep))
 	return options
 }
 
-func readSection(conn *sql.Conn, key string) (map[string]any, error) {
+func storedSection(conn *sql.Conn, key string) (json.RawMessage, error) {
 	var raw json.RawMessage
-	if err := storage.Section(conn, PluginID, key, &raw); err != nil || len(raw) == 0 {
-		return nil, err
-	}
-	return decodeSection(raw)
+	err := storage.Section(conn, PluginID, key, &raw)
+	return raw, err
 }
 
 func decodeSection(raw []byte) (map[string]any, error) {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	var value any
-	if err := decoder.Decode(&value); err != nil {
-		return nil, err
+	if len(raw) == 0 {
+		return nil, nil
 	}
+	var value any
+	err := decodeJSON(raw, &value)
 	section, _ := value.(map[string]any)
-	return section, nil
+	return section, err
 }
 
 func trigger(value any) string {
@@ -107,7 +90,11 @@ func (e executionConfig) MarshalJSON() ([]byte, error) {
 }
 
 func readExecution(conn *sql.Conn) (executionConfig, error) {
-	value, err := readSection(conn, "execution")
+	raw, err := storedSection(conn, "execution")
+	if err != nil {
+		return executionConfig{}, err
+	}
+	value, err := decodeSection(raw)
 	if err != nil {
 		return executionConfig{}, err
 	}
@@ -196,68 +183,62 @@ func sectionView(conn *sql.Conn, section string) (any, error) {
 	if section == "organization" {
 		return organizationEditorView(conn)
 	}
-	value, err := readSection(conn, section)
+	execution, err := readExecution(conn)
+	if err != nil || section == "execution" {
+		return execution, err
+	}
+	raw, err := storedSection(conn, section)
 	if err != nil {
 		return nil, err
 	}
 	switch section {
-	case "execution":
-		return executionSettings(value, false)
 	case "encoding":
-		execution, err := readSection(conn, "execution")
-		if err != nil {
-			return nil, err
-		}
-		return projectEncoding(value, execution)
+		settings, err := decodeEncoding(raw)
+		return settings.project(execution), err
 	case "backup":
-		return backupSettings(value), nil
+		return backupSettings(raw), nil
 	}
 	return nil, errors.New("Unknown task settings section")
 }
 
-func validateSection(section string, value map[string]any) (any, error) {
+func validateSection(section string, raw json.RawMessage) (any, error) {
 	switch section {
 	case "organization":
-		raw, err := json.Marshal(value)
+		return parseOrganization(raw)
+	case "encoding":
+		settings, err := decodeEncoding(raw)
 		if err != nil {
 			return nil, err
 		}
-		return parseOrganization(raw)
-	case "encoding":
-		return encodingSettings(value)
+		for _, rule := range settings.Rules {
+			// Only execution stores triggers.
+			delete(rule.raw, "trigger")
+			delete(rule.raw, "mode")
+		}
+		return settings, settings.check()
 	case "execution":
+		value, err := decodeSection(raw)
+		if err != nil {
+			return nil, err
+		}
 		return executionSettings(value, true)
-	case "backup":
-		folder, valid := value["folder"].(string)
-		folder = strings.TrimSpace(folder)
-		if !valid || folder != "" && !filepath.IsAbs(folder) {
-			return nil, errors.New("Enter a full backup folder path, or leave it empty for Stash's backup folder")
-		}
-		number, _ := value["keep"].(json.Number)
-		keep, err := number.Int64()
-		if err != nil || keep < 0 || keep > backupKeepMax {
-			return nil, fmt.Errorf("Keep between 0 and %d backups", backupKeepMax)
-		}
-		return backupSettings(value), nil
 	}
-	return nil, errors.New("Invalid task settings")
+	options := defaultBackup
+	if err := decodeJSON(raw, &options); err != nil {
+		return nil, errors.New("Check the backup settings")
+	}
+	options.Folder = strings.TrimSpace(options.Folder)
+	if options.Folder != "" && !filepath.IsAbs(options.Folder) {
+		return nil, errors.New("Enter a full backup folder path, or leave it empty for Stash's backup folder")
+	}
+	if options.Keep < 0 || options.Keep > backupKeepMax {
+		return nil, fmt.Errorf("Keep between 0 and %d backups", backupKeepMax)
+	}
+	return options, nil
 }
 
-// Accept integral JSON floats as Python does, but never strings or booleans.
-func equalInteger(expected any, revision int64) bool {
-	number, ok := expected.(json.Number)
-	if !ok {
-		return false
-	}
-	if n, err := number.Int64(); err == nil {
-		return n == revision
-	}
-	f, err := number.Float64()
-	return err == nil && f >= 0 && f < math.MaxInt64 && f == math.Trunc(f) && int64(f) == revision
-}
-
-func taskSettings(conn *sql.Conn, mode string, args map[string]any) (any, error) {
-	section, _ := args["section"].(string)
+func taskSettings(conn *sql.Conn, mode string, args taskArgs) (any, error) {
+	section := args.Section
 	if !slices.Contains([]string{"organization", "encoding", "execution", "backup"}, section) {
 		if mode == "saveTaskSettings" {
 			return nil, errors.New("Invalid task settings")
@@ -267,12 +248,11 @@ func taskSettings(conn *sql.Conn, mode string, args map[string]any) (any, error)
 	transaction := storage.Read
 	var normalized any
 	if mode == "saveTaskSettings" {
-		value, ok := args["settings"].(map[string]any)
-		if !ok {
+		if !given(args.Settings) {
 			return nil, errors.New("Invalid task settings")
 		}
 		var err error
-		normalized, err = validateSection(section, value)
+		normalized, err = validateSection(section, args.Settings)
 		if err != nil {
 			return nil, err
 		}
@@ -284,7 +264,7 @@ func taskSettings(conn *sql.Conn, mode string, args map[string]any) (any, error)
 			return err
 		}
 		if mode == "saveTaskSettings" {
-			if !equalInteger(args["expectedRevision"], result.Revision) {
+			if args.ExpectedRevision == nil || *args.ExpectedRevision != result.Revision {
 				return errors.New("These task settings changed in another session. Reload saved settings and retry.")
 			}
 			if err := storage.PutSection(conn, PluginID, section, normalized); err != nil {

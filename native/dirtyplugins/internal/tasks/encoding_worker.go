@@ -133,7 +133,7 @@ func (s encodingStore) workRun(ctx context.Context, run *encodingRun, log io.Wri
 			}
 			continue
 		}
-		batch, blocked := selectEncodingBatch(run.Operations, limits, freeBackupSpace)
+		batch, blocked := selectEncodingBatch(run.Operations, limits, freeSpace)
 		if len(batch) > 0 {
 			if tools == nil {
 				found, err := s.mediaTools()

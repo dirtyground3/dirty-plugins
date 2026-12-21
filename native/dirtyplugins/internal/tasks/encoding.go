@@ -4,16 +4,16 @@ import (
 	"database/sql"
 	"io"
 
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 )
 
 // encodingArgs are the arguments the panel and queued steps send.
 type encodingArgs struct {
-	Mode              string   `json:"mode"`
 	ID                string   `json:"id"`
 	Page              int      `json:"page"`
 	Automatic         bool     `json:"automatic"`
-	ExcludedScenes    []any    `json:"excludedScenes"`
+	ExcludedScenes    []string `json:"excludedScenes"`
 	ActionID          string   `json:"actionId"`
 	Confirmed         bool     `json:"confirmed"`
 	Retry             bool     `json:"retry"`
@@ -24,35 +24,31 @@ type encodingArgs struct {
 }
 
 // runEncoding serves encoding previews, status views and run controls.
-func runEncoding(conn *sql.Conn, connection *stash.Connection, args map[string]any, log io.Writer) (any, error) {
-	var request encodingArgs
-	if err := decodeArgument(args, &request); err != nil {
-		return nil, encodingError("Invalid encoding arguments.")
+func runEncoding(conn *sql.Conn, connection *stash.Connection, request protocol.Request, log io.Writer) (any, error) {
+	var args encodingArgs
+	if err := request.Decode(&args); err != nil {
+		return nil, err
 	}
 	s := encodingStore{conn, connection}
 	switch request.Mode {
 	case "capabilities":
 		return s.capabilities()
 	case "preview":
-		return s.queuePreview(request.Automatic)
+		return s.queuePreview(args.Automatic)
 	case "plan":
-		return s.planPreview(request.ID, log)
+		return s.planPreview(args.ID, log)
 	case "startRun":
-		excluded := make([]string, len(request.ExcludedScenes))
-		for i, id := range request.ExcludedScenes {
-			excluded[i] = pyStr(id)
-		}
-		return s.startRun(request.ID, excluded, "")
+		return s.startRun(args.ID, args.ExcludedScenes, "")
 	case "worker":
-		return s.worker(request.ID, log)
+		return s.worker(args.ID, log)
 	case "finalize":
-		return s.finalize(request.ID, log)
+		return s.finalize(args.ID, log)
 	case "makePrimary", "deleteOriginals":
-		return s.queueFileAction(request.ID, request.Mode, request.Confirmed, request.Retry)
+		return s.queueFileAction(args.ID, request.Mode, args.Confirmed, args.Retry)
 	case "runFileAction":
-		return s.runFileAction(request.ID, request.ActionID, log)
+		return s.runFileAction(args.ID, args.ActionID, log)
 	case "pendingAutomatic":
-		return s.evaluateEncoding(request.Trigger, request.AutomationTrigger, request.RuleIDs, request.Scenes, log)
+		return s.evaluateEncoding(args.Trigger, args.AutomationTrigger, args.RuleIDs, args.Scenes, log)
 	case "listRuns":
 		return listRuns(conn)
 	case "latestPreview":
@@ -62,7 +58,7 @@ func runEncoding(conn *sql.Conn, connection *stash.Connection, args map[string]a
 		}
 		return latestPreview(conn, rules)
 	case "getPreview":
-		preview, err := s.preview(request.ID)
+		preview, err := s.preview(args.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -79,9 +75,9 @@ func runEncoding(conn *sql.Conn, connection *stash.Connection, args map[string]a
 				}
 			}
 		}
-		return previewView(conn, preview, request.Page)
+		return previewView(conn, preview, args.Page)
 	case "discardPreview":
-		preview, err := s.preview(request.ID)
+		preview, err := s.preview(args.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -91,21 +87,21 @@ func runEncoding(conn *sql.Conn, connection *stash.Connection, args map[string]a
 		preview.Status = "discarded"
 		return map[string]string{"id": preview.ID}, s.savePreview(preview)
 	case "cancelPreview":
-		return map[string]bool{"requested": true}, s.request(recordCancel, request.ID, true)
+		return map[string]bool{"requested": true}, s.request(recordCancel, args.ID, true)
 	case "getRun":
-		return s.runStatus(request.ID, request.Page)
+		return s.runStatus(args.ID, args.Page)
 	case "cancelRun":
-		return s.cancelRun(request.ID)
+		return s.cancelRun(args.ID)
 	case "pauseRun":
-		return s.pauseRun(request.ID)
+		return s.pauseRun(args.ID)
 	case "resumeRun":
-		return s.resumeRun(request.ID)
+		return s.resumeRun(args.ID)
 	case "retryRecovery":
-		run, err := s.run(request.ID)
+		run, err := s.run(args.ID)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]string{"id": request.ID}, s.recover(run)
+		return map[string]string{"id": args.ID}, s.recover(run)
 	}
 	return nil, encodingError("Unknown encoding operation")
 }

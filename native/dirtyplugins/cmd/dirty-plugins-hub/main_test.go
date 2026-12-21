@@ -56,7 +56,7 @@ func TestCallerRouting(t *testing.T) {
 			t.Fatalf("%s: %+v %v", id, from, err)
 		}
 		// A sibling may not select hub operations even with the hub's ID in args.
-		req := protocol.Request{Args: map[string]any{"pluginId": hubID, "settings": map[string]any{}}}
+		req := protocol.Request{Args: json.RawMessage(`{"pluginId":"` + hubID + `","settings":{}}`)}
 		want := "Update DirtyPlugins"
 		if _, ported := backends[id]; ported {
 			want = "Unsupported"
@@ -80,8 +80,8 @@ func TestCallerRouting(t *testing.T) {
 	if err != nil || from.id != hubID {
 		t.Fatal(from, err)
 	}
-	for _, v := range []any{nil, true, "1", json.Number("0"), json.Number("1.2"), json.Number("3")} {
-		if _, err := dispatch("getAllSettings", protocol.Request{Args: map[string]any{"backendVersion": v}}, from); err == nil {
+	for _, v := range []int{-1, 0, 3} {
+		if _, err := dispatch("getAllSettings", protocol.Request{BackendVersion: &v}, from); err == nil {
 			t.Errorf("accepted backendVersion %v", v)
 		}
 	}
@@ -90,7 +90,7 @@ func TestCallerRouting(t *testing.T) {
 			t.Errorf("undeclared backend %s", id)
 		}
 	}
-	result, err := dispatch("getAllSettings", protocol.Request{Args: map[string]any{"backendVersion": json.Number("1")}}, from)
+	result, err := dispatch("getAllSettings", protocol.Request{BackendVersion: new(1)}, from)
 	if err != nil || result.(map[string]any)["backendVersions"].(map[string]int)[hubID] != 2 {
 		t.Fatal(result, err)
 	}

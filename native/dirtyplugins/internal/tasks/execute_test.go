@@ -32,13 +32,13 @@ func TestDeferredSceneUnion(t *testing.T) {
 			t.Fatalf("queued %v", stash.queued)
 		}
 		var scan, schedule organizationRun
-		if err := decodeArgument(stash.queued[0]["args"], &scan); err != nil {
+		if err := json.Unmarshal(mustJSON(stash.queued[0]["args"]), &scan); err != nil {
 			t.Fatal(err)
 		}
 		if !slices.Equal(scan.Scenes, []int64{3, 4, 8}) || !slices.Equal(scan.Actions, []string{"move"}) {
 			t.Fatalf("merged scan run: %+v", scan)
 		}
-		if err := decodeArgument(stash.queued[1]["args"], &schedule); err != nil || schedule.Scenes != nil {
+		if err := json.Unmarshal(mustJSON(stash.queued[1]["args"]), &schedule); err != nil || schedule.Scenes != nil {
 			t.Fatalf("a schedule run must plan every scene: %+v, %v", schedule, err)
 		}
 	})
@@ -68,7 +68,7 @@ func TestEmptySceneListsStayEmpty(t *testing.T) {
 			t.Fatal(err)
 		}
 		var run organizationRun
-		if err := decodeArgument(fake.queued[0]["args"], &run); err != nil || run.Scenes == nil || len(run.Scenes) != 0 {
+		if err := json.Unmarshal(mustJSON(fake.queued[0]["args"]), &run); err != nil || run.Scenes == nil || len(run.Scenes) != 0 {
 			t.Fatalf("merged empty lists: %+v, %v", run, err)
 		}
 	})

@@ -1,7 +1,6 @@
 package rank
 
 import (
-	"crypto/rand"
 	"errors"
 	"fmt"
 
@@ -22,58 +21,24 @@ func (r repository) readSettings() (map[string]any, error) {
 	return raw, nil
 }
 
-func (r repository) saveSettings(args map[string]any) (any, error) {
-	values, ok := args["settings"].(map[string]any)
-	if !ok {
+func (r repository) saveSettings(args rankRequest) (any, error) {
+	if args.Settings == nil {
 		return nil, errors.New("DirtyRank settings must be an object")
 	}
-	expected, err := expectedRevision(args)
-	if err != nil {
-		return nil, err
-	}
-	remaps, err := canonicalizeCategories(values)
-	if err != nil {
-		return nil, err
+	if args.ExpectedRevision == nil {
+		return nil, errors.New("DirtyRank settings require a revision from the latest read")
 	}
 	var result map[string]any
-	err = storage.Write(r.conn, func() error {
-		if _, err := storage.CheckRevision(r.conn, PluginID, expected); err != nil {
-			return err
-		}
+	err := storage.Write(r.conn, func() error {
 		current, err := r.readSettings()
 		if err != nil {
 			return err
 		}
-		// Only currently stored IDs can move a pool. An ID in a new
-		// category object does not identify a pool on its own.
-		existing, _ := maybeJSON(current["categories"]).(map[string]any)
-		moved := false
-		for cohort, mapping := range remaps {
-			items, _ := existing[cohort].([]any)
-			active := map[string]string{}
-			for _, item := range items {
-				category, _ := item.(map[string]any)
-				if next, ok := mapping[cleanText(category["id"])]; ok {
-					active[cleanText(category["id"])] = next
-				}
-			}
-			if len(active) != 0 {
-				if err := r.moveCategoryIDs(cohort, active); err != nil {
-					return err
-				}
-				moved = true
-			}
-		}
-		if moved {
-			if err := r.incrementRevision(); err != nil {
-				return err
-			}
-		}
-		result, err = storage.ReplaceInWrite(r.conn, PluginID, values, expected)
+		result, err = storage.ReplaceInWrite(r.conn, PluginID, args.Settings, args.ExpectedRevision)
 		if err != nil {
 			return err
 		}
-		if normalizeFit(current) == normalizeFit(values) {
+		if normalizeFit(current) == normalizeFit(args.Settings) {
 			return nil
 		}
 		// Save first, then refit one pool per transaction. Persist the remaining
@@ -90,79 +55,11 @@ func (r repository) saveSettings(args map[string]any) (any, error) {
 	return result, nil
 }
 
-func (r repository) moveCategoryIDs(cohort string, mapping map[string]string) error {
-	temporary := make(map[string]string, len(mapping))
-	for old, next := range mapping {
-		if _, moving := mapping[next]; !moving {
-			for _, table := range ratingTables {
-				var exists bool
-				err := r.conn.QueryRowContext(r.ctx, "SELECT EXISTS(SELECT 1 FROM "+table+" WHERE cohort=? AND category_id=?)", cohort, next).Scan(&exists)
-				if err != nil {
-					return err
-				}
-				if exists {
-					return fmt.Errorf("Cannot rename a %s category to %s: ratings already use that ID", cohort, next)
-				}
-			}
-		}
-		var id [16]byte
-		rand.Read(id[:])
-		temporary[old] = fmt.Sprintf("__dirty_rank_migration_%x", id)
-	}
-	move := func(from, to string) error {
-		for _, table := range ratingTables {
-			if err := r.exec("UPDATE "+table+" SET category_id=? WHERE cohort=? AND category_id=?", to, cohort, from); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	for old, temp := range temporary {
-		if err := move(old, temp); err != nil {
-			return err
-		}
-	}
-	for old, temp := range temporary {
-		if err := move(temp, mapping[old]); err != nil {
-			return err
-		}
-	}
-	queue, err := r.pendingPools()
-	if err != nil {
-		return err
-	}
-	changed := false
-	for i, key := range queue {
-		if key[1] == cohort {
-			if next, ok := mapping[key[0]]; ok {
-				queue[i][0] = next
-				changed = true
-			}
-		}
-	}
-	if changed {
-		return r.writeRefitQueue(queue)
-	}
-	return nil
-}
-
 func (r repository) poolKeys() ([][2]string, error) {
-	rows, err := r.conn.QueryContext(r.ctx, `SELECT category_id,cohort FROM dirty_rank_verdicts
+	return storage.Query(r.conn, func(row storage.Row, key *[2]string) error { return row.Scan(&key[0], &key[1]) },
+		`SELECT category_id,cohort FROM dirty_rank_verdicts
 		UNION SELECT category_id,cohort FROM dirty_rank_pools
 		UNION SELECT category_id,cohort FROM dirty_rank_scales ORDER BY category_id,cohort`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var keys [][2]string
-	for rows.Next() {
-		var key [2]string
-		if err := rows.Scan(&key[0], &key[1]); err != nil {
-			return nil, err
-		}
-		keys = append(keys, key)
-	}
-	return keys, rows.Err()
 }
 
 func (r repository) pendingPools() ([][2]string, error) {

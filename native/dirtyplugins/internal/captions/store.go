@@ -37,7 +37,7 @@ type indexStatus struct {
 	LastFullScan *float64 `json:"lastFullScan"`
 	Checked      *int     `json:"checked"`
 	Probed       *int     `json:"probed"`
-	Skipped      any      `json:"skipped"`
+	Skipped      any      `json:"skipped"` // a count, or why a Scan was skipped
 	Errors       *int     `json:"errors"`
 	Total        *int     `json:"total"`
 	ForceRun     *bool    `json:"forceRun"`
@@ -46,17 +46,7 @@ type indexStatus struct {
 // The lease shares the legacy metadata key and field names, including the
 // distinction between a pending forced scan and the current run's mode.
 type indexState struct {
-	Status       *string  `json:"status"`
-	JobID        *string  `json:"jobId"`
-	Started      *float64 `json:"started"`
-	Finished     *float64 `json:"finished"`
-	LastFullScan *float64 `json:"lastFullScan"`
-	Checked      *int     `json:"checked"`
-	Probed       *int     `json:"probed"`
-	Skipped      *int     `json:"skipped"`
-	Errors       *int     `json:"errors"`
-	Total        *int     `json:"total"`
-	ForceRun     *bool    `json:"forceRun"`
+	indexStatus
 	Token        string   `json:"token,omitempty"`
 	Expires      float64  `json:"expires,omitempty"`
 	Queued       float64  `json:"queued,omitempty"`
@@ -70,17 +60,10 @@ type indexState struct {
 
 func pointer[T any](value T) *T { return &value }
 
-func (s indexState) public() indexStatus {
-	result := indexStatus{Status: s.Status, JobID: s.JobID, Started: s.Started, Finished: s.Finished, LastFullScan: s.LastFullScan,
-		Checked: s.Checked, Probed: s.Probed, Errors: s.Errors, Total: s.Total, ForceRun: s.ForceRun}
-	if s.Skipped != nil {
-		result.Skipped = *s.Skipped
-	}
-	return result
-}
+func (s indexState) public() indexStatus { return s.indexStatus }
 
 func (s *indexState) count(c indexCounts) {
-	s.Checked, s.Probed, s.Skipped, s.Errors = &c.Checked, &c.Probed, &c.Skipped, &c.Errors
+	s.Checked, s.Probed, s.Skipped, s.Errors = &c.Checked, &c.Probed, c.Skipped, &c.Errors
 }
 
 func nowSeconds() float64 { return float64(time.Now().UnixNano()) / 1e9 }
@@ -164,20 +147,8 @@ func (r indexStore) settings() (indexSettings, error) {
 type pendingScene struct{ id, revision string }
 
 func (r indexStore) pending() ([]pendingScene, error) {
-	rows, err := r.conn.QueryContext(context.Background(), "SELECT key,value FROM dirty_metadata WHERE namespace=? ORDER BY key LIMIT 100", pendingNamespace)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []pendingScene
-	for rows.Next() {
-		var row pendingScene
-		if err := rows.Scan(&row.id, &row.revision); err != nil {
-			return nil, err
-		}
-		out = append(out, row)
-	}
-	return out, rows.Err()
+	return storage.Query(r.conn, func(row storage.Row, scene *pendingScene) error { return row.Scan(&scene.id, &scene.revision) },
+		"SELECT key,value FROM dirty_metadata WHERE namespace=? ORDER BY key LIMIT 100", pendingNamespace)
 }
 
 func (r indexStore) hasPending() (bool, error) {
@@ -216,23 +187,19 @@ func pageRecords[T any](r indexStore, namespace string, keys []string, decode fu
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.conn.QueryContext(context.Background(), "SELECT key,value FROM dirty_metadata WHERE namespace=? AND key IN (SELECT value FROM json_each(?))", namespace, string(ids))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	err = storage.Each(r.conn, func(row storage.Row) error {
 		var key, raw string
-		if err := rows.Scan(&key, &raw); err != nil {
-			return nil, err
+		if err := row.Scan(&key, &raw); err != nil {
+			return err
 		}
 		value, err := decode(raw)
 		if err != nil {
-			return nil, fmt.Errorf("read caption index %s record %s: %w", namespace, key, err)
+			return fmt.Errorf("read caption index %s record %s: %w", namespace, key, err)
 		}
 		result[key] = value
-	}
-	return result, rows.Err()
+		return nil
+	}, "SELECT key,value FROM dirty_metadata WHERE namespace=? AND key IN (SELECT value FROM json_each(?))", namespace, string(ids))
+	return result, err
 }
 
 func decodeRecord[T any](raw string) (T, error) {

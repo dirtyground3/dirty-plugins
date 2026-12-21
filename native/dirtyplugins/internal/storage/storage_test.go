@@ -225,19 +225,19 @@ func TestReplaceChecksRevisionsAndKeepsStaleWritesOut(t *testing.T) {
 	}
 	big := json.Number("123456789012345678901234567890")
 	if _, err := run(func(conn *sql.Conn) (any, error) {
-		return Replace(conn, "multiscreen", map[string]any{"big": big, "name": "ü ✓", "list": []any{}}, "0")
+		return Replace(conn, "multiscreen", map[string]any{"big": big, "name": "ü ✓", "list": []any{}}, new(int64(0)))
 	}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := run(func(conn *sql.Conn) (any, error) {
-		return Replace(conn, "multiscreen", map[string]any{"stale": true}, "0")
+		return Replace(conn, "multiscreen", map[string]any{"stale": true}, new(int64(0)))
 	})
 	want := "Settings for multiscreen changed in another session (expected revision 0, found 1). Reload and retry."
 	if err == nil || err.Error() != want {
 		t.Fatalf("stale write error = %v", err)
 	}
 	// Clearing every setting keeps the revision, so later writers still see the change.
-	if _, err := run(func(conn *sql.Conn) (any, error) { return Replace(conn, "multiscreen", map[string]any{}, "") }); err != nil {
+	if _, err := run(func(conn *sql.Conn) (any, error) { return Replace(conn, "multiscreen", map[string]any{}, nil) }); err != nil {
 		t.Fatal(err)
 	}
 	all, _ := run(func(conn *sql.Conn) (any, error) { return Snapshot(conn, "") })
@@ -245,7 +245,7 @@ func TestReplaceChecksRevisionsAndKeepsStaleWritesOut(t *testing.T) {
 		t.Fatalf("snapshot after clearing = %s", got)
 	}
 	run(func(conn *sql.Conn) (any, error) {
-		return Replace(conn, "multiscreen", map[string]any{"big": big}, "2")
+		return Replace(conn, "multiscreen", map[string]any{"big": big}, new(int64(2)))
 	})
 	one, _ := run(func(conn *sql.Conn) (any, error) { return Snapshot(conn, "multiscreen") })
 	if got, _ := json.Marshal(one); !strings.Contains(string(got), `"big":123456789012345678901234567890`) {
@@ -257,7 +257,7 @@ func TestBackupWaitsForAnotherConnectionsLock(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "dirty_plugins.sqlite3")
 	open(t, root, func(conn *sql.Conn, _ string) (any, error) {
-		return Replace(conn, "dirtyRank", map[string]any{"a": 1}, "")
+		return Replace(conn, "dirtyRank", map[string]any{"a": 1}, nil)
 	})
 	holder, err := sql.Open("sqlite", fileURI(path))
 	if err != nil {
@@ -311,7 +311,7 @@ func TestBackupPathFollowsLinksLikePython(t *testing.T) {
 func TestBackupIncludesCommittedWALChangesAndNeverOverwrites(t *testing.T) {
 	root := t.TempDir()
 	result, err := open(t, root, func(conn *sql.Conn, path string) (any, error) {
-		if _, err := Replace(conn, "dirtyRank", map[string]any{"mode": "wal"}, ""); err != nil {
+		if _, err := Replace(conn, "dirtyRank", map[string]any{"mode": "wal"}, nil); err != nil {
 			return nil, err
 		}
 		if _, err := os.Stat(path + "-wal"); err != nil {

@@ -59,9 +59,17 @@ func (r repository) incrementRevision() error {
 	return storage.PutMetadata(r.conn, PluginID, "revision", revision+1)
 }
 
-func scanPool(rows *sql.Rows, id *string, p *poolID, score *rating) error {
-	return rows.Scan(id, &p.category, &p.cohort, &score.Rating, &score.Deviation, &score.Matches,
-		&score.Wins, &score.Losses, &score.Draws, &score.LastRatedAt)
+type poolRow struct {
+	id   string
+	pool poolID
+	rating
+}
+
+func (r repository) poolRows(where string, args ...any) ([]poolRow, error) {
+	return storage.Query(r.conn, func(found storage.Row, row *poolRow) error {
+		return found.Scan(&row.id, &row.pool.category, &row.pool.cohort, &row.Rating, &row.Deviation, &row.Matches,
+			&row.Wins, &row.Losses, &row.Draws, &row.LastRatedAt)
+	}, "SELECT "+poolColumns+" FROM dirty_rank_pools "+where, args...)
 }
 
 func newState(revision int64) *performerState {
@@ -73,81 +81,40 @@ func (r repository) allStates() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.conn.QueryContext(r.ctx, "SELECT "+poolColumns+" FROM dirty_rank_pools ORDER BY performer_id")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+	rows, err := r.poolRows("ORDER BY performer_id")
 	states := map[string]*performerState{}
-	for rows.Next() {
-		var id string
-		var p poolID
-		var score rating
-		if err := scanPool(rows, &id, &p, &score); err != nil {
-			return nil, err
+	for _, row := range rows {
+		if states[row.id] == nil {
+			states[row.id] = newState(revision)
 		}
-		if states[id] == nil {
-			states[id] = newState(revision)
-		}
-		states[id].Pools[p.key()] = score
+		states[row.id].Pools[row.pool.key()] = row.rating
 	}
-	return map[string]any{"version": stateVersion, "revision": revision, "states": states}, rows.Err()
+	return map[string]any{"version": stateVersion, "revision": revision, "states": states}, err
 }
 
 func (r repository) state(id string, revision int64) (*performerState, error) {
-	rows, err := r.conn.QueryContext(r.ctx, "SELECT "+poolColumns+" FROM dirty_rank_pools WHERE performer_id=?", id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+	rows, err := r.poolRows("WHERE performer_id=?", id)
 	state := newState(revision)
-	for rows.Next() {
-		var performer string
-		var p poolID
-		var score rating
-		if err := scanPool(rows, &performer, &p, &score); err != nil {
-			return nil, err
-		}
-		state.Pools[p.key()] = score
+	for _, row := range rows {
+		state.Pools[row.pool.key()] = row.rating
 	}
-	return state, rows.Err()
+	return state, err
 }
 
 func (r repository) pools(p poolID) (map[string]rating, error) {
-	rows, err := r.conn.QueryContext(r.ctx, "SELECT "+poolColumns+" FROM dirty_rank_pools WHERE category_id=? AND cohort=?", p.category, p.cohort)
-	if err != nil {
-		return nil, err
+	rows, err := r.poolRows("WHERE category_id=? AND cohort=?", p.category, p.cohort)
+	result := make(map[string]rating, len(rows))
+	for _, row := range rows {
+		result[row.id] = row.rating
 	}
-	defer rows.Close()
-	result := map[string]rating{}
-	for rows.Next() {
-		var id string
-		var pool poolID
-		var score rating
-		if err := scanPool(rows, &id, &pool, &score); err != nil {
-			return nil, err
-		}
-		result[id] = score
-	}
-	return result, rows.Err()
+	return result, err
 }
 
 func (r repository) verdicts(p poolID) ([]verdict, error) {
-	rows, err := r.conn.QueryContext(r.ctx, `SELECT low_id,high_id,score,confirmations,updated_at FROM dirty_rank_verdicts
+	return storage.Query(r.conn, func(found storage.Row, row *verdict) error {
+		return found.Scan(&row.low, &row.high, &row.score, &row.confirmations, &row.updatedAt)
+	}, `SELECT low_id,high_id,score,confirmations,updated_at FROM dirty_rank_verdicts
 		WHERE category_id=? AND cohort=? ORDER BY low_id,high_id`, p.category, p.cohort)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var result []verdict
-	for rows.Next() {
-		var row verdict
-		if err := rows.Scan(&row.low, &row.high, &row.score, &row.confirmations, &row.updatedAt); err != nil {
-			return nil, err
-		}
-		result = append(result, row)
-	}
-	return result, rows.Err()
 }
 
 // Old verdicts lack levels. Keep their performers marked placed, while the

@@ -79,7 +79,7 @@ export function leaderboardIdFromPath(pathname: string) {
     return OVERALL_LEADERBOARD_ID;
   }
 }
-export function battleId() {
+export function newId() {
   if (window.crypto && typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID();
   return "dirty-rank-" + Date.now() + "-" + Math.random().toString(36).slice(2);
 }

@@ -2,7 +2,6 @@ package rank
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"regexp"
@@ -10,8 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
-
-	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
 )
 
 type bounds struct{ Fallback, Min, Max float64 }
@@ -48,63 +45,17 @@ var (
 	slugSeparators  = regexp.MustCompile("[^a-z0-9]+")
 )
 
-var slugRunes = func() map[rune]string {
-	runes := make(map[rune]string)
-	for _, group := range slugGroups {
-		for _, r := range group.runes {
-			runes[r] = group.replacement
-		}
-	}
-	return runes
-}()
-
 func validCohort(cohort string) bool {
 	return slices.Contains(standardCohorts, cohort) || customCohort.MatchString(cohort)
 }
 
-func limitRunes(text string, limit int) string {
-	for i := range text {
-		if limit == 0 {
-			return text[:i]
-		}
-		limit--
-	}
-	return text
+func cleanText(value any) string {
+	text, _ := value.(string)
+	return trimSpace(text)
 }
-
-func cleanText(value any) string { return trimSpace(protocol.Text(value)) }
 
 func trimSpace(value string) string {
 	return strings.TrimFunc(value, func(r rune) bool { return unicode.IsSpace(r) || r >= 0x1c && r <= 0x1f })
-}
-
-func slug(value string) string {
-	var result strings.Builder
-	for _, rune := range strings.ToLower(value) {
-		if rune < 128 {
-			result.WriteRune(rune)
-		} else if replacement, ok := slugRunes[rune]; ok {
-			result.WriteString(replacement)
-		} else {
-			result.WriteByte('-')
-		}
-	}
-	id := strings.Trim(slugSeparators.ReplaceAllString(result.String(), "-"), "-")
-	if id == "" {
-		return "category"
-	}
-	return id[:min(len(id), 64)]
-}
-
-func uniqueCategoryID(name string, used map[string]bool) string {
-	base := slug(name)
-	id := base
-	for suffix := 1; used[id]; suffix++ {
-		ending := "-" + strconv.Itoa(suffix)
-		id = strings.TrimRight(base[:min(len(base), 64-len(ending))], "-") + ending
-	}
-	used[id] = true
-	return id
 }
 
 func decode(value string) any {
@@ -193,7 +144,7 @@ func normalizeSettings(raw map[string]any) settings {
 		anyEnabled = anyEnabled || enabled
 	}
 	if first == "" {
-		cohort := protocol.Text(raw["defaultCohort"])
+		cohort := cleanText(raw["defaultCohort"])
 		if cohort == "" {
 			cohort = constants.DefaultCohort
 		}
@@ -221,12 +172,11 @@ func normalizeSettings(raw map[string]any) settings {
 
 func categoryList(items []any) map[string]bool {
 	result := map[string]bool{}
-	used := map[string]bool{"overall": true}
 	for _, item := range items[:min(len(items), 24)] {
 		category, _ := item.(map[string]any)
-		name := limitRunes(cleanText(category["name"]), 80)
-		if name != "" {
-			result[uniqueCategoryID(name, used)] = boolSetting(category["enabled"], true)
+		id := cleanText(category["id"])
+		if _, repeated := result[id]; !repeated && id != "" && id != "overall" && cleanText(category["name"]) != "" {
+			result[id] = boolSetting(category["enabled"], true)
 		}
 	}
 	return result
@@ -234,80 +184,21 @@ func categoryList(items []any) map[string]bool {
 
 type poolID struct{ category, cohort string }
 
-func (p poolID) key() string { return slug(p.category) + "|" + strings.ToUpper(p.cohort) }
+func (p poolID) key() string { return p.category + "|" + p.cohort }
 
-func (s settings) pool(args map[string]any, recording, requireCategoryEnabled bool) (poolID, error) {
-	cohort := strings.ToUpper(cleanText(args["cohort"]))
+func (s settings) pool(args rankRequest, recording, requireCategoryEnabled bool) (poolID, error) {
+	cohort := strings.ToUpper(trimSpace(args.Cohort))
 	enabled, exists := s.boxes[cohort]
 	if !exists {
-		value := fmt.Sprint(args["cohort"])
-		if args["cohort"] == nil {
-			value = "None"
-		}
-		return poolID{}, fmt.Errorf("Unsupported performer cohort: %s", value)
+		return poolID{}, fmt.Errorf("Unsupported performer cohort: %s", args.Cohort)
 	}
 	if recording && !enabled {
 		return poolID{}, fmt.Errorf("DirtyRank battles are disabled for %s", cohort)
 	}
-	label := protocol.Text(args["categoryId"])
-	id := slug(label)
+	id := trimSpace(args.CategoryID)
 	enabled, exists = s.categories[cohort][id]
 	if !exists || requireCategoryEnabled && !enabled {
-		return poolID{}, fmt.Errorf("Unknown or disabled DirtyRank category for %s: %s", cohort, label)
+		return poolID{}, fmt.Errorf("Unknown or disabled DirtyRank category for %s: %s", cohort, id)
 	}
 	return poolID{id, cohort}, nil
-}
-
-// Canonicalize label IDs, recording each requested rename for the database
-// transaction. Preserve all other properties, including fields only the UI uses.
-func canonicalizeCategories(raw map[string]any) (map[string]map[string]string, error) {
-	categories, ok := maybeJSON(raw["categories"]).(map[string]any)
-	if !ok {
-		return nil, nil
-	}
-	remaps := map[string]map[string]string{}
-	for cohort, value := range categories {
-		if !validCohort(cohort) {
-			continue
-		}
-		items, _ := value.([]any)
-		mapping := map[string]string{}
-		used := map[string]bool{"overall": true}
-		for _, item := range items[:min(len(items), 24)] {
-			category, _ := item.(map[string]any)
-			name := limitRunes(cleanText(category["name"]), 80)
-			if name == "" {
-				continue
-			}
-			id := uniqueCategoryID(name, used)
-			old := cleanText(category["id"])
-			category["id"] = id
-			if old != "" && old != id {
-				if _, exists := mapping[old]; exists {
-					return nil, fmt.Errorf("Duplicate existing category ID for %s: %s", cohort, old)
-				}
-				mapping[old] = id
-			}
-		}
-		remaps[cohort] = mapping
-	}
-	var encoded strings.Builder
-	encoder := json.NewEncoder(&encoded)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(categories); err != nil {
-		return nil, err
-	}
-	raw["categories"] = strings.TrimSuffix(encoded.String(), "\n")
-	return remaps, nil
-}
-
-func expectedRevision(args map[string]any) (string, error) {
-	number, valid := args["expectedRevision"].(json.Number)
-	if !valid || strings.ContainsAny(string(number), ".eE") {
-		return "", errors.New("DirtyRank settings require a revision from the latest read")
-	}
-	if number == "-0" {
-		return "0", nil
-	}
-	return string(number), nil
 }

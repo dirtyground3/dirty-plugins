@@ -129,17 +129,13 @@ func sortedNames(values []string) []string {
 	return result
 }
 
-// casefold is Python's str.casefold() without the strip that fold adds.
+// Go changes the case of single letters only, so the common ones that fold to several are spelled out.
+var foldedLetters = strings.NewReplacer("ß", "ss", "ẞ", "ss", "İ", "i\u0307",
+	"ﬀ", "ff", "ﬁ", "fi", "ﬂ", "fl", "ﬃ", "ffi", "ﬄ", "ffl", "ﬅ", "st", "ﬆ", "st")
+
+// casefold makes names that differ only in letter case equal.
 func casefold(text string) string {
-	var folded strings.Builder
-	for _, r := range text {
-		if value, ok := casefolds[r]; ok {
-			folded.WriteString(value)
-		} else {
-			folded.WriteRune(r)
-		}
-	}
-	return folded.String()
+	return strings.ToLower(strings.ToUpper(foldedLetters.Replace(text)))
 }
 
 func ratingBucket(value *int) string {

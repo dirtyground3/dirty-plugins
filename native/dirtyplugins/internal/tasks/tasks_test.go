@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
@@ -58,7 +60,7 @@ func save(t *testing.T, conn *sql.Conn, values map[string]any) {
 	encoded, _ := json.Marshal(values)
 	var decoded map[string]any
 	json.Unmarshal(encoded, &decoded)
-	if _, err := storage.Replace(conn, PluginID, decoded, ""); err != nil {
+	if _, err := storage.Replace(conn, PluginID, decoded, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -71,8 +73,16 @@ func clock(t *testing.T, at time.Time) *time.Time {
 	return &current
 }
 
-func sceneHook(id string, input any) map[string]any {
-	return map[string]any{"hookContext": map[string]any{"id": json.Number(id), "type": "Scene.Update.Post", "input": input}}
+func sceneHook(id int64, input any) protocol.Hook {
+	return protocol.Hook{ID: id, Type: "Scene.Update.Post", Input: input}
+}
+
+func request(args map[string]any) protocol.Request {
+	parsed, err := protocol.ReadRequest(bytes.NewReader(mustJSON(map[string]any{"args": args})))
+	if err != nil {
+		panic(err)
+	}
+	return parsed
 }
 
 func TestAutomaticActions(t *testing.T) {
@@ -122,13 +132,13 @@ func TestHookQueuesOneJobPerScan(t *testing.T) {
 	fake.install(t)
 	database(t, func(conn *sql.Conn) {
 		// Nothing runs after Scan or Identify: Stash is never asked.
-		if result, _ := hook(conn, nil, sceneHook("1", nil)); fake.queries != 0 || !strings.Contains(result.(map[string]any)["ignored"].(string), "no action") {
+		if result, _ := hook(conn, nil, sceneHook(1, nil)); fake.queries != 0 || !strings.Contains(result.(map[string]any)["ignored"].(string), "no action") {
 			t.Fatal(result, fake.queries)
 		}
 		save(t, conn, map[string]any{"execution": map[string]any{"move": "scan", "rename": "identify"},
 			"organization": map[string]any{"renameEnabled": true}})
-		for _, args := range []map[string]any{{}, {"hookContext": map[string]any{"id": json.Number("1"), "type": "Performer.Update.Post"}}} {
-			if result, err := hook(conn, nil, args); err != nil || result.(map[string]any)["ignored"] != "not a scene hook" {
+		for _, other := range []protocol.Hook{{}, {ID: 1, Type: "Performer.Update.Post"}, {Type: "Scene.Update.Post"}} {
+			if result, err := hook(conn, nil, other); err != nil || result.(map[string]any)["ignored"] != "not a scene hook" {
 				t.Fatal(result, err)
 			}
 		}
@@ -136,20 +146,20 @@ func TestHookQueuesOneJobPerScan(t *testing.T) {
 			{{"id": "4", "status": "RUNNING", "description": "Running plugin task: DirtyTasks: after Scan #3", "startTime": "2026-12-19T10:00:00Z"}},
 			{{"id": "3", "status": "READY", "description": "Scanning...", "startTime": ""}}} {
 			fake.jobs = jobs
-			if result, err := hook(conn, nil, sceneHook("1", nil)); err != nil || result.(map[string]any)["ignored"] != "no Scan or Identify is running" {
+			if result, err := hook(conn, nil, sceneHook(1, nil)); err != nil || result.(map[string]any)["ignored"] != "no Scan or Identify is running" {
 				t.Fatal(jobs, result, err)
 			}
 		}
 		fake.jobs = []map[string]string{{"id": "3", "status": "RUNNING", "description": "Scanning...", "startTime": "2026-12-19T10:00:00+01:00"}}
-		if result, _ := hook(conn, nil, sceneHook("1", map[string]any{"title": "edited"})); result.(map[string]any)["ignored"] != "an edit during the Scan" {
+		if result, _ := hook(conn, nil, sceneHook(1, map[string]any{"title": "edited"})); result.(map[string]any)["ignored"] != "an edit during the Scan" {
 			t.Fatal(result)
 		}
 		fake.fail = errors.New("plugin dirtyTasks is disabled")
-		if _, err := hook(conn, nil, sceneHook("7", nil)); err == nil || !strings.Contains(err.Error(), "disabled") {
+		if _, err := hook(conn, nil, sceneHook(7, nil)); err == nil || !strings.Contains(err.Error(), "disabled") {
 			t.Fatal(err)
 		}
 		fake.fail = nil
-		for _, id := range []string{"7", "5", "7", "9"} {
+		for _, id := range []int64{7, 5, 7, 9} {
 			if _, err := hook(conn, nil, sceneHook(id, nil)); err != nil {
 				t.Fatal(err)
 			}
@@ -168,9 +178,10 @@ func TestHookQueuesOneJobPerScan(t *testing.T) {
 			plan = p
 			return p, nil
 		}
-		raw, _ := json.Marshal(args)
-		var decoded map[string]any
-		json.Unmarshal(raw, &decoded)
+		var decoded taskArgs
+		if err := request(args).Decode(&decoded); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := automation(conn, "", nil, decoded, io.Discard); err != nil {
 			t.Fatal(err)
 		}
@@ -183,7 +194,7 @@ func TestHookQueuesOneJobPerScan(t *testing.T) {
 		}
 		// Identify is a separate source with its own job.
 		fake.jobs = []map[string]string{{"id": "8", "status": "RUNNING", "description": "Identifying...", "startTime": "2026-12-19T11:00:00Z"}}
-		if _, err := hook(conn, nil, sceneHook("5", map[string]any{"id": "5", "title": "Identified"})); err != nil || len(fake.queued) != 2 {
+		if _, err := hook(conn, nil, sceneHook(5, map[string]any{"id": "5", "title": "Identified"})); err != nil || len(fake.queued) != 2 {
 			t.Fatal(err, fake.queued)
 		}
 	})
@@ -197,12 +208,12 @@ func TestHookSkipsInternalScans(t *testing.T) {
 		started, _ := time.Parse(time.RFC3339, "2026-12-19T10:00:00Z")
 		registered, _ := json.Marshal(seconds(started))
 		conn.ExecContext(ctx(), "INSERT INTO dirty_metadata(namespace,key,value) VALUES (?,?,?)", internalScans, "3", string(registered))
-		if result, err := hook(conn, nil, sceneHook("1", nil)); err != nil || len(fake.queued) != 0 || !strings.Contains(result.(map[string]any)["ignored"].(string), "Dirty plugin") {
+		if result, err := hook(conn, nil, sceneHook(1, nil)); err != nil || len(fake.queued) != 0 || !strings.Contains(result.(map[string]any)["ignored"].(string), "Dirty plugin") {
 			t.Fatal(result, err)
 		}
 		// Job IDs restart with Stash: a registration from another day is someone else's job.
 		fake.jobs[0]["startTime"] = "2026-12-21T10:00:00Z"
-		if _, err := hook(conn, nil, sceneHook("1", nil)); err != nil || len(fake.queued) != 1 {
+		if _, err := hook(conn, nil, sceneHook(1, nil)); err != nil || len(fake.queued) != 1 {
 			t.Fatal(err, fake.queued)
 		}
 	})
@@ -251,10 +262,7 @@ func TestSchedulesRunOncePerSlot(t *testing.T) {
 		if err != nil || len(missed) != 2 || missed[0].Key != "move" || missed[1].Key != "backup" {
 			t.Fatal(result, err)
 		}
-		choices := []any{
-			map[string]any{"key": "move", "slot": json.Number(jsonNumber(missed[0].Slot)), "run": true},
-			map[string]any{"key": "backup", "slot": json.Number(jsonNumber(missed[1].Slot)), "run": false},
-		}
+		choices := []missedChoice{{"move", missed[0].Slot, true}, {"backup", missed[1].Slot, false}}
 		resolved, err := resolveMissed(conn, nil, choices, func(string) {})
 		if err != nil || !slices.Equal(resolved.(map[string]any)["queued"].([]string), []string{"move"}) || len(fake.queued) != 2 {
 			t.Fatal(resolved, err)
@@ -264,8 +272,6 @@ func TestSchedulesRunOncePerSlot(t *testing.T) {
 		}
 	})
 }
-
-func jsonNumber(f float64) string { raw, _ := json.Marshal(f); return string(raw) }
 
 func TestFailedScheduleQueueRetriesLater(t *testing.T) {
 	fake := &fakeStash{fail: errors.New("plugin dirtyTasks is disabled")}
@@ -344,23 +350,65 @@ func TestPlanTagsReadOnlyTheRecordedScenes(t *testing.T) {
 			}
 			return json.Unmarshal([]byte(raw), target)
 		}
-		result, err := runPlanSource(conn, nil, Plan{Trigger: "scan", Scenes: []int64{7}}, "tags", io.Discard)
+		result, err := runSource(conn, nil, "tags", "scan", false, Plan{Trigger: "scan", Scenes: []int64{7}}.only(), io.Discard)
 		if err != nil || result.(map[string]any)["skipped"] != 1 {
 			t.Fatalf("scan plan = %v, %v", result, err)
 		}
 		// A trigger changed while the plan waited skips the action.
-		if result, err := runPlanSource(conn, nil, Plan{Trigger: "schedule", Scenes: []int64{}}, "tags", io.Discard); err != nil ||
+		if result, err := runSource(conn, nil, "tags", "schedule", false, Plan{Trigger: "schedule", Scenes: []int64{}}.only(), io.Discard); err != nil ||
 			result.(map[string]any)["skipped"] != true {
 			t.Fatalf("changed trigger = %v, %v", result, err)
 		}
 		trigger("schedule")
-		if _, err := runPlanSource(conn, nil, Plan{Trigger: "schedule", Scenes: []int64{}}, "tags", io.Discard); err != nil {
+		if _, err := runSource(conn, nil, "tags", "schedule", false, Plan{Trigger: "schedule", Scenes: []int64{}}.only(), io.Discard); err != nil {
 			t.Fatal(err)
 		}
 		if len(asked) != 2 || !slices.Equal(asked[0].([]string), []string{"7"}) || asked[1] != nil {
 			t.Fatalf("scenes asked = %#v", asked)
 		}
 	})
+}
+
+// An empty list must never widen to the whole library.
+func TestScenePagesReadTheLibraryOrExactlyTheList(t *testing.T) {
+	previous := call
+	t.Cleanup(func() { call = previous })
+	list := make([]int64, 150)
+	for _, test := range []struct {
+		name  string
+		only  []int64
+		pages []int // rows of each answer
+		ids   []int // IDs of each request; -1 asks for the whole library
+	}{
+		{"library", nil, []int{100, 50}, []int{-1, -1}},
+		{"empty library", nil, []int{0}, []int{-1}},
+		{"library that shrinks", nil, []int{100, 0}, []int{-1, -1}},
+		{"list", list, []int{100, 50}, []int{100, 50}},
+		{"empty list", []int64{}, nil, nil},
+	} {
+		var asked []int
+		call = func(_ *stash.Connection, _ string, variables map[string]any, target any) error {
+			ids, listed := variables["ids"].([]string)
+			page, count := variables["filter"].(map[string]any)["page"], len(ids)
+			if !listed {
+				count = -1
+			}
+			asked = append(asked, count)
+			if want := map[bool]int{true: 1, false: len(asked)}[listed]; page != want {
+				t.Errorf("%s: page %v, want %d", test.name, page, want)
+			}
+			return json.Unmarshal(mustJSON(map[string]any{"findScenes": map[string]any{"count": 150, "scenes": make([]tagScene, test.pages[len(asked)-1])}}), target)
+		}
+		read := 0
+		err := eachScenePage(nil, test.only, "id", func(scenes []tagScene, _ int) error { read += len(scenes); return nil })
+		want := 0
+		for _, rows := range test.pages {
+			want += rows
+		}
+		if err != nil || read != want || !slices.Equal(asked, test.ids) {
+			t.Errorf("%s: read %d, asked %v, %v", test.name, read, asked, err)
+		}
+	}
 }
 
 func TestSourceRepliesAreOneJSONValue(t *testing.T) {
@@ -380,4 +428,12 @@ func TestRenewedSessionIsAdopted(t *testing.T) {
 	if got := connection.SessionCookie.Value; got != "new" {
 		t.Fatalf("session = %v", got)
 	}
+}
+
+func pluginRevision(conn *sql.Conn) (int64, error) {
+	snapshot, err := storage.Snapshot(conn, PluginID)
+	if err != nil {
+		return 0, err
+	}
+	return snapshot["revision"].(int64), nil
 }

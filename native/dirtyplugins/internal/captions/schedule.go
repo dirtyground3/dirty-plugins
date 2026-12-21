@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"slices"
+	"strconv"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
@@ -114,7 +115,7 @@ func (s service) skipScan(reason string) (indexStatus, error) {
 	return status, err
 }
 
-func (s service) afterScan(args map[string]any) (indexStatus, error) {
+func (s service) afterScan(jobID, start string) (indexStatus, error) {
 	settings, err := s.settings()
 	if err != nil {
 		return indexStatus{}, err
@@ -122,8 +123,6 @@ func (s service) afterScan(args map[string]any) (indexStatus, error) {
 	if !settings.enabled || !settings.afterScan {
 		return s.skipScan("disabled")
 	}
-	jobID := protocol.Text(args["jobId"])
-	start, _ := args["startTime"].(string)
 	if !digits(jobID) || start == "" {
 		return indexStatus{}, captionError("The completed Scan's job ID and start time are required.")
 	}
@@ -171,12 +170,12 @@ var metadataOnlyFields = []string{
 	"resume_time", "play_count", "play_duration", "o_counter", "ids", "group_ids", "movie_ids",
 }
 
-func (s service) hook(hook map[string]any) (indexStatus, error) {
-	id := protocol.Text(hook["id"])
-	if !digits(id) {
+func (s service) hook(hook protocol.Hook) (indexStatus, error) {
+	if hook.ID <= 0 {
 		return s.status()
 	}
-	switch hook["type"] {
+	id := strconv.FormatInt(hook.ID, 10)
+	switch hook.Type {
 	case "Scene.Destroy.Post":
 		err := storage.Write(s.conn, func() error {
 			if err := s.delete(scenesNamespace, id); err != nil {
@@ -189,16 +188,13 @@ func (s service) hook(hook map[string]any) (indexStatus, error) {
 		}
 		return s.status()
 	case "Scene.Update.Post":
-		fields, _ := hook["inputFields"].([]any)
-		if len(fields) > 0 && !slices.ContainsFunc(fields, func(value any) bool {
-			name, ok := value.(string)
-			return !ok || !slices.Contains(metadataOnlyFields, name)
+		if len(hook.InputFields) > 0 && !slices.ContainsFunc(hook.InputFields, func(name string) bool {
+			return !slices.Contains(metadataOnlyFields, name)
 		}) {
 			return s.status()
 		}
 	}
-	input, _ := hook["input"].(map[string]any)
-	if input["clientMutationId"] == mutationID {
+	if input, _ := hook.Input.(map[string]any); input["clientMutationId"] == mutationID {
 		return s.status()
 	}
 	settings, err := s.settings()

@@ -43,9 +43,9 @@ capped integer score.
   DirtyRank asks Stash for the members of any other filter when Battles,
   Leaderboards or settings open, so library edits apply on the next visit.
 - Every box starts with Appearance and Performance categories.
-  Category IDs and bookmarkable leaderboard URLs follow the category label;
-  matching sanitized labels receive `-1`, `-2`, and so on. Renaming a category
-  keeps its ratings and verdicts.
+  A category keeps its ID, leaderboard URL, ratings and verdicts when it is
+  renamed. A new category always starts unrated, even with the name of a
+  removed one.
   Categories have a weight. Choose **Simple weighted** (the original calculation),
   **Power mean**, **Rating strength** or **Proven rating strength** in settings.
   Every strategy uses only enabled categories of a box that holds the

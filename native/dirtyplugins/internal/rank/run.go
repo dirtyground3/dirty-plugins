@@ -13,18 +13,36 @@ import (
 
 const PluginID = "dirtyRank"
 
+type rankRequest struct {
+	VerdictID        string         `json:"verdictId"`
+	LeftID           string         `json:"leftId"`
+	RightID          string         `json:"rightId"`
+	Score            *int64         `json:"score"`
+	LeftLevel        *int64         `json:"leftLevel"`
+	RightLevel       *int64         `json:"rightLevel"`
+	CategoryID       string         `json:"categoryId"`
+	Cohort           string         `json:"cohort"`
+	Confirm          string         `json:"confirm"`
+	Settings         map[string]any `json:"settings"`
+	ExpectedRevision *int64         `json:"expectedRevision"`
+}
+
 func Run(mode string, request protocol.Request, root string, log io.Writer) (any, error) {
 	switch mode {
 	case "getSettings", "saveSettings", "record", "undo", "loadAll", "loadVerdicts", "resetPool":
 	default:
 		return nil, fmt.Errorf("Unsupported DirtyRank operation mode: %s", mode)
 	}
-	result, err := storage.WithDatabase(root, func(conn *sql.Conn, path string) (any, error) {
+	var args rankRequest
+	if err := request.Decode(&args); err != nil {
+		return nil, err
+	}
+	result, err := storage.WithDatabase(root, func(conn *sql.Conn, _ string) (any, error) {
 		r := repository{context.Background(), conn}
-		if err := r.ensureSchema(path); err != nil {
+		if err := r.ensureSchema(); err != nil {
 			return nil, err
 		}
-		result, err := r.run(mode, request.Args)
+		result, err := r.run(mode, args)
 		if err == nil && mode == "saveSettings" {
 			// The settings and the retry queue have committed. Return the new
 			// settings revision even if the separate refit fails.
@@ -40,7 +58,7 @@ func Run(mode string, request protocol.Request, root string, log io.Writer) (any
 	return result, err
 }
 
-func (r repository) run(mode string, args map[string]any) (any, error) {
+func (r repository) run(mode string, args rankRequest) (any, error) {
 	switch mode {
 	case "getSettings":
 		result, err := storage.Snapshot(r.conn, PluginID)
@@ -78,8 +96,8 @@ func (r repository) run(mode string, args map[string]any) (any, error) {
 	})
 }
 
-func (r repository) reset(args map[string]any) (any, error) {
-	if protocol.Text(args["confirm"]) != "RESET" {
+func (r repository) reset(args rankRequest) (any, error) {
+	if args.Confirm != "RESET" {
 		return nil, errors.New("Reset requires explicit RESET confirmation")
 	}
 	var result any

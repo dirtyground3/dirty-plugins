@@ -26,10 +26,10 @@ function profile() {
       { id: "BOX-OFF", name: "Disabled", genders: ["FEMALE"], enabled: false },
     ],
     categories: [
-      { name: "Appearance", enabled: true, weight: 1 },
-      { name: "Performance", enabled: true, weight: 1 },
-      { name: "Unrated", enabled: true, weight: 1 },
-      { name: "Disabled", enabled: false, weight: 1 },
+      { id: "appearance", name: "Appearance", enabled: true, weight: 1 },
+      { id: "performance", name: "Performance", enabled: true, weight: 1 },
+      { id: "unrated", name: "Unrated", enabled: true, weight: 1 },
+      { id: "disabled", name: "Disabled", enabled: false, weight: 1 },
     ],
   };
   const pools = {

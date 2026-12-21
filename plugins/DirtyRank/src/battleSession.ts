@@ -1,6 +1,6 @@
 import { PLUGIN_ID, UNDO_HISTORY_LIMIT } from "./constants";
 import { categoryConfidence, keepSides, selectGauntletPair, selectPair } from "./domain/matchmaking";
-import { battleCategoryPath, battleId, ratingDelta } from "./domain/navigation";
+import { battleCategoryPath, newId, ratingDelta } from "./domain/navigation";
 import {
   getRatingIndexRevision,
   loadBoxMembers,
@@ -399,7 +399,7 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
         previous,
         selectModePair(sourcePerformers, sourceCategory, sourceCohort, sourceSettings, new Set()),
       );
-      selected.instanceId = battleId();
+      selected.instanceId = newId();
       setPairInfo(selected);
       setFeedback(null);
     },
@@ -473,7 +473,7 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
       // The shown pair is about to be judged, so the next pair is another one.
       const shown = new Set([pairToken(pairInfo!.pair![0], pairInfo!.pair![1])]);
       const selected = selectModePair(performers, category!, cohort, settings!, shown);
-      selected.instanceId = battleId();
+      selected.instanceId = newId();
       if (cancelled) return;
       preparedPairRef.current = {
         contextKey: preparedPairKey(category!, cohort),
@@ -536,7 +536,7 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
     const right = pairInfo!.pair![1];
     const beforeLeft = poolFor(left, category!.id, cohort, settings!);
     const beforeRight = poolFor(right, category!.id, cohort, settings!);
-    const id = battleId(),
+    const id = newId(),
       verdictCategoryId = category.id,
       verdictCohort = cohort,
       verdictSettings = settings!;
@@ -662,7 +662,7 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
     setChosen(null);
     setError("");
     updatePool(lastVerdict.categoryId, lastVerdict.cohort, current => restored(current, lastVerdict));
-    const instanceId = battleId();
+    const instanceId = newId();
     setPairInfo(Object.assign({}, lastVerdict.pairInfo, { instanceId }));
     setPickedLevels({ instanceId, levels: lastVerdict.levels });
     setDecision(null);

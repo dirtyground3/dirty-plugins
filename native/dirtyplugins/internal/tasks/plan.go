@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"hash/fnv"
 	"maps"
 	"math/rand/v2"
@@ -74,62 +73,17 @@ func (p *planner) snapshotFields() string {
 // librarySnapshot reads the video sources and every scene, or only the given IDs,
 // with the candidate rules each scene may use.
 func (p *planner) librarySnapshot(connection *stash.Connection, only []int64) ([]organizationScene, error) {
-	fields := p.snapshotFields()
-	var roots []string
-	var scenes []organizationScene
-	for page := 1; ; page++ {
-		var data struct {
-			Configuration struct {
-				General struct {
-					Stashes []struct {
-						Path         string `json:"path"`
-						ExcludeVideo bool   `json:"excludeVideo"`
-					} `json:"stashes"`
-				} `json:"general"`
-			} `json:"configuration"`
-			FindScenes struct {
-				Count  int                 `json:"count"`
-				Scenes []organizationScene `json:"scenes"`
-			} `json:"findScenes"`
-		}
-		filter := map[string]any{"page": page, "per_page": tagPageSize, "sort": "id", "direction": "ASC"}
-		variables := map[string]any{"filter": filter}
-		arguments, declared := "filter: $filter", "$filter: FindFilterType"
-		if only != nil {
-			start := (page - 1) * tagPageSize
-			if start >= len(only) {
-				break
-			}
-			ids := []string{}
-			for _, id := range only[start:min(start+tagPageSize, len(only))] {
-				ids = append(ids, fmt.Sprint(id))
-			}
-			filter["page"] = 1
-			variables["ids"] = ids
-			arguments, declared = "ids: $ids, filter: $filter", "$ids: [ID!], $filter: FindFilterType"
-		}
-		err := call(connection, `query DirtyTasksScenes(`+declared+`) {
-            configuration { general { stashes { path excludeVideo } } }
-            findScenes(`+arguments+`) { count scenes { `+fields+` } }
-          }`, variables, &data)
-		if err != nil {
-			return nil, err
-		}
-		if roots == nil {
-			roots = []string{}
-			for _, stash := range data.Configuration.General.Stashes {
-				if stash.Path != "" && !stash.ExcludeVideo {
-					roots = append(roots, stash.Path)
-				}
-			}
-		}
-		batch := data.FindScenes.Scenes
-		scenes = append(scenes, batch...)
-		if only == nil && (len(batch) == 0 || len(scenes) >= data.FindScenes.Count) {
-			break
-		}
+	var err error
+	if p.roots, err = videoSources(connection); err != nil {
+		return nil, err
 	}
-	p.roots = roots
+	var scenes []organizationScene
+	if err := eachScenePage(connection, only, p.snapshotFields(), func(batch []organizationScene, _ int) error {
+		scenes = append(scenes, batch...)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
 	if err := p.move.matchScenes(connection, scenes); err != nil {
 		return nil, err
 	}
@@ -402,16 +356,15 @@ func reviewedDigest(strategy string, operations []reviewedOperation, overrides m
 	for _, op := range ready {
 		rows = append(rows, []any{op.FileID, op.SourcePath, op.DestinationPath, op.Fingerprint.fields()})
 	}
-	identity := protocol.Ordered{{Key: "strategyHash", Value: strategy}, {Key: "operations", Value: rows}}
-	if len(overrides) > 0 {
-		keys := slices.Sorted(maps.Keys(overrides))
-		pairs := []any{}
-		for _, key := range keys {
-			pairs = append(pairs, []any{key, overrides[key]})
-		}
-		identity = append(identity, protocol.KV{Key: "overrides", Value: pairs})
+	identity := struct {
+		StrategyHash string  `json:"strategyHash"`
+		Operations   []any   `json:"operations"`
+		Overrides    [][]any `json:"overrides,omitempty"`
+	}{StrategyHash: strategy, Operations: rows}
+	for _, key := range slices.Sorted(maps.Keys(overrides)) {
+		identity.Overrides = append(identity.Overrides, []any{key, overrides[key]})
 	}
-	encoded, err := protocol.Dumps(identity, false, false)
+	encoded, err := protocol.JSON(identity, false)
 	if err != nil {
 		return "", err
 	}
@@ -494,12 +447,11 @@ func loadReviewedPlan(conn *sql.Conn, digest, strategy string) (map[operationKey
 }
 
 // previewPlan builds the complete plan the settings panel filters and pages locally.
-func previewPlan(conn *sql.Conn, connection *stash.Connection, settings organizationSettings, overrides any) (*organizationPlan, error) {
-	destinations, err := normalizeOverrides(overrides)
-	if err != nil {
+func previewPlan(conn *sql.Conn, connection *stash.Connection, settings organizationSettings, overrides map[string]string) (*organizationPlan, error) {
+	if err := validateOverrides(overrides); err != nil {
 		return nil, err
 	}
-	plan, err := buildPlan(connection, settings, nil, nil, destinations)
+	plan, err := buildPlan(connection, settings, nil, nil, overrides)
 	if err != nil {
 		return nil, err
 	}
@@ -520,7 +472,7 @@ type ruleResult struct {
 
 // ruleSummary counts each rule's first matches from Stash metadata. Only example
 // files need filesystem checks, at most five per rule.
-func ruleSummary(connection *stash.Connection, settings organizationSettings, action string, seed any) (map[string]any, error) {
+func ruleSummary(connection *stash.Connection, settings organizationSettings, action string, seed *int64) (map[string]any, error) {
 	if action != "move" && action != "rename" {
 		return nil, settingsError("Choose folder or filename rules.")
 	}

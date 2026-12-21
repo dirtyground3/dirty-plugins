@@ -2,7 +2,6 @@ package rank
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -15,8 +14,8 @@ type choice struct {
 	id, left, right, low, high string
 }
 
-func parseChoice(args map[string]any, settings settings, recording bool) (choice, error) {
-	c := choice{id: cleanText(args["verdictId"]), left: cleanText(args["leftId"]), right: cleanText(args["rightId"])}
+func parseChoice(args rankRequest, settings settings, recording bool) (choice, error) {
+	c := choice{id: trimSpace(args.VerdictID), left: trimSpace(args.LeftID), right: trimSpace(args.RightID)}
 	if c.left == "" || c.right == "" || c.left == c.right {
 		return c, errors.New("A verdict requires two different performers")
 	}
@@ -29,39 +28,30 @@ func parseChoice(args map[string]any, settings settings, recording bool) (choice
 	return c, err
 }
 
-func wholeNumber(value any) (int64, bool) {
-	number, valid := value.(json.Number)
-	if !valid {
-		return 0, false
-	}
-	integer, err := number.Int64()
-	return integer, err == nil
-}
-
-func level(value any) (int64, error) {
+func level(value *int64) (int64, error) {
 	if value == nil {
 		return 0, nil
 	}
-	if number, ok := wholeNumber(value); ok && number >= 1 && number <= int64(len(constants.LevelOffsets)) {
-		return number, nil
+	if *value >= 1 && *value <= int64(len(constants.LevelOffsets)) {
+		return *value, nil
 	}
 	return 0, fmt.Errorf("A performer's level must be a whole number from 1 to %d", len(constants.LevelOffsets))
 }
 
-func (r repository) record(args map[string]any, settings settings) (any, error) {
+func (r repository) record(args rankRequest, settings settings) (any, error) {
 	c, err := parseChoice(args, settings, true)
 	if err != nil {
 		return nil, err
 	}
-	score, valid := wholeNumber(args["score"])
-	if !valid || score < -verdictLimit || score > verdictLimit {
+	if args.Score == nil || *args.Score < -verdictLimit || *args.Score > verdictLimit {
 		return nil, fmt.Errorf("A verdict score must be a whole number from -%d to %d", verdictLimit, verdictLimit)
 	}
-	lowLevel, err := level(args["leftLevel"])
+	score := *args.Score
+	lowLevel, err := level(args.LeftLevel)
 	if err != nil {
 		return nil, err
 	}
-	highLevel, err := level(args["rightLevel"])
+	highLevel, err := level(args.RightLevel)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +108,7 @@ func (r repository) record(args map[string]any, settings settings) (any, error) 
 	return result, err
 }
 
-func (r repository) undo(args map[string]any, settings settings) (any, error) {
+func (r repository) undo(args rankRequest, settings settings) (any, error) {
 	c, err := parseChoice(args, settings, false)
 	if err != nil {
 		return nil, err

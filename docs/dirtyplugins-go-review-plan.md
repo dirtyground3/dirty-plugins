@@ -33,8 +33,9 @@ performers now decode into structs; the field types come from the Stash
 schema. Malformed answers still fail their scene or performer. A missing tag
 list or a null alias fails rather than counting as checked.
 
-Next are encoding settings, which will be rewritten with the encoding worker.
-Until then, `pyvalues.go` holds the loose conversions they still use.
+Request arguments, encoding settings and backup settings followed, so
+`pyvalues.go` is gone. Encoding rules keep their stored JSON beside the typed
+fields because saved hashes cover every field.
 
 ## 1. Establish the baseline
 
@@ -57,7 +58,7 @@ Directories and paths in this table are relative to `native/dirtyplugins/interna
 | --- | --- | --- |
 | Organization and file safety | In `tasks/`, start with `plan.go`, `file_operation.go`, `rules.go`, `execute.go` and `fileid_*.go`. | Follow the file ID, source identity and canonical destination from preview to the actual move. Look for repeated validation and path resolution, especially where a later read could replace the approved value. Keep collision checks, exact identity comparisons, source boundaries and space checks. |
 | Shared storage and recovery | `storage/` and the callers in `tasks/sections.go`, `tasks/execute.go` and `tasks/backup.go`. | Make transaction and reservation ownership easy to see. Review stale saves, partial failures, interrupted jobs and simultaneous calls. Look for duplicate reads and verify that external calls do not hold write transactions open. |
-| Settings, templates and source updates | In `tasks/`, start with `orgsettings.go`, `templates.go`, `encoding_settings.go`, `tags.go`, `performers.go` and `source.go`. Also check `protocol/pyjson.go`. | Trace each Python-style conversion to a caller or stored format. Decode known shapes into Go types at the boundary. Keep variable Stash filters and genuinely open-ended metadata flexible. Check which serialization details existing approvals require and whether that code can live beside the compatibility check. |
+| Settings, templates and source updates | In `tasks/`, start with `orgsettings.go`, `templates.go`, `encoding_settings.go`, `tags.go`, `performers.go` and `source.go`. Also check `protocol/protocol.go`. | Trace each Python-style conversion to a caller or stored format. Decode known shapes into Go types at the boundary. Keep variable Stash filters and genuinely open-ended metadata flexible. Check which serialization details existing approvals require and whether that code can live beside the compatibility check. |
 | Dispatch, hooks and scheduling | `tasks/tasks.go`, `tasks/hooks.go`, `tasks/schedule.go`, `hub/hub.go` and `stash/connection.go`. | Check routing, context and error propagation. Follow a Scan, an Identify and a due slot through job deduplication and failure. Check the no-work path for avoidable GraphQL calls and keep ownership of automation settings clear. |
 | Hub operations and packaging | In `hub/`, start with `grids.go`, `layouts.go` and `capacity*.go`. Check the repository's manifests and package tests. | Verify persisted grids and settings, partial disk-capacity results and independent plugin updates. Review package contents and launch behavior without a Python runtime, including paths and file permissions on each supported OS. |
 

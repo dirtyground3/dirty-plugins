@@ -260,7 +260,7 @@ type runSummary struct {
 }
 
 func listRuns(conn *sql.Conn) ([]runSummary, error) {
-	runs, _, err := listRecords[encodingRun](conn, recordRun, 50)
+	runs, err := listRecords[encodingRun](conn, recordRun, 50)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +284,7 @@ func listRuns(conn *sql.Conn) ([]runSummary, error) {
 // latestPreview is the newest manual preview the panel can still use: one that
 // no run used, that is still current, and whose rules are unchanged.
 func latestPreview(conn *sql.Conn, rules []encodingRule) (map[string]string, error) {
-	previews, _, err := listRecords[encodingPreview](conn, recordPreview, 20)
+	previews, err := listRecords[encodingPreview](conn, recordPreview, 20)
 	if err != nil {
 		return nil, err
 	}

@@ -44,7 +44,11 @@ func Run(ctx context.Context, mode string, request protocol.Request, root string
 	if mode != "copy" {
 		return nil, fmt.Errorf("Unsupported DirtyFileExtractor operation mode: %s", mode)
 	}
-	selections, total, err := parseSelection(request.Args)
+	var args copyRequest
+	if err := request.Decode(&args); err != nil {
+		return nil, err
+	}
+	selections, total, err := args.selections()
 	if err != nil {
 		return nil, err
 	}

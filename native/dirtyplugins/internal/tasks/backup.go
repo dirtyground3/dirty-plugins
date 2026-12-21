@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/disk"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
@@ -47,13 +48,13 @@ func runBackup(conn *sql.Conn, dirtyPath string, connection *stash.Connection, a
 	var options backupOptions
 	var current string
 	if err := storage.Read(conn, func() error {
-		execution, err := readSection(conn, "execution")
+		execution, err := readExecution(conn)
 		if err != nil {
 			return err
 		}
-		current = trigger(execution["backup"])
-		value, err := readSection(conn, "backup")
-		options = backupSettings(value)
+		current = execution.Triggers["backup"]
+		raw, err := storedSection(conn, "backup")
+		options = backupSettings(raw)
 		return err
 	}); err != nil {
 		return nil, err
@@ -177,7 +178,7 @@ func createBackup(conn *sql.Conn, dirtyPath string, connection *stash.Connection
 	for _, entry := range databases {
 		dbSize += entry.size
 	}
-	free, err := freeBackupSpace(destination)
+	free, err := freeSpace(destination)
 	if err != nil {
 		return result, backupFileError
 	}
@@ -465,4 +466,9 @@ func pruneBackups(folder string, keep int) (int, error) {
 
 func reportProgress(log io.Writer, fraction float64) {
 	protocol.Log(log, 'p', strconv.FormatFloat(fraction, 'f', -1, 64))
+}
+
+func freeSpace(folder string) (uint64, error) {
+	_, free, err := disk.Usage(folder)
+	return free, err
 }

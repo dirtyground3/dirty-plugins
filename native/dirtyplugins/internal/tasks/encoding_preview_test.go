@@ -132,7 +132,7 @@ func TestEncodingPreviewWithSyntheticMedia(t *testing.T) {
 		}
 		operation := func(mode, id string) any {
 			t.Helper()
-			result, err := runEncoding(conn, nil, map[string]any{"mode": mode, "id": id}, io.Discard)
+			result, err := runEncoding(conn, nil, request(map[string]any{"mode": mode, "id": id}), io.Discard)
 			if err != nil {
 				t.Fatal(mode, err)
 			}

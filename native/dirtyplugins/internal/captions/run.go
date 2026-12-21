@@ -17,6 +17,16 @@ type service struct {
 	log io.Writer
 }
 
+type captionRequest struct {
+	SceneID   string        `json:"sceneId"`
+	FileID    string        `json:"fileId"`
+	Force     bool          `json:"force"`
+	JobID     string        `json:"jobId"`
+	StartTime string        `json:"startTime"`
+	Token     string        `json:"token"`
+	Hook      protocol.Hook `json:"hookContext"`
+}
+
 func Run(ctx context.Context, mode string, request protocol.Request, root string, log io.Writer) (any, error) {
 	// Mode validation happens before touching settings or the index.
 	switch mode {
@@ -24,9 +34,13 @@ func Run(ctx context.Context, mode string, request protocol.Request, root string
 	default:
 		return nil, publicError{captionError("Unsupported DirtyCaptions operation.")}
 	}
+	var args captionRequest
+	if err := request.Decode(&args); err != nil {
+		return nil, err
+	}
 	result, err := storage.WithDatabase(root, func(conn *sql.Conn, _ string) (any, error) {
 		s := service{client{ctx, request.ServerConnection}, indexStore{conn}, log}
-		return s.run(mode, request.Args)
+		return s.run(mode, args)
 	})
 	if err != nil {
 		return nil, publicError{err}
@@ -34,24 +48,22 @@ func Run(ctx context.Context, mode string, request protocol.Request, root string
 	return result, nil
 }
 
-func (s service) run(mode string, args map[string]any) (any, error) {
+func (s service) run(mode string, args captionRequest) (any, error) {
 	switch mode {
 	case "captions":
-		return s.playback(args)
+		return s.playback(args.SceneID, args.FileID)
 	case "indexStatus":
 		return s.status()
 	case "indexRefresh":
-		force, _ := args["force"].(bool)
-		return s.refresh(force)
+		return s.refresh(args.Force)
 	case "indexBootstrap":
 		return s.bootstrap()
 	case "indexAfterScan":
-		return s.afterScan(args)
+		return s.afterScan(args.JobID, args.StartTime)
 	case "indexWorker":
-		return s.worker(protocol.Text(args["token"]))
+		return s.worker(args.Token)
 	case "indexHook":
-		hook, _ := args["hookContext"].(map[string]any)
-		return s.hook(hook)
+		return s.hook(args.Hook)
 	case "indexCancel":
 		value, err := s.change(func(state *indexState) error { state.Cancel, state.Paused, state.Full = true, true, false; return nil })
 		return value.public(), err
@@ -63,8 +75,7 @@ func digits(value string) bool {
 	return value != "" && strings.IndexFunc(value, func(r rune) bool { return r < '0' || r > '9' }) < 0
 }
 
-func (s service) playback(args map[string]any) (playback, error) {
-	id := protocol.Text(args["sceneId"])
+func (s service) playback(id, fileID string) (playback, error) {
 	if !digits(id) {
 		return playback{}, captionError("A scene ID is required.")
 	}
@@ -75,7 +86,6 @@ func (s service) playback(args map[string]any) (playback, error) {
 	if sc == nil || len(sc.Files) == 0 {
 		return playback{}, captionError("The scene has no playable file.")
 	}
-	fileID := protocol.Text(args["fileId"])
 	if fileID == "" {
 		fileID = sc.Files[0].ID
 	}

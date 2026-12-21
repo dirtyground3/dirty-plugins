@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"io"
 	"math"
@@ -201,19 +202,19 @@ func TestEncodingPublicationStaysRecoverableIfRecoverySaveFails(t *testing.T) {
 		call = func(_ *stash.Connection, query string, args map[string]any, target any) error {
 			switch {
 			case strings.Contains(query, "jobQueue"):
-				return decodeArgument(map[string]any{"jobQueue": []any{}}, target)
+				return json.Unmarshal(mustJSON(map[string]any{"jobQueue": []any{}}), target)
 			case strings.Contains(query, "findScene("):
-				return decodeArgument(map[string]any{
+				return json.Unmarshal(mustJSON(map[string]any{
 					"findScene":  encodingSceneFiles{ID: "1", Files: []indexedEncodingFile{{ID: "10", Path: source}}},
 					"findScenes": map[string]int{"count": 0},
-				}, target)
+				}), target)
 			case strings.Contains(query, "findScenes("):
-				return decodeArgument(map[string]any{"findScenes": map[string]int{"count": 1}}, target)
+				return json.Unmarshal(mustJSON(map[string]any{"findScenes": map[string]int{"count": 1}}), target)
 			case strings.Contains(query, "metadataScan"):
-				return decodeArgument(map[string]string{"metadataScan": "100"}, target)
+				return json.Unmarshal(mustJSON(map[string]string{"metadataScan": "100"}), target)
 			case strings.Contains(query, "runPluginTask"):
 				queued = args["args"].(map[string]any)["mode"].(string)
-				return decodeArgument(map[string]string{"runPluginTask": "101"}, target)
+				return json.Unmarshal(mustJSON(map[string]string{"runPluginTask": "101"}), target)
 			default:
 				t.Fatalf("unexpected GraphQL call: %s", query)
 				return nil
@@ -273,7 +274,7 @@ func TestEncodingDeferredTriggerUpdateKeepsOtherTriggersMoving(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			return decodeArgument(map[string]string{"runPluginTask": "101"}, target)
+			return json.Unmarshal(mustJSON(map[string]string{"runPluginTask": "101"}), target)
 		}
 		if err := s.queueWaitingAutomatic(); err != nil {
 			t.Fatal(err)
@@ -326,7 +327,7 @@ func TestEncodingPreviewStatusAndPaging(t *testing.T) {
 		if err := s.savePreview(preview); err != nil {
 			t.Fatal(err)
 		}
-		result, err := runEncoding(conn, nil, map[string]any{"mode": "getPreview", "id": preview.ID}, io.Discard)
+		result, err := runEncoding(conn, nil, request(map[string]any{"mode": "getPreview", "id": preview.ID}), io.Discard)
 		if err != nil || result.(*recordView).Status != runFailed || result.(*recordView).Error == "" {
 			t.Fatalf("stale preview: %+v, %v", result, err)
 		}

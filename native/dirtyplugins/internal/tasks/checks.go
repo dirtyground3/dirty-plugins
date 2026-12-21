@@ -39,34 +39,29 @@ func newCheckCache(conn *sql.Conn, endpoint, kind string) (checkCache, error) {
 }
 
 // fresh returns the IDs checked within the last day with the same identity.
-func (c checkCache) fresh(identities map[string]string) (map[string]bool, error) {
+func (c checkCache) fresh(items []check) (map[string]bool, error) {
 	result := map[string]bool{}
-	if len(identities) == 0 {
+	if len(items) == 0 {
 		return result, nil
 	}
+	identities := make(map[string]string, len(items))
 	at := seconds(now())
 	args := []any{c.endpoint, at - tagCacheSeconds, at}
-	for id := range identities {
-		args = append(args, id)
+	for _, item := range items {
+		identities[item.id] = item.identity
+		args = append(args, item.id)
 	}
-	err := storage.Read(c.conn, func() error {
-		rows, err := c.conn.QueryContext(ctx(), "SELECT scene_id, identity FROM "+c.table+
-			" WHERE endpoint=? AND checked_at>? AND checked_at<=? AND scene_id IN (?"+strings.Repeat(",?", len(identities)-1)+")", args...)
-		if err != nil {
+	err := storage.Each(c.conn, func(row storage.Row) error {
+		var id, identity string
+		if err := row.Scan(&id, &identity); err != nil {
 			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var id, identity string
-			if err := rows.Scan(&id, &identity); err != nil {
-				return err
-			}
-			if identities[id] == identity {
-				result[id] = true
-			}
+		if identities[id] == identity {
+			result[id] = true
 		}
-		return rows.Err()
-	})
+		return nil
+	}, "SELECT scene_id, identity FROM "+c.table+
+		" WHERE endpoint=? AND checked_at>? AND checked_at<=? AND scene_id IN (?"+strings.Repeat(",?", len(items)-1)+")", args...)
 	return result, err
 }
 
@@ -90,7 +85,7 @@ func (c checkCache) save(checks []check) error {
 // identity hashes a value the way Python's json.dumps(value, sort_keys=True,
 // separators=(",", ":")) encodes it, so checks Python saved stay valid.
 func identity(value any) string {
-	encoded, _ := protocol.PythonJSON(value)
+	encoded, _ := protocol.JSON(value, true)
 	sum := sha256.Sum256(encoded)
 	return hex.EncodeToString(sum[:])
 }

@@ -10,11 +10,7 @@ import (
 
 const schemaVersion = 4
 
-var (
-	ratingTables    = [...]string{"dirty_rank_pools", "dirty_rank_verdicts", "dirty_rank_verdict_log", "dirty_rank_scales"}
-	previousTables  = [...]string{"dirty_rank_pools", "dirty_rank_baselines", "dirty_rank_battles", "dirty_rank_pools_previous", "dirty_rank_battles_previous"}
-	retiredSettings = [...]string{"tau", "initialVolatility", "evidenceWeight", "initialDeviation", "avoidRepeatWindow", "calibrationPercent"}
-)
+var ratingTables = [...]string{"dirty_rank_pools", "dirty_rank_verdicts", "dirty_rank_verdict_log", "dirty_rank_scales"}
 
 func (r repository) schemaVersion() (int, error) {
 	var version int
@@ -25,104 +21,24 @@ func (r repository) schemaVersion() (int, error) {
 	return version, err
 }
 
-func (r repository) storesLevels() (bool, error) {
-	var present bool
-	err := r.conn.QueryRowContext(r.ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('dirty_rank_verdict_log') WHERE name='low_level')").Scan(&present)
-	return present, err
-}
-
-func (r repository) ensureSchema(path string) error {
+func (r repository) ensureSchema() error {
 	version, err := r.schemaVersion()
-	if err != nil {
+	if err != nil || version == schemaVersion {
 		return err
 	}
-	if version == schemaVersion {
-		present, err := r.storesLevels()
-		if err != nil || present {
-			return err
-		}
-	}
-	upgraded := false
-	err = storage.Write(r.conn, func() error {
+	return storage.Write(r.conn, func() error {
 		version, err := r.schemaVersion()
-		if err != nil {
+		if err != nil || version == schemaVersion {
 			return err
 		}
-		switch {
-		case version > schemaVersion:
-			return fmt.Errorf("DirtyRank database schema %d is newer than this plugin supports", version)
-		case version == schemaVersion:
-			present, err := r.storesLevels()
-			if err != nil || present {
-				return err
-			}
-			// Null levels identify verdicts written before the level feature.
-			return r.exec("ALTER TABLE dirty_rank_verdict_log ADD COLUMN low_level INTEGER; ALTER TABLE dirty_rank_verdict_log ADD COLUMN high_level INTEGER")
-		}
-		var previous []string
-		for _, table := range previousTables {
-			var exists bool
-			err := r.conn.QueryRowContext(r.ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?)", table).Scan(&exists)
-			if err != nil {
-				return err
-			}
-			if exists {
-				previous = append(previous, table)
-			}
-		}
-		upgraded = len(previous) != 0
-		if upgraded {
-			if err := storage.BackupBeforeMigration(path); err != nil {
-				return err
-			}
-			for _, table := range previous {
-				if err := r.exec("DROP TABLE " + table); err != nil {
-					return err
-				}
-			}
-			if err := r.removeRetiredSettings(); err != nil {
-				return err
-			}
+		if version != 0 {
+			return fmt.Errorf("DirtyRank cannot read database schema %d", version)
 		}
 		if err := r.exec(rankSchema); err != nil {
 			return err
 		}
-		if err := r.exec("INSERT OR IGNORE INTO dirty_metadata(namespace,key,value) VALUES (?,'revision','0')", PluginID); err != nil {
-			return err
-		}
-		if upgraded {
-			if err := r.incrementRevision(); err != nil {
-				return err
-			}
-		}
-		return r.exec(`INSERT INTO dirty_schema_versions(plugin_id,version,applied_at) VALUES (?,?,?)
-	ON CONFLICT(plugin_id) DO UPDATE SET version=excluded.version,applied_at=excluded.applied_at`, PluginID, schemaVersion, timestamp())
+		return r.exec("INSERT INTO dirty_schema_versions(plugin_id,version,applied_at) VALUES (?,?,?)", PluginID, schemaVersion, timestamp())
 	})
-	if err == nil && upgraded {
-		// The migration is committed even if another writer prevents compaction.
-		_ = r.exec("VACUUM")
-	}
-	return err
-}
-
-func (r repository) removeRetiredSettings() error {
-	stored, err := storage.Values(r.conn, PluginID)
-	if err != nil {
-		return err
-	}
-	before := len(stored)
-	for _, key := range retiredSettings {
-		delete(stored, key)
-	}
-	if len(stored) == before {
-		return nil
-	}
-	values := make(map[string]any, len(stored))
-	for key, value := range stored {
-		values[key] = value
-	}
-	_, err = storage.ReplaceInWrite(r.conn, PluginID, values, "")
-	return err
 }
 
 // Keep the existing table names and columns. Verdicts are oriented from low_id

@@ -38,7 +38,6 @@ import {
   overallScoreStrategy,
   ratingStrengthStrategy,
   settingsFromConfiguration,
-  slug,
 } from "./settings";
 import { DirtyPlugins } from "../runtime";
 const TIERS = { provisional: "Provisional", refined: "Refined", excellent: "Excellent" };
@@ -254,7 +253,7 @@ export function parseState(performer: Pick<RankPerformer, "id"> | null) {
   };
 }
 function keyFor(categoryId: string, cohort: string) {
-  return slug(categoryId) + "|" + String(cohort || "").toUpperCase();
+  return categoryId + "|" + cohort;
 }
 export function poolFor(
   performer: Pick<RankPerformer, "id">,

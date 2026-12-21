@@ -187,12 +187,6 @@ func deferOrganization(conn *sql.Conn, run organizationRun) error {
 }
 
 // A single hook or scheduled job can run several actions, including moves.
-// Stash may prepend its own text to the description supplied at queue time.
-func mayOrganize(description string) bool {
-	return strings.Contains(description, organizationPrefix) ||
-		strings.Contains(description, hookPrefix) || strings.Contains(description, schedulePrefix)
-}
-
 // interruptedOrganization returns the abandoned organization reservation, only
 // after Stash's queue shows no organization task running.
 func interruptedOrganization(conn *sql.Conn, connection *stash.Connection) (*reservation, error) {
@@ -200,23 +194,8 @@ func interruptedOrganization(conn *sql.Conn, connection *stash.Connection) (*res
 	if err := storage.Metadata(conn, workNamespace, "active", &current); err != nil || current == nil || current.Kind != "organization" {
 		return nil, err
 	}
-	var jobs []struct {
-		Status      string `json:"status"`
-		Description string `json:"description"`
-	}
-	var raw map[string]json.RawMessage
-	if err := call(connection, "{jobQueue{id status description}}", nil, &raw); err != nil {
+	if active, err := taskActive(connection, organizationPrefix, hookPrefix, schedulePrefix); err != nil || active {
 		return nil, err
-	}
-	// Stash returns null for an empty queue. A missing field is not an answer.
-	queue, present := raw["jobQueue"]
-	if !present || json.Unmarshal(queue, &jobs) != nil {
-		return nil, settingsError("Could not check the organization task status. Try again.")
-	}
-	for _, job := range jobs {
-		if !slices.Contains([]string{"FINISHED", "FAILED", "CANCELLED"}, job.Status) && mayOrganize(job.Description) {
-			return nil, nil
-		}
 	}
 	var again *reservation
 	if err := storage.Metadata(conn, workNamespace, "active", &again); err != nil || again == nil || *again != *current {
@@ -541,41 +520,41 @@ func organizationAutomation(conn *sql.Conn, connection *stash.Connection, run or
 	return executePlan(conn, connection, settings, approved, "", plan, true, log)
 }
 
+type organizationArgs struct {
+	Settings             json.RawMessage   `json:"settings"`
+	Overrides            map[string]string `json:"overrides"` // file ID to the source chosen for it
+	Action               string            `json:"action"`
+	Seed                 *int64            `json:"seed"`
+	ExpectedStrategyHash string            `json:"expectedStrategyHash"`
+	ExpectedPlanDigest   string            `json:"expectedPlanDigest"`
+}
+
 // runOrganization serves the organization task and its operations.
-func runOrganization(conn *sql.Conn, connection *stash.Connection, mode string, args map[string]any, log io.Writer) (any, error) {
+func runOrganization(conn *sql.Conn, connection *stash.Connection, mode string, request protocol.Request, log io.Writer) (any, error) {
+	var args organizationArgs
+	if err := request.Decode(&args); err != nil {
+		return nil, err
+	}
 	switch mode {
 	case "ruleSummary", "preview":
 		// The panel plans its unsaved draft; a preview without one plans the saved settings.
 		var settings organizationSettings
 		var err error
-		if draft, ok := args["settings"].(map[string]any); ok {
-			settings, err = parseOrganization(mustJSON(draft))
-		} else if mode == "preview" {
+		if mode == "preview" && !given(args.Settings) {
 			settings, err = readOrganization(conn)
 		} else {
-			settings, err = parseOrganization(nil)
+			settings, err = parseOrganization(args.Settings)
 		}
 		if err != nil {
 			return nil, err
 		}
 		if mode == "preview" {
-			return previewPlan(conn, connection, settings, args["overrides"])
+			return previewPlan(conn, connection, settings, args.Overrides)
 		}
-		action, _ := args["action"].(string)
-		return ruleSummary(connection, settings, action, args["seed"])
-	case "execute":
-		return withOrganization(conn, connection, nil, log, func() (any, error) {
-			settings, err := readOrganization(conn)
-			if err != nil {
-				return nil, err
-			}
-			hash, _ := args["expectedStrategyHash"].(string)
-			digest, _ := args["expectedPlanDigest"].(string)
-			return executePlan(conn, connection, settings, hash, digest, nil, false, log)
-		})
+		return ruleSummary(connection, settings, args.Action, args.Seed)
 	case "automation":
 		var run organizationRun
-		if err := decodeArgument(args, &run); err != nil {
+		if err := request.Decode(&run); err != nil {
 			return nil, settingsError("Invalid DirtyTasks organization automation arguments.")
 		}
 		run.Trigger = strings.ToLower(strings.TrimSpace(run.Trigger))
@@ -585,19 +564,20 @@ func runOrganization(conn *sql.Conn, connection *stash.Connection, mode string, 
 		return withOrganization(conn, connection, &run, log, func() (any, error) {
 			return organizationAutomation(conn, connection, run, log)
 		})
+	default: // execute
+		return withOrganization(conn, connection, nil, log, func() (any, error) {
+			settings, err := readOrganization(conn)
+			if err != nil {
+				return nil, err
+			}
+			return executePlan(conn, connection, settings, args.ExpectedStrategyHash, args.ExpectedPlanDigest, nil, false, log)
+		})
 	}
-	return nil, fmt.Errorf("Unsupported DirtyTasks organization operation mode: %s", mode)
 }
 
 // runPlanOrganization runs a plan's move and rename actions as one organization run.
 func runPlanOrganization(conn *sql.Conn, connection *stash.Connection, plan Plan, actions []string, log io.Writer) (any, error) {
-	run := organizationRun{Trigger: plan.Trigger, Actions: actions}
-	if plan.Trigger == "scan" || plan.Trigger == "identify" {
-		run.Scenes = slices.Clone(plan.Scenes)
-		if run.Scenes == nil {
-			run.Scenes = []int64{}
-		}
-	}
+	run := organizationRun{Trigger: plan.Trigger, Actions: actions, Scenes: plan.only()}
 	return withOrganization(conn, connection, &run, log, func() (any, error) {
 		return organizationAutomation(conn, connection, run, log)
 	})

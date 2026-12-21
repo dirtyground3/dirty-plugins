@@ -2,7 +2,6 @@ package extractor
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -48,37 +47,26 @@ type item struct {
 	clip                                  *marker
 }
 
-func parseSelection(args map[string]any) ([]selection, int, error) {
+type copyRequest struct {
+	SceneIDs  []string `json:"scene_ids"`
+	MarkerIDs []string `json:"marker_ids"`
+	ImageIDs  []string `json:"image_ids"`
+}
+
+func (r copyRequest) selections() ([]selection, int, error) {
 	var selections []selection
 	total := 0
-	for _, kind := range []string{"scene", "marker", "image"} {
-		raw := args[kind+"_ids"]
-		if raw == nil {
-			continue
-		}
-		values, ok := raw.([]any)
-		if !ok {
-			return nil, 0, fmt.Errorf("Selected item IDs must be provided as a list")
-		}
-		selected := selection{kind: kind}
-		seen := map[string]bool{}
-		for _, value := range values {
-			var id string
-			switch v := value.(type) {
-			case json.Number:
-				id = string(v)
-			case string:
-				id = strings.TrimSpace(v)
-			default:
-				return nil, 0, fmt.Errorf("Selected %s IDs must be integers or strings", kind)
-			}
-			if id != "" && !seen[id] {
+	for _, requested := range []selection{{"scene", r.SceneIDs}, {"marker", r.MarkerIDs}, {"image", r.ImageIDs}} {
+		selected := selection{kind: requested.kind}
+		for _, id := range requested.ids {
+			if id = strings.TrimSpace(id); id != "" && !slices.Contains(selected.ids, id) {
 				selected.ids = append(selected.ids, id)
-				seen[id] = true
 			}
 		}
-		total += len(selected.ids)
-		selections = append(selections, selected)
+		if len(selected.ids) > 0 {
+			total += len(selected.ids)
+			selections = append(selections, selected)
+		}
 	}
 	if total == 0 {
 		return nil, 0, fmt.Errorf("Select at least one scene, marker, or image before starting the copy")

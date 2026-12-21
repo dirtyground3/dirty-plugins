@@ -1,11 +1,12 @@
 package tasks
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"slices"
+
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
 
 //go:generate node ../../../../scripts/generate-settings.mjs --go
@@ -53,12 +54,6 @@ type action struct {
 // automatic lists the enabled actions with any trigger other than Manual, in a fixed order.
 // Reads the three sections in one query; unknown or retired triggers count as Manual.
 func automatic(conn *sql.Conn) ([]action, error) {
-	rows, err := conn.QueryContext(context.Background(), `SELECT setting_key,value_json FROM dirty_plugin_settings
- WHERE plugin_id=? AND setting_key IN ('execution','organization','encoding')`, PluginID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var execution map[string]any
 	organization := defaultOrganization()
 	var encoding struct {
@@ -68,17 +63,16 @@ func automatic(conn *sql.Conn) ([]action, error) {
 			Enabled bool   `json:"enabled"`
 		} `json:"rules"`
 	}
-	for rows.Next() {
+	err := storage.Each(conn, func(row storage.Row) error {
 		var key, raw string
-		if err := rows.Scan(&key, &raw); err != nil {
-			return nil, err
+		if err := row.Scan(&key, &raw); err != nil {
+			return err
 		}
+		var err error
 		switch key {
 		case "execution":
 			execution, err = decodeSection([]byte(raw))
-			if err != nil {
-				return nil, err
-			}
+			return err
 		case "organization":
 			// Invalid settings disable only the organization actions; running
 			// one reports the error. Backups and encoding keep their schedules.
@@ -88,8 +82,10 @@ func automatic(conn *sql.Conn) ([]action, error) {
 		case "encoding":
 			json.Unmarshal([]byte(raw), &encoding)
 		}
-	}
-	if err := rows.Err(); err != nil {
+		return nil
+	}, `SELECT setting_key,value_json FROM dirty_plugin_settings
+ WHERE plugin_id=? AND setting_key IN ('execution','organization','encoding')`, PluginID)
+	if err != nil {
 		return nil, err
 	}
 	enabled := map[string]bool{
@@ -134,12 +130,4 @@ func automatic(conn *sql.Conn) ([]action, error) {
 		}
 	}
 	return result, nil
-}
-
-func keys(actions []action) []string {
-	result := make([]string, len(actions))
-	for i, a := range actions {
-		result[i] = a.key
-	}
-	return result
 }

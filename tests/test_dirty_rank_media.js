@@ -534,20 +534,22 @@ async function main() {
   const labeled = plugin.algorithms.settingsFromConfiguration({
     categories: {
       FEMALE: [
-        { id: "old-a", name: "Étoile & Face" },
-        { id: "old-b", name: "Etoile Face" },
-        { id: "old-c", name: "Étoile--Face" },
-        { name: "Overall" },
+        { id: "face", name: "Étoile & Face" },
+        { id: "category-1", name: "Étoile & Face" },
+        { id: "face", name: "Repeated" },
+        { id: "overall", name: "Reserved" },
+        { name: "No ID" },
       ],
     },
   });
   assert.strictEqual(
     labeled.categoriesByCohort.FEMALE.map(category => category.id).join(","),
-    "etoile-face,etoile-face-1,etoile-face-2,overall-1",
+    "face,category-1",
+    "a category keeps its stored ID whatever its name",
   );
   assert.strictEqual(
     plugin.testing.leaderboardStatPath(labeled.categoriesByCohort.FEMALE[1].id),
-    "/plugins/dirty-rank-leaderboards/etoile-face-1",
+    "/plugins/dirty-rank-leaderboards/category-1",
   );
   await verifyLeaderboardDisplays();
   await verifyBattleScreen();
@@ -567,9 +569,9 @@ async function verifySettingsTabs() {
   const configuration = {
     categories: {
       FEMALE: [
-        { name: "Face", weight: 3 },
-        { name: "Body", weight: 1 },
-        { name: "Voice", weight: 5, enabled: false },
+        { id: "face", name: "Face", weight: 3 },
+        { id: "body", name: "Body", weight: 1 },
+        { id: "voice", name: "Voice", weight: 5, enabled: false },
       ],
     },
   };
@@ -1305,9 +1307,9 @@ async function verifyNamedGenderBoxes() {
     genderBoxes: JSON.stringify(boxes),
     defaultCohort: "BOX-1",
     categories: JSON.stringify({
-      "BOX-1": [{ name: "Style" }],
-      "BOX-2": [{ name: "Strength" }],
-      "BOX-3": [{ name: "Energy" }],
+      "BOX-1": [{ id: "style", name: "Style" }],
+      "BOX-2": [{ id: "strength", name: "Strength" }],
+      "BOX-3": [{ id: "energy", name: "Energy" }],
     }),
   };
   const people = ["FEMALE", "NON_BINARY", "MALE", "MALE", "TRANSGENDER_MALE", "TRANSGENDER_FEMALE"].map(
@@ -2010,7 +2012,12 @@ async function verifyBattleScreen() {
       { id: "FEMALE", name: "Shared", genders: ["FEMALE", "MALE"] },
       { id: "MALE", name: "Men", genders: ["MALE"], enabled: false },
     ],
-    categories: { FEMALE: [{ name: "Appearance" }, { name: "Performance" }] },
+    categories: {
+      FEMALE: [
+        { id: "appearance", name: "Appearance" },
+        { id: "performance", name: "Performance" },
+      ],
+    },
   };
   routeParams = { performerId: "rival-2" };
   context.window.location.pathname = "/plugins/dirty-rank/gauntlet/rival-2/appearance";
@@ -2123,9 +2130,9 @@ async function verifyLeaderboardDisplays() {
   const tooltipSettings = plugin.algorithms.settingsFromConfiguration({
     categories: {
       FEMALE: [
-        { name: "Appearance", enabled: true, weight: 2 },
-        { name: "Performance", enabled: true, weight: 1 },
-        { name: "Ignored", enabled: false, weight: 5 },
+        { id: "appearance", name: "Appearance", enabled: true, weight: 2 },
+        { id: "performance", name: "Performance", enabled: true, weight: 1 },
+        { id: "ignored", name: "Ignored", enabled: false, weight: 5 },
       ],
     },
   });

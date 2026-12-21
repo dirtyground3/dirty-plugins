@@ -1,0 +1,84 @@
+[
+  {
+    "name": "1.0.16 custom",
+    "settings": {
+      "moveEnabled": true,
+      "moveRequireStashId": true,
+      "hierarchyLevels": [
+        "{studio}",
+        "{year}",
+        "{performers}"
+      ],
+      "renameEnabled": true,
+      "renameRequireStashId": false,
+      "renamePattern": "{date} {title}",
+      "maxFilenameLength": 200,
+      "multiValueSeparator": " & ",
+      "tagUpdateEnabled": false,
+      "taggerEndpoint": "",
+      "approvedStrategyHash": "f35abd4f8c26df86623807571a588e49e23893c3ab7fae6d2cc648d08ae2348c",
+      "approvedPlanDigest": ""
+    },
+    "hash": "f35abd4f8c26df86623807571a588e49e23893c3ab7fae6d2cc648d08ae2348c"
+  },
+  {
+    "name": "1.0.16 rename with Stash ID",
+    "settings": {
+      "moveEnabled": false,
+      "moveRequireStashId": false,
+      "hierarchyLevels": [],
+      "renameEnabled": true,
+      "renameRequireStashId": true,
+      "renamePattern": "{title}",
+      "maxFilenameLength": 180,
+      "multiValueSeparator": ", ",
+      "tagUpdateEnabled": false,
+      "taggerEndpoint": "",
+      "approvedStrategyHash": "f893779220fc279748561781749e9f2b48463a88b211bbad7a4e10a9ee16458c",
+      "approvedPlanDigest": ""
+    },
+    "hash": "f893779220fc279748561781749e9f2b48463a88b211bbad7a4e10a9ee16458c"
+  },
+  {
+    "name": "1.0.16 defaults",
+    "settings": {
+      "moveEnabled": true,
+      "moveRequireStashId": false,
+      "hierarchyLevels": [
+        "{studio}",
+        "{year}"
+      ],
+      "renameEnabled": false,
+      "renameRequireStashId": false,
+      "renamePattern": "{date} - {studio} - {title}",
+      "maxFilenameLength": 180,
+      "multiValueSeparator": ", ",
+      "tagUpdateEnabled": false,
+      "taggerEndpoint": "",
+      "approvedStrategyHash": "680a4346792ead55df0d3ee66dab4769b191dda61bc5b3a140e034036f99f65e",
+      "approvedPlanDigest": ""
+    },
+    "hash": "680a4346792ead55df0d3ee66dab4769b191dda61bc5b3a140e034036f99f65e"
+  },
+  {
+    "name": "1.0.16 empty pattern",
+    "settings": {
+      "moveEnabled": true,
+      "moveRequireStashId": false,
+      "hierarchyLevels": [
+        "{studio}",
+        "{year}"
+      ],
+      "renameEnabled": false,
+      "renameRequireStashId": false,
+      "renamePattern": "",
+      "maxFilenameLength": 180,
+      "multiValueSeparator": ", ",
+      "tagUpdateEnabled": false,
+      "taggerEndpoint": "",
+      "approvedStrategyHash": "35115f8b855f4104efdd9e3e6f7c87a3f68e65c9a5e131a60b972ec05ea081aa",
+      "approvedPlanDigest": ""
+    },
+    "hash": "35115f8b855f4104efdd9e3e6f7c87a3f68e65c9a5e131a60b972ec05ea081aa"
+  }
+]

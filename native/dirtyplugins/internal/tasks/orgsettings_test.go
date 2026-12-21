@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
@@ -64,6 +63,75 @@ func TestStrategyKeepsSavedApprovals(t *testing.T) {
 			}
 		})
 	}
+}
+
+// testdata/strategy_1.0.16.json holds settings as DirtyTasks 1.0.16 saved them, with
+// the strategy hash that release computed. An upgrade must keep both.
+func TestUpgradeKeepsReleasedOrganization(t *testing.T) {
+	raw, err := os.ReadFile("testdata/strategy_1.0.16.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name     string         `json:"name"`
+		Settings map[string]any `json:"settings"`
+		Hash     string         `json:"hash"`
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil || len(cases) == 0 {
+		t.Fatalf("%d cases, %v", len(cases), err)
+	}
+	for _, c := range cases {
+		t.Run(c.Name, func(t *testing.T) {
+			database(t, func(conn *sql.Conn) {
+				save := func(value any) organizationSettings {
+					if err := storage.Write(conn, func() error { return storage.PutSection(conn, PluginID, "organization", value) }); err != nil {
+						t.Fatal(err)
+					}
+					settings, err := readOrganization(conn)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if hash, err := strategyHash(settings); err != nil || hash != c.Hash || settings.ApprovedStrategyHash != c.Hash {
+						t.Fatalf("hash = %s, %v; approved %s; want %s", hash, err, settings.ApprovedStrategyHash, c.Hash)
+					}
+					return settings
+				}
+				settings := save(c.Settings)
+				if got, want := settings.RenameRules[0].Pattern, c.Settings["renamePattern"]; got != want {
+					t.Errorf("pattern = %q, want %q", got, want)
+				}
+				if got, want := string(mustJSON(settings.MoveRules[0].HierarchyLevels)), string(mustJSON(c.Settings["hierarchyLevels"])); got != want {
+					t.Errorf("levels = %s, want %s", got, want)
+				}
+				for key, condition := range map[string]ruleCondition{"moveRequireStashId": settings.MoveRules[0].Condition, "renameRequireStashId": settings.RenameRules[0].Condition} {
+					if condition.hasFilter() != c.Settings[key] {
+						t.Errorf("%s = %+v, want %v", key, condition, c.Settings[key])
+					}
+				}
+				// Saving once in the current format changes nothing.
+				save(settings)
+			})
+		})
+	}
+}
+
+// 1.0.16 stored empty approvals even when nobody had set up organization.
+func TestUpgradeWithoutOrganizationStartsFresh(t *testing.T) {
+	database(t, func(conn *sql.Conn) {
+		want, err := readOrganization(conn)
+		if err != nil || !want.MoveRules[0].Condition.hasFilter() {
+			t.Fatalf("fresh = %+v, %v", want, err)
+		}
+		if err := storage.Write(conn, func() error {
+			return storage.PutSection(conn, PluginID, "organization", map[string]any{"approvedPlanDigest": "", "approvedStrategyHash": ""})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := readOrganization(conn)
+		if err != nil || string(mustJSON(got)) != string(mustJSON(want)) {
+			t.Fatalf("got %+v, %v; want %+v", got, err, want)
+		}
+	})
 }
 
 // testdata/templates.json holds Stash scenes with the variables, folder and
@@ -191,8 +259,8 @@ func TestInvalidOrganizationKeepsOtherSchedules(t *testing.T) {
 			t.Fatal(err)
 		}
 		actions, err := automatic(conn)
-		if err != nil || !slices.Equal(keys(actions), []string{"backup"}) {
-			t.Fatalf("actions = %v, %v", keys(actions), err)
+		if err != nil || len(actions) != 1 || actions[0].key != "backup" {
+			t.Fatalf("actions = %v, %v", actions, err)
 		}
 	})
 }

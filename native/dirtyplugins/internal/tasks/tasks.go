@@ -34,8 +34,9 @@ var Perform = perform
 
 func perform(conn *sql.Conn, path string, connection *stash.Connection, plan Plan, log io.Writer) (any, error) {
 	results := make(map[string]any)
-	var pending []string
-	var err error
+	var failures error
+	// One failed action does not stop the others in the plan.
+	record := func(key string, result any, err error) { results[key], failures = result, errors.Join(failures, err) }
 	var organization []string
 	for _, action := range plan.Actions {
 		if action == "move" || action == "rename" {
@@ -44,103 +45,131 @@ func perform(conn *sql.Conn, path string, connection *stash.Connection, plan Pla
 	}
 	if len(organization) > 0 {
 		// Moving and renaming are one organization run, as in the settings panel.
-		result, actionErr := runPlanOrganization(conn, connection, plan, organization, log)
-		results["organization"], err = result, actionErr
+		result, err := runPlanOrganization(conn, connection, plan, organization, log)
+		record("organization", result, err)
 	}
 	for _, action := range plan.Actions {
-		var actionErr error
 		switch action {
-		case "move", "rename":
 		case "backup":
-			results[action], actionErr = runBackup(conn, path, connection, plan.Trigger, log)
+			result, err := runBackup(conn, path, connection, plan.Trigger, log)
+			record(action, result, err)
 		case "tags", "performers":
-			results[action], actionErr = runPlanSource(conn, connection, plan, action, log)
-		default:
-			if !strings.HasPrefix(action, "encoding:") {
-				pending = append(pending, action)
-			}
+			// Settings are read again before each action: an earlier one may have run long.
+			result, err := runSource(conn, connection, action, plan.Trigger, false, plan.only(), log)
+			record(action, result, err)
 		}
-		// One failed action does not stop the others in the plan.
-		err = errors.Join(err, actionErr)
 	}
 	if rules := encodingActionIDs(plan.Actions); len(rules) > 0 {
-		result, encodingErr := (encodingStore{conn, connection}).encodingAutomation(plan, rules, log)
-		results["encoding"], err = result, errors.Join(err, encodingErr)
+		result, err := (encodingStore{conn, connection}).encodingAutomation(plan, rules, log)
+		record("encoding", result, err)
 	}
-	if len(pending) > 0 {
-		return nil, errors.Join(err, fmt.Errorf("DirtyTasks cannot run %s from the Go backend yet", strings.Join(pending, ", ")))
-	}
-	return results, err
+	return results, failures
 }
 
-// Run serves the DirtyTasks operations the Go backend implements so far.
-func Run(mode string, request protocol.Request, root string, log io.Writer) (any, error) {
-	args, connection := request.Args, request.ServerConnection
-	organization := args["task"] == "organization"
-	if organization && mode == "" {
-		mode = "execute"
+// only is the scenes a Scan or Identify recorded, even when it recorded none; a
+// schedule has no list and covers the whole library.
+func (p Plan) only() []int64 {
+	if p.Trigger == "schedule" {
+		return nil
 	}
-	switch {
-	case organization && slices.Contains([]string{"updateTags", "updatePerformers", "preview", "execute", "ruleSummary", "automation"}, mode):
-		mode = "organization:" + mode
-	case mode == "sceneHook", mode == "automation", mode == "checkSchedules", mode == "resolveMissedSchedules",
-		mode == "getTaskSettings", mode == "saveTaskSettings", mode == "backupStatus",
-		mode == "organizationRecoveryStatus", mode == "recoverOrganization",
-		mode == "migrationStatus", mode == "dismissMigrationNotice":
-	case args["task"] == "backup":
-		mode = "backup"
-	case args["task"] == "encoding":
-		mode = "encoding"
-	default:
+	return append([]int64{}, p.Scenes...)
+}
+
+// taskArgs are the arguments of every operation except the encoding and organization tasks.
+type taskArgs struct {
+	Task              string          `json:"task"`
+	AutomationTrigger string          `json:"automationTrigger"`
+	Force             bool            `json:"force"`
+	Hook              protocol.Hook   `json:"hookContext"`
+	Choices           []missedChoice  `json:"choices"`
+	Source            string          `json:"source"` // a hook's recorded job
+	Slot              float64         `json:"slot"`
+	Actions           []string        `json:"actions"`
+	Section           string          `json:"section"`
+	Settings          json.RawMessage `json:"settings"`
+	ExpectedRevision  *int64          `json:"expectedRevision"`
+}
+
+// Run serves the DirtyTasks operations. An unsupported one never opens the database.
+func Run(mode string, request protocol.Request, root string, log io.Writer) (any, error) {
+	var args taskArgs
+	if err := request.Decode(&args); err != nil {
+		return nil, err
+	}
+	run := operation(mode, args, request, log)
+	if run == nil {
 		return nil, fmt.Errorf("Unsupported DirtyTasks operation mode: %s", mode)
 	}
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
 	}
-	return storage.WithDatabase(root, func(conn *sql.Conn, path string) (any, error) {
+	return storage.WithDatabase(root, run)
+}
+
+// operation finds what a mode or, without one, a task runs. It returns nil for an unsupported call.
+func operation(mode string, args taskArgs, request protocol.Request, log io.Writer) func(conn *sql.Conn, path string) (any, error) {
+	connection := request.ServerConnection
+	if args.Task == "organization" {
 		switch mode {
-		case "sceneHook":
-			return hook(conn, connection, args)
-		case "automation":
-			return automation(conn, path, connection, args, log)
-		case "checkSchedules":
-			return checkSchedules(conn)
-		case "resolveMissedSchedules":
-			return resolveMissed(conn, connection, args["choices"], func(message string) { protocol.Log(log, 'i', message) })
-		case "migrationStatus", "dismissMigrationNotice":
+		case "updateTags", "updatePerformers":
+			action := map[string]string{"updateTags": "tags", "updatePerformers": "performers"}[mode]
+			return func(conn *sql.Conn, _ string) (any, error) {
+				return runSource(conn, connection, action, args.AutomationTrigger, args.Force, nil, log)
+			}
+		case "", "execute", "preview", "ruleSummary", "automation":
+			return func(conn *sql.Conn, _ string) (any, error) {
+				return runOrganization(conn, connection, mode, request, log)
+			}
+		}
+	}
+	switch mode {
+	case "sceneHook":
+		return func(conn *sql.Conn, _ string) (any, error) { return hook(conn, connection, args.Hook) }
+	case "automation":
+		return func(conn *sql.Conn, path string) (any, error) { return automation(conn, path, connection, args, log) }
+	case "checkSchedules":
+		return func(conn *sql.Conn, _ string) (any, error) { return checkSchedules(conn) }
+	case "resolveMissedSchedules":
+		return func(conn *sql.Conn, _ string) (any, error) {
+			return resolveMissed(conn, connection, args.Choices, func(message string) { protocol.Log(log, 'i', message) })
+		}
+	case "migrationStatus", "dismissMigrationNotice":
+		return func(conn *sql.Conn, _ string) (any, error) {
 			return migrationNotice(conn, mode == "dismissMigrationNotice")
-		case "backupStatus":
-			return backupStatus(conn)
-		case "encoding":
-			return runEncoding(conn, connection, args, log)
-		case "backup":
-			trigger, _ := args["automationTrigger"].(string)
-			return runBackup(conn, path, connection, trigger, log)
-		case "organization:updateTags", "organization:updatePerformers":
-			return runSourceTask(conn, connection, strings.TrimPrefix(mode, "organization:"), args, log)
-		case "organization:preview", "organization:execute", "organization:ruleSummary", "organization:automation":
-			return runOrganization(conn, connection, strings.TrimPrefix(mode, "organization:"), args, log)
-		case "organizationRecoveryStatus":
+		}
+	case "backupStatus":
+		return func(conn *sql.Conn, _ string) (any, error) { return backupStatus(conn) }
+	case "organizationRecoveryStatus":
+		return func(conn *sql.Conn, _ string) (any, error) {
 			found, err := interruptedOrganization(conn, connection)
 			return map[string]any{"required": found != nil}, err
-		case "recoverOrganization":
-			return recoverOrganization(conn, connection)
-		default:
-			return taskSettings(conn, mode, args)
 		}
-	})
+	case "recoverOrganization":
+		return func(conn *sql.Conn, _ string) (any, error) { return recoverOrganization(conn, connection) }
+	case "getTaskSettings", "saveTaskSettings":
+		return func(conn *sql.Conn, _ string) (any, error) { return taskSettings(conn, mode, args) }
+	}
+	switch args.Task {
+	case "backup":
+		return func(conn *sql.Conn, path string) (any, error) {
+			return runBackup(conn, path, connection, args.AutomationTrigger, log)
+		}
+	case "encoding":
+		return func(conn *sql.Conn, _ string) (any, error) { return runEncoding(conn, connection, request, log) }
+	}
+	return nil
 }
 
 // automation is the job a hook or a schedule queued. A hook's job takes the
 // scenes recorded for its source; actions follow the settings at run time.
-func automation(conn *sql.Conn, path string, connection *stash.Connection, args map[string]any, log io.Writer) (any, error) {
+func automation(conn *sql.Conn, path string, connection *stash.Connection, args taskArgs, log io.Writer) (any, error) {
 	actions, err := automatic(conn)
 	if err != nil {
 		return nil, err
 	}
 	var plan Plan
-	if key, _ := args["source"].(string); key != "" {
+	if key := args.Source; key != "" {
 		source, scenes, found, err := take(conn, key)
 		if err != nil || !found {
 			return map[string]any{"skipped": "nothing recorded"}, err
@@ -151,16 +180,11 @@ func automation(conn *sql.Conn, path string, connection *stash.Connection, args 
 				plan.Actions = append(plan.Actions, a.key)
 			}
 		}
-	} else if args["automationTrigger"] == "schedule" {
-		plan.Trigger = "schedule"
-		slot, _ := args["slot"].(json.Number)
-		plan.Slot, _ = slot.Float64()
-		requested, _ := args["actions"].([]any)
+	} else if args.AutomationTrigger == "schedule" {
+		plan.Trigger, plan.Slot = "schedule", args.Slot
 		for _, a := range actions {
-			for _, key := range requested {
-				if key == a.key && a.trigger == "schedule" {
-					plan.Actions = append(plan.Actions, a.key)
-				}
+			if a.trigger == "schedule" && slices.Contains(args.Actions, a.key) {
+				plan.Actions = append(plan.Actions, a.key)
 			}
 		}
 	} else {

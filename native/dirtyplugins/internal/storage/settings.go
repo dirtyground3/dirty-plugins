@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 )
 
@@ -29,23 +28,19 @@ func readValues(conn *sql.Conn, id string) (map[string]map[string]json.RawMessag
 		query += " WHERE plugin_id=?"
 		params = append(params, id)
 	}
-	rows, err := conn.QueryContext(context.Background(), query, params...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	values := make(map[string]map[string]json.RawMessage)
-	for rows.Next() {
+	err := Each(conn, func(row Row) error {
 		var plugin, key, value string
-		if err := rows.Scan(&plugin, &key, &value); err != nil {
-			return nil, err
+		if err := row.Scan(&plugin, &key, &value); err != nil {
+			return err
 		}
 		if values[plugin] == nil {
 			values[plugin] = make(map[string]json.RawMessage)
 		}
 		values[plugin][key] = json.RawMessage(value)
-	}
-	return values, rows.Err()
+		return nil
+	}, query, params...)
+	return values, err
 }
 
 // Snapshot reads one managed plugin, or all settings and revision keys when id is empty.
@@ -68,25 +63,21 @@ func Snapshot(conn *sql.Conn, id string) (map[string]any, error) {
 			result = map[string]any{"pluginId": id, "settings": values[id], "revision": rev}
 			return nil
 		}
-		rows, err := conn.QueryContext(context.Background(), "SELECT key,value FROM dirty_metadata WHERE namespace=? AND key LIKE ?", namespace, prefix+"%")
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
 		revisions := make(map[string]int64)
 		var highest int64
-		for rows.Next() {
+		err = Each(conn, func(row Row) error {
 			var key string
 			var rev int64
-			if err := rows.Scan(&key, &rev); err != nil {
+			if err := row.Scan(&key, &rev); err != nil {
 				return err
 			}
 			_, plugin, _ := strings.Cut(key, ":")
 			revisions[plugin] = rev
 			highest = max(highest, rev)
-		}
+			return nil
+		}, "SELECT key,value FROM dirty_metadata WHERE namespace=? AND key LIKE ?", namespace, prefix+"%")
 		result = map[string]any{"settings": values, "pluginRevisions": revisions, "revision": highest}
-		return rows.Err()
+		return err
 	})
 	return result, err
 }
@@ -103,9 +94,9 @@ func Values(conn *sql.Conn, id string) (map[string]json.RawMessage, error) {
 	return values[id], nil
 }
 
-// Replace uses a decimal string for the optional precondition so huge request
-// integers can be reported exactly even when they cannot match a stored revision.
-func Replace(conn *sql.Conn, id string, values map[string]any, expected string) (any, error) {
+// Replace writes a plugin's settings. With an expected revision, it refuses to
+// overwrite a newer save.
+func Replace(conn *sql.Conn, id string, values map[string]any, expected *int64) (any, error) {
 	var result map[string]any
 	err := transaction(conn, true, func() error {
 		var err error
@@ -119,16 +110,16 @@ func Replace(conn *sql.Conn, id string, values map[string]any, expected string) 
 }
 
 // CheckRevision validates a precondition inside a caller-owned transaction.
-func CheckRevision(conn *sql.Conn, id, expected string) (int64, error) {
+func CheckRevision(conn *sql.Conn, id string, expected *int64) (int64, error) {
 	rev, err := revision(conn, id)
-	if err == nil && expected != "" && expected != strconv.FormatInt(rev, 10) {
-		err = fmt.Errorf("Settings for %s changed in another session (expected revision %s, found %d). Reload and retry.", id, expected, rev)
+	if err == nil && expected != nil && *expected != rev {
+		err = fmt.Errorf("Settings for %s changed in another session (expected revision %d, found %d). Reload and retry.", id, *expected, rev)
 	}
 	return rev, err
 }
 
 // ReplaceInWrite updates settings together with other data in one Write.
-func ReplaceInWrite(conn *sql.Conn, id string, values map[string]any, expected string) (map[string]any, error) {
+func ReplaceInWrite(conn *sql.Conn, id string, values map[string]any, expected *int64) (map[string]any, error) {
 	rev, err := CheckRevision(conn, id, expected)
 	if err != nil {
 		return nil, err

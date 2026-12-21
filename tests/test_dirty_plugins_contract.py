@@ -129,7 +129,10 @@ class HubContract(unittest.TestCase):
             self.assertEqual(list(envelope), ["error" if error else "output"])
             after = snapshot(backend.database)
             if error:
-                if error == "Invalid plugin input:":
+                # Go names an argument of the wrong type; Python converts it or reports its value.
+                if isinstance(error, tuple):
+                    self.assertEqual(envelope["error"], error[backend.native])
+                elif error == "Invalid plugin input:":
                     # Each language's JSON parser supplies its own syntax diagnostic.
                     self.assertTrue(envelope["error"].startswith(error), envelope)
                 else:
@@ -208,15 +211,16 @@ class HubContract(unittest.TestCase):
             (b"[]", "Plugin input must be a JSON object"),
             (["nonempty"], "Plugin arguments must be an object"),
             ("bad", "Plugin arguments must be an object"),
-            ({"mode": 7}, "Unsupported DirtyPlugins operation mode: 7"),
-            ({"mode": True}, "Unsupported DirtyPlugins operation mode: True"),
+            ({"mode": 7}, ("Unsupported DirtyPlugins operation mode: 7",
+                           "Invalid plugin arguments: mode has the wrong type")),
             ({"mode": "unknown"}, "Unsupported DirtyPlugins operation mode: unknown"),
             ({"mode": "getSettings"}, "Unsupported Dirty plugin: "),
             (dict(WRITE, pluginId="other"), "Unsupported Dirty plugin: other"),
             (dict(WRITE, settings=None), "Settings must be an object"),
-            (dict(WRITE, settings=[]), "Settings must be an object"),
-            (dict(WRITE, expectedRevision="1.5"), "expectedRevision must be an integer"),
-            (dict(WRITE, expectedRevision={}), "expectedRevision must be an integer"),
+            (dict(WRITE, settings=[]), ("Settings must be an object",
+                                        "Invalid plugin arguments: settings has the wrong type")),
+            (dict(WRITE, expectedRevision="1.5"), ("expectedRevision must be an integer",
+                                                   "Invalid plugin arguments: expectedRevision has the wrong type")),
         ]:
             with self.subTest(args=args):
                 self.call(args, error=error)
@@ -224,7 +228,7 @@ class HubContract(unittest.TestCase):
     def test_defaults_and_definition_opt_out(self):
         empty = {"revision": 0, "pluginRevisions": {}, "settings": {}}
         full = dict(empty, settingsDefinitions={"dirtyRank": DEFINITION})
-        for args in (..., None, [], False, "", {}, {"mode": 0}, {"definitions": 0}, {"definitions": None}):
+        for args in (..., None, {}, {"mode": None}, {"definitions": None}, {"definitions": True}):
             with self.subTest(args=args):
                 self.call(args, full)
         self.call({"definitions": False}, empty)
@@ -266,17 +270,17 @@ class HubContract(unittest.TestCase):
                     server.shutdown()
                     thread.join()
 
-    def test_replacement_conflicts_and_revision_coercion(self):
+    def test_replacement_conflicts(self):
         for backend in self.backends:
             backend.database = backend.base / "other folder" / "data #1.sqlite3"
         self.call(READ, dict(pluginId="dirtyRank", revision=0, settings={}))
-        self.call(dict(WRITE, expectedRevision=" +0 "), dict(pluginId="dirtyRank", revision=1, settings=SETTINGS))
+        self.call(dict(WRITE, expectedRevision=0), dict(pluginId="dirtyRank", revision=1, settings=SETTINGS))
         self.call(dict(WRITE, settings={}, expectedRevision=0),
                   error="Settings for dirtyRank changed in another session (expected revision 0, found 1). Reload and retry.")
         self.call(READ, dict(pluginId="dirtyRank", revision=1, settings=SETTINGS))
-        self.call(dict(WRITE, settings={"a": 1}, expectedRevision=True),
+        self.call(dict(WRITE, settings={"a": 1}, expectedRevision=1),
                   dict(pluginId="dirtyRank", revision=2, settings={"a": 1}))
-        self.call(dict(WRITE, settings={}, expectedRevision=2.9), dict(pluginId="dirtyRank", revision=3, settings={}))
+        self.call(dict(WRITE, settings={}, expectedRevision=2), dict(pluginId="dirtyRank", revision=3, settings={}))
         self.call(dict(WRITE, pluginId="multiscreen", expectedRevision=None),
                   dict(pluginId="multiscreen", revision=1, settings=SETTINGS))
         self.call({"mode": "getAllSettings", "definitions": False},

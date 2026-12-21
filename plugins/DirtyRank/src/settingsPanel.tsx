@@ -1,6 +1,7 @@
 import { PLUGIN_ID } from "./constants";
 import { freshCategoryBattleEstimate } from "./domain/matchmaking";
 import { boxIncludesPerformer, boxMembersKnown, boxFilterKey } from "./domain/boxes";
+import { newId } from "./domain/navigation";
 import { categoryEligible, loadBoxMembers, loadRatingIndex, queryPerformers, runOperation } from "./domain/rank";
 import {
   DEFAULT_CATEGORY_DEFINITIONS,
@@ -10,7 +11,6 @@ import {
   ratingParameters,
   serializedSettings,
   settingsFromConfiguration,
-  uniqueCategoryId,
   validateSettings,
 } from "./domain/settings";
 import { DirtyPlugins, React, documentationCapture, ui } from "./runtime";
@@ -259,18 +259,12 @@ export function DirtyRankSettings(props: PanelProps) {
   }
 
   function addCategory() {
-    changeCategories(categories => {
-      const ids = new Set(["overall"].concat(categories.map(category => category.id)));
-      return categories.concat([
-        {
-          id: uniqueCategoryId("New category", ids),
-          name: "New category",
-          description: "",
-          enabled: true,
-          weight: 1,
-        },
-      ]);
-    });
+    changeCategories(categories =>
+      categories.concat([
+        // A random ID keeps a removed category's ratings out of a new one.
+        { id: "category-" + newId(), name: "New category", description: "", enabled: true, weight: 1 },
+      ]),
+    );
   }
 
   function removeCategory(index: number) {

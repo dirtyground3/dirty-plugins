@@ -143,8 +143,9 @@ func TestRunValidatesBeforeOpeningTheDatabase(t *testing.T) {
 	for args, want := range map[string]string{
 		`{}`:                                     "Unsupported DirtyPlugins operation mode: nope",
 		`{"pluginId":"otherPlugin"}`:             "Unsupported Dirty plugin: otherPlugin",
-		`{"pluginId":"dirtyRank","settings":[]}`: "Settings must be an object",
-		`{"pluginId":"dirtyRank","settings":{},"expectedRevision":"7.5"}`: "expectedRevision must be an integer",
+		`{"pluginId":"dirtyRank"}`:               "Settings must be an object",
+		`{"pluginId":"dirtyRank","settings":[]}`: "Invalid plugin arguments: settings has the wrong type",
+		`{"pluginId":"dirtyRank","settings":{},"expectedRevision":"7.5"}`: "Invalid plugin arguments: expectedRevision has the wrong type",
 	} {
 		mode := "setSettings"
 		if args == `{}` {
@@ -165,10 +166,9 @@ func TestGetAllSettingsSkipsDiscoveryOnlyForFalse(t *testing.T) {
 	for _, test := range []struct {
 		definitions string
 		want        bool
-	}{{"false", false}, {"0", true}, {"null", true}, {`"false"`, true}} {
+	}{{"false", false}, {"true", true}, {"null", true}} {
 		before := calls.Load()
-		request := protocol.Request{ServerConnection: connection, Args: map[string]any{}}
-		json.Unmarshal([]byte(`{"definitions":`+test.definitions+`}`), &request.Args)
+		request := protocol.Request{ServerConnection: connection, Args: json.RawMessage(`{"definitions":` + test.definitions + `}`)}
 		result, err := Run("getAllSettings", request, root)
 		if err != nil {
 			t.Fatal(err)
@@ -176,26 +176,6 @@ func TestGetAllSettingsSkipsDiscoveryOnlyForFalse(t *testing.T) {
 		_, included := result.(map[string]any)["settingsDefinitions"]
 		if included != test.want || (calls.Load() > before) != test.want {
 			t.Errorf("definitions=%s: included %v after %d Stash calls", test.definitions, included, calls.Load()-before)
-		}
-	}
-}
-
-func TestExpectedRevisionMatchesPythonInt(t *testing.T) {
-	for _, test := range []struct {
-		value any
-		want  string
-	}{
-		{nil, ""}, {true, "1"}, {false, "0"}, {" 7 ", "7"}, {"+7", "7"},
-		{json.Number("7.9"), "7"}, {json.Number("-7.9"), "-7"}, {json.Number("1e3"), "1000"}, {json.Number("1e-400"), "0"}, {json.Number("-0"), "0"},
-		{json.Number("123456789012345678901234567890"), "123456789012345678901234567890"},
-	} {
-		if got, err := expectedRevision(test.value); err != nil || got != test.want {
-			t.Errorf("expectedRevision(%#v) = %q, %v; want %q", test.value, got, err, test.want)
-		}
-	}
-	for _, value := range []any{"7.5", "seven", "", []any{}, map[string]any{}, json.Number("1e400")} {
-		if _, err := expectedRevision(value); err == nil {
-			t.Errorf("expectedRevision(%#v) must fail", value)
 		}
 	}
 }
@@ -236,14 +216,5 @@ func TestALinkedFolderNamedLikeAManifestIsNotAPackage(t *testing.T) {
 	}
 	if got := keys(definitions(filepath.Join(plugins, "dirtyPlugins"), nil)); !slices.Equal(got, []string{"dirtyRank"}) {
 		t.Fatalf("definitions = %v", got)
-	}
-}
-
-func TestUnsupportedPluginNamesTheValueLikePython(t *testing.T) {
-	for args, want := range map[string]string{`{"pluginId":123}`: "123", `{"pluginId":true}`: "True", `{"pluginId":null}`: ""} {
-		request, _ := protocol.ReadRequest(strings.NewReader(`{"args":` + args + `}`))
-		if _, err := Run("getSettings", request, t.TempDir()); err == nil || err.Error() != "Unsupported Dirty plugin: "+want {
-			t.Errorf("%s: %v", args, err)
-		}
 	}
 }

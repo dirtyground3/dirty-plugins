@@ -100,7 +100,12 @@ const ratingStates = {};
 {
   const mixedSettings = algorithms.settingsFromConfiguration({
     genderBoxes: [{ id: "BOX-1", name: "Shared", genders: ["male", "FEMALE", "NON_BINARY", "MALE", "UNKNOWN"] }],
-    categories: { "BOX-1": [{ name: "Appearance" }, { name: "Performance" }] },
+    categories: {
+      "BOX-1": [
+        { id: "appearance", name: "Appearance" },
+        { id: "performance", name: "Performance" },
+      ],
+    },
   });
   const mixed = mixedSettings.categoriesByCohort["BOX-1"][0];
   assert.deepStrictEqual(
@@ -733,9 +738,9 @@ function performer(id, rating, deviation, matches) {
   const settings = algorithms.settingsFromConfiguration({
     categories: {
       FEMALE: [
-        { name: "Appearance", enabled: true, weight: 1 },
-        { name: "Performance", enabled: true, weight: 1 },
-        { name: "Ignored", enabled: false, weight: 1000 },
+        { id: "appearance", name: "Appearance", enabled: true, weight: 1 },
+        { id: "performance", name: "Performance", enabled: true, weight: 1 },
+        { id: "ignored", name: "Ignored", enabled: false, weight: 1000 },
       ],
     },
   });
@@ -815,8 +820,8 @@ function performer(id, rating, deviation, matches) {
   const weighted = algorithms.settingsFromConfiguration({
     categories: {
       FEMALE: [
-        { name: "Appearance", enabled: true, weight: 3 },
-        { name: "Performance", enabled: true, weight: 1 },
+        { id: "appearance", name: "Appearance", enabled: true, weight: 3 },
+        { id: "performance", name: "Performance", enabled: true, weight: 1 },
       ],
     },
   });
@@ -852,8 +857,8 @@ function performer(id, rating, deviation, matches) {
   const settings = algorithms.settingsFromConfiguration({
     categories: {
       FEMALE: [
-        { name: "Appearance", enabled: true, weight: 1 },
-        { name: "Performance", enabled: true, weight: 1 },
+        { id: "appearance", name: "Appearance", enabled: true, weight: 1 },
+        { id: "performance", name: "Performance", enabled: true, weight: 1 },
       ],
     },
   });
@@ -1089,9 +1094,9 @@ function performer(id, rating, deviation, matches) {
   const near = (actual, expected, message) => assert(Math.abs(actual - expected) < 1e-9, message);
   const definitions = {
     FEMALE: [
-      { name: "Appearance", weight: 3 },
-      { name: "Performance", weight: 1 },
-      { name: "Disabled", enabled: false, weight: 1000 },
+      { id: "appearance", name: "Appearance", weight: 3 },
+      { id: "performance", name: "Performance", weight: 1 },
+      { id: "disabled", name: "Disabled", enabled: false, weight: 1000 },
     ],
   };
   const settingsFor = (strategy, extra) =>
@@ -1231,7 +1236,9 @@ function performer(id, rating, deviation, matches) {
     near(overall(target, settingsFor(strategy)), 50, "tied and missing categories stay neutral");
   }
   const oneCategory = Object.assign({}, balanced, {
-    categoriesByCohort: { FEMALE: [{ name: "Appearance", id: "appearance", enabled: true, weight: 1 }] },
+    categoriesByCohort: {
+      FEMALE: [{ id: "appearance", name: "Appearance", id: "appearance", enabled: true, weight: 1 }],
+    },
   });
   algorithms.applyRatingIndex({ revision: 2003, states });
   assert.notStrictEqual(overall(target, oneCategory), 50, "new ratings invalidate cached category scores");
@@ -1272,7 +1279,12 @@ function performer(id, rating, deviation, matches) {
   const near = (actual, expected, message) => assert(Math.abs(actual - expected) < 1e-9, message);
   const settingsFor = strategy =>
     algorithms.settingsFromConfiguration({
-      categories: { FEMALE: [{ name: "Appearance" }, { name: "Performance" }] },
+      categories: {
+        FEMALE: [
+          { id: "appearance", name: "Appearance" },
+          { id: "performance", name: "Performance" },
+        ],
+      },
       overallScoreStrategy: strategy,
     });
   const people = ["star", "allround", "a", "b", "c", "d", "unrated"].map(id => ({
@@ -1364,8 +1376,11 @@ function performer(id, rating, deviation, matches) {
 {
   const settings = algorithms.settingsFromConfiguration({
     categories: {
-      FEMALE: [{ name: "Appearance" }, { name: "Performance" }],
-      MALE: [{ name: "Appearance" }],
+      FEMALE: [
+        { id: "appearance", name: "Appearance" },
+        { id: "performance", name: "Performance" },
+      ],
+      MALE: [{ id: "appearance", name: "Appearance" }],
     },
   });
   const people = [

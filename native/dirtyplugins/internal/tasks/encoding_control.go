@@ -3,7 +3,6 @@ package tasks
 import (
 	"cmp"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"os"
 	"slices"
@@ -72,27 +71,7 @@ func (s encodingStore) queue(description string, args map[string]any) error {
 }
 
 // tasksActive tells whether an encoding task is queued or running in Stash.
-// Stash prefixes task descriptions, for example "Running plugin task: ...".
-func (s encodingStore) tasksActive() (bool, error) {
-	var raw map[string]json.RawMessage
-	if err := call(s.connection, "{jobQueue{id description status}}", nil, &raw); err != nil {
-		return false, err
-	}
-	var jobs []struct {
-		Status      string `json:"status"`
-		Description string `json:"description"`
-	}
-	queued, present := raw["jobQueue"]
-	if !present || json.Unmarshal(queued, &jobs) != nil {
-		return false, encodingError("Could not check the encoding task status. Try again.")
-	}
-	return slices.ContainsFunc(jobs, func(job struct {
-		Status      string `json:"status"`
-		Description string `json:"description"`
-	}) bool {
-		return !slices.Contains([]string{"FINISHED", "FAILED", "CANCELLED"}, job.Status) && strings.Contains(job.Description, encodingPrefix)
-	}), nil
-}
+func (s encodingStore) tasksActive() (bool, error) { return taskActive(s.connection, encodingPrefix) }
 
 // saveRunAnd commits a journal change and its reservation update together.
 func (s encodingStore) saveRunAnd(run *encodingRun, update func() error) error {
@@ -527,25 +506,19 @@ func automaticRules(rules []encodingRule, kind string, ruleIDs []string) []encod
 // it: each rule carries the trigger execution assigns it.
 func readEncodingSettings(conn *sql.Conn) (encodingSettingsValue, error) {
 	var settings encodingSettingsValue
-	stored, err := readSection(conn, "encoding")
+	execution, err := readExecution(conn)
 	if err != nil {
 		return settings, err
 	}
-	execution, err := readSection(conn, "execution")
+	raw, err := storedSection(conn, "encoding")
 	if err != nil {
 		return settings, err
 	}
-	projected, err := projectEncoding(stored, execution)
-	if err != nil {
-		return settings, err
+	stored, err := decodeEncoding(raw)
+	if err == nil {
+		err = stored.check()
 	}
-	validated, err := encodingSettings(projected)
-	if err != nil {
-		return settings, err
-	}
-	err = decodeArgument(map[string]any{"schemaVersion": 1, "rules": projected["rules"],
-		"automationPaused": projected["automationPaused"], "performance": validated["performance"]}, &settings)
-	return settings, err
+	return stored.project(execution), err
 }
 
 func readEncodingRules(conn *sql.Conn) ([]encodingRule, error) {

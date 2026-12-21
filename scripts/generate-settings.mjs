@@ -298,26 +298,6 @@ function goRawString(text) {
   return text;
 }
 
-// DirtyRank's slug only keeps ASCII letters and digits after NFKD. Store
-// the non-ASCII runes that yield anything other than a separator.
-function rankSlugRunes() {
-  const first = "\u0334"; // Canonical Combining Class 1
-  const last = "\u0345"; // Canonical Combining Class 240
-  const combining = rune =>
-    (last + rune).normalize("NFD") !== last + rune || (rune + first).normalize("NFD") !== rune + first;
-  const groups = new Map();
-  for (let code = 128; code <= 0x10ffff; code++) {
-    const rune = String.fromCodePoint(code);
-    if (rune.toLowerCase() !== rune) continue;
-    const decomposed = [...rune.normalize("NFKD")].filter(part => !combining(part)).join("");
-    const replacement = decomposed.replace(/[^a-z0-9]+/g, "-");
-    if (replacement !== "-") groups.set(replacement, (groups.get(replacement) ?? "") + rune);
-  }
-  return [...groups]
-    .map(([replacement, runes]) => `\t{${JSON.stringify(replacement)}, ${JSON.stringify(runes)}},\n`)
-    .join("");
-}
-
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const schemas = writeGenerated();
   if (process.argv.includes("--go")) {
@@ -414,9 +394,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
             levelDeviation,
           }),
         ) +
-        "`\n\nvar slugGroups = [...]struct{ replacement, runes string }{\n" +
-        rankSlugRunes() +
-        "}\n",
+        "`\n",
     );
   }
   console.log("Generated settings metadata for " + Object.keys(schemas).join(", "));

@@ -1,8 +1,6 @@
 package tasks
 
 import (
-	"database/sql"
-	"fmt"
 	"io"
 	"regexp"
 	"slices"
@@ -12,8 +10,6 @@ import (
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 )
-
-const tagPageSize = 100
 
 type fingerprint struct {
 	Algorithm string `json:"algorithm"`
@@ -40,50 +36,6 @@ type tagScene struct {
 }
 
 const tagSceneFields = "id stash_ids { endpoint stash_id } tags { id } files { fingerprints { type value } }"
-
-// scenePages yields every scene, or only the given IDs, in pages sorted by ID.
-func scenePages(connection *stash.Connection, only []int64, each func([]tagScene, int) error) error {
-	for page := 1; ; page++ {
-		var data struct {
-			FindScenes struct {
-				Count  int        `json:"count"`
-				Scenes []tagScene `json:"scenes"`
-			} `json:"findScenes"`
-		}
-		filter := map[string]any{"page": page, "per_page": tagPageSize, "sort": "id", "direction": "ASC"}
-		var err error
-		if only == nil {
-			err = call(connection, "query DirtyTasksTagScenes($filter:FindFilterType!) { findScenes(filter:$filter) { count scenes { "+
-				tagSceneFields+" } } }", map[string]any{"filter": filter}, &data)
-		} else {
-			start := (page - 1) * tagPageSize
-			if start >= len(only) {
-				return nil
-			}
-			ids := make([]string, 0, tagPageSize)
-			for _, id := range only[start:min(start+tagPageSize, len(only))] {
-				ids = append(ids, fmt.Sprint(id))
-			}
-			filter["page"] = 1
-			err = call(connection, "query DirtyTasksTagScenes($ids:[ID!],$filter:FindFilterType!) { findScenes(ids:$ids, filter:$filter) { count scenes { "+
-				tagSceneFields+" } } }", map[string]any{"ids": ids, "filter": filter}, &data)
-			data.FindScenes.Count = len(only)
-		}
-		if err != nil {
-			return err
-		}
-		scenes := data.FindScenes.Scenes
-		if len(scenes) == 0 && only == nil {
-			return nil
-		}
-		if err := each(scenes, data.FindScenes.Count); err != nil {
-			return err
-		}
-		if only == nil && page*tagPageSize >= data.FindScenes.Count {
-			return nil
-		}
-	}
-}
 
 type sceneInputs struct {
 	links        []string
@@ -129,18 +81,8 @@ func checkIdentity(inputs sceneInputs, patterns []string, mode string) string {
 	return identity(value)
 }
 
-// fold is Python's name.strip().casefold(), from the generated table.
-func fold(name string) string {
-	var folded strings.Builder
-	for _, r := range pyStrip(name) {
-		if value, ok := casefolds[r]; ok {
-			folded.WriteString(value)
-		} else {
-			folded.WriteRune(r)
-		}
-	}
-	return folded.String()
-}
+// fold compares tag names without case or surrounding space.
+func fold(name string) string { return casefold(pyStrip(name)) }
 
 // pyStrip is Python's str.strip(), whose whitespace also includes U+001C to U+001F.
 func pyStrip(text string) string {
@@ -168,7 +110,7 @@ func loadLocalTags(connection *stash.Connection, endpoint string) (*localTags, e
 
 func (l *localTags) reload() error {
 	l.ids, l.names, l.aliases = map[string][]string{}, map[string][]string{}, map[string][]string{}
-	for page, seen := 1, 0; ; page++ {
+	return eachPage(func(filter map[string]any) (int, int, error) {
 		var data struct {
 			FindTags struct {
 				Count int        `json:"count"`
@@ -176,19 +118,12 @@ func (l *localTags) reload() error {
 			} `json:"findTags"`
 		}
 		err := call(l.connection, "query DirtyTasksLocalTags($filter:FindFilterType!) { findTags(filter:$filter) { count "+
-			"tags { id name aliases stash_ids { endpoint stash_id } } } }",
-			map[string]any{"filter": map[string]any{"page": page, "per_page": tagPageSize, "sort": "id", "direction": "ASC"}}, &data)
-		if err != nil {
-			return err
-		}
+			"tags { id name aliases stash_ids { endpoint stash_id } } } }", map[string]any{"filter": filter}, &data)
 		for _, tag := range data.FindTags.Tags {
 			l.add(tag)
 		}
-		seen += len(data.FindTags.Tags)
-		if len(data.FindTags.Tags) == 0 || seen >= data.FindTags.Count {
-			return nil
-		}
-	}
+		return len(data.FindTags.Tags), data.FindTags.Count, err
+	})
 }
 
 func addID(index map[string][]string, key, id string) {
@@ -345,104 +280,25 @@ func exclusionPatterns(patterns []string, log io.Writer) []*regexp.Regexp {
 	return compiled
 }
 
-// counters keep Python's key order for the finished log line.
-type counters struct {
-	keys   []string
-	values map[string]int
-}
-
-func newCounters(keys ...string) *counters {
-	c := &counters{keys: keys, values: map[string]int{}}
-	for _, key := range keys {
-		c.values[key] = 0
-	}
-	return c
-}
-
-func (c *counters) add(key string, n int) { c.values[key] += n }
-
-func (c *counters) set(key string, n int) {
-	if _, ok := c.values[key]; !ok {
-		c.keys = append(c.keys, key)
-	}
-	c.values[key] = n
-}
-
-func (c *counters) String() string {
-	parts := make([]string, len(c.keys))
-	for i, key := range c.keys {
-		parts[i] = fmt.Sprintf("%s=%d", key, c.values[key])
-	}
-	return strings.Join(parts, ", ")
-}
-
-func (c *counters) result() map[string]any {
-	result := make(map[string]any, len(c.values))
-	for key, value := range c.values {
-		result[key] = value
-	}
-	return result
-}
-
-// updateSceneTags merges the source's tags into scenes through ADD, or replaces
-// them through SET. After a Scan or Identify only the scenes it recorded are checked.
-func updateSceneTags(conn *sql.Conn, connection *stash.Connection, endpoint, mode string, force bool, only []int64, log io.Writer) (map[string]any, error) {
-	source, patterns, err := loadSource(connection, endpoint)
-	if err != nil {
-		return nil, err
-	}
-	exclusions := exclusionPatterns(patterns, log)
-	checks, err := newCheckCache(conn, endpoint, "scene")
-	if err != nil {
-		return nil, err
-	}
+// updateTags merges the source's tags into scenes through ADD, or replaces them
+// through SET. After a Scan or Identify only the scenes it recorded are checked.
+func (u *sourceUpdate) updateTags(patterns []string, only []int64) error {
+	exclusions := exclusionPatterns(patterns, u.log)
 	var local *localTags
-	result := newCounters("completed", "failed", "skipped", "unchanged", "cached", "tags_added", "tags_removed")
-	processed := 0
-	err = scenePages(connection, only, func(scenes []tagScene, total int) error {
+	return eachScenePage(u.connection, only, tagSceneFields, func(scenes []tagScene, total int) error {
 		inputs := map[string]sceneInputs{}
-		identities := map[string]string{}
-		for _, scene := range scenes {
-			inputs[scene.ID] = inputsOf(scene, endpoint)
-			identities[scene.ID] = checkIdentity(inputs[scene.ID], patterns, mode)
+		items := make([]check, len(scenes))
+		for i, scene := range scenes {
+			inputs[scene.ID] = inputsOf(scene, u.source.endpoint)
+			items[i] = check{id: scene.ID, identity: checkIdentity(inputs[scene.ID], patterns, u.mode)}
 		}
-		fresh := map[string]bool{}
-		if !force {
-			var err error
-			if fresh, err = checks.fresh(identities); err != nil {
-				return err
-			}
-		}
-		var pending []tagScene
-		for _, scene := range scenes {
-			if !fresh[scene.ID] {
-				pending = append(pending, scene)
-			}
-		}
-		fetched := fetchPage(source, pending, inputs)
-		var successful []check
-		for _, scene := range scenes {
-			if fresh[scene.ID] {
-				result.add("cached", 1)
-			} else if err := updateScene(connection, endpoint, mode, scene, fetched[scene.ID], exclusions, &local, result); err != nil {
-				result.add("failed", 1)
-				protocol.Log(log, 'e', fmt.Sprintf("DirtyTasks could not update tags for scene %s: %v", scene.ID, err))
-			} else {
-				successful = append(successful, check{scene.ID, identities[scene.ID], seconds(now())})
-			}
-			processed++
-			reportProgress(log, float64(processed)/float64(max(total, processed)))
-		}
-		// Cache writes share one transaction per fetched page, outside network I/O.
-		return checks.save(successful)
+		var fetched map[string]sceneTags
+		return u.page(items, total, func(fresh map[string]bool) {
+			fetched = fetchPage(u.source, slices.DeleteFunc(slices.Clone(scenes), func(s tagScene) bool { return fresh[s.ID] }), inputs)
+		}, func(i int) error {
+			return updateScene(u.connection, u.source.endpoint, u.mode, scenes[i], fetched[scenes[i].ID], exclusions, &local, u.result)
+		})
 	})
-	if err != nil {
-		return nil, err
-	}
-	result.set("requests", source.requests)
-	reportProgress(log, 1)
-	protocol.Log(log, 'i', fmt.Sprintf("DirtyTasks tag %s finished: %s", mode, result))
-	return result.result(), nil
 }
 
 func updateScene(connection *stash.Connection, endpoint, mode string, scene tagScene, fetched sceneTags,
