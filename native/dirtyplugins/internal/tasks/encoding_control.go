@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
@@ -459,9 +458,7 @@ func (s encodingStore) scan(path string) (string, error) {
 	if data.MetadataScan == "" {
 		return "", encodingError("Stash did not return a Scan job ID")
 	}
-	_, err = s.conn.ExecContext(ctx(), `INSERT INTO dirty_metadata(namespace,key,value) VALUES (?,?,?)
- ON CONFLICT(namespace,key) DO UPDATE SET value=excluded.value`, internalScans, data.MetadataScan,
-		strconv.FormatFloat(float64(time.Now().UnixNano())/1e9, 'f', -1, 64))
+	err = storage.RegisterInternalScan(s.conn, data.MetadataScan, now())
 	return data.MetadataScan, err
 }
 

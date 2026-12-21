@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS dirty_tasks_automation_scenes (
 // A source whose job never ran, for example after a Stash restart, is dropped after a week.
 const abandoned = 7 * 24 * time.Hour
 
-const internalScans = "dirtyPlugins.internalScans"
+const internalScans = storage.InternalScansNamespace
 
 // hook records the scene behind a Scene.Create.Post or Scene.Update.Post during
 // a Scan or Identify. The first scene of a job queues one DirtyTasks job, which
@@ -121,24 +121,8 @@ func record(conn *sql.Conn, key string, source job, scene int64) (bool, error) {
 	return claimed, err
 }
 
-// internalScan matches the Python registry: job IDs restart with Stash, so the
-// registration must fall within a day of the job's start.
 func internalScan(conn *sql.Conn, source job) (bool, error) {
-	var registered string
-	err := conn.QueryRowContext(ctx(), "SELECT value FROM dirty_metadata WHERE namespace=? AND key=?", internalScans, source.id).Scan(&registered)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	at, err1 := strconv.ParseFloat(registered, 64)
-	started, err2 := time.Parse(time.RFC3339Nano, source.startTime)
-	if err1 != nil || err2 != nil {
-		return false, nil
-	}
-	delta := seconds(started) - at
-	return delta >= -2 && delta < 86400, nil
+	return storage.IsInternalScan(conn, source.id, source.startTime)
 }
 
 // take removes the recorded source and returns its job and scenes, so only one run processes them.

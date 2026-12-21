@@ -16,12 +16,12 @@ import (
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
 )
 
-const extractionWorkerArg = "--extract-worker"
+const mediaWorkerArg = "--media-worker"
 
 // Stash stops raw jobs with Process.Kill. Keep cleanup in a worker that
 // detects the hub process closing its end of a dedicated liveness pipe.
-func superviseExtraction(executable string, request protocol.Request, stdout, stderr io.Writer) (int, error) {
-	command := exec.Command(executable, extractionWorkerArg)
+func superviseMedia(executable string, request protocol.Request, stdout, stderr io.Writer) (int, error) {
+	command := exec.Command(executable, mediaWorkerArg)
 	// Copy through Go-owned pipes so the worker never holds Stash's pipes open.
 	command.Stdout = struct{ io.Writer }{stdout}
 	command.Stderr = struct{ io.Writer }{stderr}
@@ -36,19 +36,19 @@ func superviseExtraction(executable string, request protocol.Request, stdout, st
 	if err := json.NewEncoder(stdin).Encode(request); err != nil {
 		_ = stdin.Close()
 		_ = command.Wait()
-		return 1, fmt.Errorf("could not send the extraction request to the worker: %w", err)
+		return 1, fmt.Errorf("could not send the media request to the worker: %w", err)
 	}
 	if err := command.Wait(); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && exit.ExitCode() >= 0 {
 			return exit.ExitCode(), nil
 		}
-		return 1, fmt.Errorf("extraction worker exited unexpectedly: %w", err)
+		return 1, fmt.Errorf("media worker exited unexpectedly: %w", err)
 	}
 	return 0, nil
 }
 
-func serveExtractionWorker() int {
+func serveMediaWorker() int {
 	// Logging after the parent exits must not terminate the worker before cleanup.
 	signal.Ignore(syscall.SIGPIPE)
 	input := bufio.NewReader(os.Stdin)

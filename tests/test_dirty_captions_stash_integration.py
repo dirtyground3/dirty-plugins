@@ -1,6 +1,8 @@
 """Opt-in Captions acceptance with isolated Stash and synthetic subtitles only.
 
-Run after npm run build; add --serve --stop-file for browser review.
+Run after npm run build. Add --go-hub to test temporary Python-free packages.
+Add --probe-helper with a compiled captions test executable to exercise Stop.
+Add --serve --stop-file for browser review.
 Never uses the live port 9999, personal media, or the live database.
 """
 import argparse
@@ -8,15 +10,18 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
-import sys
+import tempfile
 import time
+from unittest import mock
 
 from plugin_paths import runtime_path
 from test_dirty_tasks_stash_integration import Fixture, wait_for, add_build_mode_argument, select_build_mode, verify_served_bundle
-from test_dirty_file_extractor_stash_integration import finish
+from test_dirty_file_extractor_stash_integration import finish, job
 from test_dirty_tasks_organization_stash_integration import operation
 
 
@@ -89,6 +94,13 @@ def exercise(fixture):
     indexed = {scene["id"]: scene for scene in all_scenes(fixture)}
     assert indexed[captions["id"]]["custom_fields"] == {"personal": "keep", "Contains embedded captions": "Yes", "Contains embedded text captions": "Yes", "Caption index status": "Ready"}
     assert indexed[no_captions["id"]]["custom_fields"]["Contains embedded captions"] == "No"
+    for field, value, expected in (("Contains embedded text captions", "Yes", captions["id"]),
+                                   ("Contains embedded captions", "No", no_captions["id"])):
+        filtered = fixture.gql('query($filter:SceneFilterType!){findScenes(scene_filter:$filter){scenes{id}}}',
+                               {"filter": {"custom_fields": [{"field": field, "modifier": "EQUALS", "value": [value]},
+                                                            {"field": "personal", "modifier": "EQUALS", "value": ["keep"]}]}})
+        assert filtered["findScenes"]["scenes"] == [{"id": expected}], filtered
+    print("PASS: native caption criteria combine with unrelated custom-field criteria", flush=True)
     rating_tag = fixture.gql('mutation{tagCreate(input:{name:"Synthetic rating criterion"}){id}}')["tagCreate"]["id"]
     for update in ({"tag_ids": [rating_tag]}, {"rating100": 80}, {"title": "Synthetic captions metadata edit"}):
         fixture.gql('mutation($input:SceneUpdateInput!){sceneUpdate(input:$input){id}}',
@@ -148,9 +160,12 @@ def exercise(fixture):
     assert final["probed"] == 0 and final["skipped"] == 2
     replay = op(fixture, "indexAfterScan", jobId=job_id, startTime=start)
     assert replay["jobId"] == final["jobId"] and replay["lastFullScan"] == final["lastFullScan"]
-    sys.path.insert(0, str(fixture.root / "plugins" / "dirtyPlugins"))
-    import dirty_plugins_storage as storage
-    storage.internal_scan_register("98765", path=fixture.root / "plugins" / "dirtyPlugins" / "dirty_plugins.sqlite3")
+    database = fixture.root / "plugins" / "dirtyPlugins" / "dirty_plugins.sqlite3"
+    with sqlite3.connect(database) as database_connection:
+        database_connection.execute(
+            "INSERT INTO dirty_metadata(namespace,key,value) VALUES (?,?,?)",
+            ("dirtyPlugins.internalScans", "98765", str(time.time())),
+        )
     assert op(fixture, "indexAfterScan", jobId="98765", startTime=datetime.now(timezone.utc).isoformat())["skipped"] == "internal"
     print("PASS: opt-in completed Scan, two-client deduplication/replay and internal-scan exclusion; unchanged media never reprobed", flush=True)
     for scene in all_scenes(fixture):
@@ -162,22 +177,82 @@ def exercise(fixture):
     return {"captions": captions["id"], "empty": no_captions["id"], "captionFile": captions["files"][0]["id"]}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binary", required=True)
-    parser.add_argument("--serve", action="store_true")
-    parser.add_argument("--stop-file", type=Path)
-    add_build_mode_argument(parser)
-    args = parser.parse_args()
-    select_build_mode(args)
-    fixture = Fixture(args.binary)
+def verify_interruption(fixture, arm, heartbeat):
+    def wait_probe():
+        heartbeat.unlink(missing_ok=True)
+        arm.touch()
+        queued = op(fixture, "indexRefresh", force=True)
+        assert queued["jobId"], queued
+        wait_for(lambda: heartbeat.stat().st_size >= 3, timeout=15)
+        return queued["jobId"]
+
+    before = all_scenes(fixture)
+    original = {file["path"]: hashlib.sha256(Path(file["path"]).read_bytes()).digest()
+                for scene in before for file in scene["files"]}
     try:
-        shutil.copytree(runtime_path("DirtyCaptions"), fixture.root / "plugins" / "dirtyCaptions")
+        paused_job = wait_probe()
+        op(fixture, "indexCancel")
+        arm.unlink()
+        finish(fixture, paused_job)
+        assert op(fixture, "indexStatus")["status"] == "Cancelled"
+        assert op(fixture, "indexBootstrap")["jobId"] == paused_job
+        assert all_scenes(fixture) == before
+
+        stopped_job = wait_probe()
+        fixture.gql('mutation($id:ID!){stopJob(job_id:$id)}', {"id": stopped_job})
+        wait_for(lambda: job(fixture, stopped_job)["status"] == "CANCELLED", timeout=15)
+        wait_for(lambda: op(fixture, "indexStatus")["status"] == "Interrupted", timeout=15)
+        last_size = heartbeat.stat().st_size
+        time.sleep(.25)
+        assert last_size == heartbeat.stat().st_size, "Probe is still running after Stash killed the hub"
+        assert all_scenes(fixture) == before
+    finally:
+        arm.unlink(missing_ok=True)
+    op(fixture, "indexRefresh")
+    resumed = settled(fixture)
+    assert resumed["errors"] == 0 and all_scenes(fixture) == before
+    assert all(hashlib.sha256(Path(path).read_bytes()).digest() == expected for path, expected in original.items())
+    print("PASS: index pause and forced hub termination during a probe preserve fields and media, stop the child, and allow refresh", flush=True)
+
+
+def run_fixture(args, probe_root=None):
+    environment = {}
+    if probe_root:
+        environment = {"DIRTY_CAPTION_FIXTURE_FFPROBE": shutil.which("ffprobe"),
+                       "DIRTY_CAPTION_FIXTURE_ARM": str(probe_root / "arm"),
+                       "DIRTY_CAPTION_FIXTURE_HEARTBEAT": str(probe_root / "heartbeat")}
+
+    def prepare(root):
+        plugin = root / "plugins" / "dirtyCaptions"
+        shutil.copytree(runtime_path("DirtyCaptions"), plugin, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        if args.go_hub:
+            manifest = plugin / "dirtyCaptions.yml"
+            original = manifest.read_text(encoding="utf-8")
+            python_exec = 'exec:\n  - python\n  - "{pluginDir}/dirty_captions.py"\n'
+            assert python_exec in original
+            manifest.write_text(original.replace(python_exec, "exec:\n  - ../dirtyPlugins/dirty-plugins-hub\n"),
+                                encoding="utf-8")
+            for path in plugin.glob("*.py"):
+                path.unlink()
+        if probe_root:
+            config = root / "config.yml"
+            lines = config.read_text(encoding="utf-8").splitlines()
+            probe = "ffprobe_path: " + json.dumps(str(args.probe_helper.resolve(strict=True)))
+            config.write_text("\n".join(probe if line.startswith("ffprobe_path:") else line for line in lines) + "\n",
+                              encoding="utf-8")
+
+    with mock.patch.dict(os.environ, environment):
+        fixture = Fixture(args.binary, prefix="dirty-captions-stash-", prepare=prepare, go_hub=args.go_hub)
+    try:
+        if args.go_hub:
+            assert not list((fixture.root / "plugins").rglob("*.py"))
         fixture.gql("mutation{reloadPlugins}")
         fixture.gql("mutation{setPluginsEnabled(enabledMap:{dirtyPlugins:true,dirtyCaptions:true})}")
         print("FIXTURE " + fixture.url + " " + str(fixture.root), flush=True)
         verify_frontend(fixture)
         ids = exercise(fixture)
+        if probe_root:
+            verify_interruption(fixture, probe_root / "arm", probe_root / "heartbeat")
         print("FIXTURE_IDS " + json.dumps(ids), flush=True)
         if args.serve:
             print("UI " + fixture.url + "/scenes/" + ids["captions"], flush=True)
@@ -189,6 +264,25 @@ def main():
         raise
     finally:
         fixture.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", required=True)
+    parser.add_argument("--go-hub", type=Path)
+    parser.add_argument("--probe-helper", type=Path)
+    parser.add_argument("--serve", action="store_true")
+    parser.add_argument("--stop-file", type=Path)
+    add_build_mode_argument(parser)
+    args = parser.parse_args()
+    select_build_mode(args)
+    if args.probe_helper and not args.go_hub:
+        parser.error("--probe-helper requires --go-hub")
+    if args.probe_helper:
+        with tempfile.TemporaryDirectory(prefix="dirty-captions-probe-") as directory:
+            run_fixture(args, Path(directory))
+    else:
+        run_fixture(args)
 
 
 if __name__ == "__main__":

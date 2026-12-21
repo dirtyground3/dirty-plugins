@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/captions"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/extractor"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/hub"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
@@ -36,7 +37,7 @@ type caller struct {
 // Routine player polls, timed autosaves and DirtyTasks, whose hooks run once
 // per changed scene, only log failures.
 func (c caller) quiet(mode string) bool {
-	return c.id == "dirtyCaptions" || c.id == tasks.PluginID || c.id == hubID && mode == "gridRecent"
+	return c.id == captions.PluginID || c.id == tasks.PluginID || c.id == hubID && mode == "gridRecent"
 }
 
 type backend struct {
@@ -57,14 +58,17 @@ var backends = map[string]backend{
 	rank.PluginID: {1, "record", func(mode string, request protocol.Request, from caller) (any, error) {
 		return rank.Run(mode, request, from.root, from.log)
 	}, nil},
+	captions.PluginID: {1, "", func(mode string, request protocol.Request, from caller) (any, error) {
+		return captions.Run(from.ctx, mode, request, from.root, from.log)
+	}, nil},
 	extractor.PluginID: {1, "copy", func(mode string, request protocol.Request, from caller) (any, error) {
 		return extractor.Run(from.ctx, mode, request, from.root, from.log)
 	}, nil},
 }
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == extractionWorkerArg {
-		os.Exit(serveExtractionWorker())
+	if len(os.Args) == 2 && os.Args[1] == mediaWorkerArg {
+		os.Exit(serveMediaWorker())
 	}
 	os.Exit(serve(context.Background(), os.Stdin, os.Stdout, os.Stderr, false))
 }
@@ -84,22 +88,23 @@ func serve(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, worke
 			from, err = locate(dir, executable)
 			from.log, from.ctx = stderr, ctx
 
-			if err == nil && worker && from.id != extractor.PluginID {
-				err = errors.New("Extraction worker requires the DirtyFileExtractor caller")
-			}
 		}
 	}
 	mode := "unknown"
 	if err == nil && !worker {
 		checkSchedules(from, request.ServerConnection)
-		if from.id == extractor.PluginID {
-			code, workerErr := superviseExtraction(executable, request, stdout, stderr)
+		if needsMediaWorker(from.id, request) {
+			code, workerErr := superviseMedia(executable, request, stdout, stderr)
 			if workerErr == nil {
 				return code
 			}
 			err = workerErr
 		}
 	}
+	if err == nil && worker && !needsMediaWorker(from.id, request) {
+		err = errors.New("The media worker requires a media operation")
+	}
+
 	if err == nil {
 		mode = request.Mode(backends[from.id].defaultMode)
 		if !from.quiet(mode) {
@@ -207,4 +212,12 @@ func sameDirectory(a, b string) bool {
 	}
 	second, err := os.Stat(b)
 	return err == nil && os.SameFile(first, second)
+}
+
+func needsMediaWorker(id string, request protocol.Request) bool {
+	if id == extractor.PluginID {
+		return true
+	}
+	mode := request.Mode("")
+	return id == captions.PluginID && (mode == "captions" || mode == "indexWorker")
 }

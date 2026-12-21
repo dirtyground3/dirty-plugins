@@ -345,3 +345,32 @@ func TestBackupIncludesCommittedWALChangesAndNeverOverwrites(t *testing.T) {
 		t.Fatalf("an existing file was overwritten: %v, %q", err, data)
 	}
 }
+
+func TestInternalScanNeedsARecentRegistrationOfTheSameJob(t *testing.T) {
+	registered := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	_, err := open(t, t.TempDir(), func(conn *sql.Conn, _ string) (any, error) {
+		if err := RegisterInternalScan(conn, "12", registered); err != nil {
+			return nil, err
+		}
+		for _, test := range []struct {
+			job, start string
+			want       bool
+		}{
+			{"12", registered.Add(-time.Second).Format(time.RFC3339Nano), true},
+			{"12", registered.Add(23 * time.Hour).Format(time.RFC3339Nano), true},
+			{"12", registered.Add(-3 * time.Second).Format(time.RFC3339Nano), false},
+			{"12", registered.Add(24 * time.Hour).Format(time.RFC3339Nano), false}, // job ID reused after a restart
+			{"12", "not a time", false},
+			{"13", registered.Format(time.RFC3339Nano), false},
+		} {
+			got, err := IsInternalScan(conn, test.job, test.start)
+			if err != nil || got != test.want {
+				t.Errorf("IsInternalScan(%s, %s) = %v, %v; want %v", test.job, test.start, got, err, test.want)
+			}
+		}
+		return nil, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
