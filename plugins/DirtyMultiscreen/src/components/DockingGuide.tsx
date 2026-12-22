@@ -2,23 +2,24 @@ import type { Edge } from "../domain/custom";
 import type { DropTarget } from "../domain/dropGuide";
 import type { Rectangle } from "../domain/layout";
 import { DirtyPlugins, React } from "../runtime";
+import type { DragAction } from "../types";
 import { icon } from "./Controls";
 
 export interface DockingGuideState {
   targets: readonly DropTarget[];
   active: DropTarget | undefined;
-  /** Ctrl is held, so the screen is copied. */
-  copy: boolean;
+  action: DragAction;
   /** The screen under the pointer. */
   over: Rectangle | undefined;
 }
 
 const arrows: Record<Edge, string> = { top: "↑", right: "→", bottom: "↓", left: "←" };
+const verbs: Record<DragAction, string> = { move: "Dock", copy: "Copy", play: "New screen" };
 const beside: Record<Edge, string> = { top: "above", right: "right of", bottom: "below", left: "left of" };
 
 const LABEL_GAP = 8;
 /** At the top of the screen the drop is about, or of the new row or column, below the Grid arrow where they meet. */
-function labelPlace(box: Rectangle, targets: readonly DropTarget[]) {
+export function labelPlace(box: Rectangle, targets: readonly DropTarget[]) {
   const arrow = targets.find(({ zone }) => zone.target === "grid" && zone.side === "top")?.box;
   const meets =
     arrow &&
@@ -41,26 +42,29 @@ export function DockingGuide({
 }: {
   guide: DockingGuideState;
   previews: readonly Rectangle[];
-  /** null for a screen of another Multiscreen. */
+  /** null for a link or a screen of another Multiscreen. */
   source: number | null;
   positions: readonly number[];
 }) {
+  const { action } = guide;
   const zone = guide.active?.zone;
   // Nothing is named until the pointer is on a target.
   const label = !zone
     ? ""
     : zone.side === "center"
-      ? guide.copy
-        ? `Copy over screen ${positions[zone.target] + 1}`
-        : source === null
-          ? `Swap with screen ${positions[zone.target] + 1}`
-          : `Swap screens ${positions[source] + 1} and ${positions[zone.target] + 1}`
-      : `${guide.copy ? "Copy" : "Dock"} ${
+      ? action === "play"
+        ? `Play on screen ${positions[zone.target] + 1}`
+        : action === "copy"
+          ? `Copy over screen ${positions[zone.target] + 1}`
+          : source === null
+            ? `Swap with screen ${positions[zone.target] + 1}`
+            : `Swap screens ${positions[source] + 1} and ${positions[zone.target] + 1}`
+      : `${verbs[action]} ${
           zone.target === "grid"
-            ? `to the ${zone.side} of the grid`
+            ? `${action === "play" ? "at" : "to"} the ${zone.side} of the grid`
             : `${beside[zone.side]} screen ${positions[zone.target] + 1}`
         }`;
-  const hint = source === null && !guide.copy ? " · Ctrl to copy" : "";
+  const hint = source === null && action === "move" ? " · Ctrl to copy" : "";
   const labelled = zone?.target === "grid" ? previews[0] : guide.over;
   return (
     <div className="ms-docking-guide">
@@ -87,7 +91,9 @@ export function DockingGuide({
           >
             {zone.side !== "center" ? (
               arrows[zone.side]
-            ) : guide.copy ? (
+            ) : action === "play" ? (
+              <DirtyPlugins.react.Glyph icon={icon("playback")} fallback="▶" />
+            ) : action === "copy" ? (
               <DirtyPlugins.react.Glyph icon={icon("add")} fallback="+" />
             ) : (
               <DirtyPlugins.react.Glyph icon={icon("swap")} fallback="⇄" />

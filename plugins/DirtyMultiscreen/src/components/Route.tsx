@@ -11,7 +11,7 @@ import {
   useNativePlayerComponent,
   useSceneQuery,
 } from "../hooks";
-import { closedScreens, queueKey, readSession, savedUnder, writeSession } from "../domain/session";
+import { closedScreens, queueKey, readSession, writeSession } from "../domain/session";
 import {
   dealtSettings,
   getSceneLimit,
@@ -102,14 +102,19 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
     const saved = context ? null : readSession();
     return { context: context ?? saved?.context ?? null, saved };
   });
+  // A session goes on in the grid it was saved under, whatever another tab chose for this address since.
+  const sessionGrid = React.useRef<GridSize | undefined>(launch.saved?.grid);
   // Choosing another order in the shuffle menu ends a list's own order.
   const [launchContext, setLaunchContext] = React.useState(launch.context);
   const keepOrder = keepsOrder(launchContext);
   const resume = React.useRef<SavedSession | null>(launch.saved);
-  // Screens closed in edit mode stay closed through reshuffles; another grid opens them all.
-  const [closed, setClosed] = React.useState<number[]>(() => launch.saved?.closed ?? []);
+  // Screens closed in edit mode stay closed through reshuffles; another grid opens them all. Closed screens and a
+  // layout saved without their grid may not fit this one.
+  const [closed, setClosed] = React.useState<number[]>(() => (launch.saved?.grid && launch.saved.closed) ?? []);
   // Resizing a divider or docking a screen makes a custom grid until a preset is chosen again.
-  const [layout, setLayout] = React.useState<CustomLayout | null>(() => launch.saved?.layout ?? null);
+  const [layout, setLayout] = React.useState<CustomLayout | null>(
+    () => (launch.saved?.grid && launch.saved.layout) ?? null,
+  );
   // The grid the queue was dealt for. + grows the grid without dealing again, so the playing screens go on.
   const [dealtGrid, setDealtGrid] = React.useState<GridSize | null>(() => launch.saved?.deal ?? null);
   const markerMode = isMarkerLaunchContext(launchContext);
@@ -143,8 +148,9 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
    * Saves a change. A grid chosen here is also saved as this address's own, so another address keeps its grid;
    * other settings never touch it.
    */
-  const writeSettings = (change: Record<string, unknown>, grid?: GridSize) =>
-    queueWrite(async () => {
+  const writeSettings = (change: Record<string, unknown>, grid?: GridSize) => {
+    if (grid) sessionGrid.current = grid;
+    return queueWrite(async () => {
       const save = async (stored: Record<string, unknown>) => {
         const data = { ...stored, ...change };
         const saved = await DirtyPlugins.configurePlugin(PLUGIN_ID, data);
@@ -156,8 +162,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
       if (grid) await storeGridSize(grid);
       return saved;
     });
-  // Only the first settings decide whether the saved layout fits; later ones come from this session's own changes.
-  const gridChecked = React.useRef(false);
+  };
   const reloadSettings = React.useCallback(() => {
     const revision = ++request.current;
     setSettingsQuery(current => ({ ...current, loading: true, error: null }));
@@ -174,7 +179,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
     )
       .then(([stored, grid]) => {
         if (request.current !== revision) return;
-        const data = grid ? { ...stored, ...grid } : stored;
+        const data = { ...stored, ...(sessionGrid.current ?? grid) };
         // An address seen for the first time keeps the grid it opens with, whatever another address chooses later.
         if (grid === null) {
           const { rows, columns } = normalizeSettings(data);
@@ -183,13 +188,6 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
           );
         }
         const current = playSettings(data, keepsOrder(launch.context));
-        // The saved layout and closed screens belong to the grid they were saved under. Under any other, every
-        // screen opens in its own place.
-        if (!gridChecked.current && launch.saved && !savedUnder(launch.saved, current)) {
-          setLayout(null);
-          setClosed([]);
-        }
-        gridChecked.current = true;
         // The scope stays, but seeds and pages only name the same scenes under the same queue settings.
         if (resume.current?.queue !== queueKey(dealtSettings(current, launch.saved?.deal))) {
           resume.current = null;

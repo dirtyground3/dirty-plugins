@@ -2,7 +2,18 @@
 
 Newest first. Each GitHub Release of DirtyMultiscreen uses the entry that names its version.
 
-- **DirtyMultiscreen 1.2.0:** no Python needed.
+- **DirtyMultiscreen 1.2.0:** drag scenes, performers and whole screens onto your screens, and no Python needed.
+  - Drag a scene, performer, studio, tag, group or marker from another Stash tab onto a screen: hold it over the
+    Multiscreen tab until the browser shows it, then drop it. An arrow opens it on a new screen, and the play icon plays
+    it on the screen under the pointer.
+  - A performer, studio, tag or group brings all its scenes as the screen's queue. A scene brings the list you dragged it
+    from, so Previous and Next follow that list.
+  - Drag a screen's picture, or its scene button, to a Multiscreen in another tab or window to move the whole screen
+    there with its queue, position, crop and rotation. The swap icon trades the two screens, and **Ctrl** (**Option** on a
+    Mac) copies instead of moving. A small picture with the title follows the pointer.
+  - **Ctrl+Z** and **Ctrl+Y** cover drops, and **Ctrl+Z** cancels a card that is still loading.
+  - Each tab keeps its own screens and grid size when you reload it. Before, two open Multiscreens overwrote each other's
+    session. A new tab continues the session saved last, in that session's grid size.
   - Python is no longer needed. DirtyPlugins now includes the program that does the
     server work, for Windows, Linux and macOS.
   - For this update, install the new version of DirtyPlugins and of every other

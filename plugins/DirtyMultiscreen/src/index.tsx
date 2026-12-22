@@ -1,4 +1,5 @@
 import { showMissingHub } from "../../DirtyPlugins/src/shared/missingHub";
+import { letCardsDrag } from "./components/Drops";
 import { MultiscreenNavLink } from "./components/Navigation";
 import { MultiscreenRoute } from "./components/Route";
 import { ScreenButtonsSetting } from "./components/ScreenButtonsSetting";
@@ -24,6 +25,8 @@ if (!DirtyPlugins) showMissingHub();
 DirtyPlugins?.registerPlugin(PLUGIN_ID, () => {
   // Stash shows no page until every plugin script has run, so this hears every page's first announcement.
   document.addEventListener("stash-scenes:context", event => contexts.announce((event as CustomEvent).detail));
+  // Before React, which listens inside the document.
+  document.addEventListener("dragstart", letCardsDrag, true);
   PluginApi.register.route("/plugins/multiscreen", MultiscreenRoute);
   captureList("SceneMarkerList", "/scenes/markers", "marker-list");
   captureList("SceneList", "/scenes", "scene-list");

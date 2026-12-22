@@ -261,6 +261,8 @@ export interface QueueHandle {
   /** Null while the screen plays nothing. */
   read(): QueuePlace | null;
   restore(place: QueuePlace, saved: SavedPane | null): void;
+  /** Plays a dropped link once it is read. */
+  play(uriList: string): void;
 }
 /** Every item played in a session with the screen that played it last, in that order. */
 export type SeenItems = Array<[itemId: string, screen: number]>;
@@ -287,8 +289,8 @@ export interface SavedSession {
   /** The grid the queue was dealt for, when + has grown the grid since; absent when it is the current grid. */
   deal?: GridSize;
   /**
-   * The grid on show when the session was saved: under another one, the layout and closed screens are dropped.
-   * Absent in saved grids, whose own settings carry it.
+   * The grid on show when the session was saved, in which it goes on. Without it the layout and closed screens are
+   * dropped. Absent in saved grids, whose own settings carry it.
    */
   grid?: GridSize;
   /** What the screens have played; absent in saved grids, which open with nothing seen. */
@@ -353,6 +355,8 @@ export interface GridSize {
 }
 export type DropZone = { target: number; side: "center" } | { target: number | "grid"; side: Edge };
 
+/** What a drag does where it ends: move or copy its screen, or play its link. */
+export type DragAction = "move" | "copy" | "play";
 /** A screen on its way to another Multiscreen: its queue, and what it plays there and how. */
 export interface ScreenOffer {
   /** The drag's ID, by which the screen it came from knows it was taken. */
@@ -363,15 +367,12 @@ export interface ScreenOffer {
 export interface SwapControls {
   /** A click picks the screen up, or swaps it with the one picked up before. */
   toggle(index: number): void;
-  /** null for a screen of another Multiscreen. */
+  /** null for a link or a screen of another Multiscreen. */
   dragStart(index: number | null): void;
-  /**
-   * Called once a drag has lifted its screen. The grid resolves the visible target under the pointer. With `copy` the
-   * screen it came from stays as it is.
-   */
-  dragOver(pointer: DropPointer, copy?: boolean): void;
-  /** `offer` is the whole screen, which a copy or a screen of another Multiscreen needs. */
-  dragEnd(pointer: DropPointer | null, offer?: ScreenOffer | null): void;
+  /** Called once a drag has lifted its screen. The grid resolves the visible target under the pointer. */
+  dragOver(pointer: DropPointer, action?: DragAction): void;
+  /** `dropped` is the link to play, or the whole screen, which a copy or a screen of another Multiscreen needs. */
+  dragEnd(pointer: DropPointer | null, dropped?: ScreenOffer | string | null): void;
   cancel(): void;
 }
 /** One screen's picture choices, shown by edit mode's controls and by the right-click menu. */

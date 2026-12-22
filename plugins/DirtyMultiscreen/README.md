@@ -46,15 +46,20 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   results as the queue for that screen alone.
 - Drag cards onto a screen from any other Stash tab: hold the card over the Multiscreen
   tab until the browser shows it, then drop it on a screen. The other screens keep playing.
-  - A **performer, studio, tag or group** gives that screen a queue of all its scenes, in the **Scene order**
+  - The same docking guide appears as when you move a screen. An **arrow** opens a new screen on that side of the one
+    under the pointer, or along the window's edge, and plays the card there. The **play icon**, or anywhere else on a
+    screen, plays it on that screen. A full 6 x 6 grid has no arrows.
+  - A **performer, studio, tag or group** gives the screen a queue of all its scenes, in the **Scene order**
     setting's order. A link to a filtered scene list does the same.
   - A **scene** plays at once and brings the list it was shown in as the screen's queue, so
-    Previous/Next follow that list. A scene without a list plays in the screen's current queue,
-    and a **marker** starts its scene at the marker.
+    Previous/Next follow that list. A scene without a list plays in the screen's current queue, or
+    in the session's queue on a new screen, and a **marker** starts its scene at the marker.
   - Any link to these works, not only cards. Both tabs must open Stash at the same address.
+  - Drag a card by its picture or title. While cards are selected, dragging over cards selects them, as Stash does.
 - Drag a screen's picture with the mouse, or its scene button (the first at its top left), to a Multiscreen open in
   another tab or window to take the whole screen there: its queue, the video and time it is at, and its crop, rotation
-  and other picture options. The same docking guide appears as when you move a screen inside its grid:
+  and other picture options. A small picture of the screen with its title follows the pointer, and the same docking
+  guide appears as when you move a screen inside its grid:
   - An **arrow** opens the screen on that side of the one under the pointer, or along the window's edge, and closes it
     where it came from. Taking the last open screen closes the Multiscreen it was in, like its Close button.
   - The **swap icon** trades the two screens between the Multiscreens, each with its queue. A full 6 x 6 grid offers
@@ -163,8 +168,8 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   turn of the wheel are one zoom. A flip, rotation or crop of a video the screen
   no longer plays is passed over. Text fields keep their own undo.
   A drop is a change too: **Ctrl+Z** gives a screen back the video, time and queue that a card or another screen
-  replaced, and takes away a screen that was dropped in. After a move or swap between two Multiscreens, each takes
-  back its own side.
+  replaced, takes away a screen that was dropped in, and cancels a card that is still loading its new screen. After a
+  move or swap between two Multiscreens, each takes back its own side.
   Growing the grid with **Add a screen** or a layout is a change too: **Ctrl+Z**
   shrinks the grid back while the other screens play on, and **Ctrl+Y** grows it
   again. Choosing another grid in the menu starts over, and so does reshuffling, reloading or
@@ -243,15 +248,15 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   the launch scope but deals a new queue. If the library changed, a screen whose
   scene left its page starts at the top of that page. A browser that blocks sound
   in a newly opened tab leaves screens with sound paused until you press play;
-  they then continue from their saved position. The browser keeps one saved
-  session, in local storage, so two open grids overwrite each other's save and it
-  does not follow you to another device. Each address you open Stash at, such
+  they then continue from their saved position. Each tab keeps its own session and
+  grid size, so reloading one returns its own screens whatever another tab plays;
+  a new tab continues the session saved last, in that session's grid. Sessions stay in the browser and do
+  not follow you to another device. Each address you open Stash at, such
   as a reverse proxy and `localhost`, has its own session there, so it also
   keeps its own grid size in the shared Dirty Plugins database: choosing 4 x 4
   at one address leaves the other's grid and layout as they were. An address
-  opened for the first time starts with the grid chosen last at any address. A
-  session saved under another grid size than its address's keeps its queue but
-  not its layout or closed screens.
+  opened for the first time starts with the grid chosen last at any address, and
+  a new session starts with the grid chosen last at its own.
 - Each screen's buttons form one group at its top left: the scene link, the
   performer portraits, search (a magnifying glass), then, after a thin
   separator, the scene's O button. The window's top-right corner is left to the

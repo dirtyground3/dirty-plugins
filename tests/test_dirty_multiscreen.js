@@ -399,10 +399,8 @@ function customRows() {
 }
 /** A screenshot draws each screen's frame where the browser shows it, from the laid-out geometry. */
 function screenshotGeometry() {
-  const { parseMatrix, parsePosition, pictureBox, placement, outputScale, fileName, MAX_SIDE } = requireSource(
-    "DirtyMultiscreen",
-    "src/screenshot.ts",
-  );
+  const { parseMatrix, parsePosition, pictureBox, placement, visibleBox, outputScale, fileName, MAX_SIDE } =
+    requireSource("DirtyMultiscreen", "src/screenshot.ts");
   const apply = ([a, b, c, d, e, f], [x, y]) => [a * x + c * y + e, b * x + d * y + f].map(v => Math.round(v) + 0);
   assert.deepEqual(parseMatrix("none"), [1, 0, 0, 1, 0, 0]);
   assert.deepEqual(parseMatrix("matrix(0, 1, -1, 0, -270, -480)"), [0, 1, -1, 0, -270, -480]);
@@ -465,6 +463,19 @@ function screenshotGeometry() {
       [0, 540],
     ],
   );
+  // The picture that follows a drag leaves out the black bars and whatever the screen crops.
+  const screen = { left: 0, top: 0, right: 960, bottom: 540 };
+  assert.deepEqual(
+    plain(visibleBox({ x: 0, y: 328, width: 540, height: 304 }, turned, screen)),
+    { left: 328, top: 0, width: 304, height: 540 },
+    "a turned picture keeps its turned shape",
+  );
+  assert.deepEqual(plain(visibleBox({ x: -168, y: -20, width: 1400, height: 540 }, parseMatrix("none"), screen)), {
+    left: 0,
+    top: 0,
+    width: 960,
+    height: 520,
+  });
   const flipped = placement({ width: 960, height: 540 }, parseMatrix("matrix(-1, 0, 0, 1, 0, 0)"), [480, 270], {
     left: 960,
     top: 0,

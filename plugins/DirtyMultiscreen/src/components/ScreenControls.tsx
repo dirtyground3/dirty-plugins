@@ -1,9 +1,9 @@
 import type * as R from "react";
 import type { DropPointer } from "../domain/dropGuide";
 import { React } from "../runtime";
-import type { PictureControls, SwapControls } from "../types";
+import type { DragAction, PictureControls, SwapControls } from "../types";
 import { icon, PluginIconButton } from "./Controls";
-import { carriesScreen, droppedScreen } from "./Drops";
+import { carriesLink, carriesScreen, droppedLink, droppedScreen } from "./Drops";
 
 /** How far a press travels before it lifts its screen, so a click never moves one. */
 const LIFT_AFTER_PX = 6;
@@ -108,9 +108,9 @@ export function useScreenDrag(paneIndex: number, swap: SwapControls) {
 }
 
 /**
- * Takes screens dragged by the browser, which unlike a pointer can come from another window. All of them get the grid's
- * own targets: one of this grid only `mayMove` without edit mode when the setting allows it. Holding Ctrl, or Option
- * on a Mac, copies the screen. Returns how to stop.
+ * Takes screens and links dragged by the browser, which unlike a pointer can come from another window. All of them get
+ * the grid's own targets: a screen of this grid only `mayMove` without edit mode when the setting allows it. Holding
+ * Ctrl, or Option on a Mac, copies the screen. Returns how to stop.
  */
 export function trackScreenDrags(
   grid: HTMLElement,
@@ -119,38 +119,42 @@ export function trackScreenDrags(
   mayMove: () => boolean,
 ) {
   let over = false;
-  let copy = false;
+  let action: DragAction = "move";
   // A copy can go beside the very screen it is of.
-  const at = (event: DragEvent) => dropPointer(event.clientX, event.clientY, grid, copy ? null : dragged.current);
+  const at = (event: DragEvent) =>
+    dropPointer(event.clientX, event.clientY, grid, action === "move" ? dragged.current : null);
   const stop = () => {
     if (over) swap.cancel();
     over = false;
   };
-  // Taken before any screen sees it, so none plays it as a link.
+  // Links elsewhere are the page's: its menus and dialogs have text fields that take them.
+  const playable = (event: DragEvent) => carriesLink(event) && grid.contains(event.target as Node);
   const take = (event: DragEvent) => {
     event.preventDefault();
     event.stopPropagation();
   };
   const move = (event: DragEvent) => {
-    if (!carriesScreen(event)) return;
+    const screen = carriesScreen(event);
+    if (!screen && !playable(event)) return stop();
     take(event);
-    copy = event.ctrlKey || event.altKey;
-    const refused = dragged.current !== null && !copy && !mayMove();
-    event.dataTransfer!.dropEffect = refused ? "none" : copy ? "copy" : "move";
+    action = !screen ? "play" : event.ctrlKey || event.altKey ? "copy" : "move";
+    const refused = action === "move" && dragged.current !== null && !mayMove();
+    event.dataTransfer!.dropEffect = refused ? "none" : action === "move" ? "move" : "copy";
     if (refused) return stop();
     if (!over) swap.dragStart(dragged.current);
     over = true;
-    swap.dragOver(at(event), copy);
+    swap.dragOver(at(event), action);
   };
   const leave = (event: DragEvent) => {
     // Only leaving the window has nowhere next.
     if (!event.relatedTarget) stop();
   };
   const drop = (event: DragEvent) => {
-    if (!carriesScreen(event)) return;
+    const screen = carriesScreen(event);
+    if (!screen && !playable(event)) return stop();
     take(event);
     // Ctrl may be let go along with the mouse, so the guide on show decides.
-    if (over) swap.dragEnd(at(event), droppedScreen(event));
+    if (over) swap.dragEnd(at(event), screen ? droppedScreen(event) : droppedLink(event));
     over = false;
   };
   document.addEventListener("dragover", move, true);

@@ -459,7 +459,9 @@ function createMultiscreenHarness(options = {}) {
       return {};
     },
   };
-  const storage = new Map(options.launch ? [["multiscreen.launchContext", JSON.stringify(options.launch)]] : []);
+  // One tab's own storage, which a reload keeps: pass it on with localStorage to reload the tab.
+  const storage = options.storage || new Map();
+  if (options.launch) storage.set("multiscreen.launchContext", JSON.stringify(options.launch));
   // Survives a closed tab: pass one harness's map to the next to reopen it.
   const localStorage = options.localStorage || new Map();
   const document = events({ hidden: false }),
@@ -474,7 +476,8 @@ function createMultiscreenHarness(options = {}) {
         );
       },
       querySelectorAll: () => [...media.values()].map(pair => pair.video).filter(video => video.isConnected),
-      contains: video => [...media.values()].some(pair => pair.video === video && video.isConnected),
+      contains: node =>
+        !!node?.inGrid || [...media.values()].some(pair => pair.video === node && pair.video.isConnected),
     });
   const window = events({
     innerWidth: options.width ?? 1600,
@@ -583,7 +586,7 @@ function createMultiscreenHarness(options = {}) {
         : null,
     );
   }
-  const flush = () => renderer.flush(render, 40);
+  const flush = () => renderer.flush(render, 80);
   return {
     owners: renderer.owners,
     window,

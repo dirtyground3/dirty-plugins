@@ -179,23 +179,34 @@ export const queueKey = (settings: Settings) =>
     settings.totalScreens,
   ]);
 
-/** Whether the session was saved under this grid, the only one its layout and closed screens belong to. */
-export const savedUnder = (session: SavedSession, grid: GridSize) =>
-  !!session.grid && session.grid.rows === grid.rows && session.grid.columns === grid.columns;
-
-export function readSession(): SavedSession | null {
+function read(storage: "sessionStorage" | "localStorage"): SavedSession | null {
   try {
-    const session = JSON.parse(window.localStorage.getItem(SESSION_STORAGE_KEY) ?? "null");
+    const session = JSON.parse(window[storage].getItem(SESSION_STORAGE_KEY) ?? "null");
     return isSession(session) ? session : null;
   } catch {
     return null;
   }
 }
+/**
+ * The session this tab saved itself, which a reload returns to whatever other tabs have saved since. A tab that has
+ * none yet continues the one any tab saved last.
+ */
+export const readSession = () => read("sessionStorage") ?? read("localStorage");
 export function writeSession(session: SavedSession) {
+  const text = JSON.stringify(session);
+  let saved = false;
   try {
-    window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
-    return true;
+    window.sessionStorage.setItem(SESSION_STORAGE_KEY, text);
+    saved = true;
   } catch {
-    return false;
+    // An older copy would hide the session saved below.
+    try {
+      window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    } catch {}
   }
+  try {
+    window.localStorage.setItem(SESSION_STORAGE_KEY, text);
+    saved = true;
+  } catch {}
+  return saved;
 }

@@ -1,3 +1,4 @@
+import { catalogPageCount, findOwnPage } from "../catalog";
 import { clearChoices, closedScreens, screenOrder } from "../domain/session";
 import { DEFAULT_ASPECT, fitLayout, fitPlan, placeFitPlan, videoAspect } from "../domain/layout";
 import {
@@ -23,6 +24,8 @@ import { DirtyPlugins, React } from "../runtime";
 import type {
   AbLoop,
   AudioState,
+  CatalogQueue,
+  DragAction,
   DropZone,
   GridProps,
   GridSize,
@@ -36,12 +39,21 @@ import type {
   SwapControls,
 } from "../types";
 import { Dividers } from "./Dividers";
-import { DockingGuide } from "./DockingGuide";
+import { DockingGuide, labelPlace } from "./DockingGuide";
 import type { DockingGuideState } from "./DockingGuide";
-import { reportMoved } from "./Drops";
+import { dropProblem, NOTHING_TO_PLAY, reportMoved } from "./Drops";
 import { NativePlayerPane } from "./PlayerPane";
 import { trackScreenDrags } from "./ScreenControls";
 
+/** Beside a screen or along the grid's edge, where a drop opens a new screen. */
+type SideZone = Exclude<DropZone, { side: "center" }>;
+/** A link that opens a new screen once it is read. */
+interface Opening {
+  id: number;
+  uriList: string;
+  zone: SideZone;
+  box: Rectangle | undefined;
+}
 type ScreenChoices = Pick<PaneView, "loop" | "fill">;
 /** Where the screens are: their places, the custom rows and the closed screens. */
 interface Arrangement {
@@ -72,8 +84,10 @@ interface GuideCache {
   pointer: DropPointer;
   base: CustomLayout;
   closed: readonly number[];
-  copy: boolean;
+  action: DragAction;
   targets: DropTarget[];
+  /** Where a link goes between the targets: it plays on the screen under it. */
+  rest?: DropTarget;
 }
 
 export function NativeMultiscreenGrid({
@@ -311,7 +325,9 @@ export function NativeMultiscreenGrid({
   const drag = React.useRef<{ from: number | null; guide?: GuideCache } | null>(null);
   // The screen the browser is dragging out of this grid, which can also end here.
   const dragged = React.useRef<number | null>(null);
-  const take = React.useRef<(offer: ScreenOffer, copy: boolean, zone: DropZone) => void>(() => undefined);
+  const take = React.useRef<(dropped: ScreenOffer | string, action: DragAction, zone: DropZone) => void>(
+    () => undefined,
+  );
   const canAdd = React.useRef(false);
   canAdd.current = !!onAddScreen;
   const afterDrag = React.useRef(false);
@@ -339,7 +355,7 @@ export function NativeMultiscreenGrid({
       dragStart(index) {
         drag.current = { from: index };
       },
-      dragOver(pointer, copy = false) {
+      dragOver(pointer, action = "move") {
         const current = drag.current;
         if (!current) return;
         const { from } = current;
@@ -350,13 +366,13 @@ export function NativeMultiscreenGrid({
           !guide ||
           guide.base !== base ||
           guide.closed !== closed ||
-          guide.copy !== copy ||
+          guide.action !== action ||
           !sameGuideBounds(guide.pointer, pointer)
         ) {
           const targets = dropTargets(pointer, zone => {
             if (zone.side === "center") return zone.target !== from;
             // A full grid can only exchange its screens.
-            if (copy || from === null) return canAdd.current;
+            if (action !== "move" || from === null) return canAdd.current;
             const next = dockScreen(base, from, zone.target, zone.side, closed);
             // A dock that only trades places with its screen is already the Swap target.
             return (
@@ -364,33 +380,36 @@ export function NativeMultiscreenGrid({
               (zone.target === "grid" || !sameArrangement(next, swapCells(base, from, zone.target), closed))
             );
           });
-          current.guide = guide = { pointer, base, closed, copy, targets };
+          const { pane } = pointer;
+          const rest: DropTarget | undefined =
+            action === "play" && pane ? { zone: { target: pane.index, side: "center" }, box: pane.box } : undefined;
+          current.guide = guide = { pointer, base, closed, action, targets, rest };
         }
         const { targets } = guide;
         const over = guide.pointer.pane?.box;
-        const active = dropTargetAt(targets, pointer);
+        const active = dropTargetAt(targets, pointer) ?? guide.rest;
         setSwapping(previous =>
           previous?.source === from && previous.guide?.targets === targets && previous.guide.active === active
             ? previous
-            : { source: from, guide: { targets, active, copy, over } },
+            : { source: from, guide: { targets, active, action, over } },
         );
       },
-      dragEnd(pointer, offer) {
+      dragEnd(pointer, dropped) {
         const current = drag.current;
         drag.current = null;
         if (!current || !pointer) return;
         const guide = current.guide;
         // A release can arrive after the pointer has left the last rendered guide.
         const shownTargets = swappingRef.current?.guide?.targets;
-        const zone = shownTargets && dropTargetAt(shownTargets, pointer)?.zone;
+        const zone = shownTargets && (dropTargetAt(shownTargets, pointer) ?? guide?.rest)?.zone;
         if (
           zone &&
           guide?.base === structureRef.current &&
           guide.closed === closedRef.current &&
           (zone.target === "grid" || zone.target === pointer.pane?.index)
         ) {
-          if (current.from === null || guide.copy) {
-            if (offer) take.current(offer, guide.copy, zone);
+          if (current.from === null || guide.action !== "move") {
+            if (typeof dropped === "string" || dropped) take.current(dropped, guide.action, zone);
           } else if (zone.side === "center") exchange(current.from, zone.target);
           else {
             const next = dockScreen(guide.base, current.from, zone.target, zone.side, guide.closed);
@@ -418,18 +437,18 @@ export function NativeMultiscreenGrid({
   const mayMove = React.useRef(arranging);
   mayMove.current = arranging;
   React.useEffect(() => trackScreenDrags(gridRef.current!, swap, dragged, () => mayMove.current), [swap]);
+  // The screen + would open: the one closed last, or a new one.
+  const opened = closed.length ? closed[closed.length - 1] : totalScreens;
   const dropPreviews = React.useMemo(() => {
     const zone = swapping?.guide?.active?.zone;
     if (!zone || !swapping?.guide) return [];
     const { source } = swapping;
-    if (source === null || swapping.guide.copy) {
+    if (source === null || swapping.guide.action !== "move") {
       const boxesOf = (layout: CustomLayout, shut: number[]) =>
         customRectangles(layout, shut, size.width, size.height, size.ratio);
       let box: Rectangle | undefined;
       if (zone.side === "center") box = boxesOf(structure, closed)[zone.target];
       else {
-        // The screen + would open: the one closed last, or a new one.
-        const opened = closed.length ? closed[closed.length - 1] : totalScreens;
         const layout = openBeside(structure, opened, zone.target, zone.side, closed);
         box = boxesOf(layout, closed.slice(0, -1))[opened];
       }
@@ -653,8 +672,78 @@ export function NativeMultiscreenGrid({
     history.record({ held: { pane: index, saved: panes.current[index] ?? null } });
     refillPane(index, pane);
   };
+  // Links dropped on an arrow, each with the place it keeps. They open one at a time, so each finds the last one's screen.
+  const [opening, setOpening] = React.useState<Opening[]>([]);
+  const lastOpening = React.useRef(0);
+  // The screens can change while a link is read, so these are always the last render's.
+  const adding = React.useRef({} as { queue(): CatalogQueue | null; open(pane: SavedPane, zone: SideZone): boolean });
+  adding.current = {
+    /** The session's queue as the next new screen would play it. */
+    queue: () => sessionQueue(opened),
+    /** Opens a screen that holds `pane` where the guide showed; false when the grid is full. */
+    open(pane, { target, side }) {
+      if (!onAddScreen) return false;
+      onAddScreen(index => {
+        fillPane(index, pane);
+        // The screen it was dropped beside can be gone by now.
+        return openBeside(structure, index, target === "grid" || shown[target] >= 0 ? target : "grid", side, closed);
+      });
+      return true;
+    },
+  };
+  /** What a new screen that plays a dropped link starts from; null when the link holds nothing to play. */
+  const readLink = async (uriList: string, signal: AbortSignal): Promise<SavedPane | null> => {
+    const taken = takenElsewhere(opened);
+    // A screen that is still loading does not play its video yet.
+    if (avoidDuplicates || skipSeen) open.forEach(index => taken.add(panes.current[index]?.itemId ?? ""));
+    const drop = await readDrop(uriList, taken, signal);
+    if (!drop) return null;
+    const { item, choice, time } = drop;
+    const held = { itemId: item.id, item: { ...item, outsidePage: true }, time };
+    if (choice) {
+      const { condition, page, result } = choice;
+      return { ...held, page, catalog: { condition, pageCount: catalogPageCount(result.count) } };
+    }
+    // A scene without a list plays from its place in the queue the screen would have had, or before it.
+    const catalog = adding.current.queue();
+    if (!catalog) return null;
+    const page = await findOwnPage(catalog, item.id, signal).catch(() => undefined);
+    return { ...held, page: page ?? 1, catalog };
+  };
+  const [nextOpening] = opening;
+  // The screen opens once its link is read, so it never starts on something else.
+  React.useEffect(() => {
+    if (!nextOpening) return undefined;
+    const { id, uriList, zone } = nextOpening;
+    const reading = new AbortController();
+    const finish = (problem: string) => {
+      setOpening(current => current.filter(place => place.id !== id));
+      if (problem) DirtyPlugins.ui.notify(problem, "error");
+    };
+    readLink(uriList, reading.signal).then(
+      pane => {
+        if (reading.signal.aborted) return;
+        if (!pane) finish(NOTHING_TO_PLAY);
+        else finish(adding.current.open(pane, zone) ? "" : "The grid has no room for another screen.");
+      },
+      error => {
+        if (!reading.signal.aborted) finish(dropProblem(error));
+      },
+    );
+    return () => reading.abort();
+  }, [nextOpening?.id]);
   /** Puts a screen that was dropped here where the guide showed, and answers the Multiscreen it left. */
-  take.current = ({ id, pane }, copy, zone) => {
+  take.current = (dropped, action, zone) => {
+    if (typeof dropped === "string") {
+      if (zone.side === "center") queues.current.get(zone.target)?.play(dropped);
+      else {
+        const place = { id: ++lastOpening.current, uriList: dropped, zone, box: dropPreviews[0] };
+        setOpening(current => [...current, place]);
+      }
+      return;
+    }
+    const { id, pane } = dropped;
+    const copy = action === "copy";
     // Two screens playing the same thing are not both heard.
     const taken = copy ? { ...pane, audio: { muted: true, volume: pane.audio?.volume ?? 1 } } : pane;
     let swapped: SavedPane | null = null;
@@ -664,12 +753,7 @@ export function NativeMultiscreenGrid({
         if (!swapped) return DirtyPlugins.ui.notify("That screen has no video to swap yet.", "error");
       }
       replaceScreen(zone.target, taken);
-    } else if (onAddScreen)
-      onAddScreen(index => {
-        fillPane(index, taken);
-        return openBeside(structure, index, zone.target, zone.side, closed);
-      });
-    else return;
+    } else if (!adding.current.open(taken, zone)) return;
     if (!copy) reportMoved(id, swapped);
   };
   const screenTaken = (index: number, swapped: SavedPane | null) => {
@@ -735,6 +819,8 @@ export function NativeMultiscreenGrid({
   };
   // Each step is taken whole; a picture step that looks the same, because its screen plays another video now, is passed.
   const travel = (back: boolean) => {
+    // A link that is still being read has changed nothing yet, so it is only given up.
+    if (back && opening.length) return setOpening(opening.slice(0, -1));
     const current = (step: UndoStep): UndoStep =>
       "pane" in step
         ? { pane: step.pane, view: panes.current[step.pane]?.view ?? {} }
@@ -921,6 +1007,17 @@ export function NativeMultiscreenGrid({
           onDraft={setDraft}
           onCommit={commitResize}
         />
+      )}
+      {opening.map(
+        ({ id, box }) =>
+          box && (
+            <div key={id} className="ms-docking-guide">
+              <div className="ms-drop-preview" style={box} aria-hidden="true" />
+              <div className="ms-drop-status" role="status" style={labelPlace(box, [])}>
+                Loading what you dropped…
+              </div>
+            </div>
+          ),
       )}
       {swapping?.guide && (
         <DockingGuide guide={swapping.guide} previews={dropPreviews} source={swapping.source} positions={shown} />

@@ -118,35 +118,102 @@ type Shot = {
   density: number;
 };
 
+/** One screen's frame as the browser shows it, or null while it has none. */
+function readShot(cell: HTMLElement): Shot | null {
+  const video = cell.querySelector("video");
+  if (!video || video.readyState < HAS_FRAME || !video.videoWidth || !video.videoHeight) return null;
+  const style = getComputedStyle(video);
+  // The used size, unrounded and before the transform.
+  const size = {
+    width: parseFloat(style.width) || video.clientWidth,
+    height: parseFloat(style.height) || video.clientHeight,
+  };
+  if (!size.width || !size.height) return null;
+  const source = { width: video.videoWidth, height: video.videoHeight };
+  const picture = pictureBox(size, source, style.objectFit, parsePosition(style.objectPosition));
+  const transform = parseMatrix(style.transform);
+  const matrix = placement(size, transform, parseOrigin(style.transformOrigin, size), video.getBoundingClientRect());
+  const magnified = picture.width * Math.hypot(transform[0], transform[1]);
+  return {
+    video,
+    cell: cell.getBoundingClientRect(),
+    size,
+    picture,
+    matrix,
+    filter: style.filter,
+    density: magnified > 0 ? source.width / magnified : 1,
+  };
+}
+
 /** The screens that have a frame to draw; one still loading stays black. */
-function shots(grid: HTMLElement): Shot[] {
-  const found: Shot[] = [];
-  grid.querySelectorAll<HTMLElement>("[data-ms-screen]").forEach(cell => {
-    const video = cell.querySelector("video");
-    if (!video || video.readyState < HAS_FRAME || !video.videoWidth || !video.videoHeight) return;
-    const style = getComputedStyle(video);
-    // The used size, unrounded and before the transform.
-    const size = {
-      width: parseFloat(style.width) || video.clientWidth,
-      height: parseFloat(style.height) || video.clientHeight,
-    };
-    if (!size.width || !size.height) return;
-    const source = { width: video.videoWidth, height: video.videoHeight };
-    const picture = pictureBox(size, source, style.objectFit, parsePosition(style.objectPosition));
-    const transform = parseMatrix(style.transform);
-    const matrix = placement(size, transform, parseOrigin(style.transformOrigin, size), video.getBoundingClientRect());
-    const magnified = picture.width * Math.hypot(transform[0], transform[1]);
-    found.push({
-      video,
-      cell: cell.getBoundingClientRect(),
-      size,
-      picture,
-      matrix,
-      filter: style.filter,
-      density: magnified > 0 ? source.width / magnified : 1,
-    });
-  });
-  return found;
+const shots = (grid: HTMLElement) =>
+  Array.from(grid.querySelectorAll<HTMLElement>("[data-ms-screen]"), readShot).filter(shot => shot !== null);
+
+/** Draws a screen on a canvas whose corner is at `corner` in the page. */
+function drawShot(
+  context: CanvasRenderingContext2D,
+  { video, cell, size, picture, matrix, filter }: Shot,
+  corner: { left: number; top: number },
+  scale: number,
+) {
+  const [a, b, c, d, e, f] = matrix;
+  context.save();
+  context.beginPath();
+  context.rect(
+    (cell.left - corner.left) * scale,
+    (cell.top - corner.top) * scale,
+    cell.width * scale,
+    cell.height * scale,
+  );
+  context.clip();
+  context.setTransform(a * scale, b * scale, c * scale, d * scale, (e - corner.left) * scale, (f - corner.top) * scale);
+  // A video also crops its own picture to its box.
+  context.beginPath();
+  context.rect(0, 0, size.width, size.height);
+  context.clip();
+  if (filter && filter !== "none") context.filter = filter;
+  context.drawImage(video, picture.x, picture.y, picture.width, picture.height);
+  context.restore();
+}
+
+/** The part of the page a screen's picture fills, without the black bars beside it. */
+export function visibleBox(
+  picture: Box,
+  [a, b, c, d, e, f]: Matrix,
+  cell: { left: number; top: number; right: number; bottom: number },
+): { left: number; top: number } & Size {
+  const corners = [picture.x, picture.x + picture.width].flatMap(x =>
+    [picture.y, picture.y + picture.height].map(y => [a * x + c * y + e, b * x + d * y + f]),
+  );
+  const xs = corners.map(([x]) => x);
+  const ys = corners.map(([, y]) => y);
+  const left = Math.max(cell.left, Math.min(...xs));
+  const top = Math.max(cell.top, Math.min(...ys));
+  return {
+    left,
+    top,
+    width: Math.min(cell.right, Math.max(...xs)) - left,
+    height: Math.min(cell.bottom, Math.max(...ys)) - top,
+  };
+}
+
+/** A small picture of what one screen shows, `longest` pixels on its longest side; null while it has no frame. */
+export function screenPicture(cell: HTMLElement, longest: number): HTMLCanvasElement | null {
+  const shot = readShot(cell);
+  if (!shot) return null;
+  const box = visibleBox(shot.picture, shot.matrix, shot.cell);
+  if (box.width <= 0 || box.height <= 0) return null;
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d");
+  if (!context) return null;
+  const shrink = longest / Math.max(box.width, box.height);
+  const scale = shrink * (window.devicePixelRatio || 1);
+  canvas.width = Math.max(1, Math.round(box.width * scale));
+  canvas.height = Math.max(1, Math.round(box.height * scale));
+  canvas.style.width = `${box.width * shrink}px`;
+  context.imageSmoothingQuality = "high";
+  drawShot(context, shot, box, scale);
+  return canvas;
 }
 
 /** The grid as a JPEG, or null while no screen has a frame. */
@@ -167,33 +234,7 @@ export function captureGrid(grid: HTMLElement): Promise<Blob | null> {
   context.fillStyle = "#000";
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.imageSmoothingQuality = "high";
-  for (const { video, cell, size, picture, matrix, filter } of screens) {
-    const [a, b, c, d, e, f] = matrix;
-    context.save();
-    context.beginPath();
-    context.rect(
-      (cell.left - bounds.left) * scale,
-      (cell.top - bounds.top) * scale,
-      cell.width * scale,
-      cell.height * scale,
-    );
-    context.clip();
-    context.setTransform(
-      a * scale,
-      b * scale,
-      c * scale,
-      d * scale,
-      (e - bounds.left) * scale,
-      (f - bounds.top) * scale,
-    );
-    // A video also crops its own picture to its box.
-    context.beginPath();
-    context.rect(0, 0, size.width, size.height);
-    context.clip();
-    if (filter && filter !== "none") context.filter = filter;
-    context.drawImage(video, picture.x, picture.y, picture.width, picture.height);
-    context.restore();
-  }
+  for (const shot of screens) drawShot(context, shot, bounds, scale);
   return new Promise((resolve, reject) => {
     try {
       canvas.toBlob(

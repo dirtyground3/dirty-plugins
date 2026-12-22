@@ -5,6 +5,7 @@ import { holdsQuery, parseLink } from "../domain/links";
 import { nextFreeIndex } from "../domain/playlists";
 import { isPane } from "../domain/session";
 import { DirtyPlugins, PLUGIN_ID, queries, React } from "../runtime";
+import { screenPicture } from "../screenshot";
 import type { SceneCondition } from "../../../DirtyPlugins/src/types";
 import type { LaunchContext, ReadDrop, SavedPane, ScreenOffer, SearchCondition, Settings } from "../types";
 
@@ -14,8 +15,21 @@ const SCREEN = "application/x-dirty-multiscreen-screen";
 /** Where a Multiscreen, in this window or another, says that it has taken a screen by moving it. */
 const MOVED_CHANNEL = "multiscreen.screenMoved";
 const READ_TIMEOUT_MS = 10000;
-const DRAGGED_VIDEO_PX = 180;
-const carriesLink = (event: R.DragEvent) => Array.from(event.dataTransfer.types).includes(LINK);
+/** Windows fades out the edges of a drag picture much larger than this. */
+const DRAGGED_PICTURE_PX = 260;
+export const carriesLink = (event: { dataTransfer: DataTransfer | null }) =>
+  !!event.dataTransfer && Array.from(event.dataTransfer.types).includes(LINK);
+export const droppedLink = (event: DragEvent) => event.dataTransfer?.getData(LINK) ?? "";
+
+/**
+ * Stash cancels every drag of its cards unless it selects or sorts them, which it marks as draggable. Keeping the
+ * others from it leaves the browser's own drag of the link, which a Multiscreen in another tab can take.
+ */
+export function letCardsDrag(event: DragEvent) {
+  const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>(".grid-card a[href]") : null;
+  if (link && !link.closest('[draggable="true"]') && parseLink(link.href, window.location.origin))
+    event.stopPropagation();
+}
 
 /** A link dropped between the screens would open in this tab and end the session. Text fields still take one. */
 export function refuseLink(event: R.DragEvent) {
@@ -46,7 +60,7 @@ export function useScreenCarry(
   index: number,
   /** The screen of this window that is being dragged. */
   dragged: R.MutableRefObject<number | null>,
-  carried: () => { sceneId: string; pane: SavedPane } | null,
+  carried: () => { sceneId: string; title: string; pane: SavedPane } | null,
   onMoved: (swapped: SavedPane | null) => void,
 ) {
   const channel = React.useRef<BroadcastChannel | null>(null);
@@ -84,6 +98,7 @@ export function useScreenCarry(
         dragged.current = null;
         moved.current(data.swapped);
       };
+      showDraggedScreen(event, source.title);
     },
     onDragEnd(event: R.DragEvent<HTMLElement>) {
       dragged.current = null;
@@ -98,48 +113,29 @@ export function reportMoved(id: string, swapped: SavedPane | null) {
   channel.close();
 }
 
-/** The browser would drag a picture of the whole screen, so a small one of its video follows the pointer instead. */
-export function showDraggedVideo(event: R.DragEvent<HTMLElement>) {
-  const video = event.currentTarget.querySelector("video");
-  if (!video?.videoWidth || !video.videoHeight) return;
-  const scale = DRAGGED_VIDEO_PX / Math.max(video.videoWidth, video.videoHeight);
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(video.videoWidth * scale);
-  canvas.height = Math.round(video.videoHeight * scale);
-  canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
+/**
+ * The browser would drag a picture of the whole screen or of the button, so a small one of what the screen shows, over
+ * its title, follows the pointer instead. Its styles keep it below and right of the pointer, clear of the drop targets.
+ */
+function showDraggedScreen(event: R.DragEvent<HTMLElement>, title: string) {
+  const cell = event.currentTarget.closest<HTMLElement>("[data-ms-screen]");
+  if (!cell) return;
+  const picture = screenPicture(cell, DRAGGED_PICTURE_PX);
+  const card = document.createElement("div");
+  card.className = "ms-dragged-screen";
+  const label = document.createElement("span");
+  label.textContent = title;
+  const content = document.createElement("div");
+  content.append(...(picture ? [picture] : []), label);
+  card.append(content);
   // The browser only takes an element that is in the page, and has done so once this event is over.
-  canvas.className = "ms-dragged-video";
-  document.body.append(canvas);
-  event.dataTransfer.setDragImage(canvas, canvas.width / 2, canvas.height / 2);
-  window.setTimeout(() => canvas.remove(), 0);
+  document.body.append(card);
+  event.dataTransfer.setDragImage(card, 0, 0);
+  window.setTimeout(() => card.remove(), 0);
 }
-/** A screen's side of a dragged link: whether one is over it, and the handlers that take it. */
-export function useLinkDrop(onDrop: (uriList: string) => void) {
-  const [over, setOver] = React.useState(false);
-  // React also bubbles events from the pane's search dialog, which is rendered in a portal.
-  const takes = (event: R.DragEvent<HTMLElement>) =>
-    carriesLink(event) && event.currentTarget.contains(event.target as Node);
-  return {
-    over,
-    handlers: {
-      onDragOver(event: R.DragEvent<HTMLElement>) {
-        if (!takes(event)) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "copy";
-        setOver(true);
-      },
-      onDragLeave(event: R.DragEvent<HTMLElement>) {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false);
-      },
-      onDrop(event: R.DragEvent<HTMLElement>) {
-        if (!takes(event)) return;
-        event.preventDefault();
-        setOver(false);
-        onDrop(event.dataTransfer.getData(LINK));
-      },
-    },
-  };
-}
+export const NOTHING_TO_PLAY = "That holds no scenes a screen can play.";
+export const dropProblem = (error: unknown) =>
+  `Could not play what you dropped: ${error instanceof Error ? error.message : String(error)}`;
 
 interface Reading {
   query: string;

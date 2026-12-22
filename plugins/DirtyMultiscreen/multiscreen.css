@@ -156,10 +156,43 @@
   outline: none;
 }
 
-.ms-dragged-video {
+/* What follows the pointer while a screen is dragged. The padding holds it clear of the pointer. */
+.ms-dragged-screen {
   position: fixed;
   top: -1000px;
   left: 0;
+  padding: 18px 0 0 18px;
+}
+
+.ms-dragged-screen > div {
+  display: flex;
+  overflow: hidden;
+  flex-direction: column;
+  align-items: center;
+  min-width: 150px;
+  width: min-content;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 10px;
+  background: var(--dirty-ui-surface-raised, #202b33);
+  color: var(--dirty-ui-text, #fff);
+}
+
+/* A long title takes two lines and never widens the card. */
+.ms-dragged-screen span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
+  margin: 0.35rem 0;
+  padding: 0 0.6rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 
 #root .ms-route .ms-screen-menu-item {
@@ -230,8 +263,7 @@
 }
 
 /* Mark the picked screen while leaving it in place until the drop. */
-.ms-swap-source::after,
-.ms-link-over::after {
+.ms-swap-source::after {
   content: "";
   position: absolute;
   inset: 0;

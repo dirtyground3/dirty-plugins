@@ -22,7 +22,7 @@ import type {
   SessionSearch,
   SwapControls,
 } from "../types";
-import { showDraggedVideo, useLinkDrop, useScreenCarry } from "./Drops";
+import { dropProblem, NOTHING_TO_PLAY, useScreenCarry } from "./Drops";
 import { NativePlayerTile } from "./NativePlayerTile";
 import { ScreenControls, useScreenDrag } from "./ScreenControls";
 import { ScreenMenu } from "./ScreenMenu";
@@ -540,6 +540,7 @@ export function NativePlayerPane({
       current.current = next;
       setState(next);
     },
+    play: uriList => void takeDrop(uriList),
   };
   const queueRef = React.useRef(queue);
   queueRef.current = queue;
@@ -548,6 +549,7 @@ export function NativePlayerPane({
       registerQueue(screenIndex, {
         read: () => queueRef.current.read(),
         restore: (place, saved) => queueRef.current.restore(place, saved),
+        play: uriList => queueRef.current.play(uriList),
       }),
     [registerQueue, screenIndex],
   );
@@ -565,10 +567,10 @@ export function NativePlayerPane({
         if (before) onQueueChange(screenIndex, before);
         startAt(drop.item, drop.time === undefined ? null : { itemId: drop.item.id, page: 1, time: drop.time });
         select(drop.item, drop.choice);
-      } else problem = "That holds no scenes this screen can play.";
+      } else problem = NOTHING_TO_PLAY;
     } catch (error) {
       if (signal.aborted) return;
-      problem = `Could not play what you dropped: ${error instanceof Error ? error.message : String(error)}`;
+      problem = dropProblem(error);
     }
     setDropping(false);
     if (problem) DirtyPlugins.ui.notify(problem, "error");
@@ -579,11 +581,10 @@ export function NativePlayerPane({
     () => {
       const item = current.current.items[current.current.cursor];
       const pane = item && carryScreen(screenIndex);
-      return pane ? { sceneId: item.scene.id, pane } : null;
+      return pane ? { sceneId: item.scene.id, title: item.title, pane } : null;
     },
     swapped => onScreenTaken(screenIndex, swapped),
   );
-  const linkDrop = useLinkDrop(uriList => void takeDrop(uriList));
   React.useEffect(() => {
     if (restoring.current) void restore(restoring.current);
     else if (sharedPlaylist && !current.current.items[current.current.cursor]) void navigate(1);
@@ -598,8 +599,7 @@ export function NativePlayerPane({
     (flip?.x ? " ms-flip-x" : "") +
     (flip?.y ? " ms-flip-y" : "") +
     (rotation ? ` ms-rotate-${rotation * 90}` : "") +
-    (swapSource === screenIndex ? " ms-swap-source" : "") +
-    (linkDrop.over ? " ms-link-over" : "");
+    (swapSource === screenIndex ? " ms-swap-source" : "");
   const drag = useScreenDrag(screenIndex, swap);
   const options = useRightClickOptions(screenIndex, rightClickOptions && !!item, editing);
   // Outside edit mode the picture itself drags its screen.
@@ -607,9 +607,7 @@ export function NativePlayerPane({
   // The browser runs a mouse's drag of the picture, so it can go to another tab; touch and pen only move the screen.
   const pictureDrag = {
     onDragStart(event: R.DragEvent<HTMLElement>) {
-      if (event.target !== event.currentTarget) return;
-      carry.onDragStart(event);
-      showDraggedVideo(event);
+      if (event.target === event.currentTarget) carry.onDragStart(event);
     },
     onDragEnd(event: R.DragEvent<HTMLElement>) {
       if (event.target === event.currentTarget) carry.onDragEnd(event);
@@ -668,7 +666,6 @@ export function NativePlayerPane({
       onLostPointerCapture={event => pan.cancel(event) || (dragsScreen && drag.cancel(event))}
       onClickCapture={dragsScreen ? drag.click : undefined}
       onMouseDown={pan.mouseDown}
-      {...linkDrop.handlers}
       {...pictureDrag}
       onContextMenu={options.contextMenu}
     >
