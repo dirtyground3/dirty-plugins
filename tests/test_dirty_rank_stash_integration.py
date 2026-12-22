@@ -13,8 +13,7 @@ import subprocess
 import time
 import urllib.request
 
-from plugin_paths import runtime_path
-from test_dirty_tasks_stash_integration import Fixture, add_build_mode_argument, select_build_mode, verify_served_bundle
+from test_dirty_tasks_stash_integration import Fixture, stage_plugin, add_build_mode_argument, select_build_mode, verify_served_bundle
 
 
 def operation(fixture, mode, **args):
@@ -145,32 +144,17 @@ def verify_unchanged(fixture):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True)
-    parser.add_argument("--go-hub", type=Path, help="Run the fixture with the native hub and no Python backend files")
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--stop-file", type=Path)
     add_build_mode_argument(parser)
     args = parser.parse_args()
     select_build_mode(args)
-    def prepare(root):
-        rank = root / "plugins" / "dirtyRank"
-        shutil.copytree(runtime_path("DirtyRank"), rank, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-        if args.go_hub:
-            manifest = rank / "dirtyRank.yml"
-            source = manifest.read_text(encoding="utf-8")
-            python_exec = 'exec:\n  - python\n  - "{pluginDir}/dirty_rank.py"\n'
-            assert python_exec in source
-            manifest.write_text(source.replace(python_exec, "exec:\n  - ../dirtyPlugins/dirty-plugins-hub\n"), encoding="utf-8")
-            for path in rank.glob("*.py"):
-                path.unlink()
-
-    fixture = Fixture(args.binary, prefix="dirty-rank-stash-", prepare=prepare, go_hub=args.go_hub)
+    fixture = Fixture(args.binary, prefix="dirty-rank-stash-",
+                      prepare=lambda root: stage_plugin(root, "DirtyRank", "dirtyRank"))
     try:
         fixture.gql("mutation{reloadPlugins}")
         fixture.gql("mutation{setPluginsEnabled(enabledMap:{dirtyPlugins:true,dirtyRank:true,dirtyTasks:false})}")
-        if args.go_hub:
-            assert operation(fixture, "getSettings", backendVersion=1) == {"revision": 0, "settings": {}}
-            assert not list((fixture.root / "plugins").rglob("*.py"))
-            print("PASS: DirtyRank answers via the Go hub without Python backend files", flush=True)
+        assert operation(fixture, "getSettings", backendVersion=1) == {"revision": 0, "settings": {}}
         print("FIXTURE " + fixture.url + " " + str(fixture.root), flush=True)
         verify_frontend(fixture)
         print("FIXTURE_IDS " + json.dumps(exercise(fixture)), flush=True)

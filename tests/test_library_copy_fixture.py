@@ -63,9 +63,19 @@ class LibraryCopyRedirectTests(unittest.TestCase):
         self.assertEqual(stray_paths(self.path, MISSING), [])
         self.assertEqual(redirect_database(self.path, MISSING), 0)
 
-    def test_paths_inside_longer_text_are_reported_not_ignored(self):
+    def test_paths_inside_longer_text_move_too(self):
         connection = sqlite3.connect(self.path)
-        connection.execute("INSERT INTO scenes(details) VALUES (?)", ("Moved from P:\\Data\\old",))
+        connection.execute("INSERT INTO scenes(details) VALUES (?)", ("Moved from P:\\Data\\old to \\\\nas\\new",))
+        connection.commit()
+        connection.close()
+        redirect_database(self.path, MISSING)
+        self.assertEqual(self.rows("SELECT details FROM scenes ORDER BY id")[-1],
+                         ("Moved from " + MISSING + "\\P\\Data\\old to " + MISSING + "\\nas\\new",))
+        self.assertEqual(stray_paths(self.path, MISSING), [])
+
+    def test_a_path_beside_a_redirected_one_is_reported_not_ignored(self):
+        connection = sqlite3.connect(self.path)
+        connection.execute("INSERT INTO scenes(details) VALUES (?)", ("From " + MISSING + "\\a to P:\\Data\\old",))
         connection.commit()
         connection.close()
         redirect_database(self.path, MISSING)

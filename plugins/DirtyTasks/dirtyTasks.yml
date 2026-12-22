@@ -1,6 +1,6 @@
 name: DirtyTasks
 description: Organize scene files, create additional encoded versions, update scene tags and performer details from a stash-box source, and back up library data.
-version: 1.0.17-rc
+version: 1.2.0-rc
 ui:
   requires:
     - dirtyPlugins
@@ -11,8 +11,7 @@ ui:
   assets:
     /: assets
 exec:
-  - python
-  - "{pluginDir}/dirty_tasks.py"
+  - ../dirtyPlugins/dirty-plugins-hub
 interface: raw
 errLog: error
 tasks:
@@ -20,3 +19,11 @@ tasks:
     description: Save the Stash database, blobs, configuration, custom scrapers and DirtyPlugins data into one zip in Stash's backup folder.
     defaultArgs:
       task: backup
+hooks:
+  - name: Queue automation after Scan or Identify
+    description: Records each scene a running Scan or Identify changes and queues one DirtyTasks job.
+    triggeredBy:
+      - Scene.Create.Post
+      - Scene.Update.Post
+    defaultArgs:
+      mode: sceneHook

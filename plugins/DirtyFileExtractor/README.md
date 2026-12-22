@@ -27,9 +27,9 @@ the originals.
   component, preserving Stash's existing controls and selected items across pages.
 - Copy speed defaults to 20 MiB/s to avoid monopolizing the disk used by Stash;
   set **Maximum copy speed** to `0` for unlimited throughput.
-- Uses only the Python standard library and the FFmpeg Stash uses: its
+- Uses the FFmpeg Stash uses: its
   configured path or, when that is empty, the copy in Stash's configuration
-  folder, on PATH, or in `~/.stash`. No additional packages need to be installed.
+  folder, on PATH, or in `~/.stash`. Nothing else needs to be installed.
 
 ## Screenshot
 
@@ -50,7 +50,6 @@ blurred only in this documentation capture.
 4. Expand **DirtyFileExtractor**, follow its settings link, and set
    **Destination folder** to an absolute path on
    the machine running Stash.
-5. Ensure `python` on that machine runs Python 3.9 or newer.
 
 For Docker, the destination must be a path *inside the Stash container*. Bind
 mount the host export directory into the container, then enter that container
@@ -100,7 +99,7 @@ npm run build
 npm run typecheck
 node tests/test_dirty_file_extractor.js
 node tests/test_dirty_file_extractor_ui.js
-python -B -m unittest discover -s tests -p test_dirty_file_extractor.py
+go -C native/dirtyplugins test ./internal/extractor
 npm test
 ```
 
@@ -124,8 +123,8 @@ The test covers planning, copies, marker timing, collisions, progress,
 cancellation, original identity and the exact served bundle. After
 `npm run build:dev`, add `--development` to decode its inline source map.
 
-Stash's hard task cancellation can leave a temporary `.part` file and an empty
-reserved destination. It does not finalize that copy or process later items.
+Stopping the task in Stash stops FFmpeg and removes the unfinished file, its
+reserved name and any empty folders the run created. Finished files stay.
 On Windows, marker encoders are contained in a parent-owned job so forced task
 cancellation also stops the encoder. Ordinary errors, callback cancellation,
 and timeouts reap the encoder before removing its partial output. Silent output

@@ -14,6 +14,16 @@ import (
 )
 
 // open runs operation on the database under root, as each hub call does.
+// realTempDir is a test directory without links: macOS reaches its temporary folder through one.
+func realTempDir(t testing.TB) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func open(t *testing.T, root string, operation func(*sql.Conn, string) (any, error)) (any, error) {
 	t.Helper()
 	return WithDatabase(root, operation)
@@ -98,7 +108,7 @@ func pragma(t *testing.T, conn *sql.Conn, name string) string {
 }
 
 func TestNewDatabaseUsesWALSchemaOneAndConnectionSettings(t *testing.T) {
-	root := t.TempDir()
+	root := realTempDir(t)
 	_, err := open(t, root, func(conn *sql.Conn, path string) (any, error) {
 		if path != filepath.Join(root, "dirty_plugins.sqlite3") {
 			t.Errorf("path = %s", path)
@@ -291,7 +301,7 @@ func TestBackupWaitsForAnotherConnectionsLock(t *testing.T) {
 	t.Logf("backup waited %v", time.Since(started))
 }
 
-func TestBackupPathFollowsLinksLikePython(t *testing.T) {
+func TestBackupPathFollowsLinks(t *testing.T) {
 	real := t.TempDir()
 	link := filepath.Join(t.TempDir(), "linked")
 	if err := os.Symlink(real, link); err != nil {
@@ -309,7 +319,7 @@ func TestBackupPathFollowsLinksLikePython(t *testing.T) {
 }
 
 func TestBackupIncludesCommittedWALChangesAndNeverOverwrites(t *testing.T) {
-	root := t.TempDir()
+	root := realTempDir(t)
 	result, err := open(t, root, func(conn *sql.Conn, path string) (any, error) {
 		if _, err := Replace(conn, "dirtyRank", map[string]any{"mode": "wal"}, nil); err != nil {
 			return nil, err

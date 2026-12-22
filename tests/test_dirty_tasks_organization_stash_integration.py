@@ -4,19 +4,15 @@ Run after npm run build. --serve --stop-file retains the fixture for UI review.
 Never connects to live port 9999 or reads its media/database.
 """
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
-import sys
 import time
 
-from plugin_paths import runtime_path
-from test_dirty_tasks_stash_integration import Fixture, add_build_mode_argument, select_build_mode, verify_served_bundle
-from test_dirty_file_extractor_stash_integration import finish
+from test_dirty_tasks_stash_integration import Fixture, identify_scene, add_build_mode_argument, select_build_mode, verify_served_bundle
 from tasks_tagger_fixture import exercise_tag_updates
 
 
@@ -68,30 +64,6 @@ def verify_frontend(fixture):
     print("PASS: " + detail, flush=True)
 
 
-def measure_snapshot_payload(fixture, values):
-    sys.path.insert(0, str(runtime_path("DirtyTasks")))
-    from dirty_tasks_organization import StashClient, normalize_settings
-
-    client = StashClient({"Port": fixture.port})
-    client.call = fixture.gql
-    _roots, selected = client.library_snapshot(normalize_settings(values))
-    baseline = fixture.gql('''{findScenes(filter:{per_page:-1,sort:"id",direction:ASC}){scenes{
-        id title date rating100 organized stash_ids{stash_id}
-        studio{name parent_studio{name}} performers{name gender} tags{name}
-        groups{scene_index group{name}} files{id path basename duration width height video_codec}
-    }}}''')["findScenes"]["scenes"]
-    assert len(selected) == len(baseline)
-    for current, previous in zip(selected, baseline):
-        assert {key: current[key] for key in ("id", "title", "date", "studio")} == {
-            key: previous[key] for key in ("id", "title", "date", "studio")}
-        assert current["files"] == [{key: file[key] for key in ("id", "path", "basename")}
-                                    for file in previous["files"]]
-    encoded = lambda rows: len(json.dumps(rows, separators=(",", ":")).encode("utf-8"))
-    before, after = encoded(baseline), encoded(selected)
-    assert after < before
-    print(f"PASS: strategy snapshot retains plan inputs; synthetic decoded scene JSON {before} -> {after} bytes", flush=True)
-
-
 def exercise(fixture):
     originals = [synthetic(fixture, name, color) for name, color in
                  (("manual", "blue"), ("unknown", "green"), ("collision", "red"), ("missing", "yellow"))]
@@ -113,7 +85,6 @@ def exercise(fixture):
               "maxFilenameLength": 180, "multiValueSeparator": ", ", "automationMode": "manual",
               "approvedStrategyHash": "", "approvedPlanDigest": "", "tagUpdateEnabled": False, "taggerEndpoint": ""}
     saved = settings(fixture, values)["settings"]
-    measure_snapshot_payload(fixture, values)
     destination = fixture.root / "media" / "Organized" / "Unknown" / "Unknown"
     destination.mkdir(parents=True)
     sentinel = destination / "Collision.mp4"
@@ -161,25 +132,16 @@ def exercise(fixture):
     settings(fixture, automated)
     future = synthetic(fixture, "future", "orange")
     hashes[future.name] = hashlib.sha256(future.read_bytes()).hexdigest()
-    job_id = fixture.gql('mutation($input:ScanMetadataInput!){metadataScan(input:$input)}',
-                         {"input": {"paths": [str(fixture.root / "media")], "scanGenerateCovers": False}})["metadataScan"]
-    finish(fixture, job_id)
-    source = fixture.gql('query($id:ID!){findJob(input:{id:$id}){id startTime}}', {"id": job_id})["findJob"]
+    automated_folder = fixture.root / "media" / "Automated" / "Unknown"
+    fixture.scan()
+    assert not future.exists() and (automated_folder / "future.mp4").exists()
+    fixture.scan()
+    assert (automated_folder / "future.mp4").exists(), "A Scan that changes nothing moves nothing"
     future_scene = next(scene for scene in scenes(fixture) if Path(scene["files"][0]["path"]).name == "future.mp4")
-    fixture.gql('mutation($input:SceneUpdateInput!){sceneUpdate(input:$input){id}}', {"input": {"id": future_scene["id"], "title": "Future"}})
-    args = {"mode": "queueAutomation", "automationTrigger": "scan", "sourceJobId": job_id, "sourceStartTime": source["startTime"]}
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(lambda _: operation(fixture, "dirtyTasks", **args), range(2)))
-    queued = [item["queuedJobId"] for item in results if item.get("queuedJobId")]
-    assert len(queued) == 1 and any(item.get("reason") == "duplicate" for item in results), results
-    finish(fixture, queued[0])
-    assert not future.exists()
-    assert (fixture.root / "media" / "Automated" / "Unknown" / "future.mp4").exists()
-    assert operation(fixture, "dirtyTasks", **args)["reason"] == "duplicate"
-    generated = operation(fixture, "dirtyTasks", **dict(args, automationTrigger="identify"))
-    finish(fixture, generated["queuedJobId"])
-    assert (fixture.root / "media" / "Automated" / "Unknown" / "Future.mp4").exists()
-    print("PASS: Scan moves without renaming; Identify renames independently under the same approval; job deduplication preserved", flush=True)
+    identify_scene(fixture, future_scene["id"], "Future reviewed")
+    assert [path.name for path in automated_folder.iterdir()] == ["Future reviewed.mp4"]
+    hashes["future reviewed.mp4"] = hashes[future.name]
+    print("PASS: Scan moves without renaming; Identify renames independently under the same approval; a repeated Scan changes nothing", flush=True)
 
     current = scenes(fixture)
     by_id = {scene["id"]: scene for scene in current}

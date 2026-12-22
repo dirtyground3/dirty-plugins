@@ -3,25 +3,18 @@
 python -B tests/test_dirty_tasks_stash_integration.py --binary /path/to/stash
 Add --serve to leave the synthetic fixture open for browser review until Ctrl+C.
 Add --development after `npm run build:dev` to decode the served inline TSX maps.
-Add --go-hub /path/to/dirty-plugins-hub to exercise the Go backend without Python.
 """
 from plugin_paths import runtime_path
 import argparse
 import base64
-from datetime import datetime, timezone
-import hashlib
 import http.server
-import importlib.util
 import json
 import os
 from pathlib import Path
-import platform
 import re
 import shutil
 import socket
-import sqlite3
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -44,14 +37,18 @@ def wait_for(function, timeout=90):
     raise RuntimeError("Timed out: " + str(last))
 
 
+def stage_plugin(root, directory, plugin_id):
+    """Install one staged plugin into the fixture, as its package would."""
+    shutil.copytree(runtime_path(directory), root / "plugins" / plugin_id)
+
+
 class Fixture:
-    def __init__(self, binary, prefix="dirty-tasks-stash-", prepare=None, go_hub=None):
+    def __init__(self, binary, prefix="dirty-tasks-stash-", prepare=None):
         self.prefix = prefix
         self.directory = tempfile.TemporaryDirectory(prefix=prefix, ignore_cleanup_errors=True)
         self.root = Path(self.directory.name)
         self.process = None
         self.log = None
-        self.go_hub = go_hub
         try:
             self._start(binary, prepare)
         except BaseException:
@@ -67,13 +64,12 @@ class Fixture:
         for name in ("media", "generated", "metadata", "cache", "blobs", "plugins", "scrapers"):
             (self.root / name).mkdir()
         for name, installed in (("DirtyPlugins", "dirtyPlugins"), ("DirtyTasks", "dirtyTasks")):
-            shutil.copytree(runtime_path(name), self.root / "plugins" / installed,
-                            ignore=shutil.ignore_patterns("runtime", "__pycache__", "*.sqlite*", "*.pyc"))
+            stage_plugin(self.root, name, installed)
         config = {"database": str(self.root / "stash.sqlite"), "generated": str(self.root / "generated"),
                   "metadata": str(self.root / "metadata"), "cache": str(self.root / "cache"),
                   "blobs_path": str(self.root / "blobs"), "plugins_path": str(self.root / "plugins"),
                   "scrapers_path": str(self.root / "scrapers"), "ffmpeg_path": shutil.which("ffmpeg"),
-                  "ffprobe_path": shutil.which("ffprobe"), "python_path": sys.executable}
+                  "ffprobe_path": shutil.which("ffprobe")}
         lines = [key + ": " + json.dumps(value) for key, value in config.items()]
         lines += ["stash:", "  - path: " + json.dumps(str(self.root / "media")), "    excludeimage: false", "    excludevideo: false"]
         (self.root / "config.yml").write_text("\n".join(lines), encoding="utf-8")
@@ -82,8 +78,6 @@ class Fixture:
         self.log = (self.root / "stash.log").open("wb")
         environment = os.environ.copy()
         environment.pop("DIRTY_PLUGINS_DATABASE_PATH", None)
-        if self.go_hub:
-            install_go_fixture(self.root, self.go_hub, environment)
         self.process = subprocess.Popen([str(Path(binary).resolve()), "--config", str(self.root / "config.yml"), "--host", "127.0.0.1", "--port", str(self.port), "--nobrowser"],
                                         cwd=self.root, env=environment, stdout=self.log, stderr=self.log,
                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -147,53 +141,13 @@ class Fixture:
         self.directory.cleanup()
 
 
-def install_go_fixture(root, binary, environment):
-    from go_hub_install_probe import GO_EXEC, LAUNCHER, PYTHON_EXEC, TASKS_HOOKS
-
-    plugins = root / "plugins"
-    hub, tasks = plugins / "dirtyPlugins", plugins / "dirtyTasks"
-    for path, old, new in ((hub / "dirtyPlugins.yml", PYTHON_EXEC, GO_EXEC),
-                           (tasks / "dirtyTasks.yml", 'exec:\n  - python\n  - "{pluginDir}/dirty_tasks.py"\n',
-                            'exec:\n  - ../dirtyPlugins/dirty-plugins-hub\n')):
-        raw = path.read_text(encoding="utf-8")
-        assert old in raw
-        path.write_text(raw.replace(old, new) + (TASKS_HOOKS if path.parent == tasks else ""), encoding="utf-8")
-    for folder in (hub, tasks):
-        for path in folder.glob("*.py"):
-            path.unlink()
-    if os.name == "nt":
-        shutil.copy2(binary, hub / "dirty-plugins-hub.exe")
-        environment["PATH"] = os.pathsep.join(entry for entry in environment["PATH"].split(os.pathsep)
-                                             if entry and not any((Path(entry) / name).exists()
-                                                                  for name in ("python.exe", "python3.exe")))
-    else:
-        machine = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}[platform.machine().lower()]
-        system = "darwin" if sys.platform == "darwin" else "linux"
-        shutil.copy2(LAUNCHER, hub / "dirty-plugins-hub")
-        (hub / "dirty-plugins-hub").chmod(0o755)
-        (hub / "bin").mkdir()
-        installed = hub / "bin" / ("dirty-plugins-hub-%s-%s" % (system, machine))
-        shutil.copy2(binary, installed)
-        installed.chmod(0o755)
-        tools = root / "tools"
-        tools.mkdir()
-        for name in ("uname", "dirname", "tr", "nice"):
-            found = shutil.which(name)
-            if found:
-                (tools / name).symlink_to(found)
-        environment["PATH"] = str(tools)
-    config = root / "config.yml"
-    lines = config.read_text(encoding="utf-8").splitlines()
-    config.write_text("\n".join(line for line in lines if not line.startswith("python_path:")) + "\n", encoding="utf-8")
-
-
-def identify_scene(fixture, scene_id):
+def identify_scene(fixture, scene_id, title="Synthetic encoding fixture"):
     from go_hub_install_probe import SCRAPER
 
     fixture.gql("mutation($id:ID!){sceneUpdate(input:{id:$id,title:\"Before Identify\"}){id}}", {"id": scene_id})
     class Metadata(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            payload = b'{"title":"Synthetic encoding fixture"}'
+            payload = json.dumps({"title": title}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
@@ -215,7 +169,7 @@ def identify_scene(fixture, scene_id):
             fixture.gql("mutation($input:IdentifyMetadataInput!){metadataIdentify(input:$input)}", {"input": identify})
             wait_for(lambda: not fixture.gql("{jobQueue{id}}")["jobQueue"])
             result = fixture.gql("query($id:ID!){findScene(id:$id){title}}", {"id": scene_id})
-            assert result["findScene"]["title"] == "Synthetic encoding fixture", result
+            assert result["findScene"]["title"] == title, result
         finally:
             server.shutdown()
             thread.join()
@@ -365,26 +319,16 @@ def exercise(fixture):
     fixture.settings([rule])
     execution = fixture.op("getTaskSettings", section="execution")
     fixture.op("saveTaskSettings", section="execution", settings={**execution["settings"], "encoding": {rule["id"]: "identify"}}, expectedRevision=execution["revision"])
-    trigger = {"automationTrigger": "identify", "jobId": "synthetic-identify", "startTime": datetime.now(timezone.utc).isoformat()}
-    if fixture.go_hub:
-        identify_scene(fixture, scene["id"])
-    else:
-        fixture.op("startAutomaticRun", **trigger)
+    identify_scene(fixture, scene["id"])
     automatic = wait_for(lambda: next((r for r in fixture.op("listRuns") if r["automatic"]), None))
     automatic = fixture.wait_record("getRun", automatic["id"], {"completed"})
     assert automatic["counts"].get("completed") == 1, automatic
-    if fixture.go_hub:
-        assert len([r for r in fixture.op("listRuns") if r["automatic"]]) == 1
-    else:
-        assert fixture.op("startAutomaticRun", **trigger)["duplicate"]
+    assert len([r for r in fixture.op("listRuns") if r["automatic"]]) == 1
     assert len(fixture.gql("query($id:ID!){findScene(id:$id){files{id}}}", {"id": scene["id"]})["findScene"]["files"]) == 3
     execution = fixture.op("getTaskSettings", section="execution")
     fixture.op("saveTaskSettings", section="execution", settings={**execution["settings"], "encoding": {rule["id"]: "manual"}}, expectedRevision=execution["revision"])
-    if fixture.go_hub:
-        identify_scene(fixture, scene["id"])
-        assert len([r for r in fixture.op("listRuns") if r["automatic"]]) == 1
-    else:
-        assert fixture.op("startAutomaticRun", **dict(trigger, jobId="manual-skip"))["paused"]
+    identify_scene(fixture, scene["id"])
+    assert len([r for r in fixture.op("listRuns") if r["automatic"]]) == 1
     assert source.read_bytes() == original
     print("PASS: per-rule Identify trigger runs encoding, deduplicates events and Manual blocks automation", flush=True)
 
@@ -423,9 +367,8 @@ def exercise(fixture):
         assert "No eligible files" in str(error)
     print("PASS: job-scoped primary changes, already-primary skip, changed-original retention and native old-file deletion", flush=True)
     exercise_parallel(fixture, dict(rule, width=320, height=180))
-    if fixture.go_hub:
-        exercise_go_scan(fixture, dict(rule, width=160, height=90))
-        exercise_go_audio(fixture, rule)
+    exercise_scan(fixture, dict(rule, width=160, height=90))
+    exercise_audio(fixture, rule)
 
 
 def exercise_parallel(fixture, rule):
@@ -456,7 +399,7 @@ def exercise_parallel(fixture, rule):
     print("PASS: two-file batch attached both outputs, preserved primary originals and skipped repeat work", flush=True)
 
 
-def exercise_go_scan(fixture, rule):
+def exercise_scan(fixture, rule):
     query = "{findScenes(filter:{per_page:-1}){scenes{id files{id path width height}}}}"
     previous = fixture.gql(query)["findScenes"]["scenes"]
     previous_files = {scene["id"]: scene["files"] for scene in previous}
@@ -482,7 +425,7 @@ def exercise_go_scan(fixture, rule):
     print("PASS: one Scan job encoded only the changed scene; its internal Scan and a no-change Scan queued no extra run", flush=True)
 
 
-def exercise_go_audio(fixture, rule):
+def exercise_audio(fixture, rule):
     fixture.settings([])
     path = fixture.root / "media" / "audio-only.mkv"
     subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25",
@@ -507,12 +450,11 @@ def exercise_go_audio(fixture, rule):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True)
-    parser.add_argument("--go-hub", type=Path)
     parser.add_argument("--serve", action="store_true")
     add_build_mode_argument(parser)
     args = parser.parse_args()
     select_build_mode(args)
-    fixture = Fixture(args.binary, go_hub=args.go_hub)
+    fixture = Fixture(args.binary)
     try:
         print("FIXTURE " + fixture.url + " " + str(fixture.root), flush=True)
         exercise(fixture)

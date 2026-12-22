@@ -25,7 +25,7 @@ type Schedule struct {
 	Time string `json:"time"`
 }
 
-// valid returns the normalized schedule, or false like Python's schedule_value.
+// valid returns the normalized schedule, or false.
 func (s Schedule) valid() (Schedule, bool) {
 	t := s.Time
 	digits := len(t) == 5 && t[2] == ':'

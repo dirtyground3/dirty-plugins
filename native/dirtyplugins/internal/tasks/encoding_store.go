@@ -104,7 +104,7 @@ func writeRecord(conn *sql.Conn, kind, id string, value any, expected int64) (in
 	return revision, err
 }
 
-// recordTimestamp orders records by their last write, as the Python backend stored it.
+// recordTimestamp orders records by their last write.
 func recordTimestamp() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000000Z") }
 
 // listRecords returns the newest records of a kind first.

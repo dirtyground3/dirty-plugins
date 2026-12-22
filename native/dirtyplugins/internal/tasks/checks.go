@@ -13,7 +13,7 @@ import (
 // Scene tag checks predate performer checks, so each kind keeps its own table.
 var checkTables = map[string]string{"scene": "dirty_tidy_tag_checks", "performer": "dirty_tidy_performer_checks"}
 
-// checkCache keeps the successful checks of one source for a day, shared with the Python backend.
+// checkCache keeps the successful checks of one source for a day.
 type checkCache struct {
 	conn     *sql.Conn
 	endpoint string
@@ -82,8 +82,8 @@ func (c checkCache) save(checks []check) error {
 	})
 }
 
-// identity hashes a value the way Python's json.dumps(value, sort_keys=True,
-// separators=(",", ":")) encodes it, so checks Python saved stay valid.
+// identity hashes a value's compact ASCII JSON with sorted keys. Saved checks are
+// found by it, so the text must not change.
 func identity(value any) string {
 	encoded, _ := protocol.JSON(value, true)
 	sum := sha256.Sum256(encoded)

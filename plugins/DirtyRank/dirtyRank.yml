@@ -1,6 +1,6 @@
 name: DirtyRank
 description: Rank performers through category-based head-to-head battles, with one verdict per pair and ratings fitted to every verdict.
-version: 1.1.8-rc
+version: 1.2.0-rc
 
 ui:
   requires:
@@ -11,7 +11,6 @@ ui:
     - dirtyRank.css
 
 exec:
-  - python
-  - "{pluginDir}/dirty_rank.py"
+  - ../dirtyPlugins/dirty-plugins-hub
 interface: raw
 errLog: error

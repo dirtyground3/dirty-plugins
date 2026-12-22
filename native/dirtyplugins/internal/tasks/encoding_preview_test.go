@@ -25,10 +25,7 @@ func syntheticEncodingMedia(t *testing.T) (ffmpeg, ffprobe, source string) {
 	if err != nil {
 		t.Skip("ffprobe is unavailable")
 	}
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := realTempDir(t)
 	source = filepath.Join(dir, "test pattern.mp4")
 	if out, err := exec.Command(ffmpeg, "-hide_banner", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25",
 		"-t", "1", "-c:v", "mpeg4", "-threads", "1", source).CombinedOutput(); err != nil {

@@ -157,7 +157,7 @@ func convertPerformer(remote stashBoxPerformer, careers bool) performerDetails {
 
 // uniqueFold keeps values without repeats or the name; aliases compare without case, URLs exactly.
 func uniqueFold(values []string, name string, folded bool) []string {
-	key := pyStrip
+	key := trimText
 	if folded {
 		key = fold
 	}
@@ -167,9 +167,9 @@ func uniqueFold(values []string, name string, folded bool) []string {
 	}
 	result := []string{}
 	for _, value := range values {
-		if pyStrip(value) != "" && !seen[key(value)] {
+		if trimText(value) != "" && !seen[key(value)] {
 			seen[key(value)] = true
-			result = append(result, pyStrip(value))
+			result = append(result, trimText(value))
 		}
 	}
 	return result

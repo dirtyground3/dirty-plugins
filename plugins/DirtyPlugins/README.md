@@ -17,8 +17,10 @@ use; pre-1.0 developer-build APIs such as the HTM `react.html` tag are gone.
 DirtyTasks uses this hub for its rule settings, native scene-filter editor,
 run journals, and attachment progress. Encoding refresh scans are
 identified through the shared backend so they do not trigger another automatic
-organization or encoding run. `dirty_plugins_client.py` provides a standard-library
-Stash transport and Windows child-process containment for backend workers.
+organization or encoding run. The package also holds the server program every Dirty plugin runs,
+`dirty-plugins-hub`, built from the Go module in `native/dirtyplugins/`. Keep this
+folder named `dirtyPlugins`, beside the other plugins, so they can find it.
+`THIRD-PARTY-LICENSES.txt` lists the licenses of the code it contains.
 
 The shared runtime includes the GraphQL client, plugin-configuration helpers,
 value coercion, stacked notifications, reusable React settings-card, section,
@@ -192,11 +194,11 @@ The hub runs a plugin's setup once per page, ignores a reloaded bundle and
 reports a failed registration once as `[<pluginId>] registration failed` in the
 console.
 
-The hub's Python backend logs through Stash's plugin log protocol as
+The hub logs through Stash's plugin log protocol as
 `[Plugin / DirtyPlugins]`, recording a `started`/`finished` pair (mode and
 elapsed milliseconds) for every operation. Set **Settings → General → Log
-level** to `Debug` and open **Settings → Logs** to read it. The other backends
-share this protocol (`dirty_plugins_protocol.serve`).
+level** to `Debug` and open **Settings → Logs** to read it. The other plugins
+log the same way under their own names.
 
 ## Screenshot
 
@@ -206,7 +208,7 @@ The hub gives every installed Dirty plugin its own tab and consistent settings
 layout. This capture shows DirtyMultiscreen's standard typed settings; DirtyRank,
 and DirtyTasks render custom panels in the same page.
 
-For a manual installation, copy this directory alongside the other Dirty
+For a manual installation, copy the staged directory alongside the other Dirty
 plugin directories and reload plugins in Stash.
 
 ## License

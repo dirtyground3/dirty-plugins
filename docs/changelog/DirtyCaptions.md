@@ -2,7 +2,11 @@
 
 Newest first. Each GitHub Release of DirtyCaptions uses the entry that names its version.
 
-- **DirtyCaptions 1.0.14:**
+- **DirtyCaptions 1.2.0:** no Python needed.
+  - Python is no longer needed. DirtyPlugins now includes the program that does the
+    server work, for Windows, Linux and macOS.
+  - For this update, install the new version of DirtyPlugins and of every other
+    Dirty plugin you use, then hard-refresh Stash (Ctrl+F5).
   - If DirtyPlugins is missing or disabled, one notice explains how to restore it.
 
 - **DirtyCaptions 1.0.13:** the caption index no longer rechecks its state when another Dirty plugin saves its

@@ -366,9 +366,9 @@ starting deviation tuned for them.
 
 ## Installation
 
-Install DirtyRank from the Dirty Plugins package source, or copy both the
-`DirtyRank` and sibling `DirtyPlugins` directories into the Stash plugins
-directory and reload plugins.
+Install DirtyRank from the Dirty Plugins package source, or copy the
+staged DirtyRank and DirtyPlugins directories into the Stash plugins directory as
+`dirtyRank` and `dirtyPlugins`, then reload plugins.
 
 Open **Settings → Plugins → DirtyRank → Open Dirty Plugins settings** to choose
 the default box and configure categories. Under **Boxes**, name each box and
@@ -478,7 +478,7 @@ and hard-refresh the browser (Ctrl+F5). Keep the shared database and package
 provenance intact.
 
 Run `npm test` for module algorithms/media/session tests, compiled-bundle
-registration tests and Python backend tests. The opt-in
+registration tests and the Go rating tests. The opt-in
 `tests/test_dirty_rank_stash_integration.py --binary /path/to/stash` checks an
 isolated Stash instance with generated portraits and videos, rating/undo
 round trips, native streams and the exact served bundle. After

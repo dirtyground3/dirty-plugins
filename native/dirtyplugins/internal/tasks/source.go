@@ -246,7 +246,7 @@ func (s *tagSource) byFingerprints(fingerprints [][]fingerprint) []remoteMatch {
 	return results
 }
 
-// decodeAll decodes one JSON value and refuses anything after it, as Python's json.load does.
+// decodeAll decodes one JSON value and refuses anything after it.
 func decodeAll(decoder *json.Decoder, target any) error {
 	if err := decoder.Decode(target); err != nil {
 		return err

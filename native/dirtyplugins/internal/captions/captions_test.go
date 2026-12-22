@@ -288,7 +288,7 @@ func TestCancelledJobQueuesRefreshThatArrivedBeforeItStarted(t *testing.T) {
 	}
 }
 
-func TestScanKeyMatchesPythonAndStaysJSON(t *testing.T) {
+func TestScanKeyKeepsItsStoredFormAndStaysJSON(t *testing.T) {
 	if key := scanKey("12", "2026-12-21T10:00:00+01:00"); key != `["12", "2026-12-21T10:00:00+01:00"]` {
 		t.Fatalf("key %s", key)
 	}

@@ -1,6 +1,6 @@
 """Opt-in Captions acceptance with isolated Stash and synthetic subtitles only.
 
-Run after npm run build. Add --go-hub to test temporary Python-free packages.
+Run after npm run build.
 Add --probe-helper with a compiled captions test executable to exercise Stop.
 Add --serve --stop-file for browser review.
 Never uses the live port 9999, personal media, or the live database.
@@ -19,8 +19,7 @@ import tempfile
 import time
 from unittest import mock
 
-from plugin_paths import runtime_path
-from test_dirty_tasks_stash_integration import Fixture, wait_for, add_build_mode_argument, select_build_mode, verify_served_bundle
+from test_dirty_tasks_stash_integration import Fixture, stage_plugin, wait_for, add_build_mode_argument, select_build_mode, verify_served_bundle
 from test_dirty_file_extractor_stash_integration import finish, job
 from test_dirty_tasks_organization_stash_integration import operation
 
@@ -223,17 +222,7 @@ def run_fixture(args, probe_root=None):
                        "DIRTY_CAPTION_FIXTURE_HEARTBEAT": str(probe_root / "heartbeat")}
 
     def prepare(root):
-        plugin = root / "plugins" / "dirtyCaptions"
-        shutil.copytree(runtime_path("DirtyCaptions"), plugin, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-        if args.go_hub:
-            manifest = plugin / "dirtyCaptions.yml"
-            original = manifest.read_text(encoding="utf-8")
-            python_exec = 'exec:\n  - python\n  - "{pluginDir}/dirty_captions.py"\n'
-            assert python_exec in original
-            manifest.write_text(original.replace(python_exec, "exec:\n  - ../dirtyPlugins/dirty-plugins-hub\n"),
-                                encoding="utf-8")
-            for path in plugin.glob("*.py"):
-                path.unlink()
+        stage_plugin(root, "DirtyCaptions", "dirtyCaptions")
         if probe_root:
             config = root / "config.yml"
             lines = config.read_text(encoding="utf-8").splitlines()
@@ -242,10 +231,8 @@ def run_fixture(args, probe_root=None):
                               encoding="utf-8")
 
     with mock.patch.dict(os.environ, environment):
-        fixture = Fixture(args.binary, prefix="dirty-captions-stash-", prepare=prepare, go_hub=args.go_hub)
+        fixture = Fixture(args.binary, prefix="dirty-captions-stash-", prepare=prepare)
     try:
-        if args.go_hub:
-            assert not list((fixture.root / "plugins").rglob("*.py"))
         fixture.gql("mutation{reloadPlugins}")
         fixture.gql("mutation{setPluginsEnabled(enabledMap:{dirtyPlugins:true,dirtyCaptions:true})}")
         print("FIXTURE " + fixture.url + " " + str(fixture.root), flush=True)
@@ -269,15 +256,12 @@ def run_fixture(args, probe_root=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True)
-    parser.add_argument("--go-hub", type=Path)
     parser.add_argument("--probe-helper", type=Path)
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--stop-file", type=Path)
     add_build_mode_argument(parser)
     args = parser.parse_args()
     select_build_mode(args)
-    if args.probe_helper and not args.go_hub:
-        parser.error("--probe-helper requires --go-hub")
     if args.probe_helper:
         with tempfile.TemporaryDirectory(prefix="dirty-captions-probe-") as directory:
             run_fixture(args, Path(directory))

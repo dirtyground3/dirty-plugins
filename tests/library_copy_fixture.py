@@ -15,13 +15,12 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import sqlite3
 import time
 import urllib.request
 
 from plugin_paths import ROOT, runtime_path
-from test_dirty_tasks_stash_integration import Fixture, add_build_mode_argument, select_build_mode
+from test_dirty_tasks_stash_integration import Fixture, stage_plugin, add_build_mode_argument, select_build_mode
 
 ABSOLUTE = re.compile(r"(?i)[a-z]:[\\/]|\\\\")
 EMBEDDED = re.compile(r"(?i)(?<![a-z0-9])[a-z]:[\\/]|\\\\(?=[^\\\s])")
@@ -41,13 +40,16 @@ def snapshot(live, target):
 
 
 def redirect(value, missing):
-    """Move absolute Windows paths, alone or inside decoded JSON, below `missing`."""
+    """Move absolute Windows paths, alone, in a sentence or inside decoded JSON, below `missing`."""
     if isinstance(value, dict):
         return {key: redirect(item, missing) for key, item in value.items()}
     if isinstance(value, list):
         return [redirect(item, missing) for item in value]
     if isinstance(value, str) and ABSOLUTE.match(value) and not value.startswith(missing):
         return missing + "\\" + value.replace(":", "", 1).lstrip("\\/")
+    if isinstance(value, str) and missing not in value:
+        # A message can name a path inside its text.
+        return EMBEDDED.sub(lambda match: missing + "\\" + match.group().replace(":", "").lstrip("\\/"), value)
     return value
 
 
@@ -169,8 +171,7 @@ def main():
         for plugin in registry:
             destination = root / "plugins" / plugin["id"]
             if not destination.exists():
-                shutil.copytree(runtime_path(plugin["directory"]), destination,
-                                ignore=shutil.ignore_patterns("runtime", "__pycache__", "*.sqlite*", "*.pyc"))
+                stage_plugin(root, plugin["directory"], plugin["id"])
         # Backends inherit this; an override pointing at the live database would defeat the copy.
         os.environ["DIRTY_PLUGINS_DATABASE_PATH"] = str(shared)
 

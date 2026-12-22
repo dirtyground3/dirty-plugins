@@ -157,7 +157,7 @@ func (s service) afterScan(jobID, start string) (indexStatus, error) {
 	return s.schedule()
 }
 
-// scanKey writes the same text as the Python key, json.dumps([jobID, start]).
+// scanKey is stored: keep its exact text, including the space.
 func scanKey(jobID, start string) string {
 	id, _ := json.Marshal(jobID)
 	at, _ := json.Marshal(start)

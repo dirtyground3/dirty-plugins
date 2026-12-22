@@ -1,6 +1,6 @@
 name: DirtyFileExtractor
 description: Copy selected scene and image files or extract selected marker clips into a separate folder without changing the originals.
-version: 1.0.12-rc
+version: 1.2.0-rc
 
 ui:
   requires:
@@ -11,7 +11,6 @@ ui:
     - extractScenes.css
 
 exec:
-  - python
-  - "{pluginDir}/extract_scenes.py"
+  - ../dirtyPlugins/dirty-plugins-hub
 interface: raw
 errLog: error

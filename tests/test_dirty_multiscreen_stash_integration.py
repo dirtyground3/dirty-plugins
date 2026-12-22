@@ -12,8 +12,7 @@ import subprocess
 import time
 import urllib.request
 
-from plugin_paths import runtime_path
-from test_dirty_tasks_stash_integration import Fixture, add_build_mode_argument, select_build_mode, verify_served_bundle
+from test_dirty_tasks_stash_integration import Fixture, stage_plugin, add_build_mode_argument, select_build_mode, verify_served_bundle
 
 
 def set_settings(fixture, **settings):
@@ -227,7 +226,7 @@ def main():
     select_build_mode(args)
     fixture = Fixture(args.binary)
     try:
-        shutil.copytree(runtime_path("DirtyMultiscreen"), fixture.root / "plugins" / "multiscreen")
+        stage_plugin(fixture.root, "DirtyMultiscreen", "multiscreen")
         fixture.gql("mutation{reloadPlugins}")
         fixture.gql("mutation{setPluginsEnabled(enabledMap:{dirtyPlugins:true,multiscreen:true,dirtyTasks:false})}")
         print("FIXTURE " + fixture.url + " " + str(fixture.root), flush=True)

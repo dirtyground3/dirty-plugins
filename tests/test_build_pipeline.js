@@ -21,13 +21,13 @@ for (const plugin of lib.registry) {
   const destination = runtimePath(plugin.directory);
   const expected = lib.installFiles(plugin, lib.readManifest(plugin, destination));
   assert.deepEqual(files(destination), [...expected].sort(), plugin.id + " stages exactly its install files");
-  // Only the bundle, the manifest and generated constants are built; every other install file is copied verbatim.
+  // Only the bundle, the manifest, settings and Go programs are built; every other install file is copied verbatim.
   for (const file of expected) {
     if (
       file === plugin.entry ||
       file === plugin.id + ".yml" ||
       file === lib.SETTINGS_DEFINITION_FILE ||
-      Object.hasOwn(plugin.generatedFiles || {}, file) ||
+      lib.nativeFiles(plugin).includes(file) ||
       Object.values(plugin.chunks || {}).includes(file)
     )
       continue;
@@ -38,6 +38,16 @@ for (const plugin of lib.registry) {
     );
   }
 }
+// The hub ships a program for every system, the launcher that picks one and the licenses of what they contain.
+const launcher = fs.readFileSync(runtimePath("DirtyPlugins", lib.HUB_PROGRAM), "utf8");
+assert(launcher.startsWith("#!/bin/sh\n") && !launcher.includes("\r"));
+for (const { os, file } of lib.HUB_TARGETS) {
+  const magic = fs.readFileSync(runtimePath("DirtyPlugins", file)).subarray(0, 4).toString("latin1");
+  assert(magic.startsWith({ windows: "MZ", linux: "\x7fELF", darwin: "\xcf\xfa\xed\xfe" }[os]), file);
+}
+const licenses = fs.readFileSync(runtimePath("DirtyPlugins", lib.HUB_LICENSES), "utf8");
+for (const name of ["The Go standard library", "golang.org/x/sys", "modernc.org/sqlite"])
+  assert(licenses.includes("=== " + name + " "), name + " license");
 // Encoding outputs are ordinary scene files: the only served assets are the compiled settings panel.
 assert.deepEqual(lib.readManifest(lib.pluginFor("DirtyTasks"), runtimePath("DirtyTasks")).ui.assets, { "/": "assets" });
 assert.deepEqual(fs.readdirSync(runtimePath("DirtyTasks", "assets")), ["dirtyTasksPanel.js"]);
@@ -70,12 +80,11 @@ function fails(pattern, message) {
   assert.match(result.stderr, pattern);
   assert.deepEqual(snapshot(output), before, "a failed build leaves every previous install file intact");
 }
-function identity(directory, native = false) {
+function identity(directory) {
   return run(
     "-e",
-    "const lib = require('./scripts/build-lib.cjs'); console.log(lib.sourceMetadata(lib.pluginFor(process.argv[1]), { native: process.argv[2] === 'native' }).identity)",
+    "const lib = require('./scripts/build-lib.cjs'); console.log(lib.sourceMetadata(lib.pluginFor(process.argv[1])).identity)",
     directory,
-    native ? "native" : "",
   ).stdout.trim();
 }
 try {
@@ -87,6 +96,11 @@ try {
   for (const file of ["package.json", "package-lock.json", "tsconfig.json", "build_site.sh"]) {
     fs.copyFileSync(path.join(lib.root, file), path.join(fixture, file));
   }
+  // A trivial program with no modules stands in for the hub: these tests build many times.
+  const launcherPath = path.join(lib.NATIVE_MODULE, "launcher", lib.HUB_PROGRAM);
+  write(launcherPath, fs.readFileSync(path.join(lib.root, launcherPath)));
+  write(path.join(lib.NATIVE_MODULE, "go.mod"), "module fixture\n\ngo 1.21\n");
+  write(path.join(lib.NATIVE_MODULE, "cmd", lib.HUB_PROGRAM, "main.go"), "package main\n\nfunc main() {}\n");
   const dependencies = path.join(lib.root, "node_modules");
   const fixtureDependencies = path.join(fixture, "node_modules");
   try {
@@ -163,42 +177,35 @@ try {
   assert(metadata.identity.startsWith(sharedCommit + "-"));
   assert.equal(metadata.date, "2020-01-02 00:00:00");
 
-  // Only a hub package that ships the Go module depends on it; its tests, test data
-  // and local builds never count, neither in the content hash nor the update date.
-  const hubIdentity = sharedIdentities[lib.registry.findIndex(p => p.id === "dirtyPlugins")];
-  const nativeIdentity = identity("DirtyPlugins", true);
+  // Only the hub package depends on the Go module; its tests, test data and local builds
+  // never count, neither in the content hash nor the update date.
+  const hubIndex = lib.registry.findIndex(plugin => plugin.id === lib.HUB_ID);
   write("native/dirtyplugins/hub_test.go", "package hub");
   write("native/dirtyplugins/testdata/request.json", "{}");
-  git("add", "native");
+  git("add", "native/dirtyplugins/hub_test.go", "native/dirtyplugins/testdata");
   commit("2020-01-03T00:00:00Z", "Go tests");
   write("native/dirtyplugins/dirty-plugins-hub", "local build");
   write("native/dirtyplugins/dirty-plugins-hub.exe", "local build");
-  assert.equal(identity("DirtyPlugins", true), nativeIdentity);
+  assert.equal(identity("DirtyPlugins"), sharedIdentities[hubIndex]);
   write("native/dirtyplugins/go.sum", "fixture");
-  const moduleIdentity = identity("DirtyPlugins", true);
-  assert.notEqual(moduleIdentity, nativeIdentity);
-  write("native/dirtyplugins/licenses/example.txt", "fixture license");
-  assert.notEqual(identity("DirtyPlugins", true), moduleIdentity);
-  assert.equal(identity("DirtyPlugins"), hubIdentity, "the published Python hub ignores the Go module");
+  assert.notEqual(identity("DirtyPlugins"), sharedIdentities[hubIndex]);
   assert.equal(identity("DirtyRank"), metadata.identity);
-  fs.rmSync(path.join(fixture, "native"), { recursive: true });
+  fs.rmSync(path.join(fixture, "native/dirtyplugins/go.sum"));
 
   // The hub's grid validation and the player use the same Multiscreen schema.
-  const hubBeforeSchemaChange = snapshot(path.join(fixture, ".build/plugins/DirtyPlugins"));
   const multiscreenSchemaPath = "schemas/multiscreen.settings.json";
   const multiscreenSchema = JSON.parse(fs.readFileSync(path.join(fixture, multiscreenSchemaPath), "utf8"));
   multiscreenSchema.settings.rows.max = 7;
   multiscreenSchema.settings.tvModeDuration.max = 420;
   write(multiscreenSchemaPath, JSON.stringify(multiscreenSchema));
-  git("add", multiscreenSchemaPath);
+  build(); // A schema's Go constants are committed with it.
+  git("add", multiscreenSchemaPath, "native/dirtyplugins/internal");
   const schemaCommit = commit("2020-01-03T00:00:00Z", "Multiscreen setting change");
   const schemaIdentities = lib.registry.map(plugin => identity(plugin.directory));
   for (const [index, plugin] of lib.registry.entries())
     if (plugin.id === "multiscreen" || plugin.id === "dirtyPlugins")
       assert(schemaIdentities[index].startsWith(schemaCommit + "-"));
     else assert.equal(schemaIdentities[index], sharedIdentities[index], plugin.id + " keeps its package identity");
-  build();
-  assert.notDeepEqual(snapshot(path.join(fixture, ".build/plugins/DirtyPlugins")), hubBeforeSchemaChange);
   const updatedDefinition = JSON.parse(
     fs.readFileSync(path.join(fixture, ".build/plugins/DirtyMultiscreen", lib.SETTINGS_DEFINITION_FILE), "utf8"),
   );
@@ -319,6 +326,11 @@ try {
   manifest.ui.css.push("missing.css");
   fs.writeFileSync(manifestPath, YAML.stringify(manifest));
   fails(/missing install file missing\.css/, "manifest assets must exist");
+  // Every backend is the hub's program; a package never starts another.
+  for (const exec of [["node", "{pluginDir}/dirty_tasks.js"], ["./dirty-plugins-hub"]]) {
+    fs.writeFileSync(manifestPath, YAML.stringify({ ...YAML.parse(sourceManifest), exec }));
+    fails(/backend must be exec: \[\.\.\/dirtyPlugins\/dirty-plugins-hub\]/, "backends run the shared Go program");
+  }
   // A manifest serves only its compiled entry; extra scripts are rejected.
   manifest.ui.css.pop();
   manifest.ui.javascript.push("extra.js");

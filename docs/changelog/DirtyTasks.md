@@ -2,7 +2,11 @@
 
 Newest first. Each GitHub Release of DirtyTasks uses the entry that names its version.
 
-- **DirtyTasks 1.0.17:** parallel encoding, WMA audio conversion and faster page loads.
+- **DirtyTasks 1.2.0:** no Python needed, automatic tasks without an open tab, and parallel encoding.
+  - Python is no longer needed. DirtyPlugins now includes the program that does the
+    server work, for Windows, Linux and macOS.
+  - For this update, install the new version of DirtyPlugins and of every other
+    Dirty plugin you use, then hard-refresh Stash (Ctrl+F5).
   - Organization and encoding now use the same DirtyTasks settings and job
     controls. Organization notifications and tag update logs use the DirtyTasks
     name. Existing approvals, rules and run history stay in place.

@@ -82,10 +82,10 @@ func checkIdentity(inputs sceneInputs, patterns []string, mode string) string {
 }
 
 // fold compares tag names without case or surrounding space.
-func fold(name string) string { return casefold(pyStrip(name)) }
+func fold(name string) string { return casefold(trimText(name)) }
 
-// pyStrip is Python's str.strip(), whose whitespace also includes U+001C to U+001F.
-func pyStrip(text string) string {
+// trimText trims Unicode spaces and U+001C to U+001F.
+func trimText(text string) string {
 	return strings.TrimFunc(text, func(r rune) bool { return unicode.IsSpace(r) || r >= 0x1c && r <= 0x1f })
 }
 
@@ -166,7 +166,7 @@ func (l *localTags) resolve(tag stashBoxTag) (string, error) {
 	if existing, err := l.matched(tag); err != nil || existing != "" {
 		return existing, err
 	}
-	created := localTag{Name: pyStrip(tag.Name), StashIDs: []stashID{{l.endpoint, tag.ID}}}
+	created := localTag{Name: trimText(tag.Name), StashIDs: []stashID{{l.endpoint, tag.ID}}}
 	var data struct {
 		TagCreate struct {
 			ID string `json:"id"`
@@ -256,7 +256,7 @@ func sceneResult(candidates []remoteMatch) sceneTags {
 			return sceneTags{err: sourceError("The tagger returned an incomplete tag list.")}
 		}
 		for _, tag := range *c.scenes[0].Tags {
-			if tag.ID == "" || pyStrip(tag.Name) == "" {
+			if tag.ID == "" || trimText(tag.Name) == "" {
 				return sceneTags{err: sourceError("The tagger returned an invalid tag.")}
 			}
 			tags = append(tags, tag)
@@ -269,8 +269,7 @@ func exclusionPatterns(patterns []string, log io.Writer) []*regexp.Regexp {
 	var compiled []*regexp.Regexp
 	for _, pattern := range patterns {
 		// Stash lowercases both patterns and names and matches them with Go's regexp, so
-		// \w is ASCII and lookarounds are invalid here as they are in Stash. The Python
-		// backend's re module differed from Stash on both.
+		// \w is ASCII and lookarounds are invalid here as they are in Stash.
 		if expression, err := regexp.Compile(strings.ToLower(pattern)); err == nil {
 			compiled = append(compiled, expression)
 		} else {

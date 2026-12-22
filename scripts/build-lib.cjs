@@ -33,17 +33,24 @@ const historyExclusions = [
   "**/*.bak",
   "**/*.backup",
 ].map(pattern => ":(icase,glob,exclude)" + pattern);
-// Only the Go sources, module files, licenses and launcher a hub build ships count; tests,
-// test data and local builds never change its identity or update date.
+const HUB_ID = "dirtyPlugins";
+const HUB_PROGRAM = "dirty-plugins-hub";
+// Stash runs Windows' adjacent .exe itself; elsewhere the launcher picks a program from bin/.
+const HUB_TARGETS = ["windows/amd64", "linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64"].map(target => {
+  const [os, arch] = target.split("/");
+  return { os, arch, file: os === "windows" ? HUB_PROGRAM + ".exe" : `bin/${HUB_PROGRAM}-${os}-${arch}` };
+});
+const HUB_LICENSES = "THIRD-PARTY-LICENSES.txt";
+// Only the Go sources, module files and launcher count towards the hub package; tests, test
+// data and local builds never change its identity or update date.
 const NATIVE_MODULE = "native/dirtyplugins";
-const nativeInput =
-  /^native\/dirtyplugins\/((?:launcher|licenses)\/[^/]+|go\.(mod|sum)|(?!.*\/testdata\/).+(?<!_test)\.go)$/;
+const nativeInput = /^native\/dirtyplugins\/(launcher\/[^/]+|go\.(mod|sum)|(?!.*\/testdata\/).+(?<!_test)\.go)$/;
 const nativeExclusions = ["native/**/*_test.go", "native/**/testdata/**"].map(
   pattern => ":(icase,glob,exclude)" + pattern,
 );
 // Installs never contain source, tooling, tests or runtime data.
 const FORBIDDEN_INSTALL_FILE =
-  /(^|\/)(src|runtime|__pycache__|node_modules|tests)(\/|$)|\.sqlite|\.(pyc|pyo|bak|ts|tsx|map)$/i;
+  /(^|\/)(src|runtime|__pycache__|node_modules|tests)(\/|$)|\.sqlite|\.(py|pyc|pyo|bak|ts|tsx|map)$/i;
 
 function pluginFor(directory) {
   const plugin = registry.find(value => value.directory === directory);
@@ -122,17 +129,20 @@ function readManifest(plugin, directory = pluginDirectory(plugin)) {
   return YAML.parse(fs.readFileSync(installPath(directory, plugin.id + ".yml"), "utf8"));
 }
 
-/** Install files: the manifest and its assets, same-directory Python, compiled chunks, generated and listed extras, README and LICENSE. */
+/** The hub's Go programs for every system, their launcher and the licenses of what they contain. */
+function nativeFiles(plugin) {
+  return plugin.id === HUB_ID ? [HUB_PROGRAM, ...HUB_TARGETS.map(target => target.file), HUB_LICENSES] : [];
+}
+
+/** Install files: the manifest and its assets, compiled chunks and Go programs, generated and listed extras, README and LICENSE. */
 function installFiles(plugin, manifest, settings = manifest.settings) {
-  const python = fs.readdirSync(pluginDirectory(plugin)).filter(name => name.endsWith(".py"));
   return [
     ...new Set([
       plugin.id + ".yml",
       ...((manifest.ui && manifest.ui.javascript) || []),
       ...((manifest.ui && manifest.ui.css) || []),
-      ...python,
       ...Object.values(plugin.chunks || {}),
-      ...Object.keys(plugin.generatedFiles || {}),
+      ...nativeFiles(plugin),
       ...(Object.keys(settings || {}).length ? [SETTINGS_DEFINITION_FILE] : []),
       ...(plugin.extraFiles || []),
       "README.md",
@@ -175,16 +185,13 @@ function walkFiles(directory) {
     .flatMap(name => walkFiles(path.join(directory, name)));
 }
 
-/**
- * Package identity: the last commit touching the plugin or shared inputs, plus a hash of their current contents.
- * The published hub still runs Python, so its Go module counts only for packages that ship it (`native`).
- */
-function sourceMetadata(plugin, { native = false } = {}) {
-  const schemaInputs = [
-    ...new Set([plugin.id, ...(plugin.generatedImports || []), ...Object.values(plugin.generatedFiles || {})]),
-  ].map(id => "schemas/" + id + ".settings.json");
+/** Package identity: the last commit touching the plugin or shared inputs, plus a hash of their current contents. */
+function sourceMetadata(plugin) {
+  const schemaInputs = [...new Set([plugin.id, ...(plugin.generatedImports || [])])].map(
+    id => "schemas/" + id + ".settings.json",
+  );
   const buildInputs = [...sharedInputs, ...schemaInputs];
-  if (native && plugin.id === "dirtyPlugins") buildInputs.push(NATIVE_MODULE);
+  if (plugin.id === HUB_ID) buildInputs.push(NATIVE_MODULE);
   // Sort normalized relative paths so every system hashes the files in the same order.
   const inputs = Array.from(
     new Set(
@@ -237,6 +244,11 @@ module.exports = {
   pluginsRoot,
   registry,
   FORBIDDEN_INSTALL_FILE,
+  HUB_ID,
+  HUB_LICENSES,
+  HUB_PROGRAM,
+  HUB_TARGETS,
+  NATIVE_MODULE,
   SETTINGS_DEFINITION_FILE,
   pluginFor,
   pluginDirectory,
@@ -244,6 +256,7 @@ module.exports = {
   recoverBuild,
   promoteBuild,
   readManifest,
+  nativeFiles,
   installFiles,
   compileOptions,
   sourceMetadata,

@@ -1,12 +1,11 @@
-"""Opt-in hub checks with all eight staged plugins in an isolated Stash, never port 9999."""
+"""Opt-in hub checks with all seven staged plugins in an isolated Stash, never port 9999."""
 import argparse
 import json
 from pathlib import Path
-import shutil
 import time
 
-from plugin_paths import ROOT, runtime_path
-from test_dirty_tasks_stash_integration import Fixture, exercise, verify_frontend, add_build_mode_argument, select_build_mode, verify_served_bundle
+from plugin_paths import ROOT
+from test_dirty_tasks_stash_integration import Fixture, stage_plugin, exercise, verify_frontend, add_build_mode_argument, select_build_mode, verify_served_bundle
 
 
 def verify_hub_frontend(fixture):
@@ -30,8 +29,7 @@ def main():
         for plugin in registry:
             destination = fixture.root / "plugins" / plugin["id"]
             if not destination.exists():
-                shutil.copytree(runtime_path(plugin["directory"]), destination,
-                                ignore=shutil.ignore_patterns("runtime", "__pycache__", "*.sqlite*", "*.pyc"))
+                stage_plugin(fixture.root, plugin["directory"], plugin["id"])
         fixture.gql("mutation{reloadPlugins}")
         enabled = {plugin["id"]: True for plugin in registry}
         fixture.gql("mutation{setPluginsEnabled(enabledMap:{" +

@@ -210,7 +210,7 @@ type qualityChoice struct {
 }
 
 func (op *encodingOperation) searchKey(encoder string) string {
-	// Python serializes the sample duration as a float, including its decimal.
+	// Saved keys hold the sample duration with a decimal.
 	return digest([]any{qualitySearchVersion, op.QuickHash, op.Identity.Size, op.Dimensions, encoder,
 		op.Rule.raw["vmaf"], qualityCRFRange[op.Rule.Codec], json.Number(fmt.Sprintf("%d.0", qualitySampleSeconds)), qualitySamplePoints})
 }

@@ -6,7 +6,7 @@ Run after `./build_site.sh _site/main`. An isolated Stash reads this repository'
 source from a local HTTP server and installs the six public plugins with its own package
 manager; DirtyPlugins must follow as their declared dependency. Installed files must equal
 the ZIPs (plus Stash's own `manifest` record) with no source, tooling or runtime data, and
-every plugin must load, serve its staged bundle and run its Python backend.
+every plugin must load, serve its staged bundle and run its Go backend.
 """
 import argparse
 from functools import partial
@@ -136,11 +136,11 @@ def main():
         assert operation(fixture, "dirtyPlugins", "getAllSettings")["settingsDefinitions"]["multiscreen"] == definitions["multiscreen"]
         fixture.gql("mutation{setPluginsEnabled(enabledMap:{multiscreen:true})}")
         print("PASS: installed settings definitions come from the packages, including disabled plugins", flush=True)
-        # Backends import their generated metadata when they load, so any operation proves it shipped.
         rank = operation(fixture, "dirtyRank", "getSettings")
         assert rank["settings"] == {} and rank["revision"] == 0, rank
         assert isinstance(operation(fixture, "dirtyTasks", "listRuns", task="encoding"), (dict, list))
-        print("PASS: installed hub, Rank and DirtyTasks backends run, including generated metadata modules", flush=True)
+        assert operation(fixture, "dirtyCaptions", "indexStatus")["status"] is None
+        print("PASS: the installed Go hub answers for itself, Rank, DirtyTasks and Captions", flush=True)
     except Exception:
         if fixture.log:
             fixture.log.flush()

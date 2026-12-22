@@ -3,7 +3,7 @@
 Display embedded text subtitles in Stash's native scene player without creating
 separate subtitle files or re-encoding the video. Includes scene filters for
 embedded subtitle tracks. Requires Stash 0.31.1 or newer,
-Python 3.9+, FFmpeg/ffprobe, and the **DirtyPlugins** hub on the Stash
+FFmpeg/ffprobe, and the **DirtyPlugins** hub on the Stash
 server. Playback and seeking have been verified with Stash 0.31.1 and embedded
 MP4 `mov_text` captions.
 
@@ -203,7 +203,7 @@ browser-native fullscreen on mobile depends on its text-track support.
 
 ## How it works
 
-The Python entry point resolves the scene file through Stash using its scene
+The DirtyPlugins program resolves the scene file through Stash using its scene
 and file IDs. An unchanged file that the caption index found without subtitle
 streams returns no tracks at once. Otherwise FFprobe lists subtitle streams; FFmpeg converts each supported
 text track to WebVTT through stdout. The backend opens the source for reading
@@ -239,8 +239,8 @@ Reload Stash plugins, then hard-refresh the browser (**Ctrl+F5**).
 
 The frontend uses strict TypeScript modules and focused TSX components under
 `src/`, compiled to the sole `dirtyCaptions.js` script. React comes from Stash
-and shared services/components come from the DirtyPlugins public API. Python,
-settings keys, native filters and media/index storage contracts are unchanged.
+and shared services/components come from the DirtyPlugins public API. The
+server code lives in `native/dirtyplugins/internal/captions`.
 
 The entry registers once through the hub's `registerPlugin`; imported modules
 do not install patches or listeners. Stash patches and the native filter

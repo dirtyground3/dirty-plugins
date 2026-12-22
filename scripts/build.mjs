@@ -1,11 +1,13 @@
+import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import * as esbuild from "esbuild";
 import YAML from "yaml";
 import lib from "./build-lib.cjs";
-import { manifestSettings, pythonModule, settingsDefinition, writeGenerated } from "./generate-settings.mjs";
+import { manifestSettings, settingsDefinition, writeGenerated } from "./generate-settings.mjs";
 
 const {
   root,
@@ -13,16 +15,21 @@ const {
   pluginsRoot,
   registry,
   FORBIDDEN_INSTALL_FILE,
+  HUB_ID,
+  HUB_LICENSES,
+  HUB_PROGRAM,
+  HUB_TARGETS,
+  NATIVE_MODULE,
   SETTINGS_DEFINITION_FILE,
   pluginDirectory,
   installPath,
   recoverBuild,
   promoteBuild,
   readManifest,
+  nativeFiles,
   installFiles,
   compileOptions,
 } = lib;
-const HUB_ID = "dirtyPlugins";
 // Architecture rules for plugin source; the hub owns transport and capture detection.
 const SOURCE_RULES = [
   [/\bfetch\(\s*["'`]\/graphql/, 'use DirtyPlugins.graphql; only the hub calls fetch("/graphql")'],
@@ -41,21 +48,21 @@ function validatePlugin(plugin, manifest, schemas, settings) {
     fail("missing hub dependency (ui.requires: dirtyPlugins)");
   if (schemas[plugin.id] && manifest.settings)
     fail("settings are generated from schemas/" + plugin.id + ".settings.json; remove them from the manifest");
-  for (const [file, id] of Object.entries(plugin.generatedFiles || {}))
-    if (!file.endsWith(".py") || !schemas[id]) fail("invalid generated file " + file);
+  // Every backend is the hub's Go program: siblings reach it in the neighbouring plugin folder.
+  const program = (plugin.id === HUB_ID ? "./" : "../" + HUB_ID + "/") + HUB_PROGRAM;
+  if (manifest.exec || manifest.tasks || manifest.hooks || plugin.id === HUB_ID)
+    if (JSON.stringify(manifest.exec) !== JSON.stringify([program]) || manifest.interface !== "raw")
+      fail("the backend must be exec: [" + program + "] with interface: raw");
   for (const id of plugin.generatedImports || []) if (!schemas[id]) fail("missing schemas/" + id + ".settings.json");
   for (const name of plugin.bundledPackages || []) {
     if (!fs.existsSync(path.join(root, "node_modules", name, "package.json")))
       fail("missing bundled package " + name + "; run npm ci");
   }
   const files = installFiles(plugin, manifest, settings);
-  const exec = (manifest.exec || [])
-    .filter(argument => /^\{pluginDir\}[\\/]/.test(argument))
-    .map(argument => argument.slice(12));
-  for (const file of [...exec, ...Object.values(manifest.ui?.assets || {}), ...(plugin.runtimeDirectories || [])])
+  for (const file of [...Object.values(manifest.ui?.assets || {}), ...(plugin.runtimeDirectories || [])])
     installPath(pluginDirectory(plugin), file);
   const assets = Object.values(manifest.ui?.assets || {}).filter(asset => !plugin.runtimeDirectories?.includes(asset));
-  for (const file of [...exec, ...assets])
+  for (const file of assets)
     if (!files.some(installed => installed === file || installed.startsWith(file + "/")))
       fail("manifest references a file that is not installed: " + file);
   for (const output of Object.values(plugin.chunks || {}))
@@ -67,7 +74,7 @@ function validatePlugin(plugin, manifest, schemas, settings) {
     if (
       file === plugin.entry ||
       file === SETTINGS_DEFINITION_FILE ||
-      Object.hasOwn(plugin.generatedFiles || {}, file) ||
+      nativeFiles(plugin).includes(file) ||
       isChunk(plugin, file)
     )
       continue;
@@ -162,6 +169,48 @@ function boundaries(plugin) {
   };
 }
 
+const run = promisify(execFile);
+
+/** The Go programs of the hub: every system in a release, only this one in a development build. */
+async function buildHub(destination, mode) {
+  const system = process.platform === "win32" ? "windows" : process.platform;
+  const cpu = process.arch === "x64" || system === "windows" ? "amd64" : process.arch;
+  const targets = HUB_TARGETS.filter(({ os, arch }) => mode === "release" || (os === system && arch === cpu));
+  const module = path.join(root, NATIVE_MODULE);
+  const go = async (args, { os, arch } = {}) => {
+    const env = { ...process.env, CGO_ENABLED: "0", ...(os && { GOOS: os, GOARCH: arch }) };
+    try {
+      return (await run("go", args, { cwd: module, env, maxBuffer: 1 << 26 })).stdout.trim();
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      throw new Error("Building DirtyPlugins needs Go on PATH; " + NATIVE_MODULE + "/go.mod names the version.");
+    }
+  };
+  const modules = new Map();
+  await Promise.all(
+    targets.map(async target => {
+      const output = path.join(destination, target.file);
+      const flags = ["-trimpath", "-buildvcs=false", "-ldflags=-s -w -buildid="];
+      await go(["build", ...flags, "-o", output, "./cmd/" + HUB_PROGRAM], target);
+      fs.chmodSync(output, 0o755);
+      const format = "{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}\t{{.Dir}}{{end}}{{end}}";
+      const listed = await go(["list", "-deps", "-f", format, "./cmd/" + HUB_PROGRAM], target);
+      for (const line of listed.split(/\r?\n/).filter(Boolean)) modules.set(...line.split("\t"));
+    }),
+  );
+  const [version, goroot] = (await go(["env", "GOVERSION", "GOROOT"])).split(/\r?\n/);
+  const licenses = [["The Go standard library " + version, goroot], ...[...modules].sort()].map(([name, directory]) => {
+    const files = fs.readdirSync(directory).filter(file => /^(licen[cs]e|copying|notice|patents)/i.test(file));
+    if (!files.length) throw new Error("No license file in " + name);
+    const texts = files.map(file => fs.readFileSync(path.join(directory, file), "utf8").replace(/\r\n/g, "\n").trim());
+    return "=== " + name + " ===\n\n" + texts.join("\n\n") + "\n";
+  });
+  fs.writeFileSync(path.join(destination, HUB_LICENSES), licenses.join("\n"));
+  const launcher = path.join(destination, HUB_PROGRAM);
+  fs.copyFileSync(path.join(module, "launcher", HUB_PROGRAM), launcher);
+  fs.chmodSync(launcher, 0o755);
+}
+
 /** Stage every plugin, retain the previous build, then promote with rollback on failure. */
 export async function buildPlugins(mode = "release") {
   if (!["release", "development"].includes(mode)) throw new Error("Unknown build mode: " + mode);
@@ -191,13 +240,12 @@ export async function buildPlugins(mode = "release") {
       const output = installPath(destination, file);
       fs.mkdirSync(path.dirname(output), { recursive: true });
       if (file === plugin.entry || file === plugin.id + ".yml" || isChunk(plugin, file)) continue;
+      if (nativeFiles(plugin).includes(file)) continue;
       if (file === SETTINGS_DEFINITION_FILE)
         fs.writeFileSync(output, settingsDefinition(plugin.id, manifest.version, schema));
-      else if (Object.hasOwn(plugin.generatedFiles || {}, file)) {
-        const id = plugin.generatedFiles[file];
-        fs.writeFileSync(output, pythonModule(id, schemas[id]));
-      } else fs.copyFileSync(installPath(pluginDirectory(plugin), file), output);
+      else fs.copyFileSync(installPath(pluginDirectory(plugin), file), output);
     }
+    if (plugin.id === HUB_ID) await buildHub(destination, mode);
     // Chunks first: the entry imports each one by its content hash.
     const hashes = {};
     for (const [source, output] of Object.entries(plugin.chunks || {})) {
@@ -232,7 +280,7 @@ function watchPlugins(mode) {
     running = running.then(() => buildPlugins(mode)).catch(error => console.error(error.message));
   };
   rebuild();
-  for (const directory of ["plugins", "schemas", "types"]) {
+  for (const directory of ["plugins", "schemas", "types", NATIVE_MODULE]) {
     fs.watch(path.join(root, directory), { recursive: true }, (_event, filename) => {
       if (/(^|[\\/])(runtime|__pycache__)([\\/]|$)/.test(filename || "")) return;
       clearTimeout(timer);
@@ -240,7 +288,7 @@ function watchPlugins(mode) {
     });
   }
   console.log(
-    "Watching plugins, schemas and types. Copy staged files, reload plugins, and hard-refresh Stash after changes.",
+    "Watching plugins, schemas, types and the Go module. Copy staged files, reload plugins, and hard-refresh Stash after changes.",
   );
 }
 

@@ -1,21 +1,18 @@
 """Opt-in Extractor acceptance with isolated Stash and synthetic media only.
 
-Run after npm run build. Add --go-hub to test temporary Python-free packages.
+Run after npm run build.
 --serve --stop-file leaves the fixture for UI review.
 Never connects to the live port 9999 or reads its media/database.
 """
 import argparse
 import hashlib
-import importlib.util
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import time
-from unittest import mock
 
-from plugin_paths import runtime_path
-from test_dirty_tasks_stash_integration import Fixture, wait_for, add_build_mode_argument, select_build_mode, verify_served_bundle
+from test_dirty_tasks_stash_integration import Fixture, stage_plugin, wait_for, add_build_mode_argument, select_build_mode, verify_served_bundle
 
 
 def set_settings(fixture, **settings):
@@ -47,37 +44,22 @@ def verify_frontend(fixture):
 
 
 def verify_selection_batches(fixture, scene_id, marker_id, image_id):
-    if fixture.go_hub:
-        missing = [str(n) for n in range(100000, 100999)]
-        dry = fixture.root / "batch-output"
-        set_settings(fixture, destinationFolder=str(dry), dryRun=True)
-        args = {"scene_ids": missing[:500] + [scene_id, scene_id] + missing[500:],
-                "marker_ids": ["100000", marker_id], "image_ids": [image_id, "100000"], "backendVersion": 1}
-        result = fixture.gql('mutation($args:Map!){runPluginOperation(plugin_id:"extractScenes",args:$args)}',
-                             {"args": args})["runPluginOperation"]
-        if isinstance(result, str):
-            result = json.loads(result)
-        assert result["scenes_requested"] == 1000, result
-        assert [entry["scene_id"] for entry in result["missing"][:-2]] == missing
-        assert result["missing"][-2:] == [{"marker_id": "100000", "reason": "marker not found"},
-                                          {"image_id": "100000", "reason": "image not found"}]
-        assert [entry["kind"] for entry in result["copied"]] == ["scene", "marker", "image"]
-        assert not dry.exists()
-        print("PASS: Go resolves 1,000 selected scene IDs and reports deleted scenes, markers and images in order", flush=True)
-        return
-    spec = importlib.util.spec_from_file_location("extractor_selection_fixture", runtime_path("DirtyFileExtractor", "extract_scenes.py"))
-    backend = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(backend)
-    client = backend.StashClient({"Host": "127.0.0.1", "Port": fixture.port})
     missing = [str(n) for n in range(100000, 100999)]
-    selections = backend.selections_from_args({"scene_ids": missing[:500] + [scene_id, scene_id] + missing[500:],
-                                               "marker_ids": [marker_id], "image_ids": [image_id]})
-    with mock.patch.object(client, "call", wraps=client.call) as calls:
-        items, absent = backend.resolve_selected_items(client, selections)
-    assert calls.call_count == 42, "Forty scene batches plus one marker and one image batch"
-    assert [(item["kind"], item["id"]) for item in items] == [("scene", scene_id), ("marker", marker_id), ("image", image_id)]
-    assert [item["scene_id"] for item in absent] == missing
-    print("PASS: 1,000 selected scene IDs use forty real Stash requests, missing/duplicate/mixed selection order preserved", flush=True)
+    dry = fixture.root / "batch-output"
+    set_settings(fixture, destinationFolder=str(dry), dryRun=True)
+    args = {"scene_ids": missing[:500] + [scene_id, scene_id] + missing[500:],
+            "marker_ids": ["100000", marker_id], "image_ids": [image_id, "100000"], "backendVersion": 1}
+    result = fixture.gql('mutation($args:Map!){runPluginOperation(plugin_id:"extractScenes",args:$args)}',
+                         {"args": args})["runPluginOperation"]
+    if isinstance(result, str):
+        result = json.loads(result)
+    assert result["scenes_requested"] == 1000, result
+    assert [entry["scene_id"] for entry in result["missing"][:-2]] == missing
+    assert result["missing"][-2:] == [{"marker_id": "100000", "reason": "marker not found"},
+                                      {"image_id": "100000", "reason": "image not found"}]
+    assert [entry["kind"] for entry in result["copied"]] == ["scene", "marker", "image"]
+    assert not dry.exists()
+    print("PASS: Go resolves 1,000 selected scene IDs and reports deleted scenes, markers and images in order", flush=True)
 
 
 def stop_extraction(fixture, selection, active):
@@ -197,16 +179,9 @@ def exercise(fixture):
     set_settings(fixture, **settings)
     stop_extraction(fixture, {"scene_ids": [scene["id"]], "image_ids": [image["id"]]},
                     lambda value: 0 < (value["progress"] or 0) < 1)
-    if fixture.go_hub:
-        wait_for(lambda: not cancel_output.exists(), timeout=15)
-        print("PASS: cancelling a throttled copy removes its reservation, partial file and empty folder", flush=True)
-        verify_marker_cancellation(fixture, scene_file, tag)
-    else:
-        assert not (cancel_output / image_file.name).exists(), "Cancellation must not process later selected items"
-        target = cancel_output / scene_file.name
-        assert not target.exists() or target.stat().st_size == 0
-        remnants = sorted(path.name for path in cancel_output.iterdir())
-        print("PASS: live byte progress and cancellation prevents finalized/later copies; cancellation remnants=" + json.dumps(remnants), flush=True)
+    wait_for(lambda: not cancel_output.exists(), timeout=15)
+    print("PASS: cancelling a throttled copy removes its reservation, partial file and empty folder", flush=True)
+    verify_marker_cancellation(fixture, scene_file, tag)
     assert original == {path: digest(path) for path in original}
     current = fixture.gql('query($id:ID!){findScene(id:$id){id details files{id path}}}', {"id": scene["id"]})["findScene"]
     assert current["files"] == scene["files"] and current["details"] == "Preserve original metadata"
@@ -220,28 +195,13 @@ def exercise(fixture):
 def main():
     parser = argparse.ArgumentParser(description=__doc__); parser.add_argument("--binary", required=True)
     parser.add_argument("--serve", action="store_true"); parser.add_argument("--stop-file", type=Path)
-    parser.add_argument("--go-hub", type=Path)
     add_build_mode_argument(parser)
     args = parser.parse_args()
     select_build_mode(args)
 
-    def prepare(root):
-        extractor = root / "plugins" / "extractScenes"
-        shutil.copytree(runtime_path("DirtyFileExtractor"), extractor,
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-        if args.go_hub:
-            manifest = extractor / "extractScenes.yml"
-            raw = manifest.read_text(encoding="utf-8")
-            old = 'exec:\n  - python\n  - "{pluginDir}/extract_scenes.py"\n'
-            assert old in raw
-            manifest.write_text(raw.replace(old, 'exec:\n  - ../dirtyPlugins/dirty-plugins-hub\n'), encoding="utf-8")
-            for path in extractor.glob("*.py"):
-                path.unlink()
-
-    fixture = Fixture(args.binary, prefix="dirty-extractor-stash-", prepare=prepare, go_hub=args.go_hub)
+    fixture = Fixture(args.binary, prefix="dirty-extractor-stash-",
+                      prepare=lambda root: stage_plugin(root, "DirtyFileExtractor", "extractScenes"))
     try:
-        if args.go_hub:
-            assert not list((fixture.root / "plugins").rglob("*.py"))
         fixture.gql("mutation{reloadPlugins}"); fixture.gql("mutation{setPluginsEnabled(enabledMap:{dirtyPlugins:true,extractScenes:true})}")
         print("FIXTURE " + fixture.url + " " + str(fixture.root), flush=True)
         verify_frontend(fixture); ids = exercise(fixture)

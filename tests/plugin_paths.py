@@ -1,11 +1,12 @@
-"""Separate authored-source contract paths from staged runtime/backend paths."""
+"""Authored sources and staged installs."""
 import json
 import os
+import platform
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# Backend protocol tests launch Python children; -B on discovery is not inherited.
+# -B on discovery is not inherited by child processes.
 sys.dont_write_bytecode = True
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 _registry = json.loads((ROOT / "scripts/plugin-registry.json").read_text(encoding="utf-8"))
@@ -35,3 +36,11 @@ def runtime_path(plugin, file=""):
     if not path.exists():
         raise RuntimeError("Missing staged runtime file: " + str(path) + ". Run `npm run build`.")
     return path
+
+
+def hub_program():
+    """This system's staged Go program."""
+    if os.name == "nt":
+        return runtime_path("DirtyPlugins", "dirty-plugins-hub.exe")
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine(), platform.machine())
+    return runtime_path("DirtyPlugins", "bin/dirty-plugins-hub-" + sys.platform + "-" + arch)

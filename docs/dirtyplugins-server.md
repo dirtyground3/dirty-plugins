@@ -1,0 +1,138 @@
+# The DirtyPlugins server program
+
+Every server operation, task and hook of the seven plugins runs in one Go
+program, `dirty-plugins-hub`, that only DirtyPlugins ships. Users install
+DirtyPlugins and choose each other plugin individually. FFmpeg and ffprobe do
+the media work. [AGENTS.md](../AGENTS.md#go-conventions) has the coding rules.
+
+## Before the 1.2.0 release
+
+Every package is at `1.2.0-rc`. Leave the user's Stash untouched until the
+candidate is installed there.
+
+1. Run the final packages on macOS and Linux with the `Go hub install check`
+   workflow.
+2. Rehearse the upgrade on a disposable Stash: install the packages published
+   on `main`, save settings, grids, Rank verdicts, caption results and Tasks
+   schedules, then use Update all. Also do it on Windows with a DirtyTasks tab
+   open and the old listener running, and with a batch interrupted halfway.
+   Settings and records must survive, the listener must exit, and stale tabs
+   must not duplicate work. An organization preview approved before the update,
+   with one destination changed by hand, must still execute after it.
+3. The user tries the plugins together and decides the two open cases below.
+4. Follow [the release process](../README.md#releases). A changed workflow file
+   means releasing by hand. The first upgrade must cover DirtyPlugins and every
+   installed Dirty plugin, because packages before 1.2.0 use files the new hub
+   no longer has. The release notes say so.
+
+| Open case | What happens in 1.2.0 |
+| --- | --- |
+| Two tag names differ only by a rare letter that folds to several, such as `ŉ` or a Greek vowel with a subscript iota | `ᾳ` and `αι` are different names; they matched before. Upper and lower case still match, as do `ß` and `ss`, the Turkish `İ`, and joined letters such as `ﬁ`. |
+| Encoding or backup settings hold a value of the wrong type, such as `1` for a switch or `"3"` for the number of backups | Saving them fails and changes nothing; some were converted before. The panel always sends typed values, and rule bitrates and dimensions may still be numeric text. A stored encoding section that cannot be read reports an error. A stored backup value of the wrong type uses its default. |
+
+## Packaging and launch
+
+- The hub's universal ZIP holds the Windows x64 `dirty-plugins-hub.exe`, a POSIX
+  launcher `dirty-plugins-hub` and four binaries under `bin/` for Linux and macOS
+  on amd64 and arm64. Nothing is downloaded at runtime.
+- The hub's manifest runs `./dirty-plugins-hub`, the others
+  `../dirtyPlugins/dirty-plugins-hub`. Stash joins that to the calling plugin's
+  folder ([config.go](https://github.com/stashapp/stash/blob/v0.32.0/pkg/plugin/config.go#L280-L306)),
+  so all packages must come from one source. Manual installs need sibling
+  folders named by installed ID, including the exact spelling `dirtyPlugins`.
+- Stash looks for the command in its own working directory and on its PATH
+  before the plugin folder. The program and the launcher refuse to run from
+  anywhere but the hub's folder, so a stray copy cannot shadow an update. An
+  unrelated program with the same name would still run; only Stash can fix that.
+- Windows cannot replace a running executable: an update during a call removes
+  the hub until it is reinstalled. Settings survive and the page shows how to
+  recover. Per-build file names would avoid it but tie every manifest to each
+  hub release, and a command shim fails on paths containing `&`, `^` or `@`.
+- ZIP entries carry Unix modes, which Stash keeps on install and update. Without
+  `/bin/sh` or the launcher's execute bit, only Stash's `fork/exec` error appears.
+- Stash's installer sets no macOS quarantine attribute. Files marked with it, as
+  a browser download would be, still ran from a non-GUI process. A manual
+  install from a desktop browser is unchecked.
+
+## Calls and compatibility between packages
+
+`server_connection.PluginDir` names the calling plugin and selects its handler
+in [main.go](../native/dirtyplugins/cmd/dirty-plugins-hub/main.go).
+`args.pluginId` only names whose settings are read. Each handler has a contract
+version. `getAllSettings` returns them as `backendVersions`, and a call can state
+the version it needs in `args.backendVersion`, which is checked before the
+database opens. The page then says "Update DirtyPlugins". Ship hub support
+before a manifest that depends on it: with no program there is no check at all.
+Disabling the hub hides its UI, but Stash still lets an enabled sibling use the
+installed program.
+
+Two things are deliberate: the `pluginsPath` request follows no redirects and
+uses no proxy, and without a port from Stash the program searches sibling
+folders instead of guessing 9999.
+
+## Stored data
+
+The database beside the hub's manifest stays at schema version 1, with every
+table and key earlier versions wrote. Newer schemas are refused. Three hashes
+over stored JSON must keep their exact text, because saved records are found by
+them; `testdata` in `internal/tasks` holds real examples:
+
+- the organization strategy hash of approved previews
+- the encoding rule, completed-output and quality-search keys
+- the identities of cached stash-box checks
+
+Encoding rules therefore keep their stored JSON beside the typed fields.
+
+## DirtyTasks automation
+
+Stash offers no way to start plugin code at server startup, and a resident
+process would need an autostart and lock the program during Windows updates. So
+every trigger runs inside a normal Stash call:
+
+| Trigger | How it runs |
+| --- | --- |
+| After Scan, After Identify | `Scene.Create.Post` and `Scene.Update.Post` hooks find their job in `jobQueue`, record the scene ID by job ID and start time, and the first one queues one DirtyTasks task. Stash runs one job at a time, so that task starts afterwards and handles exactly those scenes. |
+| Schedule | Every DirtyPlugins call compares the time with a stored next-due time: one database read, no Stash query. A due slot is claimed atomically and queued. Later than the grace period, it is offered as missed. |
+
+Hooks outside a Scan or Identify (manual edits) and hooks from DirtyTasks' own
+jobs are ignored. Generate and Auto Tag fire no hooks, so there is no trigger
+for them. Pages start no timers.
+
+## DirtyTasks encoding
+
+`plan` builds a preview. `worker` prepares a batch of files, publishes one
+validated output and queues a Scan of it. `finalize` attaches that output to its
+scene and queues the next `worker`. `runFileAction` applies file actions.
+
+- One goroutine owns the run journal, the progress record and Stash's progress
+  lines. Each file has its own goroutine on a private copy of its operation. A
+  shared budget limits processes, threads, encoders, probes and hashes; a process
+  takes all its slots at once and never waits while holding one.
+- Cancel and pause records are checked every quarter second and cancel one
+  `context.Context` for every child process.
+- Temporary names are journaled before a child starts, and the published name
+  before publication (exclusive rename on Windows, hard link on Unix). A run whose
+  Stash task disappeared stays `queued` or `running`; Pause and Cancel check the
+  queue before cleaning it up.
+- One file reservation keeps encoding and organization apart. An output waiting
+  to be attached keeps it until recovery reattaches it.
+
+## Child processes
+
+Stash kills the program on Stop. Extraction and captions therefore run in a
+worker that watches a pipe and stops FFmpeg when the hub dies. Windows children
+join a job object that ends them with the hub, Linux uses a parent-death signal.
+On macOS a forced end of the hub can leave an encode running until it finishes;
+recovery then discards its unfinished output.
+
+## Checks
+
+```powershell
+npm test
+python -B tests/go_hub_install_probe.py --binary <stash-executable>
+python -B tests/go_hub_install_probe.py --docker linux/amd64 --user 65534:65534
+```
+
+[tests/README.md](../tests/README.md) lists each plugin's Stash fixture. For the
+extractor and captions, still open on real systems: Linux arm64, and captions on
+macOS.

@@ -2,7 +2,14 @@
 
 Newest first. Each GitHub Release of DirtyPlugins uses the entry that names its version.
 
-- **DirtyPlugins 1.0.28:** scene filters are easier to review while editing settings.
+- **DirtyPlugins 1.2.0:** one built-in server program replaces Python.
+  - Python is no longer needed. DirtyPlugins now includes the program that does the
+    server work, for Windows, Linux and macOS.
+  - For this update, install the new version of DirtyPlugins and of every other
+    Dirty plugin you use, then hard-refresh Stash (Ctrl+F5).
+  - Settings and other server calls answer several times faster.
+  - On Windows, an update cannot replace the program while a task runs. If
+    DirtyPlugins disappears, install it again; your settings are kept.
   - The hub serves DirtyStats source capacity and DirtyMultiscreen saves, using the existing shared database.
   - The filter dialog keeps criteria visible when a theme hides them and tells
     you when an empty filter matches every scene.

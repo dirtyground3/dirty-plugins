@@ -109,7 +109,7 @@ func BackupTo(conn *sql.Conn, target string) (err error) {
 		if err != nil {
 			return err
 		}
-		// Like Python's Connection.backup, wait out another connection's lock.
+		// Wait out another connection's lock.
 		deadline := time.Now().Add(busyWait)
 		for {
 			more, stepErr := copy.Step(-1)

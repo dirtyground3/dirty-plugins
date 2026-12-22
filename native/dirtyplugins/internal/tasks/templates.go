@@ -11,20 +11,19 @@ import (
 	"strings"
 )
 
-// Rendered folder and file names are not NFC-normalized as the Python backend's
-// were (decided 2026-12-19: no golang.org/x/text). Names typed with combining
-// accents can therefore differ from the Python backend's.
+// Rendered folder and file names keep combining accents as typed; they are not
+// NFC-normalized, which would need golang.org/x/text.
 
 const unknownValue = "Unknown"
 
-// pySpace is Python's \s and str.isspace(): Go's \s lacks \v, U+001C to U+001F and Unicode spaces.
-const pySpace = `\t\n\v\f\r \x1c-\x1f\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}`
+// spaceClass is every space in a name: \s lacks \v, U+001C to U+001F and Unicode spaces.
+const spaceClass = `\t\n\v\f\r \x1c-\x1f\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}`
 
 var (
 	tokenPattern  = regexp.MustCompile(`(?i)\{([a-z][a-z0-9_]*)\}`)
-	spaces        = regexp.MustCompile(`[` + pySpace + `]+`)
-	emptyBrackets = regexp.MustCompile(`\([` + pySpace + `]*\)|\[[` + pySpace + `]*\]|\{[` + pySpace + `]*\}`)
-	edgeMarks     = regexp.MustCompile(`^[` + pySpace + `\-–—_|,;·.]+|[` + pySpace + `\-–—_|,;·.]+$`)
+	spaces        = regexp.MustCompile(`[` + spaceClass + `]+`)
+	emptyBrackets = regexp.MustCompile(`\([` + spaceClass + `]*\)|\[[` + spaceClass + `]*\]|\{[` + spaceClass + `]*\}`)
+	edgeMarks     = regexp.MustCompile(`^[` + spaceClass + `\-–—_|,;·.]+|[` + spaceClass + `\-–—_|,;·.]+$`)
 	datePattern   = regexp.MustCompile(`^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?`)
 	reservedNames = func() map[string]bool {
 		names := map[string]bool{"CON": true, "PRN": true, "AUX": true, "NUL": true}
@@ -44,7 +43,7 @@ var (
 	renameSeparators = func() []*regexp.Regexp {
 		var patterns []*regexp.Regexp
 		for _, separator := range []string{"-", "–", "—", "|", ",", ";", "·", "_", "."} {
-			patterns = append(patterns, regexp.MustCompile(`(?:[`+pySpace+`]*`+regexp.QuoteMeta(separator)+`[`+pySpace+`]*){2,}`))
+			patterns = append(patterns, regexp.MustCompile(`(?:[`+spaceClass+`]*`+regexp.QuoteMeta(separator)+`[`+spaceClass+`]*){2,}`))
 		}
 		return patterns
 	}()
@@ -110,7 +109,7 @@ func cleanNumber(value *int) string {
 	return strconv.Itoa(*value)
 }
 
-// sortedNames sorts distinct names without case, as Python's sorted(key=str.casefold).
+// sortedNames sorts distinct names without case.
 func sortedNames(values []string) []string {
 	seen := map[string]bool{}
 	var result []string
@@ -310,7 +309,7 @@ func sceneTemplateVariables(scene organizationScene, separator string) map[strin
 	}
 }
 
-// baseName is Python's Path(path).name.
+// baseName is the last part of a path.
 func baseName(path string) string {
 	if path == "" {
 		return ""
@@ -322,7 +321,7 @@ func baseName(path string) string {
 	return name
 }
 
-// suffix is Python's PurePath.suffix: the last dot and what follows, unless the dot leads or ends the name.
+// suffix is the last dot and what follows, unless the dot leads or ends the name.
 func suffix(name string) string {
 	if i := strings.LastIndex(name, "."); i > 0 && i < len(name)-1 {
 		return name[i:]
@@ -407,7 +406,7 @@ func cleanRenameSeparators(value string) string {
 		})
 	}
 	value = edgeMarks.ReplaceAllString(value, "")
-	return pyStrip(spaces.ReplaceAllString(value, " "))
+	return trimText(spaces.ReplaceAllString(value, " "))
 }
 
 func templateVariableNames(template string) []string {
@@ -425,7 +424,7 @@ func trimDotsSpaces(value string) string { return strings.TrimRight(value, ". ")
 
 func sanitizeSegment(value string) string {
 	value = invalidPathChars.ReplaceAllString(value, "")
-	value = trimDotsSpaces(pyStrip(spaces.ReplaceAllString(value, " ")))
+	value = trimDotsSpaces(trimText(spaces.ReplaceAllString(value, " ")))
 	if value == "" || value == "." || value == ".." {
 		return unknownValue
 	}
@@ -453,8 +452,8 @@ func sanitizeFilename(rendered, extension string, maxLength int) (string, string
 	return stem + extension, ""
 }
 
-// normalizePath is the Python backend's normcase(realpath(abspath(normpath(path)))):
-// links in the part that exists are resolved, and Windows compares without case.
+// normalizePath makes a path absolute and comparable: links in the part that exists
+// are resolved, and Windows compares without case.
 func normalizePath(path string) string {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
@@ -480,7 +479,7 @@ func normalizePath(path string) string {
 	return resolved
 }
 
-// normalizer memoizes normalizePath for one plan, as the Python backend's lru_cache did.
+// normalizer memoizes normalizePath for one plan.
 type normalizer map[string]string
 
 func (n normalizer) path(path string) string {

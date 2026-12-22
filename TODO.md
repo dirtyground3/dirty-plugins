@@ -40,7 +40,7 @@ implementing them. Completed work is recorded in Git history and release notes.
 ## Bugs and product decisions
 
 - [ ] **9. DirtyTasks empty hierarchy and partial failures.**
-  `plugins/DirtyTasks/dirty_tasks_organization.py` (`_parse_levels`, `exit_code_for`): an empty
+  `native/dirtyplugins/internal/tasks/rules.go` and `execute.go`: an empty
   hierarchy with move enabled targets the source root. Decide whether this is
   intended or invalid. A run with both applied and failed moves exits 0; decide
   its exit policy and whether a journal/undo is needed.
@@ -48,7 +48,7 @@ implementing them. Completed work is recorded in Git history and release notes.
   `plugins/DirtyMultiscreen/src/components/Route.tsx` (`closeRoute`) uses
   `history.back()` whenever `history.length > 1`, which can leave Stash.
 - [ ] **12. DirtyTasks case handling.**
-  `plugins/DirtyTasks/dirty_tasks_templates.py` (`_normalized_path`): `normcase`
+  `native/dirtyplugins/internal/tasks/templates.go`: path comparison
   prevents case-only renames on Windows; case-fold duplicates are not detected
   on macOS.
 - [ ] **15. DirtyRank autoplay loading state.**
@@ -56,13 +56,9 @@ implementing them. Completed work is recorded in Git history and release notes.
   `autoPlayTopScenes` during a request invalidates its completion callbacks
   without resetting `sceneLoading`. Reset loading in the setting effect/cleanup.
 - [ ] **17. DirtyFileExtractor repeated transport failures.**
-  `plugins/DirtyFileExtractor/extract_scenes.py` (`_execute_extraction_plan`):
+  `native/dirtyplugins/internal/extractor/`:
   decide whether to abort after a bounded number of consecutive transport
   failures. Encoder deadlines and per-item failure reporting are implemented.
-- [ ] **18. DirtyFileExtractor marker fallback duration.**
-  `plugins/DirtyFileExtractor/extract_scenes.py` rejects markers without an end
-  time; Multiscreen uses `markerDuration`. Decide whether extraction should have
-  the same fallback setting.
 
 ## Performance measurements and follow-ups
 
@@ -84,18 +80,17 @@ implementing them. Completed work is recorded in Git history and release notes.
   all pages when native sort changes. Aggregations are order-independent;
   evaluate ID-sorted loading with local card ordering.
 - [ ] **P12. Shared storage lifecycle.**
-  `plugins/DirtyPlugins/dirty_plugins_storage.py` (`connect`) configures WAL
+  `native/dirtyplugins/internal/storage/database.go` configures WAL
   during schema initialization. Any lifecycle change needs measurements and
   validation against shared-database behavior.
 
 ## Data and maintenance decisions
 
-- [ ] Prove that Stash can install and update a single Python-free hub package
-  across platforms. Follow the [DirtyPlugins Go migration plan](docs/dirtyplugins-go-migration.md)
-  before switching the public package.
+- [ ] Release 1.2.0: the remaining steps are in
+  [The DirtyPlugins server program](docs/dirtyplugins-server.md#before-the-120-release).
 - [ ] **R3. Unused persisted settings and battle IDs.**
   Assess removing Rank's write-only `enabledCohorts` and Stats' persisted theme
-  copy. `plugins/DirtyRank/dirty_rank.py` persists `recentBattleIds`, but browser
+  copy. `native/dirtyplugins/internal/rank/` persists `recentBattleIds`, but browser
   repeat avoidance is session-only; remove it or use it. Perform the required
   read-only data check before removing stored fields or readers.
 - [ ] **R5. Multiscreen cache and player internals.**
@@ -104,7 +99,7 @@ implementing them. Completed work is recorded in Git history and release notes.
   player volume-persistence internals. Reconcile these choices with conventions
   or document explicit exceptions.
 - [ ] **R6. Storage migrations and JSON failures.**
-  `plugins/DirtyPlugins/dirty_plugins_storage.py` has no incremental migration
+  `native/dirtyplugins/internal/storage/` has no incremental migration
   path for a future schema version. Evaluate migration requirements when a
   schema change is needed, and handle malformed stored JSON without raw
   tracebacks.
@@ -113,9 +108,6 @@ implementing them. Completed work is recorded in Git history and release notes.
   no typed settings block, so the generic card is empty if its custom panel
   fails to register. Decide whether a fallback is needed.
 - [ ] **R8. Large units and repeated presentation.**
-  Review `plugins/DirtyTasks/dirty_tasks_organization.py`,
-  `plugins/DirtyFileExtractor/extract_scenes.py`, Stats' `Cards.tsx`, `Growth.tsx`,
-  `Counters.tsx` and `Birthdays.tsx`, and Multiscreen's `Route.tsx`, `Grid.tsx`
-  and `LoadedNativePlayer.tsx` for useful splits between fetching, option
-  building and presentation. Evaluate merging Extractor's `resolve_destination`
-  and `resolve_generated_destination` in `extract_scenes_destinations.py`.
+  Review Stats' `Cards.tsx`, `Growth.tsx`, `Counters.tsx` and `Birthdays.tsx`,
+  and Multiscreen's `Route.tsx`, `Grid.tsx` and `LoadedNativePlayer.tsx` for useful splits between fetching, option
+  building and presentation.

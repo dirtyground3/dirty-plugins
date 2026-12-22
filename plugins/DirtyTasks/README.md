@@ -2,7 +2,7 @@
 
 DirtyTasks combines file organization, encoding, optional scene tag and
 performer detail updates and library backups.
-It depends on DirtyPlugins, Python 3.9+, and (for encoding) FFmpeg/FFprobe.
+It depends on DirtyPlugins and, for encoding, FFmpeg/FFprobe.
 Open **Dirty Plugins → DirtyTasks**.
 
 Switch between **File organization**, **Catalogue**, **Encoding**, **Backup** and **Settings**.
@@ -337,7 +337,7 @@ disk, so a backup survives the loss of Stash's drive. It holds:
 - the Stash database (`stash-go.sqlite`), copied through SQLite while Stash runs;
 - blobs (covers and images), when Stash stores them on the filesystem;
 - `config.yml` and any `custom.css`, `custom.js` and `custom-locales.json`;
-- the scrapers folder, without Python caches;
+- the scrapers folder, without `__pycache__` folders;
 - DirtyPlugins' `dirty_plugins.sqlite3` (all plugin settings, DirtyRank
   ratings and battles, caption index and task journals);
 - `backup.json`, which lists where each part came from.
@@ -376,9 +376,8 @@ new journal namespace so old replacement jobs cannot resume as additive jobs.
 ## Development
 
 Run `npm ci` and `npm test`. Install only `.build/plugins/DirtyTasks/` into
-Stash's `plugins/dirtyTasks/`, alongside the staged DirtyPlugins hub. The single
-Python protocol entry is `dirty_tasks.py`; organization and encoding remain
-independent internal modules. Metadata comes from `schemas/dirtyTasks.settings.json`.
+Stash's `plugins/dirtyTasks/`, alongside the staged DirtyPlugins hub. The
+server code lives in `native/dirtyplugins/internal/tasks`. Metadata comes from `schemas/dirtyTasks.settings.json`.
 All transport, shared UI, capture masking, autosave and navigation protection
 use DirtyPlugins. Runtime data and temporary media are excluded from packages.
 

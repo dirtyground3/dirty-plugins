@@ -1,28 +1,20 @@
-"""DirtyTasks tag and performer updates from a stash-box source, in the Python backend and the Go hub.
+"""DirtyTasks tag and performer updates from a stash-box source through the staged hub program.
 
-One fake HTTP server is both Stash and the stash-box. Each backend runs the same scenario on its own
-database; results, Stash writes and saved checks must match. With DIRTY_GO_HUB set, the Go hub also
-reuses checks the Python backend saved, so the identities hash the same way.
+One fake HTTP server is both Stash and the stash-box.
 """
-from plugin_paths import runtime_path
+from plugin_paths import hub_program
 import copy
 import json
 import os
-import re
 import shutil
 import sqlite3
 import subprocess
-import sys
 import tempfile
 import threading
 import unittest
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-
-sys.path.insert(0, str(runtime_path("DirtyPlugins")))
-import dirty_plugins_storage as storage
-
 
 class FakeStash:
     """Stash at /graphql and a stash-box at /box, answering only what DirtyTasks asks."""
@@ -125,50 +117,55 @@ class FakeStash:
 
 
 class Backend:
-    """One backend in its own plugins folder with its own database."""
+    """The staged hub in its own plugins folder with its own database."""
 
-    def __init__(self, base, stash, native=None):
-        self.native = native
+    def __init__(self, base, stash):
         plugins = base / "plugins"
-        if native:
-            hub = plugins / "dirtyPlugins"
-            binary = hub / ("hub.exe" if os.name == "nt" else "bin/hub")
-            binary.parent.mkdir(parents=True)
-            shutil.copy(native, binary)
-            self.folder = plugins / "dirtyTasks"
-            self.folder.mkdir(parents=True)
-            self.command = [str(binary)]
-        else:
-            for directory in ("DirtyPlugins", "DirtyTasks"):
-                shutil.copytree(runtime_path(directory), plugins / directory,
-                                ignore=shutil.ignore_patterns("__pycache__", "*.sqlite3*"))
-            self.folder = plugins / "DirtyTasks"
-            self.command = [sys.executable, "-B", str(self.folder / "dirty_tasks.py")]
+        self.hub = plugins / "dirtyPlugins"
+        binary = self.hub / ("hub.exe" if os.name == "nt" else "bin/hub")
+        binary.parent.mkdir(parents=True)
+        shutil.copy(hub_program(), binary)
+        self.folder = plugins / "dirtyTasks"
+        self.folder.mkdir(parents=True)
+        self.command = [str(binary)]
         self.database = base / "shared.sqlite3"
         self.stash = stash
 
-    def settings(self, **organization):
-        execution = {"move": "manual", "rename": "manual", "tags": "manual", "performers": "manual", "backup": "manual",
-                     "encoding": {}, "schedules": {}}
-        storage.set_plugin_settings("dirtyTasks", {"organization": organization, "execution": execution}, self.database)
-        storage.set_metadata("dirtyTasks.settings", "actionTriggers", "1", self.database)
-
-    def run(self, mode, **args):
+    def request(self, folder, args):
         payload = {"server_connection": {"Scheme": "http", "Host": "127.0.0.1", "Port": self.stash.port,
-                                         "PluginDir": str(self.folder)},
-                   "args": {"task": "organization", "mode": mode, **args}}
+                                         "PluginDir": str(folder)}, "args": args}
         result = subprocess.run(self.command, input=json.dumps(payload).encode(), capture_output=True, timeout=60,
                                 env={**os.environ, "DIRTY_PLUGINS_DATABASE_PATH": str(self.database)})
+        self.code, self.log = result.returncode, result.stderr.decode(errors="replace")
         envelope = json.loads(result.stdout)
-        self.code = result.returncode
-        if "error" in envelope:
-            raise AssertionError(envelope["error"] + "\n" + result.stderr.decode(errors="replace"))
-        output = envelope["output"]
-        return (json.loads(output) if isinstance(output, str) else output), result.stderr.decode(errors="replace")
+        return envelope if "error" in envelope else json.loads(envelope["output"])
 
-    def checks(self, table):
+    def store(self, organization, execution=None):
+        """Save the plugin's settings as an upgraded installation has them."""
+        execution = {"move": "manual", "rename": "manual", "tags": "manual", "performers": "manual", "backup": "manual",
+                     "encoding": {}, "schedules": {}, **(execution or {})}
+        saved = self.request(self.hub, {"mode": "setSettings", "pluginId": "dirtyTasks",
+                                        "settings": {"organization": organization, "execution": execution}})
+        assert "error" not in saved, saved
+        self.set_metadata("dirtyTasks.settings", "actionTriggers", "1")
+
+    def set_metadata(self, namespace, key, value):
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute("INSERT OR REPLACE INTO dirty_metadata(namespace,key,value) VALUES (?,?,?)", (namespace, key, value))
+
+    def get_metadata(self, namespace, key):
         with closing(sqlite3.connect(self.database)) as connection:
-            return sorted(connection.execute(f"SELECT endpoint, scene_id, identity FROM {table}").fetchall())
+            row = connection.execute("SELECT value FROM dirty_metadata WHERE namespace=? AND key=?", (namespace, key)).fetchone()
+        return row and row[0]
+
+    def settings(self, **organization):
+        self.store(organization)
+
+    def run(self, mode, **args):
+        output = self.request(self.folder, {"task": "organization", "mode": mode, **args})
+        if "error" in output:
+            raise AssertionError(output["error"] + "\n" + self.log)
+        return output, self.log
 
 
 def tag_library(stash):
@@ -233,7 +230,7 @@ def performer_library(stash):
 
 
 def portable(stash, writes):
-    """Writes with each fake's own port replaced, so backends compare."""
+    """Writes with the fake's own port replaced."""
     return json.loads(json.dumps(writes).replace(stash.endpoint, "BOX"))
 
 
@@ -243,128 +240,91 @@ class SourceUpdates(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.base = Path(folder.name)
 
-    def backends(self, label=""):
-        kinds = [("python", None)] + ([("go", os.environ["DIRTY_GO_HUB"])] if os.environ.get("DIRTY_GO_HUB") else [])
-        for name, native in kinds:
-            stash = FakeStash()
-            self.addCleanup(stash.close)
-            yield name, Backend(self.base / (label + name), stash, native), stash
-
-    def same(self, outcomes):
-        first = outcomes[0]
-        for other in outcomes[1:]:
-            self.assertEqual(other, first)
+    def start(self, label="hub"):
+        stash = FakeStash()
+        self.addCleanup(stash.close)
+        return Backend(self.base / label, stash), stash
 
     def test_scene_tags_merge_and_cached_checks(self):
-        outcomes = []
-        for name, backend, stash in self.backends():
-            tag_library(stash)
-            backend.settings(tagUpdateEnabled=True, taggerEndpoint=" " + stash.endpoint + " ", tagUpdateMode="merge")
-            result, log = backend.run("updateTags")
-            self.assertEqual(backend.code, 0, "some scenes were updated")
-            self.assertEqual(result, {"completed": 2, "failed": 1, "skipped": 3, "unchanged": 1, "cached": 0,
-                                      "tags_added": 2, "tags_removed": 0, "requests": 2}, name)
-            self.assertIn("could not update tags for scene 4", log)
-            self.assertIn("ignored an invalid tag-exclusion pattern", log)
-            self.assertNotIn("secret", log)
-            again, _ = backend.run("updateTags")
-            # Failed scenes are not cached, so scene 4 asks again.
-            self.assertEqual((again["cached"], again["failed"], again["requests"]), (6, 1, 1), name)
-            forced, _ = backend.run("updateTags", force=True)
-            self.assertEqual(forced["cached"], 0)
-            outcomes.append((portable(stash, stash.writes), {key: value["tags"] for key, value in stash.scenes.items()},
-                             backend.checks("dirty_tidy_tag_checks"), stash.unknown))
-        self.same([(writes, scenes, [row[1:] for row in checks]) for writes, scenes, checks, _ in outcomes])
-        writes, scenes, checks, unknown = outcomes[0]
+        backend, stash = self.start()
+        tag_library(stash)
+        backend.settings(tagUpdateEnabled=True, taggerEndpoint=" " + stash.endpoint + " ", tagUpdateMode="merge")
+        result, log = backend.run("updateTags")
+        self.assertEqual(backend.code, 0, "some scenes were updated")
+        self.assertEqual(result, {"completed": 2, "failed": 1, "skipped": 3, "unchanged": 1, "cached": 0,
+                                  "tags_added": 2, "tags_removed": 0, "requests": 2})
+        self.assertIn("could not update tags for scene 4", log)
+        self.assertIn("ignored an invalid tag-exclusion pattern", log)
+        self.assertNotIn("secret", log)
+        again, _ = backend.run("updateTags")
+        # Failed scenes are not cached, so scene 4 asks again.
+        self.assertEqual((again["cached"], again["failed"], again["requests"]), (6, 1, 1))
+        forced, _ = backend.run("updateTags", force=True)
+        self.assertEqual(forced["cached"], 0)
+        writes, scenes = portable(stash, stash.writes), {key: value["tags"] for key, value in stash.scenes.items()}
         self.assertEqual(scenes["1"], [{"id": "1"}, {"id": "9"}, {"id": "103"}])
         self.assertEqual(scenes["2"], [{"id": "2"}])
         self.assertEqual(writes[0], ["tagCreate", {"name": "New tag", "stash_ids": [{"endpoint": "BOX", "stash_id": "rt-new"}]}])
-        self.assertEqual(unknown, [], "only the queries the fake answers")
+        self.assertEqual(stash.unknown, [], "only the queries the fake answers")
 
     def test_scene_tags_replace_keeps_scenes_without_source_tags(self):
-        outcomes = []
-        for name, backend, stash in self.backends():
-            tag_library(stash)
-            backend.settings(tagUpdateEnabled=True, taggerEndpoint=stash.endpoint, tagUpdateMode="replace")
-            result, _ = backend.run("updateTags")
-            self.assertEqual((result["completed"], result["tags_removed"]), (2, 1), name)
-            outcomes.append((portable(stash, stash.writes), {key: value["tags"] for key, value in stash.scenes.items()}))
-        self.same(outcomes)
-        self.assertEqual(outcomes[0][1]["1"], [{"id": "1"}, {"id": "103"}], "SET drops the tag the source lacks")
-        self.assertEqual(outcomes[0][1]["5"], [{"id": "1"}], "a source with no tags left clears nothing")
+        backend, stash = self.start()
+        tag_library(stash)
+        backend.settings(tagUpdateEnabled=True, taggerEndpoint=stash.endpoint, tagUpdateMode="replace")
+        result, _ = backend.run("updateTags")
+        self.assertEqual((result["completed"], result["tags_removed"]), (2, 1))
+        scenes = {key: value["tags"] for key, value in stash.scenes.items()}
+        self.assertEqual(scenes["1"], [{"id": "1"}, {"id": "103"}], "SET drops the tag the source lacks")
+        self.assertEqual(scenes["5"], [{"id": "1"}], "a source with no tags left clears nothing")
 
     def test_disabled_and_changed_strategy_skip(self):
-        for name, backend, stash in self.backends():
-            backend.settings(tagUpdateEnabled=False, taggerEndpoint=stash.endpoint)
-            self.assertEqual(backend.run("updateTags")[0],
-                             {"skipped": True, "reason": "Tag updates are disabled or no source is selected."}, name)
-            self.assertEqual(backend.run("updatePerformers", automationTrigger="scan")[0],
-                             {"skipped": True, "reason": "Running strategy changed before the task started."}, name)
-            self.assertEqual(stash.box_requests, 0)
+        backend, stash = self.start()
+        backend.settings(tagUpdateEnabled=False, taggerEndpoint=stash.endpoint)
+        self.assertEqual(backend.run("updateTags")[0],
+                         {"skipped": True, "reason": "Tag updates are disabled or no source is selected."})
+        self.assertEqual(backend.run("updatePerformers", automationTrigger="scan")[0],
+                         {"skipped": True, "reason": "Running strategy changed before the task started."})
+        self.assertEqual(stash.box_requests, 0)
 
     def test_performer_details(self):
-        outcomes = []
-        for careers in (True, False):
-            for name, backend, stash in self.backends(str(careers)):
-                stash.careers = careers
-                performer_library(stash)
-                backend.settings(performerUpdateEnabled=True, performerEndpoint=stash.endpoint, performerUpdateMode="merge")
-                result, _ = backend.run("updatePerformers")
-                self.assertEqual({key: result[key] for key in ("completed", "skipped", "unchanged", "failed")},
-                                 {"completed": 1, "skipped": 3, "unchanged": 1, "failed": 0}, name)
-                again, _ = backend.run("updatePerformers")
-                self.assertEqual(again["cached"], 4, "a performer with two links stays unchecked")
-                outcomes.append((careers, portable(stash, stash.writes), backend.checks("dirty_tidy_performer_checks")))
         by_careers = {}
-        for careers, writes, checks in outcomes:
-            by_careers.setdefault(careers, []).append((writes, [row[1:] for row in checks]))
-        for value in by_careers.values():
-            self.same(value)
-        update = by_careers[True][0][0][0][1]
+        for careers in (True, False):
+            backend, stash = self.start(str(careers))
+            stash.careers = careers
+            performer_library(stash)
+            backend.settings(performerUpdateEnabled=True, performerEndpoint=stash.endpoint, performerUpdateMode="merge")
+            result, _ = backend.run("updatePerformers")
+            self.assertEqual({key: result[key] for key in ("completed", "skipped", "unchanged", "failed")},
+                             {"completed": 1, "skipped": 3, "unchanged": 1, "failed": 0})
+            again, _ = backend.run("updatePerformers")
+            self.assertEqual(again["cached"], 4, "a performer with two links stays unchecked")
+            by_careers[careers] = portable(stash, stash.writes)
+        update = by_careers[True][0][1]
         self.assertEqual(update, {
             "id": "1", "gender": "FEMALE", "ethnicity": "Caucasian", "eye_color": "Blue Green", "height_cm": 170,
             "measurements": "34C-24-34", "fake_tits": "Natural", "tattoos": "arm, rose; back",
             "alias_list": ["A", "B"], "urls": ["https://example.test/ann"], "career_start": "2010"})
-        self.assertEqual(by_careers[False][0][0][0][1]["career_length"], "2010 -")
+        self.assertEqual(by_careers[False][0][1]["career_length"], "2010 -")
 
     def test_names_match_with_full_case_folding(self):
-        outcomes = []
-        for name, backend, stash in self.backends():
-            stash.tags = {"10": {"id": "10", "name": "Straße", "aliases": [], "stash_ids": []}}
-            stash.scenes = {"8": {"id": "8", "tags": [], "files": [],
-                                  "stash_ids": [{"endpoint": stash.endpoint, "stash_id": "r8"}]}}
-            stash.remote_scenes = {"r8": {"id": "r8", "tags": [{"id": "rt-s", "name": "STRASSE"}]}}
-            backend.settings(tagUpdateEnabled=True, taggerEndpoint=stash.endpoint, tagUpdateMode="replace")
-            backend.run("updateTags")
-            outcomes.append(portable(stash, stash.writes))
-        self.same(outcomes)
-        self.assertEqual(outcomes[0], [["bulkSceneUpdate", {"ids": ["8"], "tag_ids": {"ids": ["10"], "mode": "ADD"}}]])
+        backend, stash = self.start()
+        stash.tags = {"10": {"id": "10", "name": "Straße", "aliases": [], "stash_ids": []}}
+        stash.scenes = {"8": {"id": "8", "tags": [], "files": [],
+                              "stash_ids": [{"endpoint": stash.endpoint, "stash_id": "r8"}]}}
+        stash.remote_scenes = {"r8": {"id": "r8", "tags": [{"id": "rt-s", "name": "STRASSE"}]}}
+        backend.settings(tagUpdateEnabled=True, taggerEndpoint=stash.endpoint, tagUpdateMode="replace")
+        backend.run("updateTags")
+        self.assertEqual(portable(stash, stash.writes), [["bulkSceneUpdate", {"ids": ["8"], "tag_ids": {"ids": ["10"], "mode": "ADD"}}]])
 
     def test_a_run_where_everything_fails_fails_the_job(self):
-        outcomes = []
-        for name, backend, stash in self.backends():
-            performer_library(stash)
-            stash.performers = {"6": stash.performers["1"] | {"id": "6", "stash_ids": [{"endpoint": stash.endpoint, "stash_id": "rp6"}]}}
-            stash.remote_performers = {"rp6": {"id": "rp6", "aliases": [None, "Fine"]}}
-            backend.settings(performerUpdateEnabled=True, performerEndpoint=stash.endpoint)
-            result, log = backend.run("updatePerformers")
-            outcomes.append((backend.code, result["failed"], result["completed"], stash.writes))
-            self.assertIn("could not update performer 6", log)
-        self.same(outcomes)
-        self.assertEqual(outcomes[0], (1, 1, 0, []))
-
-    @unittest.skipUnless(os.environ.get("DIRTY_GO_HUB"), "requires a built Go executable")
-    def test_go_reuses_checks_python_saved(self):
-        stash = FakeStash()
-        self.addCleanup(stash.close)
-        tag_library(stash)
-        python = Backend(self.base / "python", stash)
-        native = Backend(self.base / "go", stash, os.environ["DIRTY_GO_HUB"])
-        native.database = python.database
-        python.settings(tagUpdateEnabled=True, taggerEndpoint=stash.endpoint, tagUpdateMode="merge")
-        python.run("updateTags")
-        result, _ = native.run("updateTags")
-        self.assertEqual(result["cached"], 6, "every check Python saved is fresh for Go")
+        backend, stash = self.start()
+        performer_library(stash)
+        stash.performers = {"6": stash.performers["1"] | {"id": "6", "stash_ids": [{"endpoint": stash.endpoint, "stash_id": "rp6"}]}}
+        stash.remote_performers = {"rp6": {"id": "rp6", "aliases": [None, "Fine"]}}
+        backend.settings(performerUpdateEnabled=True, performerEndpoint=stash.endpoint)
+        result, log = backend.run("updatePerformers")
+        self.assertIn("could not update performer 6", log)
+        self.assertEqual((backend.code, result["failed"], result["completed"], stash.writes), (1, 1, 0, []))
 
 
 if __name__ == "__main__":

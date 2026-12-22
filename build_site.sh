@@ -66,10 +66,7 @@ build_plugin() {
   mapfile -t package_requires < <(ui_requires "$manifest")
 
   echo "Packaging $plugin_id"
-  (
-    cd "$plugin_dir"
-    zip -qr "$zip_path" .
-  )
+  "${PYTHON:-python}" -B scripts/zip_package.py "$plugin_dir" "$zip_path"
 
   checksum=$(sha256sum "$zip_path" | cut -d' ' -f1)
 

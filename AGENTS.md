@@ -14,12 +14,13 @@ depend on the shared **DirtyPlugins** hub runtime.
 ```text
 plugins/
 ├── DirtyCaptions/       # embedded text subtitles via in-memory WebVTT tracks
-├── DirtyPlugins/        # shared runtime: GraphQL, settings, React components, SQLite owner
-├── DirtyFileExtractor/  # selection UI + Python extraction backend
+├── DirtyPlugins/        # shared runtime: GraphQL, settings, React components, server program
+├── DirtyFileExtractor/  # selection UI
 ├── DirtyMultiscreen/    # multiscreen playback UI
-├── DirtyRank/           # battle/leaderboard UI + battle-fit rating backend
+├── DirtyRank/           # battle/leaderboard UI
 ├── DirtyStats/          # statistics/visualization UI
 └── DirtyTasks/          # file organization, additive encoding and tag updates
+native/dirtyplugins/     # Go module of the one server program, dirty-plugins-hub
 tests/                   # Node test suites, Python unittest and opt-in Stash fixtures
 scripts/                 # staged build, settings generator and plugin registry
 schemas/                 # authored settings metadata, one <pluginId>.settings.json each
@@ -34,7 +35,7 @@ docs/changelog/          # release notes, one <plugin directory>.md per plugin
 ```
 
 Each plugin directory contains: `<manifest>.yml`, the JS/CSS assets it names,
-an optional Python backend and helper modules, `README.md`, and `LICENSE`.
+`README.md`, and `LICENSE`.
 Keep directory names stable — Stash installs by directory.
 
 ## Shared runtime (DirtyPlugins)
@@ -106,13 +107,12 @@ ui:
   and the next build recovers it. Builds never overwrite
   source or installed plugins.
 - Install files are derived from the manifest: the manifest itself, its
-  `ui.javascript` and `ui.css` entries, the top-level `*.py` modules, the
-  registry's `chunks`, `generatedFiles` and `extraFiles`, the generated
+  `ui.javascript` and `ui.css` entries, the registry's `chunks` and `extraFiles`,
+  the hub's Go programs, launcher and license list, the generated
   `settings-definition.json` for manifests with settings, `README.md` and
   `LICENSE`. `scripts/plugin-registry.json` holds only what cannot be derived
-  (`directory`, `id`, `entry`, `chunks`, `generatedImports`, `generatedFiles`,
-  `bundledPackages`, `extraFiles`, `runtimeDirectories`). `generatedFiles` maps
-  Python filenames to source schema IDs. Never place runtime data, source tooling,
+  (`directory`, `id`, `entry`, `chunks`, `generatedImports`,
+  `bundledPackages`, `extraFiles`, `runtimeDirectories`). Never place runtime data, source tooling,
   or tests where they would be installed.
 - `npm run build` stages minified release bundles without source maps for
   tests, packages and installs; property names are never mangled and
@@ -144,11 +144,11 @@ ui:
   options and their optional descriptions, headed `sections`, `disabledWhen` rules, placeholders for numbers
   that may stay empty and `hidden` for a setting its plugin edits in its own
   interface, which stays out of the manifest and the settings page) and constants shared by
-  TS and Python live only in
+  TS and Go live only in
   `schemas/<pluginId>.settings.json`. The build generates `@generated/<id>.settings`
   TS modules in `.build/generated/`, the staged manifest's `settings:` section,
-  each package's form definition, and same-directory Python constants for registry
-  `generatedFiles`. The hub reads installed form definitions on settings load.
+  each package's form definition, and the Go constants (`internal/*/*_gen.go`),
+  which are committed: commit them with the schema change. The hub reads installed form definitions on settings load.
   Its frozen legacy settings file serves older packages during independent
   updates. Edit the authored schema for changes to a current package.
   A bundle may import only the modules in its registry `generatedImports`.
@@ -185,24 +185,29 @@ ui:
   checks against a path-redirected copy of the local library.
 - Use `useMemo`/`useCallback` where existing code does; keep components small.
 
-## Python conventions
+## Go conventions
 
-- Target Python 3.9+ and the standard library only (for example `sqlite3`,
-  `urllib`, `subprocess`, `pathlib`). Do not add third-party dependencies.
-- Backends are invoked by Stash and communicate over a JSON stdin/stdout
-  contract; follow the existing `interface: raw` / `exec` manifest pattern.
-- Keep the manifest's executable script as the JSON protocol entry point and
-  import same-directory modules for domain logic.
-- Every `main()` is one call to `dirty_plugins_protocol.serve(name, run, ...)`.
-  It reads the payload, logs started/finished/failed with the mode and
-  duration, applies the exit policy and writes one ASCII JSON envelope;
-  `run(payload, reporter)` returns the result. Backends that the browser polls
-  (Captions, DirtyTasks) pass `quiet=True` and log only failures; Multiscreen
-  quiets only its timed autosave with `quiet={"gridRecent"}`. Use
-  `public_error` when an error message could expose private paths.
-- Keep shared storage logic in `dirty_plugins_storage.py`; plugins reuse the
-  same SQLite database rather than creating their own. A table that only one
-  plugin uses belongs to that plugin (`dirty_tasks_encoding_store.py`).
+- `native/dirtyplugins/` builds one program, `dirty-plugins-hub`, that only
+  DirtyPlugins ships. Its manifest runs `./dirty-plugins-hub`; every other
+  manifest with a backend runs `../dirtyPlugins/dirty-plugins-hub`, both with
+  `interface: raw`. The build rejects any other command. Nothing on the server
+  may need an installed runtime.
+- `server_connection.PluginDir` identifies the calling plugin and selects its
+  package (`internal/hub`, `tasks`, `rank`, `extractor`, `captions`) in
+  `cmd/dirty-plugins-hub/main.go`. `args.pluginId` only names a settings owner.
+- No process stays running between Stash calls: a resident one would block
+  updates on Windows and need an autostart.
+- Decode arguments and stored JSON into typed values at the boundary. Keep
+  shared storage in `internal/storage` and child processes in `internal/media`;
+  plugins use the same SQLite database rather than creating their own.
+- Every call goes through `internal/protocol`: it reads the payload, logs
+  started/finished/failed with the mode and duration and writes one JSON
+  envelope. Backends the browser polls (Captions, DirtyTasks) log only failures.
+  Never expose private paths in an error the browser shows.
+- `CGO_ENABLED=0` for all five targets. A new module needs the same case as any
+  dependency (see Dependencies); the build lists its license automatically.
+- The `hubprobe` build tag adds operations only `tests/go_hub_install_probe.py` uses.
+- Python runs only tests and the ZIP packaging script, never plugin code.
 
 ## Settings and data
 
@@ -238,15 +243,15 @@ component and theme conventions.
 
 ## Testing
 
-Run the suite from the repository root:
+Run the suite from the repository root, with Node, Go and Python on PATH:
 
 ```powershell
 npm ci
 npm test
 ```
 
-`npm test` builds once, then runs typecheck, the format check, every
-`tests/test_*.js` suite through `node --test`, and Python unittest discovery.
+`npm test` builds once, then runs typecheck, the format check, `go vet` and
+`go test`, every `tests/test_*.js` suite through `node --test`, and Python unittest discovery.
 Focused npm test commands also prepare staging. Direct Node/Python test-file
 invocations require `npm run build` first, and again after changing source: a
 missing build fails clearly, a stale one is not detected. Runtime tests use
@@ -316,7 +321,7 @@ Rules behind the flow:
 - GitHub Pages replaces the whole site on every deploy, so each deploy builds
   its own branch's source and copies the other one as published
   (`scripts/fetch-channel.mjs`). Deploys run only for `main` and `prerelease`.
-- Local package build (needs Node dependencies, Bash and `zip`):
+- Local package build (needs Node dependencies, Go, Bash and Python):
   `./build_site.sh _site/main`. The package script builds staging and limits
   output cleanup to `_site/`. Package update identities include plugin source
   and shared build inputs. Do not commit generated `_site/` output.
@@ -359,6 +364,8 @@ npm run build
 Copy-Item -LiteralPath .build\plugins\DirtyStats\dirtyStats.js `
   -Destination C:\Users\FABIO\.stash\plugins\dirtyStats\dirtyStats.js -Force
 
+# The server program is .build\plugins\DirtyPlugins\dirty-plugins-hub.exe; copy it while no task runs.
+
 # 2. Reload plugins in the running Stash.
 Invoke-RestMethod -Uri http://localhost:9999/graphql -Method Post `
   -ContentType application/json -Body (@{query='mutation { reloadPlugins }'} | ConvertTo-Json)
@@ -393,7 +400,7 @@ These simplifications keep coming up and do not pay off.
   plans, reservations, approvals and journals are different contracts.
 - Removing caption caches, leases, unknown/error states or hook-loop
   protection, or adding timer-based library checks.
-- Replacing rules mirrored in TypeScript and Python with one language. Browser
+- Replacing rules mirrored in TypeScript and Go with one language. Browser
   previews need fast local math and the server must validate; parity fixtures
   keep them in step.
 

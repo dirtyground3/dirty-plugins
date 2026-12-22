@@ -2,7 +2,11 @@
 
 Newest first. Each GitHub Release of DirtyMultiscreen uses the entry that names its version.
 
-- **DirtyMultiscreen 1.1.8:**
+- **DirtyMultiscreen 1.2.0:** no Python needed.
+  - Python is no longer needed. DirtyPlugins now includes the program that does the
+    server work, for Windows, Linux and macOS.
+  - For this update, install the new version of DirtyPlugins and of every other
+    Dirty plugin you use, then hard-refresh Stash (Ctrl+F5).
   - Saved grids, autosaves and layouts use DirtyPlugins directly and keep their existing data.
   - If DirtyPlugins is missing or disabled, one notice explains how to restore it.
 

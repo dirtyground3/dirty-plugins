@@ -14,9 +14,8 @@ import (
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
 
-// Each scheduled action keeps the last slot it handled, as the Python
-// scheduler did. A slot runs once: automatically within the grace period,
-// otherwise it is offered as missed until someone runs or skips it.
+// Each scheduled action keeps the last slot it handled. A slot runs once:
+// automatically within the grace period, otherwise it is offered as missed until someone runs or skips it.
 // Changing a schedule starts it afresh from now.
 const (
 	scheduleNamespace = "dirtyTasks.schedule"

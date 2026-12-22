@@ -59,7 +59,7 @@ func definitions(root string, connection *stash.Connection) map[string]json.RawM
 			return nil
 		}
 		id := strings.TrimSuffix(entry.Name(), ".yml")
-		// Like Python's os.walk, a link to a folder is a folder, not a manifest.
+		// A link to a folder is a folder, not a manifest.
 		if entry.Type()&fs.ModeSymlink != 0 {
 			if info, err := os.Stat(path); err == nil && info.IsDir() {
 				return nil

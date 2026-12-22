@@ -64,7 +64,7 @@ export function savedAbLoop(options: AbLoopOptions): AbLoop | undefined {
   if (!start && end === undefined) return undefined;
   return { start, ...(end === undefined ? {} : { end }), enabled: !!options.enabled };
 }
-/** The server's whitespace: Go's unicode.IsSpace, which Python's dirty_multiscreen_grids.py matches. */
+/** The server's whitespace: Go's unicode.IsSpace. */
 const SPACE = /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/;
 /** Saved names match like the server's: whitespace runs as one space, and ASCII letters in either case. */
 const nameKey = (name: string) =>

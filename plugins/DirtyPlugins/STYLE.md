@@ -161,7 +161,7 @@ in this repository.
 
 Check keyboard focus, Escape/Tab in dialogs and nested native popups, reduced
 motion, 360px width, and all suite themes.
-Run the affected Node and Python tests. The shared source
+Run the affected Node and Go tests. The shared source
 uses PluginApi React and CSS served by Stash. Run `npm run build` to stage
 installable files in `.build/plugins/`; each plugin's TS/TSX compiles to one
 guarded browser IIFE. Release builds carry
@@ -182,7 +182,8 @@ up with their tiles.
 PluginApi supplies React, ReactDOM, router, Bootstrap components, icons, and
 Stash component loaders. Stash supplies native cards, filters, player, and
 their internal GQL hooks; suite-owned data requests use the hub GraphQL client.
-Python backends use the standard library. DirtyStats alone bundles the parts
+The Go program uses the standard library, `golang.org/x/sys` and `modernc.org/sqlite`; `THIRD-PARTY-LICENSES.txt` in the DirtyPlugins package
+lists every module it contains. DirtyStats alone bundles the parts
 of Apache ECharts 5.6.0 it uses (Apache-2.0, with d3-derived layout code under
 BSD-3-Clause), ZRender 5.6.1 (BSD-3-Clause) and tslib 2.3.0 (0BSD). These are
 pinned npm development dependencies that `src/echarts.ts` imports modularly and

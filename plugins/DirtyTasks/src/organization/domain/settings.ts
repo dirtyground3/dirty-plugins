@@ -121,12 +121,12 @@ function parseMoveRules(source: Record<string, unknown>): MoveRule[] {
   ];
 }
 // Defaults and the variable menu are generated from schemas/dirtyTasks.settings.json,
-// which the Python backend reads as well.
+// which the Go server reads as well.
 export const DEFAULT_SETTINGS = constants.defaultSettings as Settings;
 // [token, label, menu group]. Order within a group is the menu order.
 export const VARIABLES = constants.variables as unknown as Variable[];
 
-// The Python backend's normalize_settings() is the single source of truth.
+// The Go server's settings (internal/tasks/orgsettings.go) are the single source of truth.
 // These helpers mirror it exactly so a saved draft always hashes to the same
 // strategy the server planned with, and so a stale preview cannot be caused
 // by the two sides defaulting differently.

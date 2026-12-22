@@ -1,6 +1,6 @@
 "use strict";
 // Phase 5: schemas/<pluginId>.settings.json is the one authored definition of selected settings
-// metadata; manifests, TypeScript tables and Python constants are generated from it.
+// metadata; manifests, TypeScript tables and the Go hub's constants are generated from it.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -37,14 +37,6 @@ async function main() {
       typescript,
       id + " generated module is current",
     );
-    for (const [file, source] of Object.entries(plugin.generatedFiles || {})) {
-      assert.equal(
-        fs.readFileSync(runtimePath(plugin.directory, file), "utf8"),
-        generator.pythonModule(source, schemas[source].schema),
-        id + " staged " + file,
-      );
-      assert(!fs.existsSync(sourcePath(plugin.directory, file)), file + " is generated, never authored");
-    }
     // The source manifest keeps host metadata only; staging carries the generated settings section
     // (none for schemas that only hold constants, such as DirtyTasks' and Stats' tables).
     assert.equal(lib.readManifest(plugin).settings, undefined, id + " source manifest must not repeat its schema");
@@ -270,24 +262,13 @@ async function main() {
   ];
   for (const [schema, message] of invalid) assert.throws(() => generator.validateSchema("example", schema), message);
 
-  // Python keeps its representations: real-valued settings stay floats, whole ones ints.
-  const python = generator.pythonModule("example", {
-    settings: {
-      rating: { type: "NUMBER", displayName: "Rating", description: "Rating.", default: 1000, min: -5, max: 100000 },
-      count: valid.settings.count,
-      flag: { type: "BOOLEAN", displayName: "Flag", description: "Flag.", default: false },
-      list: { type: "STRING", displayName: "List", description: "List.", default: ["A"] },
-    },
-    constants: { table: { a: 1, b: 1.8, c: null } },
-  });
-  assert.match(python, /"rating": 1000\.0,/);
-  assert.match(python, /"rating": \{"min": -5\.0, "max": 100000\.0\},/);
-  assert.match(python, /"count": 2,/);
-  assert.match(python, /"flag": False,/);
-  assert.match(python, /"list": \["A"\],/);
-  assert.match(python, /"table": \{"a": 1, "b": 1\.8, "c": None\},/);
+  // The Go hub's constants are committed: a schema change must reach them.
+  const go = generator.goModules(Object.fromEntries(Object.entries(schemas).map(([id, { schema }]) => [id, schema])));
+  assert.equal(Object.keys(go).length, 6);
+  for (const [file, contents] of Object.entries(go))
+    assert.equal(fs.readFileSync(path.join(lib.root, file), "utf8"), contents, file + " is current");
   console.log(
-    "Settings schemas: deterministic TS/Python/manifest generation, staged parity, validation and stated defaults passed",
+    "Settings schemas: deterministic TS/Go/manifest generation, staged parity, validation and stated defaults passed",
   );
 }
 

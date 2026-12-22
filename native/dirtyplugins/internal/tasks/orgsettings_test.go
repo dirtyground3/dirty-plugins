@@ -15,7 +15,7 @@ import (
 )
 
 // testdata/strategy.json holds settings with the normalized form and strategy hash
-// the Python backend computed. Approvals saved before the Go hub must stay valid.
+// saved before 1.2.0. Those approvals must stay valid.
 func TestStrategyKeepsSavedApprovals(t *testing.T) {
 	raw, err := os.ReadFile("testdata/strategy.json")
 	if err != nil {

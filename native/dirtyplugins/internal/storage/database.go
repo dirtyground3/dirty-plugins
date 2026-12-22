@@ -1,4 +1,4 @@
-// Package storage shares the Python plugins' schema and transaction boundaries.
+// Package storage owns the shared database's schema and transaction boundaries.
 package storage
 
 import (
@@ -92,7 +92,7 @@ func withDatabase(root string, create bool, operation func(*sql.Conn, string) (a
 // busyWait matches the five-second busy timeout every connection sets.
 const busyWait = 5 * time.Second
 
-// resolve follows links like Python's Path.resolve(), for a file that may not exist yet.
+// resolve follows links, for a file that may not exist yet.
 func resolve(path string) string {
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		return resolved

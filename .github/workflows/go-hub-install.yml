@@ -1,7 +1,7 @@
 name: Go hub install check
 
-# Step 1 of docs/dirtyplugins-go-migration.md on real macOS and Linux: Stash's own release binary
-# installs, updates and downgrades the Go hub probe from a local package source. Runs beside
+# The hub on real macOS and Linux (docs/dirtyplugins-server.md): Stash's own release binary
+# installs and updates the Go hub probe from a local package source. Runs beside
 # deploy.yml for pushes to prerelease and main, or by hand; it never builds or deploys the
 # package source.
 on:
@@ -77,11 +77,8 @@ jobs:
         working-directory: native/dirtyplugins
         run: go test ./...
 
-      - name: Check production command and concurrent calls
-        run: |
-          export DIRTY_GO_HUB="$RUNNER_TEMP/dirty-plugins-hub"
-          (cd native/dirtyplugins && CGO_ENABLED=0 go build -o "$DIRTY_GO_HUB" ./cmd/dirty-plugins-hub)
-          (cd tests && python -B -m unittest -v test_dirty_plugins_contract test_dirty_multiscreen_grids test_dirty_rank_go test_dirty_tasks_sources test_dirty_tasks_organization)
+      - name: Exercise the staged hub
+        run: cd tests && python -B -m unittest -v test_dirty_plugins_contract test_dirty_multiscreen_grids test_dirty_rank test_dirty_tasks_sources test_dirty_tasks_organization
 
       - name: Install check, ./dirty-plugins-hub
         if: ${{ !cancelled() && steps.download.outcome == 'success' }}

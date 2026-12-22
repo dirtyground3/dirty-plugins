@@ -94,7 +94,7 @@ func TestLogPrefixesEveryLine(t *testing.T) {
 	if buffer.String() != "\x01e\x02one\n\x01e\x02two\n" {
 		t.Fatalf("got %q", buffer.String())
 	}
-	// Python's str.splitlines() or [""].
+	// An empty message is still one line.
 	for message, want := range map[string]string{"": "\x01i\x02\n", "a\n": "\x01i\x02a\n", "a\rb\n\n": "\x01i\x02a\n\x01i\x02b\n\x01i\x02\n"} {
 		buffer.Reset()
 		if Log(&buffer, 'i', message); buffer.String() != want {

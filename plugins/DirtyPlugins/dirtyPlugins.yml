@@ -1,6 +1,6 @@
 name: DirtyPlugins
 description: Required runtime and settings page for Dirty plugins. Install DirtyStats, DirtyRank or another Dirty plugin with it; on its own it adds only a settings link.
-version: 1.0.28-rc
+version: 1.2.0-rc
 
 ui:
   javascript:
@@ -9,7 +9,6 @@ ui:
     - dirtyPlugins.css
 
 exec:
-  - python
-  - "{pluginDir}/dirty_plugins.py"
+  - ./dirty-plugins-hub
 interface: raw
 errLog: error

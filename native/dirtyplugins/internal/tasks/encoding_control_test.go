@@ -16,13 +16,23 @@ import (
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 )
 
+// realTempDir is a test directory without links: macOS reaches its temporary folder through one.
+func realTempDir(t testing.TB) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func TestEncodingRunPauseResumeAndCancel(t *testing.T) {
 	stash := &fakeStash{jobs: []map[string]string{{"status": "RUNNING", "description": "Running plugin task: DirtyTasks: encoding: apply rules"}}}
 	stash.install(t)
 	at := clock(t, time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC))
 	database(t, func(conn *sql.Conn) {
 		s := encodingStore{conn: conn}
-		op := &encodingOperation{ID: "one", Source: filepath.Join(t.TempDir(), "original.mp4"), Status: "encoding"}
+		op := &encodingOperation{ID: "one", Source: filepath.Join(realTempDir(t), "original.mp4"), Status: "encoding"}
 		op.Output = op.temporaryOutput()
 		if err := os.WriteFile(op.Output, []byte("unfinished"), 0600); err != nil {
 			t.Fatal(err)
@@ -84,7 +94,7 @@ func TestEncodingRecoveryRetainsUnrelatedDestination(t *testing.T) {
 	(&fakeStash{}).install(t)
 	database(t, func(conn *sql.Conn) {
 		s := encodingStore{conn: conn}
-		dir := t.TempDir()
+		dir := realTempDir(t)
 		op := &encodingOperation{ID: "one", Source: filepath.Join(dir, "source.mp4"), Destination: filepath.Join(dir, "encoded.mp4"),
 			Status: "publishing", OutputHash: "previous hash"}
 		op.Output = op.temporaryOutput()
@@ -148,10 +158,7 @@ func TestEncodingPublicationStaysRecoverableIfRecoverySaveFails(t *testing.T) {
 	t.Cleanup(func() { call = previous })
 	database(t, func(conn *sql.Conn) {
 		s := encodingStore{conn: conn}
-		dir, err := filepath.EvalSymlinks(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
+		dir := realTempDir(t)
 		source, destination := filepath.Join(dir, "source.mp4"), filepath.Join(dir, "encoded.mp4")
 		rule := map[string]any{"id": "resize", "name": "Resize", "enabled": true, "action": "resize",
 			"codec": "h264", "encoder": "cpu", "format": "keep", "mbps": 1, "width": 320, "height": 180}

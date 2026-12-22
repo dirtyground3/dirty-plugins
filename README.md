@@ -15,13 +15,13 @@ a shared SQLite database, and is installed automatically as a dependency.
 
 | Plugin | What it does | Version |
 | --- | --- | ---: |
-| [DirtyStats](plugins/DirtyStats/) | A customizable dashboard plus full views for origins, growth, ages, ratings, viewing concentration, efficiency, studios, tags, birthdays and cast connections, with native filters and PNG export. | 1.0.17 |
-| [DirtyRank](plugins/DirtyRank/) | Ranks performers in boxes chosen by Stash filters through category battles: one editable verdict from -3 to 3 per pair, ratings fitted to every verdict, battles ordered by the information they add, Gauntlet mode and leaderboards. | 1.1.8 |
-| [DirtyMultiscreen](plugins/DirtyMultiscreen/) | Plays scenes or markers in a configurable, immersive multi-pane grid. | 1.1.8 |
-| [DirtyFileExtractor](plugins/DirtyFileExtractor/) | Copies selected scene or image files and extracts selected markers as precisely bounded MP4 clips without changing the originals. | 1.0.12 |
-| [DirtyTasks](plugins/DirtyTasks/) | Organizes files, creates additional encoded versions on the same scene, updates scene tags and performer details with independent action triggers, and backs up library data. | 1.0.17 |
-| [DirtyCaptions](plugins/DirtyCaptions/) | Displays embedded text subtitles and filters scenes by embedded caption tracks without separate subtitle files or video re-encoding. | 1.0.14 |
-| [DirtyPlugins](plugins/DirtyPlugins/) | Required shared runtime, settings hub, suite theme, and database owner. Installed automatically. | 1.0.28 |
+| [DirtyStats](plugins/DirtyStats/) | A customizable dashboard plus full views for origins, growth, ages, ratings, viewing concentration, efficiency, studios, tags, birthdays and cast connections, with native filters and PNG export. | 1.2.0 |
+| [DirtyRank](plugins/DirtyRank/) | Ranks performers in boxes chosen by Stash filters through category battles: one editable verdict from -3 to 3 per pair, ratings fitted to every verdict, battles ordered by the information they add, Gauntlet mode and leaderboards. | 1.2.0 |
+| [DirtyMultiscreen](plugins/DirtyMultiscreen/) | Plays scenes or markers in a configurable, immersive multi-pane grid. | 1.2.0 |
+| [DirtyFileExtractor](plugins/DirtyFileExtractor/) | Copies selected scene or image files and extracts selected markers as precisely bounded MP4 clips without changing the originals. | 1.2.0 |
+| [DirtyTasks](plugins/DirtyTasks/) | Organizes files, creates additional encoded versions on the same scene, updates scene tags and performer details with independent action triggers, and backs up library data. | 1.2.0 |
+| [DirtyCaptions](plugins/DirtyCaptions/) | Displays embedded text subtitles and filters scenes by embedded caption tracks without separate subtitle files or video re-encoding. | 1.2.0 |
+| [DirtyPlugins](plugins/DirtyPlugins/) | Required shared runtime, settings hub, suite theme, and database owner. Installed automatically. | 1.2.0 |
 
 ## Shared look and settings
 
@@ -355,15 +355,18 @@ own tab there.
    - Linux/macOS: `~/.stash/plugins`
    - Docker: the plugins directory mounted inside the Stash container
 
-3. Keep every package file, including Python helpers and vendor licenses.
+3. Keep every package file, including the programs under `dirtyPlugins/bin` and
+   the licenses. Name the hub's folder exactly `dirtyPlugins`, beside the others:
+   they run its program. On Linux and macOS, unzip with a tool that keeps file
+   permissions, or run `chmod +x dirty-plugins-hub bin/*` in that folder.
    For staged local installs, copy the complete directory's contents into the
    corresponding plugin ID directory. Raw repository source requires a build.
 4. In Stash, open **Settings → Plugins** and select **Reload Plugins**.
 5. Refresh the Stash browser page.
 
-The Python-backed plugins require Python 3.9 or newer in the environment where
-Stash runs; no Python packages are needed. DirtyFileExtractor uses Stash's
-configured FFmpeg executable, and DirtyTasks encoding needs Stash 0.31.1 or newer
+DirtyPlugins includes the server program every plugin uses, for Windows on
+x64 and for Linux and macOS on x64 and ARM64. Nothing else needs installing.
+DirtyFileExtractor uses Stash's configured FFmpeg executable, and DirtyTasks encoding needs Stash 0.31.1 or newer
 with FFmpeg and FFprobe.
 DirtyCaptions requires Stash 0.31.1 or newer with FFmpeg and ffprobe on the server.
 
@@ -374,6 +377,13 @@ updates. Runtime SQLite databases, WAL files, and backups are excluded from
 plugin packages, so ordinary package updates do not replace them. Back up the
 shared database with **Create backup** in the DirtyPlugins **General** tab
 before major manual changes.
+
+When you update from a version before 1.2.0, update DirtyPlugins and every other
+installed Dirty plugin together, then hard-refresh the Stash tab (Ctrl+F5).
+
+On Windows, an update cannot replace DirtyPlugins while one of its tasks runs. If
+DirtyPlugins disappears after an update, wait for running tasks to finish and
+install it again from the same source; your settings are kept.
 
 Each current package includes its settings definition. The hub automatically
 uses its existing form metadata for older installed packages, so the hub and
@@ -454,7 +464,7 @@ plugins keep working.
 
 ### Server-side logs
 
-The Python backends log through Stash's plugin log protocol, so their output
+The plugins' server program logs through Stash's plugin log protocol, so its output
 appears in Stash's own log with a `[Plugin / DirtyPlugins]`,
 `[Plugin / DirtyRank]`, `[Plugin / DirtyTasks]`, `[Plugin / DirtyStats]`,
 `[Plugin / DirtyCaptions]`, or
@@ -543,15 +553,16 @@ announce(null);                          // when the page or its tab goes away
 ```text
 plugins/
 ├── DirtyCaptions/       # embedded text subtitles via in-memory WebVTT
-├── DirtyPlugins/        # shared UI, GraphQL helpers, settings and SQLite owner
-├── DirtyFileExtractor/  # selection UI and Python extraction backend
+├── DirtyPlugins/        # shared UI, GraphQL helpers, settings and the server program
+├── DirtyFileExtractor/  # selection and folder picker UI
 ├── DirtyMultiscreen/    # multiscreen playback UI
-├── DirtyRank/           # battle/leaderboard UI and battle-fit backend
+├── DirtyRank/           # battle and leaderboard UI
 ├── DirtyStats/          # dashboard, statistics and visualizations
 └── DirtyTasks/          # organization, additional encodes and tag updates
+native/dirtyplugins/     # Go module of the server program all plugins share
 tests/                   # JavaScript and Python suites, opt-in Stash fixtures
 scripts/                 # staged build, settings generator and plugin registry
-schemas/                 # authored settings metadata shared by manifests, TS and Python
+schemas/                 # authored settings metadata shared by manifests, TS and Go
 .build/plugins/          # generated installable output (ignored)
 build_site.sh            # packages staged plugins for GitHub Pages
 .github/workflows/       # deploy.yml publishes main and prerelease; release.yml releases prerelease;
@@ -565,16 +576,17 @@ Open work is tracked in [TODO.md](TODO.md); contributor conventions are in
 
 ## Development and publishing
 
-Run the test suite from the repository root:
+Install Node.js, Go (the version in `native/dirtyplugins/go.mod`) and Python 3.9+,
+then run the test suite from the repository root:
 
 ```powershell
 npm ci
 npm test
 ```
 
-`npm test` builds once, checks types and formatting, and runs the JavaScript
-suites (through `node --test`) and the Python suites. Use `npm run test:js` or
-`npm run test:python` for focused runs. Direct Node or Python test-file
+`npm test` builds once, checks types and formatting, and runs the Go tests,
+the JavaScript suites (through `node --test`) and the Python suites. Use
+`npm run test:go`, `npm run test:js` or `npm run test:python` for focused runs. Direct Node or Python test-file
 invocations need `npm run build` first, and again after changing source:
 helpers reject missing staging but cannot detect a stale build. `npm run format`
 applies the formatter to TypeScript sources, scripts and JavaScript tests. See
@@ -588,12 +600,20 @@ were removed. Stats bundles only the ECharts 5.6.0 modules it
 uses (pinned npm packages) and its world map data into a separate chart file
 that loads when a Stats page opens; no other plugin or the hub loads a chart
 library. `npm run typecheck` runs the strict TypeScript check.
-Python backends retain their standard-library and same-directory import contract.
+
+Server code is one Go program, `dirty-plugins-hub`, built from
+`native/dirtyplugins/`. Only DirtyPlugins ships it: a release build compiles
+`dirty-plugins-hub.exe` for Windows and four programs under `bin/`, which the
+`dirty-plugins-hub` shell launcher picks from on Linux and macOS. The other
+manifests run `../dirtyPlugins/dirty-plugins-hub`, and the program recognizes the
+calling plugin by the folder Stash reports. No process stays running between calls.
+
 Settings shown in Stash (labels, descriptions, defaults, bounds and options) and
 constants shared by browser and backend are authored once in `schemas/`; the build
 generates the manifest `settings:` section, a package-local
-`settings-definition.json` for the shared form, TypeScript tables and, where a
-backend needs them, Python constants such as `dirty_rank_metadata.py`.
+`settings-definition.json` for the shared form, TypeScript tables and
+the `*_gen.go` constants. Those Go files are committed: after a schema change, run
+`npm run build` and commit them with it.
 A schema may also group its settings under headed `sections` (listing every
 setting once, in schema order) and give a setting a `disabledWhen` rule naming
 another setting's option or boolean value; the hub renders both for ordinary
@@ -603,10 +623,10 @@ applies its own fallback.
 
 Always use `.build/plugins/<Directory>/` for local installs and packages. Raw
 source directories are not installable: they contain no compiled bundle.
-Node and development dependencies are needed by contributors only; Stash users
+Node, Go and development dependencies are needed by contributors only; Stash users
 install the same ZIP packages without build tooling. Install files are derived
-from each manifest (its script, stylesheets and Python modules) plus the README,
-license and the few extra files named in `scripts/plugin-registry.json`; source,
+from each manifest (its script and stylesheets) plus the README, license, the
+hub's programs and the few extra files named in `scripts/plugin-registry.json`; source,
 tests, databases, and runtime data are never staged.
 
 Builds retain the previous output in `.build/plugins.previous` until staging
@@ -624,9 +644,10 @@ npm run build:dev
 npm run build:watch
 ```
 
-`npm run build` stages release bundles without source maps; tests, packages and
+`npm run build` stages release bundles without source maps and the program for
+every system; tests, packages and
 local installs use it. `npm run build:dev` and watch stage development bundles
-with inline maps, which travel with Stash's aggregated asset because Stash does
+with inline maps and the program for this system only. The maps travel with Stash's aggregated asset because Stash does
 not serve individual files. The release size check fails on development
 staging, and packaging always rebuilds release output. The development cycle
 is: run `npm run build:dev` (or keep
@@ -642,7 +663,7 @@ DevTools stepping and other browsers are not covered by automated checks.
 Bundles target ES2020; release bundles are minified (no property mangling,
 component names and legal comments kept), development bundles stay readable.
 
-Build the package source locally after `npm ci`, on a system with Bash and `zip`:
+Build the package source locally after `npm ci`, on a system with Bash and Python:
 
 ```bash
 ./build_site.sh _site/main

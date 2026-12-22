@@ -8,22 +8,23 @@ npm test
 ```
 
 `npm test` builds installable output once, runs the strict TypeScript check and
-the formatting check, then every JavaScript suite and Python unittest discovery.
-Python 3.9+ (as `python`) and Node.js must be available on PATH. The steps are
+the formatting check, `go vet` and the Go tests, then every JavaScript suite and
+Python unittest discovery. Python 3.9+ (as `python`), Node.js and Go must be available on PATH. The steps are
 chained, so the first failing step ends the run; use the focused commands below
 to run a later step on its own. TypeScript is development tooling only; Stash
-users install generated packages without Node or runtime npm dependencies.
+users install generated packages without Node, Go or runtime npm dependencies.
 
 For a focused check:
 
 ```powershell
 npm run typecheck
 npm run format:check # npm run format rewrites the files
+npm run test:go
 npm run test:js
 npm run test:python
 npm run build # release staging; required before direct Node/Python test-file invocations
 node tests/test_dirty_rank_media.js
-python -B -m unittest discover -s tests -p test_dirty_tasks_plans.py -v
+python -B -m unittest discover -s tests -p test_dirty_tasks_organization.py -v
 ```
 
 JavaScript suites run through Node's own test runner:
@@ -33,21 +34,15 @@ crashing file makes the run fail and later files still execute. Suites are
 plain scripts built on `node:assert`, so `node tests/<suite>.js` runs one
 directly. Helper files must use a different filename prefix.
 
-Python discovery runs only Python tests; it no longer starts JavaScript suites.
-The hub contract suite runs the staged Python entry point on disposable data.
-Set `DIRTY_GO_HUB` to an absolute path to a native hub executable to repeat
-the same requests on an independent database and compare both implementations.
-This also tests concurrent native writers and rejects unknown or misplaced
-callers. Stash supplies the caller through `server_connection.PluginDir` on
-stdin. The fixed-name executable takes no manifest arguments.
-Run `python -B tests/test_dirty_plugins_contract.py -v` after staging.
-Use `python -B tests/go_hub_install_probe.py --binary <stash-executable>`
-for a disposable hub and separate DirtyTasks and DirtyStats probe installs,
-or `--docker linux/amd64 --user 65534:65534` for Stash's Linux image as an
-unprivileged user. The [migration plan](../docs/dirtyplugins-go-migration.md)
-lists the full Go command sequence.
+The Python suites and fixtures drive the staged program as Stash does: one request
+on stdin, one JSON answer. The database, Multiscreen grids, Rank, file organization
+and stash-box sources each have a suite; `go test` covers the parts below them.
+`python -B tests/go_hub_install_probe.py --binary <stash-executable>` installs
+the hub and its siblings in a disposable Stash and updates between builds. Use
+`--docker linux/amd64 --user 65534:65534` for Stash's Linux image as an
+unprivileged user.
 The separate busy-update case checks Windows reinstall.
-The locked-writer case waits for SQLite's five-second timeout per backend.
+The locked-writer case waits for SQLite's five-second timeout.
 `npm run test:packages` honors the `PYTHON` environment variable for its
 package-content check.
 
@@ -61,8 +56,8 @@ Rebuild after changing plugin source, schemas or scripts: tests read
   plugin's aggregated staged assets.
 - `plugin_paths.js` and `plugin_paths.py` distinguish `runtimePath`/`runtime_path`
   under `.build/plugins/` from `sourcePath`/`source_path` under authored `plugins/`.
-  Missing staging produces an error asking for `npm run build`. Runtime
-  and Python-backend tests use staging.
+  Missing staging produces an error asking for `npm run build`. In Python,
+  `hub_program()` is the staged Go program for this system.
 - `plugin_paths.js` also compiles TypeScript modules on demand with the build's
   own esbuild options, so no test modules are staged or listed in the registry:
   `compileSource(plugin, entry, { contents, external })` returns CommonJS code,
@@ -88,36 +83,24 @@ Rebuild after changing plugin source, schemas or scripts: tests read
   module as one bundle (`core`, `dashboard`, `load`) with ECharts left
   external, so suites supply a fake chart engine.
 - `test_settings_generation.js` checks that `schemas/` generation is deterministic,
-  matches the staged TS modules, manifests and Python constants, rejects invalid
+  matches the staged TS modules, manifests and committed Go constants, rejects invalid
   schemas, and that descriptions stating a default agree with it.
-  `test_generated_metadata.py` imports the staged Python constants and checks
-  values and int/float types against each schema.
-- `fixtures/domain-parity.json` contains shared fixed expectations for browser
-  and Python settings/rules; `domain_fixtures.js` supplies the browser host.
+- `fixtures/domain-parity.json` contains fixed settings and encoding rules that
+  the browser and the Go tests must both get right; `domain_fixtures.js` supplies the browser host.
 - The DirtyTasks suites use the `test_dirty_tasks*` prefix. Focused UI tests
   render the organization and encoding components directly. Only the staged
   DirtyTasks entry registers a plugin. `test_dirty_tasks_ui.js` and the hub UI
   suite check that registration, section saves and unsaved-change protection
-  across tabs. With `DIRTY_GO_HUB` set, `test_dirty_tasks_organization.py`
-  compares settings, previews, file moves and recovery with Python on
-  separate disposable libraries.
-- `test_dirty_tasks.py` covers migration, stale section saves, task reservations,
-  keeping both files, attachment retry, collision cancellation, repeated encoding
-  prevention, organization of multiple versions, and job-wide primary/deletion
-  actions with content checks, shared-file protection and interrupted-action recovery. Store concurrency and media
-  process containment retain their separate behavior tests.
-- `test_dirty_tasks_encoding.py` also checks MP4/M4V timecode regeneration and MOV
-  timecode copying with synthetic video and audio, including packet contents,
-  rejection of changed output timecodes, and blocking of unknown data tracks.
-- `test_dirty_tasks_encoding_parallel.py` checks resource limits, concurrent encoding and preview,
-  low disk space, shared hardware retries, CPU fallback after detection, cancellation
-  and recovery of multi-file batches with locked temporary files.
+  across tabs. `test_dirty_tasks_organization.py` checks
+  settings, previews, file moves and recovery on a disposable library, and
+  `test_dirty_tasks_sources.py` tag and performer updates from a fake stash-box.
 - `test_dirty_tasks_stash_integration.py` tests additive encoding in an
   isolated Stash with synthetic media: same scene, two files, retained original
   bytes/metadata/primary file, no duplicate encoding, and explicit job-wide primary
   changes and old-file deletion. A two-file batch checks that both outputs attach
   to the right scenes and that the next preview skips them. The organization fixture
   also checks confirmed native moves and cached tag updates through DirtyTasks.
+  Automation runs through real Scans and Identifies on the server.
   Neither fixture uses port 9999 or changes the normal library.
 - Every opt-in Stash fixture shares `verify_served_bundle`. By default it checks
   release staging: exact served bytes and no source map. After
@@ -143,9 +126,6 @@ Rebuild after changing plugin source, schemas or scripts: tests read
   dirty reports, before-unload protection and rejected tab navigation.
 - `test_dirty_plugins_stash_integration.py` extends the controlled Stash fixture
   to all seven plugins and verifies the exact hub bundle (and its TSX maps with `--development`).
-- `test_dirty_plugins_protocol.py` covers the shared backend protocol: `serve`
-  logging and timing, the single ASCII envelope, the exit policy, public error
-  messages, quiet backends and quiet modes, and UTF-8 standard streams including stdin.
 - Extractor's `test_dirty_file_extractor.js` imports typed selection and queue
   modules; `test_dirty_file_extractor_ui.js` renders its
   compiled TSX through `extractor_harness.js` and exercises the real picker DOM,
@@ -154,15 +134,10 @@ Rebuild after changing plugin source, schemas or scripts: tests read
   /path/to/stash`: synthetic scene/image/marker copies, dry runs, collisions,
   progress/cancellation, unchanged originals and the exact served bundle.
   Add `--serve --stop-file <path>` for browser review and graceful cleanup.
-  Backend tests also cover bounded batches, requested order/missing IDs, duplicate
-  selections, and one FFmpeg configuration lookup across multiple clip failures.
 
 - `test_dirty_tasks_organization_ui.js` uses `tasks_organization_harness.js`
   to check explicit saves, confirmation, approval, capture masking, dirty reports and the
-  stash-box tagger picker. `test_dirty_tasks_tags.py` checks additive writes,
-  unchanged-scene skips, tag-only batches with distinct scene results, source-ID/name/alias
-  matching, exclusions, bounded paging, partial failures, request rate limits,
-  persistent per-source caching, exact 24-hour expiry, invalidation and forced refresh.
+  stash-box tagger picker.
   `python -B tests/test_dirty_tasks_organization_stash_integration.py --binary /path/to/stash`
   checks native moves across three disposable video sources with a scene filter
   and a per-file override, confined moves/renames, unknown metadata/missing files,
@@ -180,15 +155,14 @@ Rebuild after changing plugin source, schemas or scripts: tests read
   native enum/custom-field URL/bookmark contract. Checks cover owned track
   cleanup, guard failures, retry/late responses, status-poll races and action
   locking.
-  `test_dirty_captions_index.py` checks connection/page counts for 1,000 unchanged
-  scenes, bounded queue batches, concurrent cancellation and newer pending revisions.
-  Repeat the timing sample with `python -B tests/benchmark_captions_index.py` after
-  building; the benchmark uses fake GraphQL and requires no media files.
   `python -B tests/test_dirty_captions_stash_integration.py --binary /path/to/stash`
   checks synthetic multilingual WebVTT, no subtitle sidecars, partial fields,
   unchanged-file skipping, forced errors/recovery, Scan identity deduplication,
   media/entity preservation and the exact served bundle. Add
-  `--serve --stop-file <path>` for player/filter/settings browser review.
+  `--serve --stop-file <path>` for player/filter/settings browser review. To exercise Stop
+  during a probe, build a helper with
+  `go -C native/dirtyplugins test -c -o ../../.build/captions-probe-helper.exe ./internal/captions`
+  and pass it as `--probe-helper`.
 
 - Multiscreen's settings/playlists/items/context/query/cache domains are
   compiled on demand in `test_dirty_multiscreen.js`.
@@ -273,13 +247,8 @@ extracted hook. The media suite checks rendered behavior.
 The build-pipeline suite checks that every plugin stages exactly its derived
 install files and compares every copied one byte-for-byte with source.
 
-`test_media_processes.py` runs synthetic children through the separate quality,
-packet, and marker runners: silent timeouts, cancellation, bounded diagnostics,
-reaping before partial deletion, and completed/failed publication. On Windows it
-forcibly terminates each synthetic parent and verifies that its contained child
-exits. These checks do not open media or connect to Stash.
-
-The build-pipeline fixture lives under `.build/` and uses a dependency junction where supported; otherwise it
+The build-pipeline fixture replaces the Go module with a trivial program so its
+many builds stay fast. It lives under `.build/` and uses a dependency junction where supported; otherwise it
 copies the installed packages without a network install. Its
 disposable checkout checks that a failed build leaves the previous staging
 intact, unsafe package cleanup, missing assets, extra manifest scripts, a
@@ -297,12 +266,8 @@ Stats, out of every bundle. Raise a budget only with a reason recorded in the
 fixture's note.
 
 Manual synthetic benchmarks: `node tests/benchmark_rank_scores.js 27e810f`,
-`node tests/benchmark_rank_cold.js`,
-`node tests/benchmark_rank_updates.js`,
-`python -B tests/benchmark_captions_index.py`, and
-`python -B tests/benchmark_tasks_encoding_quality.py 2`. The quality benchmark needs
-FFmpeg with libvmaf and compares one/two/three workers, automatic versus explicit
-thread limits, wall time, Windows child CPU time and VMAF scores. These use
+`node tests/benchmark_rank_cold.js` and
+`node tests/benchmark_rank_updates.js`. These use
 generated inputs and never read the live library. Use workspace-local TEMP/TMP
 in restricted Windows sessions as described above.
 The Rank update benchmark compares a two-person vote against the former affected-cache
@@ -310,8 +275,9 @@ invalidation policy using the same evaluator; other categories remain warm in bo
 It reports seven-sample medians after two warm-ups for one and three cached categories.
 
 After `./build_site.sh _site/main`, run `npm run test:packages` to verify all
-eight ZIPs, their root manifests, staged bytes, dependencies, source/build
-identities, and checksums. This check reads existing package output and does
+seven ZIPs, their root manifests, staged bytes, dependencies, source/build
+identities, and checksums, and that the hub ZIP holds every program with
+its Unix permissions and no ZIP holds source or tooling. This check reads existing package output and does
 not rebuild it. CI runs it before uploading the Pages artifact.
 `test_release_channels.js` covers the version rules of the `main` and
 `prerelease` channels and the copy of the other channel's published packages

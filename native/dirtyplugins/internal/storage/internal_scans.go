@@ -10,7 +10,7 @@ import (
 
 const InternalScansNamespace = "dirtyPlugins.internalScans"
 
-// RegisterInternalScan keeps the Python registry's raw Unix-seconds value.
+// RegisterInternalScan stores the time as Unix seconds with a fraction.
 func RegisterInternalScan(conn *sql.Conn, jobID string, now time.Time) error {
 	_, err := conn.ExecContext(context.Background(), `INSERT INTO dirty_metadata(namespace,key,value) VALUES (?,?,?)
  ON CONFLICT(namespace,key) DO UPDATE SET value=excluded.value`, InternalScansNamespace, jobID,

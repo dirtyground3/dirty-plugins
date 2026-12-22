@@ -2,7 +2,13 @@
 
 Newest first. Each GitHub Release of DirtyFileExtractor uses the entry that names its version.
 
-- **DirtyFileExtractor 1.0.12:**
+- **DirtyFileExtractor 1.2.0:** no Python needed.
+  - Python is no longer needed. DirtyPlugins now includes the program that does the
+    server work, for Windows, Linux and macOS.
+  - For this update, install the new version of DirtyPlugins and of every other
+    Dirty plugin you use, then hard-refresh Stash (Ctrl+F5).
+  - Stopping an extraction stops FFmpeg and removes the unfinished file and any
+    empty folders it created.
   - If DirtyPlugins is missing or disabled, one notice explains how to restore it.
 
 - **DirtyFileExtractor 1.0.11:** a marker with an unreadable time no longer stops the whole extraction.

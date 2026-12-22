@@ -1,4 +1,4 @@
-// Package protocol implements Stash's raw plugin interface as the Python hub does:
+// Package protocol implements Stash's raw plugin interface:
 // one JSON request on stdin, one ASCII JSON envelope on stdout and log lines on stderr.
 package protocol
 
@@ -85,7 +85,7 @@ func (r Request) Decode(target any) error {
 	return err
 }
 
-// WriteOutput writes the success envelope. Like the Python hub, the result travels as a
+// WriteOutput writes the success envelope. The result travels as a
 // JSON string so Stash's Go maps cannot reorder its keys.
 func WriteOutput(w io.Writer, output any) error {
 	inner, err := JSON(output, true)
@@ -120,7 +120,7 @@ func PublicMessage(err error) string {
 }
 
 // Log writes one Stash log line per message line: "\x01<level>\x02<text>" on stderr.
-// Lines split like Python's str.splitlines() or [""] for \n, \r\n and \r.
+// Lines end at \n, \r\n or \r; an empty message is one empty line.
 func Log(w io.Writer, level byte, message string) {
 	message = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(message)
 	for _, line := range strings.Split(strings.TrimSuffix(message, "\n"), "\n") {

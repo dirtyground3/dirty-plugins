@@ -585,15 +585,13 @@ test("reset to defaults asks first, then saves every setting at its schema defau
   }
 });
 
-test("settings distinguish Python and native launch failures without exposing server paths", async () => {
+test("settings explain launch failures without exposing server paths", async () => {
   for (const message of [
     "error running plugin: fork/exec C:\\private\\dirty-plugins-hub.exe: Access is denied.",
     'error running plugin: exec: "C:\\private\\dirty-plugins-hub": executable file not found in %PATH%',
     // Unix: a launcher without its execute bit, then a missing /bin/sh.
     "error running plugin: fork/exec /private/plugins/dirtyPlugins/dirty-plugins-hub: permission denied",
     "error running plugin: fork/exec /private/plugins/dirtyPlugins/dirty-plugins-hub: no such file or directory",
-    "error running plugin: fork/exec C:\\private\\WindowsApps\\python3.exe: The file cannot be accessed by the system.",
-    'exec: "python3": executable file not found in $PATH',
     "Database is busy",
   ]) {
     const h = createHubHarness({
@@ -613,10 +611,6 @@ test("settings distinguish Python and native launch failures without exposing se
       assert.match(detail, /reinstall DirtyPlugins/i);
       assert.match(detail, /\/bin\/sh/);
       assert.match(detail, /noexec/);
-      assert.doesNotMatch(detail, /private|Python/);
-    } else if (message.includes("python")) {
-      assert.match(detail, /Python 3\.9/);
-      assert.match(detail, /container/);
       assert.doesNotMatch(detail, /private/);
     } else assert.match(detail, /Database is busy/);
     h.unmount();

@@ -1,4 +1,4 @@
-"""Exercise the staged Python entry point and optionally a native hub on isolated databases."""
+"""The staged hub program's requests, answers and stored data on isolated databases."""
 from contextlib import closing, ExitStack
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -14,7 +14,7 @@ import tempfile
 import threading
 import unittest
 
-from plugin_paths import runtime_path
+from plugin_paths import hub_program
 
 
 DEFINITION = {"pluginId": "dirtyRank", "sections": [], "label": "Écran 🎬"}
@@ -51,21 +51,15 @@ def snapshot(path):
 
 
 class Backend:
-    def __init__(self, base, native=None):
+    def __init__(self, base):
         self.base = base
-        self.native = bool(native)
         self.hub = base / "plug ins ü" / "dirtyPlugins"
         self.hub.mkdir(parents=True)
         self.database = self.hub / "dirty_plugins.sqlite3"
-        if native:
-            binary = self.hub / ("hub.exe" if os.name == "nt" else "bin/hub")
-            binary.parent.mkdir(exist_ok=True)
-            shutil.copy(native, binary)
-            self.command = [str(binary)]
-        else:
-            for file in runtime_path("DirtyPlugins").glob("*.py"):
-                shutil.copy(file, self.hub)
-            self.command = [sys.executable, "-B", str(self.hub / "dirty_plugins.py")]
+        binary = self.hub / ("hub.exe" if os.name == "nt" else "bin/hub")
+        binary.parent.mkdir(exist_ok=True)
+        shutil.copy(hub_program(), binary)
+        self.command = [str(binary)]
         package = self.hub.parent / "nested" / "rank"
         package.mkdir(parents=True)
         (package / "dirtyRank.yml").touch()
@@ -75,10 +69,7 @@ class Backend:
         if isinstance(args, bytes):
             return self.invoke(args)
         payload = {} if args is ... else {"args": args}
-        if connection or self.native:
-            # Only native dispatch requires the caller folder. An otherwise empty
-            # Python connection would contact the user's default Stash port.
-            payload["server_connection"] = dict(connection or {}, PluginDir=str(self.hub))
+        payload["server_connection"] = dict(connection or {}, PluginDir=str(self.hub))
         return self.invoke(json.dumps(payload, ensure_ascii=False).encode())
 
     def invoke(self, raw):
@@ -95,73 +86,64 @@ class HubContract(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name).resolve()
-        self.backends = [Backend(root / "python")]
-        if os.environ.get("DIRTY_GO_HUB"):
-            self.backends.append(Backend(root / "go", os.environ["DIRTY_GO_HUB"]))
+        self.backend = Backend(root)
 
     def test_capacity_from_hub_without_settings_database(self):
-        for backend in self.backends:
-            first = str(backend.base)
-            alias = str(backend.hub)
-            missing = str(backend.base / "not-present")
-            result = backend.request({"mode": "capacity", "paths": [first, alias, missing, first], "backendVersion": 2})
-            self.assertEqual(result.returncode, 0, result.stderr)
-            output = json.loads(json.loads(result.stdout)["output"])
-            self.assertEqual(len(output["volumes"]), 1)
-            self.assertEqual(output["volumes"][0]["sources"], [first, alias])
-            self.assertEqual(output["total"], output["volumes"][0]["total"])
-            self.assertGreater(output["total"], 0)
-            self.assertEqual([problem["path"] for problem in output["errors"]], [missing])
-            self.assertFalse(backend.database.exists())
+        backend = self.backend
+        first = str(backend.base)
+        alias = str(backend.hub)
+        missing = str(backend.base / "not-present")
+        result = backend.request({"mode": "capacity", "paths": [first, alias, missing, first], "backendVersion": 2})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = json.loads(json.loads(result.stdout)["output"])
+        self.assertEqual(len(output["volumes"]), 1)
+        self.assertEqual(output["volumes"][0]["sources"], [first, alias])
+        self.assertEqual(output["total"], output["volumes"][0]["total"])
+        self.assertGreater(output["total"], 0)
+        self.assertEqual([problem["path"] for problem in output["errors"]], [missing])
+        self.assertFalse(backend.database.exists())
 
     def call(self, args, expected=None, *, error=None, connection=None):
-        states = []
-        for backend in self.backends:
-            before = snapshot(backend.database)
-            result = backend.request(args, connection)
-            log = result.stderr.decode("utf-8")
-            self.assertEqual(result.returncode, int(error is not None), log)
-            self.assertNotIn("private-setting", log)
-            self.assertNotIn("private-api-key", log)
-            self.assertNotIn("private-cookie", log)
-            self.assertIn("\x01e\x02" if error else "\x01i\x02", log)
-            envelope = json.loads(result.stdout.decode("ascii"))
-            self.assertEqual(list(envelope), ["error" if error else "output"])
-            after = snapshot(backend.database)
-            if error:
-                # Go names an argument of the wrong type; Python converts it or reports its value.
-                if isinstance(error, tuple):
-                    self.assertEqual(envelope["error"], error[backend.native])
-                elif error == "Invalid plugin input:":
-                    # Each language's JSON parser supplies its own syntax diagnostic.
-                    self.assertTrue(envelope["error"].startswith(error), envelope)
-                else:
-                    self.assertEqual(envelope["error"], error)
-                self.assertEqual(before, after)
+        backend = self.backend
+        before = snapshot(backend.database)
+        result = backend.request(args, connection)
+        log = result.stderr.decode("utf-8")
+        self.assertEqual(result.returncode, int(error is not None), log)
+        self.assertNotIn("private-setting", log)
+        self.assertNotIn("private-api-key", log)
+        self.assertNotIn("private-cookie", log)
+        self.assertIn("\x01e\x02" if error else "\x01i\x02", log)
+        envelope = json.loads(result.stdout.decode("ascii"))
+        self.assertEqual(list(envelope), ["error" if error else "output"])
+        after = snapshot(backend.database)
+        if error:
+            if error == "Invalid plugin input:":
+                # The JSON parser adds its own syntax diagnostic.
+                self.assertTrue(envelope["error"].startswith(error), envelope)
             else:
-                self.assertIsInstance(envelope["output"], str)
-                value = json.loads(envelope["output"])
-                if "pluginRevisions" in value:
-                    self.assertEqual(value.pop("backendVersions")["dirtyPlugins"], 2)
-                if args == BACKUP:
-                    self.assertEqual(list(value), ["path"])
-                    path = Path(value["path"])
-                    self.assertEqual(path.parent, backend.database.parent)
-                    self.assertRegex(path.name, r"^dirty_plugins-backup-\d{8}T\d{6}Z-[a-f0-9]{32}\.sqlite3$")
-                    self.assertEqual(snapshot(path), before)
-                    with closing(sqlite3.connect(path)) as copy:
-                        self.assertEqual(copy.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
-                else:
-                    self.assertEqual(canonical(value), canonical(expected))
-                self.assertEqual(after["journal"], "wal")
-                if before and (not isinstance(args, dict) or args.get("mode") != "setSettings"):
-                    self.assertEqual(before, after)
-            states.append(canonical(after))
-        self.assertEqual(states[0], states[-1])
+                self.assertEqual(envelope["error"], error)
+            self.assertEqual(before, after)
+        else:
+            self.assertIsInstance(envelope["output"], str)
+            value = json.loads(envelope["output"])
+            if "pluginRevisions" in value:
+                self.assertEqual(value.pop("backendVersions")["dirtyPlugins"], 2)
+            if args == BACKUP:
+                self.assertEqual(list(value), ["path"])
+                path = Path(value["path"])
+                self.assertEqual(path.parent, backend.database.parent)
+                self.assertRegex(path.name, r"^dirty_plugins-backup-\d{8}T\d{6}Z-[a-f0-9]{32}\.sqlite3$")
+                self.assertEqual(snapshot(path), before)
+                with closing(sqlite3.connect(path)) as copy:
+                    self.assertEqual(copy.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+            else:
+                self.assertEqual(canonical(value), canonical(expected))
+            self.assertEqual(after["journal"], "wal")
+            if before and (not isinstance(args, dict) or args.get("mode") != "setSettings"):
+                self.assertEqual(before, after)
 
-    @unittest.skipUnless(os.environ.get("DIRTY_GO_HUB"), "requires a built Go executable")
-    def test_concurrent_native_calls(self):
-        backend = self.backends[-1]
+    def test_concurrent_calls(self):
+        backend = self.backend
 
         def request(args):
             result = backend.request(args)
@@ -189,9 +171,8 @@ class HubContract(unittest.TestCase):
                     self.assertIn(snapshot["revision"], (revision - 1, revision))
                     self.assertEqual(snapshot["settings"].get("round", 0), snapshot["revision"])
 
-    @unittest.skipUnless(os.environ.get("DIRTY_GO_HUB"), "requires a built Go executable")
-    def test_native_rejects_bad_locations_before_opening_storage(self):
-        backend = self.backends[-1]
+    def test_rejects_bad_locations_before_opening_storage(self):
+        backend = self.backend
         stray = backend.base / "private" / "dirtyPlugins"
         stray.mkdir(parents=True)
         for folder in (None, str(stray.parent), str(stray)):
@@ -211,16 +192,13 @@ class HubContract(unittest.TestCase):
             (b"[]", "Plugin input must be a JSON object"),
             (["nonempty"], "Plugin arguments must be an object"),
             ("bad", "Plugin arguments must be an object"),
-            ({"mode": 7}, ("Unsupported DirtyPlugins operation mode: 7",
-                           "Invalid plugin arguments: mode has the wrong type")),
+            ({"mode": 7}, "Invalid plugin arguments: mode has the wrong type"),
             ({"mode": "unknown"}, "Unsupported DirtyPlugins operation mode: unknown"),
             ({"mode": "getSettings"}, "Unsupported Dirty plugin: "),
             (dict(WRITE, pluginId="other"), "Unsupported Dirty plugin: other"),
             (dict(WRITE, settings=None), "Settings must be an object"),
-            (dict(WRITE, settings=[]), ("Settings must be an object",
-                                        "Invalid plugin arguments: settings has the wrong type")),
-            (dict(WRITE, expectedRevision="1.5"), ("expectedRevision must be an integer",
-                                                   "Invalid plugin arguments: expectedRevision has the wrong type")),
+            (dict(WRITE, settings=[]), "Invalid plugin arguments: settings has the wrong type"),
+            (dict(WRITE, expectedRevision="1.5"), "Invalid plugin arguments: expectedRevision has the wrong type"),
         ]:
             with self.subTest(args=args):
                 self.call(args, error=error)
@@ -262,7 +240,7 @@ class HubContract(unittest.TestCase):
                         self.call({"definitions": enabled},
                                   dict(empty, settingsDefinitions={"dirtyStats": definition}) if enabled else empty,
                                   connection=connection)
-                        self.assertEqual(len(requests), len(self.backends) if enabled else 0)
+                        self.assertEqual(len(requests), int(enabled))
                     for path, key, cookie, query in requests:
                         self.assertEqual((path, key, cookie), ("/graphql", "private-api-key", "session=private-cookie"))
                         self.assertIn("pluginsPath", query)
@@ -271,8 +249,8 @@ class HubContract(unittest.TestCase):
                     thread.join()
 
     def test_replacement_conflicts(self):
-        for backend in self.backends:
-            backend.database = backend.base / "other folder" / "data #1.sqlite3"
+        backend = self.backend
+        backend.database = backend.base / "other folder" / "data #1.sqlite3"
         self.call(READ, dict(pluginId="dirtyRank", revision=0, settings={}))
         self.call(dict(WRITE, expectedRevision=0), dict(pluginId="dirtyRank", revision=1, settings=SETTINGS))
         self.call(dict(WRITE, settings={}, expectedRevision=0),
@@ -286,45 +264,45 @@ class HubContract(unittest.TestCase):
         self.call({"mode": "getAllSettings", "definitions": False},
                   {"revision": 3, "pluginRevisions": {"dirtyRank": 3, "multiscreen": 1},
                    "settings": {"multiscreen": SETTINGS}})
-        for backend in self.backends:
-            self.assertFalse((backend.hub / "dirty_plugins.sqlite3").exists())
+        backend = self.backend
+        self.assertFalse((backend.hub / "dirty_plugins.sqlite3").exists())
 
     def seed(self):
         self.call(WRITE, dict(pluginId="dirtyRank", revision=1, settings=SETTINGS))
-        for backend in self.backends:
-            with closing(sqlite3.connect(backend.database)) as db:
-                db.executescript("""
-                    CREATE TABLE owned_by_another_plugin (value TEXT);
-                    INSERT INTO owned_by_another_plugin VALUES ('preserve me');
-                    INSERT INTO dirty_metadata VALUES ('other', 'plugin-revision:dirtyRank', '99');
-                """)
+        backend = self.backend
+        with closing(sqlite3.connect(backend.database)) as db:
+            db.executescript("""
+                CREATE TABLE owned_by_another_plugin (value TEXT);
+                INSERT INTO owned_by_another_plugin VALUES ('preserve me');
+                INSERT INTO dirty_metadata VALUES ('other', 'plugin-revision:dirtyRank', '99');
+            """)
 
     def test_live_backup_and_locked_writer(self):
         self.seed()
         with ExitStack() as stack:
-            for backend in self.backends:
-                db = stack.enter_context(closing(sqlite3.connect(backend.database)))
-                db.execute("INSERT INTO owned_by_another_plugin VALUES ('in WAL')")
-                db.commit()
-                db.execute("BEGIN IMMEDIATE")
-                db.execute("DELETE FROM owned_by_another_plugin")
+            backend = self.backend
+            db = stack.enter_context(closing(sqlite3.connect(backend.database)))
+            db.execute("INSERT INTO owned_by_another_plugin VALUES ('in WAL')")
+            db.commit()
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM owned_by_another_plugin")
             self.call(READ, dict(pluginId="dirtyRank", revision=1, settings=SETTINGS))
             self.call(BACKUP)
             self.call(dict(WRITE, settings={}), error="database is locked")
         self.call(BACKUP)
-        for backend in self.backends:
-            self.assertEqual(len(list(backend.hub.glob("dirty_plugins-backup-*.sqlite3"))), 2)
+        backend = self.backend
+        self.assertEqual(len(list(backend.hub.glob("dirty_plugins-backup-*.sqlite3"))), 2)
 
     def test_newer_schema_rejects_all_operations_without_partial_backups(self):
         self.seed()
-        for backend in self.backends:
-            with closing(sqlite3.connect(backend.database)) as db:
-                db.execute("UPDATE dirty_schema_versions SET version=2 WHERE plugin_id='dirtyPlugins'")
-                db.commit()
+        backend = self.backend
+        with closing(sqlite3.connect(backend.database)) as db:
+            db.execute("UPDATE dirty_schema_versions SET version=2 WHERE plugin_id='dirtyPlugins'")
+            db.commit()
         for args in ({}, READ, WRITE, BACKUP):
             self.call(args, error="DirtyPlugins database schema 2 is newer than this runtime supports")
-        for backend in self.backends:
-            self.assertFalse(list(backend.hub.glob("dirty_plugins-backup-*")))
+        backend = self.backend
+        self.assertFalse(list(backend.hub.glob("dirty_plugins-backup-*")))
 
 
 if __name__ == "__main__":
