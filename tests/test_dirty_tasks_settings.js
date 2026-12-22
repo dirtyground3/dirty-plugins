@@ -24,6 +24,7 @@ const defaults = {
   performerUpdateEnabled: false,
   performerEndpoint: "",
   performerUpdateMode: "merge",
+  performerSkippedFields: [],
   approvedStrategyHash: "",
   approvedPlanDigest: "",
 };
@@ -46,6 +47,7 @@ const canonical = a.settingsFromConfiguration({
   performerUpdateEnabled: "yes",
   performerEndpoint: " https://stashdb.org/graphql ",
   performerUpdateMode: "everything",
+  performerSkippedFields: ["urls", "name", "career", "urls"],
 });
 assert.deepEqual(clean(canonical.moveRules[0].hierarchyLevels), ["{studio}", "{year}"]);
 assert.equal(canonical.renameRules[0].pattern, "{title}");
@@ -59,6 +61,7 @@ assert.equal(canonical.tagUpdateMode, "replace");
 assert.equal(canonical.performerUpdateEnabled, true);
 assert.equal(canonical.performerEndpoint, "https://stashdb.org/graphql");
 assert.equal(canonical.performerUpdateMode, "merge", "unknown modes fall back to Merge");
+assert.deepEqual(clean(canonical.performerSkippedFields), ["career", "urls"], "only known details, in menu order");
 assert.equal(a.settingsFromConfiguration({ taggerEndpoint: [] }).taggerEndpoint, "");
 
 // The backend must never see different values than the panel shows: an explicit

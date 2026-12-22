@@ -33,6 +33,11 @@ func missingTool(name string) error {
 	return encodingError(name + " is unavailable. Configure its path in Stash.")
 }
 
+// automaticEncoders are the kinds Auto tries, in order.
+var automaticEncoders = []string{"nvenc", "qsv", "amf", "cpu"}
+
+const encoderTestTimeout = 20 * time.Second
+
 var encoderKinds = []string{"cpu", "nvenc", "qsv", "amf"}
 
 func encoderName(codec, kind string) string {
@@ -45,11 +50,38 @@ func encoderName(codec, kind string) string {
 	return codec + "_" + kind
 }
 
-func encoderUsable(ctx context.Context, ffmpeg, encoder, priority string, gpu *int) bool {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+// encoderChoice is what decides whether an encoder works: not every GPU that
+// encodes H.265 also encodes 10-bit color.
+type encoderChoice struct {
+	codec, encoder string
+	bits           number
+}
+
+func (r encodingRule) encoderChoice() encoderChoice { return encoderChoice{r.Codec, r.Encoder, r.Bits} }
+
+// pixelFormat is the format an encoder takes for a color depth, or empty to
+// keep the original's.
+func pixelFormat(encoder string, bits number) string {
+	software := strings.HasPrefix(encoder, "lib")
+	switch {
+	case bits == 10 && software:
+		return "yuv420p10le"
+	case bits == 10:
+		return "p010le"
+	case bits == 8 && !software && !strings.HasSuffix(encoder, "_nvenc"):
+		return "nv12"
+	case bits == 8:
+		return "yuv420p"
+	default:
+		return ""
+	}
+}
+
+func encoderUsable(ctx context.Context, ffmpeg, encoder, pixels, priority string, gpu *int) bool {
+	ctx, cancel := context.WithTimeout(ctx, encoderTestTimeout)
 	defer cancel()
 	args := []string{"-hide_banner", "-v", "error", "-f", "lavfi", "-i", "color=size=320x240:rate=25",
-		"-t", "0.2", "-pix_fmt", "yuv420p", "-c:v", encoder}
+		"-t", "0.2", "-pix_fmt", cmp.Or(pixels, "yuv420p"), "-c:v", encoder}
 	if gpu != nil && strings.HasSuffix(encoder, "_nvenc") {
 		args = append(args, "-gpu", strconv.Itoa(*gpu))
 	}
@@ -72,7 +104,7 @@ func (s encodingStore) capabilities() (any, error) {
 	for _, codec := range []string{"h264", "hevc"} {
 		encoders[codec] = []string{}
 		for _, kind := range encoderKinds {
-			if encoderUsable(context.Background(), tools.FFmpeg, encoderName(codec, kind), "normal", nil) {
+			if encoderUsable(context.Background(), tools.FFmpeg, encoderName(codec, kind), "", "normal", nil) {
 				encoders[codec] = append(encoders[codec], kind)
 			}
 		}
@@ -170,6 +202,14 @@ func frameRate(value string) float64 {
 		return mediaNumber(top) / denominator
 	}
 	return 0
+}
+
+// filterRate reads a value of FFmpeg's fps filter, a number or a fraction.
+func filterRate(value string) float64 {
+	if !strings.Contains(value, "/") {
+		value += "/1"
+	}
+	return frameRate(value)
 }
 
 func videoBitrate(video mediaStream, streams []mediaStream, formatBitrate float64) float64 {

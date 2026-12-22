@@ -315,7 +315,27 @@ func fetchPerformers(source *tagSource, ids []string) map[string]remotePerformer
 	return results
 }
 
-func performerIdentity(links []string, mode string) string { return identity([]any{links, mode}) }
+// performerIdentity changes when a saved check no longer answers the current settings.
+func performerIdentity(links []string, mode string, skipped []string) string {
+	key := []any{links, mode}
+	if len(skipped) > 0 {
+		key = append(key, skipped)
+	}
+	return identity(key)
+}
+
+// dropSkipped removes the fields the user left out. Career is one choice for
+// the fields of every Stash version.
+func dropSkipped(update map[string]any, skipped []string) {
+	for _, key := range skipped {
+		if key == "career" {
+			delete(update, "career_start")
+			delete(update, "career_end")
+			key = "career_length"
+		}
+		delete(update, key)
+	}
+}
 
 // updatePerformers updates performer details from a stash-box source, for performers linked to it.
 // Merge only fills empty details and adds missing aliases and URLs; Replace lets the
@@ -345,7 +365,7 @@ func (u *sourceUpdate) updatePerformers() error {
 	return performerPages(u.connection, u.source.endpoint, fields, func(performers []localPerformer, total int) error {
 		items := make([]check, len(performers))
 		for i, p := range performers {
-			items[i] = check{id: p.id, identity: performerIdentity(p.links, u.mode)}
+			items[i] = check{id: p.id, identity: performerIdentity(p.links, u.mode, u.skipped)}
 		}
 		var remote map[string]remotePerformer
 		return u.page(items, total, func(fresh map[string]bool) {
@@ -362,22 +382,23 @@ func (u *sourceUpdate) updatePerformers() error {
 			if len(p.links) != 1 {
 				return errAmbiguous
 			}
-			return updatePerformer(u.connection, p, remote[p.links[0]], careers, u.mode, u.result)
+			return u.updatePerformer(p, remote[p.links[0]], careers)
 		})
 	})
 }
 
-func updatePerformer(connection *stash.Connection, p localPerformer, found remotePerformer, careers bool, mode string, result *counters) error {
+func (u *sourceUpdate) updatePerformer(p localPerformer, found remotePerformer, careers bool) error {
 	if found.err != nil {
 		return found.err
 	}
 	if found.value == nil || found.value.Deleted || found.value.MergedIntoID != "" {
-		result.add("skipped", 1) // Missing, deleted or merged on the source: relink in Stash first.
+		u.result.add("skipped", 1) // Missing, deleted or merged on the source: relink in Stash first.
 		return nil
 	}
-	update := performerChanges(p, convertPerformer(*found.value, careers), mode)
+	update := performerChanges(p, convertPerformer(*found.value, careers), u.mode)
+	dropSkipped(update, u.skipped)
 	if len(update) == 0 {
-		result.add("unchanged", 1)
+		u.result.add("unchanged", 1)
 		return nil
 	}
 	changed := len(update)
@@ -387,14 +408,14 @@ func updatePerformer(connection *stash.Connection, p localPerformer, found remot
 			ID string `json:"id"`
 		} `json:"performerUpdate"`
 	}
-	if err := call(connection, "mutation DirtyTasksPerformer($input:PerformerUpdateInput!) { performerUpdate(input:$input) { id } }",
+	if err := call(u.connection, "mutation DirtyTasksPerformer($input:PerformerUpdateInput!) { performerUpdate(input:$input) { id } }",
 		map[string]any{"input": update}, &data); err != nil {
 		return err
 	}
 	if data.PerformerUpdate.ID != p.id {
 		return sourceError("Stash did not confirm the performer update.")
 	}
-	result.add("completed", 1)
-	result.add("fields_changed", changed)
+	u.result.add("completed", 1)
+	u.result.add("fields_changed", changed)
 	return nil
 }

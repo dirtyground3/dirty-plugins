@@ -28,7 +28,7 @@ export function Results(props: ResultsProps) {
   let metrics =
     props.kind === "preview"
       ? [
-          ["Ready", String(counts.ready || 0) + " files"],
+          ["Ready", (counts.ready || 0) + (counts.ready === 1 ? " file" : " files")],
           ["Estimated size difference", bytes(record.estimatedSavings)],
           ["Skipped", String(skipped)],
         ]

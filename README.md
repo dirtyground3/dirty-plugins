@@ -218,8 +218,11 @@ capture.
 - Ordered **Resize** and **Reencode** rules create additional validated files on
   the same scene. Original files stay on disk and remain primary until you use
   the finished job's actions to make new files primary or delete old files.
-  A rule without a filter takes every scene. Reencode can convert WMA audio
-  (the default), keep all audio, or convert only WMA audio and copy the video.
+  A rule without a filter takes every scene. Profiles can convert audio
+  that browsers cannot play (the default), keep all audio, level the volume,
+  change only the audio and copy the video, or repair damaged files.
+- Encoding profiles hold the quality, codec, encoder and audio settings. Rules can
+  share a profile, and profiles can be exported and imported.
 - Quality presets, visual-quality measurement, custom bitrate, H.264/H.265 and
   hardware encoding with CPU fallback remain available. Preview and run results
   compare each new file with its original, for example **Created a 40% smaller file**.
@@ -338,8 +341,8 @@ own tab there.
   machine or container running Stash.
 - **DirtyTasks organization:** configure the folder and filename rows, select **Preview**,
   review it, then confirm in **Run…** to save, run, or approve automation.
-- **DirtyTasks encoding:** add a rule, choose its scenes, action, and quality
-  preset, then **Preview** before the first run.
+- **DirtyTasks encoding:** add a rule, choose its scenes and profile,
+  then **Preview** before the first run.
 - **DirtyCaptions:** open a scene and use its native **CC** menu. Set a preferred
   language or turn off automatic caption display in its settings tab.
 
@@ -395,7 +398,7 @@ and apply defaults only to settings without a stored value.
 The hidden DirtyPlugins hub owns `dirty_plugins.sqlite3` in its installed plugin
 directory. It stores settings for all managed plugins, the DirtyStats dashboard
 layout, DirtyRank's rating pools and verdicts, and DirtyTasks encoding's rules,
-run snapshots, and recovery journals. The database uses WAL mode for responsive
+profiles, run snapshots, and recovery journals. The database uses WAL mode for responsive
 concurrent reads and writes.
 
 DirtyCaptions stores settings, file fingerprints, and caption-index metadata in

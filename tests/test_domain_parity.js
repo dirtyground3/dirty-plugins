@@ -2,8 +2,10 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { domainAlgorithms } = require("./domain_fixtures");
+const { requireSource } = require("./plugin_paths");
 const fixture = JSON.parse(fs.readFileSync("tests/fixtures/domain-parity.json", "utf8"));
 const { rank, encoding } = domainAlgorithms();
+const { extrasProblem } = requireSource("DirtyTasks", "src/encoding/domain/extras.ts");
 const plain = value => JSON.parse(JSON.stringify(value));
 for (const example of fixture.rank) {
   const normalized = plain(rank.settingsFromConfiguration(example.input));
@@ -26,6 +28,9 @@ for (const example of fixture.encoding) {
   assert.deepEqual(plain(size), example.expected.size, example.name);
   const bitrate = encoding.targetMbps(example.rule, ...size, example.fps, example.sourceBitrate);
   assert(Math.abs(bitrate - example.expected.mbps) < 0.000001, example.name + " bitrate");
+}
+for (const example of fixture.encodingExtras) {
+  assert.equal(extrasProblem(example), example.error, JSON.stringify(example));
 }
 for (const example of fixture.presets) {
   assert.equal(encoding.visualPreset(example.vmaf), example.preset);

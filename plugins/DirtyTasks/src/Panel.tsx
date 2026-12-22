@@ -199,7 +199,7 @@ export function Settings(props: PanelProps) {
       <TaskPanel
         active={tab.active}
         tab="encoding"
-        description="Add resized or reencoded versions to the same scene. Original files stay on disk and remain attached."
+        description="Creates new versions of your videos. The originals are kept."
       >
         <Encoding
           history={history}

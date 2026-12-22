@@ -67,9 +67,72 @@
         "performerUpdateEnabled": false,
         "performerEndpoint": "",
         "performerUpdateMode": "merge",
+        "performerSkippedFields": [],
         "approvedStrategyHash": "",
         "approvedPlanDigest": ""
       },
+      "performerFields": [
+        [
+          "gender",
+          "Gender"
+        ],
+        [
+          "birthdate",
+          "Birth date"
+        ],
+        [
+          "death_date",
+          "Death date"
+        ],
+        [
+          "country",
+          "Country"
+        ],
+        [
+          "ethnicity",
+          "Ethnicity"
+        ],
+        [
+          "eye_color",
+          "Eye colour"
+        ],
+        [
+          "hair_color",
+          "Hair colour"
+        ],
+        [
+          "height_cm",
+          "Height"
+        ],
+        [
+          "measurements",
+          "Measurements"
+        ],
+        [
+          "fake_tits",
+          "Breast type"
+        ],
+        [
+          "career",
+          "Career"
+        ],
+        [
+          "tattoos",
+          "Tattoos"
+        ],
+        [
+          "piercings",
+          "Piercings"
+        ],
+        [
+          "alias_list",
+          "Aliases"
+        ],
+        [
+          "urls",
+          "URLs"
+        ]
+      ],
       "variables": [
         [
           "title",
@@ -407,6 +470,62 @@
         "maxFolders": 32,
         "ruleLabel": "Files at once for this rule"
       },
+      "profiles": [
+        {
+          "id": "profile-1080p",
+          "name": "Balanced 1080p",
+          "action": "resize",
+          "width": 1920,
+          "height": 1080,
+          "quality": "balanced",
+          "vmaf": 95,
+          "mbps": 4,
+          "codec": "h264",
+          "bits": 8,
+          "encoder": "auto",
+          "format": "allow"
+        },
+        {
+          "id": "profile-smaller",
+          "name": "Smaller files",
+          "action": "reencode",
+          "width": 1920,
+          "height": 1080,
+          "quality": "balanced",
+          "vmaf": 95,
+          "mbps": 4,
+          "codec": "hevc",
+          "encoder": "auto",
+          "format": "allow"
+        },
+        {
+          "id": "profile-everywhere",
+          "name": "Plays everywhere",
+          "action": "reencode",
+          "width": 1920,
+          "height": 1080,
+          "quality": "high",
+          "vmaf": 95,
+          "mbps": 4,
+          "codec": "h264",
+          "bits": 8,
+          "encoder": "auto",
+          "format": "allow"
+        },
+        {
+          "id": "profile-repair",
+          "name": "Repair",
+          "action": "repair",
+          "width": 1920,
+          "height": 1080,
+          "quality": "high",
+          "vmaf": 95,
+          "mbps": 4,
+          "codec": "h264",
+          "encoder": "auto",
+          "format": "allow"
+        }
+      ],
       "qualityMbps1080p": {
         "h264": {
           "high": 8,
@@ -431,7 +550,98 @@
           "small": 27
         }
       },
+      "crfRange": {
+        "h264": [
+          14,
+          34
+        ],
+        "hevc": [
+          16,
+          36
+        ]
+      },
+      "speeds": [
+        {
+          "value": "veryfast",
+          "label": "Very fast"
+        },
+        {
+          "value": "faster",
+          "label": "Faster"
+        },
+        {
+          "value": "fast",
+          "label": "Fast"
+        },
+        {
+          "value": "medium",
+          "label": "Medium"
+        },
+        {
+          "value": "slow",
+          "label": "Slow"
+        },
+        {
+          "value": "slower",
+          "label": "Slower"
+        },
+        {
+          "value": "veryslow",
+          "label": "Very slow"
+        }
+      ],
+      "frameRates": [
+        {
+          "value": 60,
+          "label": "At most 60 fps"
+        },
+        {
+          "value": 30,
+          "label": "At most 30 fps"
+        }
+      ],
+      "extras": {
+        "maxLength": 1000,
+        "options": "bf g keyint_min refs sc_threshold qmin qmax qdiff qcomp maxrate bufsize trellis me_range subq i_qfactor b_qfactor profile level tune tier colorspace color_primaries color_trc color_range 8x8dct aq-mode aq-strength b-bias b-pyramid b_strategy chromaoffset coder cplxblur crf_max deblock direct-pred fast-pskip mbtree mixed-refs motion-est noise_reduction partitions psy psy-rd rc-lookahead weightb weightp x264-params x264opts x265-params b_adapt b_ref_mode init_qpI init_qpP init_qpB qp_cb_offset qp_cr_offset multipass no-scenecut nonref_p spatial-aq spatial_aq temporal-aq temporal_aq tf_level lookahead_level weighted_pred dpb_size strict_gop unidir_b adaptive_b adaptive_i extbrc look_ahead look_ahead_depth low_power mbbrc min_qp_i min_qp_p min_qp_b max_qp_i max_qp_p max_qp_b p_strategy rdo scenario vbaq preanalysis preencode high_motion_quality_boost_enable me_half_pel me_quarter_pel profile_tier usage pa_paq_mode pa_taq_mode pa_caq_strength pa_lookahead_buffer_depth pa_high_motion_quality_boost_mode",
+        "params": "aq-mode aq-strength aq-motion hevc-aq psy psy-rd psy-rdoq rd rd-refine rdoq rdoq-level bframes b-adapt b-pyramid b-intra bframe-bias b-bias weightp weightb ref limit-refs limit-modes rc-lookahead lookahead-slices me subme subq merange me-range trellis deblock sao limit-sao selective-sao strong-intra-smoothing qcomp qpmin qpmax qpstep ipratio pbratio cutree mbtree tskip rskip rskip-edge-threshold early-skip rect amp ctu min-cu-size tu-intra-depth tu-inter-depth limit-tu max-merge fast-intra keyint min-keyint scenecut hist-scenecut open-gop nr nr-intra nr-inter noise-reduction cplxblur qblur vbv-maxrate vbv-bufsize crf-max crf-min rc-grain const-vbv signhide tmvp mcstf high-tier repeat-headers colorprim transfer colormatrix range fullrange log-level info dct-decimate fast-pskip direct mixed-refs partitions analyse 8x8dct cabac chroma-me chroma-qp-offset cbqpoffs crqpoffs deadzone-inter deadzone-intra",
+        "filters": "atadenoise bwdif cas chromanr colorbalance colorchannelmixer colorcorrect colorlevels colortemperature deband deblock dedot deflicker delogo eq estdif exposure fftdnoiz gblur gradfun hflip hqdn3d hue limiter median nlmeans noise normalize owdenoise removegrain sab smartblur unsharp vaguedenoiser vflip vibrance vignette w3fdif yadif",
+        "owned": {
+          "preset": "Speed",
+          "quality": "Speed",
+          "b": "Quality",
+          "crf": "Quality",
+          "cq": "Quality",
+          "global_quality": "Quality",
+          "q": "Quality",
+          "qp": "Quality",
+          "qp_b": "Quality",
+          "qp_i": "Quality",
+          "qp_p": "Quality",
+          "qscale": "Quality",
+          "rc": "Quality",
+          "bitrate": "Quality",
+          "pix_fmt": "Color",
+          "format": "Color",
+          "r": "Frame rate",
+          "fps": "Frame rate",
+          "fps_mode": "Frame rate",
+          "vsync": "Frame rate",
+          "s": "Resolution",
+          "scale": "Resolution",
+          "c": "Video codec",
+          "codec": "Video codec",
+          "vcodec": "Video codec",
+          "filter": "Extra video filters",
+          "vf": "Extra video filters",
+          "gpu": "Performance & parallelism",
+          "threads": "Performance & parallelism"
+        }
+      },
       "qualities": [
+        {
+          "value": "crf",
+          "label": "Constant quality"
+        },
         {
           "value": "high",
           "label": "High quality"
@@ -442,7 +652,7 @@
         },
         {
           "value": "small",
-          "label": "Smallest files"
+          "label": "Small files"
         },
         {
           "value": "visual",

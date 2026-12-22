@@ -30,6 +30,8 @@ type Progress struct {
 	line     []byte
 	Duration float64
 	Update   func(float64)
+	Seconds  float64 // how far the output has come
+	Frames   int64
 	drop     bool
 }
 
@@ -46,7 +48,12 @@ func (p *Progress) Write(data []byte) (int, error) {
 		if complete {
 			if value, ok := bytes.CutPrefix(bytes.TrimSpace(p.line), []byte("out_time_us=")); ok && !p.drop {
 				if timestamp, err := strconv.ParseInt(string(value), 10, 64); err == nil {
-					p.Update(min(1, max(0, float64(timestamp)/1e6/p.Duration)))
+					p.Seconds = float64(timestamp) / 1e6
+					p.Update(min(1, max(0, p.Seconds/p.Duration)))
+				}
+			} else if value, ok := bytes.CutPrefix(bytes.TrimSpace(p.line), []byte("frame=")); ok && !p.drop {
+				if frames, err := strconv.ParseInt(string(bytes.TrimSpace(value)), 10, 64); err == nil {
+					p.Frames = frames
 				}
 			}
 			p.line, p.drop = p.line[:0], false

@@ -54,13 +54,3 @@ export function normalizeExecution(value: Record<string, unknown>): ExecutionSet
     schedules,
   };
 }
-
-export function describeSchedule(schedule: Schedule) {
-  const days =
-    schedule.days.length === 7
-      ? "Every day"
-      : schedule.days.length === 5 && schedule.days.every(day => day < 5)
-        ? "Weekdays"
-        : schedule.days.map(day => WEEKDAYS[day]).join(", ");
-  return days + " at " + schedule.time;
-}

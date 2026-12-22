@@ -103,13 +103,19 @@ func taskActive(connection *stash.Connection, texts ...string) (bool, error) {
 	}), err
 }
 
-// job is a running Scan or Identify that DirtyTasks follows.
+// job is the running Stash job. trigger is empty unless it is a Scan or Identify,
+// which DirtyTasks follows.
 type job struct {
-	trigger, id, startTime, addTime string
+	trigger, id, startTime, addTime, description string
 }
 
-// sourceJob finds the running Scan or Identify. Stash runs one job at a time,
-// so any other job, including DirtyTasks' own, or none means no automation.
+// key identifies a source job. Job IDs start again with Stash, so it includes the start time.
+func (j job) key() string {
+	key, _ := json.Marshal([]string{j.trigger, j.id, j.startTime})
+	return string(key)
+}
+
+// sourceJob finds the running job. Stash runs one at a time.
 func sourceJob(connection *stash.Connection) (job, error) {
 	jobs, err := jobQueue(connection)
 	if err != nil {
@@ -119,14 +125,42 @@ func sourceJob(connection *stash.Connection) (job, error) {
 		if j.Status != "RUNNING" || j.StartTime == "" {
 			continue
 		}
-		switch j.Description {
-		case "Scanning...":
-			return job{"scan", j.ID, j.StartTime, j.AddTime}, nil
-		case "Identifying...":
-			return job{"identify", j.ID, j.StartTime, j.AddTime}, nil
-		}
+		trigger := map[string]string{"Scanning...": "scan", "Identifying...": "identify"}[j.Description]
+		return job{trigger, j.ID, j.StartTime, j.AddTime, j.Description}, nil
 	}
 	return job{}, nil
+}
+
+// jobAddTime is when a finished job was queued. Stash forgets jobs after a while; its start then stands in.
+func jobAddTime(connection *stash.Connection, source job) (string, error) {
+	var data struct{ FindJob *stashJob }
+	err := call(connection, "query($id:ID!){findJob(input:{id:$id}){addTime}}", map[string]any{"id": source.id}, &data)
+	if err != nil || data.FindJob == nil {
+		return source.startTime, err
+	}
+	return data.FindJob.AddTime, nil
+}
+
+// existingScenes drops scenes deleted since they were recorded: Stash refuses a
+// whole list of IDs when one is gone.
+func existingScenes(connection *stash.Connection, ids []int64) ([]int64, error) {
+	found := make([]int64, 0, len(ids))
+	for batch := range slices.Chunk(ids, pageSize) {
+		var query strings.Builder
+		for _, id := range batch {
+			fmt.Fprintf(&query, "s%d:findScene(id:%d){id} ", id, id)
+		}
+		var data map[string]*struct{ ID string }
+		if err := call(connection, "{"+query.String()+"}", nil, &data); err != nil {
+			return nil, err
+		}
+		for _, id := range batch {
+			if data[fmt.Sprintf("s%d", id)] != nil {
+				found = append(found, id)
+			}
+		}
+	}
+	return found, nil
 }
 
 // queue adds one DirtyTasks job; Stash starts it after the jobs ahead of it.

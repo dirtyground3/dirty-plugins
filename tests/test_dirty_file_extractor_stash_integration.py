@@ -4,20 +4,16 @@ Run after npm run build.
 --serve --stop-file leaves the fixture for UI review.
 Never connects to the live port 9999 or reads its media/database.
 """
-import argparse
 import hashlib
 import json
-from pathlib import Path
 import shutil
 import subprocess
-import time
 
-from test_dirty_tasks_stash_integration import Fixture, stage_plugin, wait_for, add_build_mode_argument, select_build_mode, verify_served_bundle
+from stash_fixture import open_fixture, parse_arguments, serve, verify_served_bundle, wait_for
 
 
 def set_settings(fixture, **settings):
-    args = {"mode": "setSettings", "pluginId": "extractScenes", "settings": settings}
-    return fixture.gql('mutation($args:Map!){runPluginOperation(plugin_id:"dirtyPlugins",args:$args)}', {"args": args})
+    return fixture.operation("dirtyPlugins", "setSettings", pluginId="extractScenes", settings=settings)
 
 
 def job(fixture, job_id):
@@ -193,26 +189,12 @@ def exercise(fixture):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__); parser.add_argument("--binary", required=True)
-    parser.add_argument("--serve", action="store_true"); parser.add_argument("--stop-file", type=Path)
-    add_build_mode_argument(parser)
-    args = parser.parse_args()
-    select_build_mode(args)
-
-    fixture = Fixture(args.binary, prefix="dirty-extractor-stash-",
-                      prepare=lambda root: stage_plugin(root, "DirtyFileExtractor", "extractScenes"))
-    try:
-        fixture.gql("mutation{reloadPlugins}"); fixture.gql("mutation{setPluginsEnabled(enabledMap:{dirtyPlugins:true,extractScenes:true})}")
-        print("FIXTURE " + fixture.url + " " + str(fixture.root), flush=True)
-        verify_frontend(fixture); ids = exercise(fixture)
-        print("FIXTURE_IDS " + json.dumps(ids), flush=True)
-        if args.serve:
-            print("UI " + fixture.url + "/plugins/dirty-plugins?plugin=extractScenes&docsCapture=1", flush=True)
-            while not args.stop_file or not args.stop_file.exists(): time.sleep(1)
-    except Exception:
-        fixture.log.flush(); print((fixture.root / "stash.log").read_text(errors="replace")[-3000:], flush=True); raise
-    finally:
-        fixture.close()
+    args = parse_arguments(__doc__)
+    with open_fixture(args, "DirtyFileExtractor", prefix="dirty-extractor-stash-") as fixture:
+        verify_frontend(fixture)
+        print("FIXTURE_IDS " + json.dumps(exercise(fixture)), flush=True)
+        serve(args, fixture, "/plugins/dirty-plugins?plugin=extractScenes&docsCapture=1")
 
 
-if __name__ == "__main__": main()
+if __name__ == "__main__":
+    main()

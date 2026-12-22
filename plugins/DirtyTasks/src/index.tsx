@@ -2,10 +2,11 @@ import { showMissingHub } from "../../DirtyPlugins/src/shared/missingHub";
 import type { ComponentType, ReactNode } from "react";
 import { hub, PluginApi, React, ui, PLUGIN_ID } from "./runtime";
 import type { PanelProps } from "../../DirtyPlugins/src/types";
+import { ScanMonitor } from "./ScanMonitor";
 import { ScheduleMonitor } from "./schedules";
 
-// Only the missed-schedule prompt runs on every Stash page. Scan, Identify and
-// due schedules run on the server. The panel loads when the DirtyTasks settings open.
+// Every Stash page asks about missed schedules and reports finished Scans; the
+// server runs the tasks. The panel loads when the DirtyTasks settings open.
 let panel: Promise<ComponentType<PanelProps>> | null = null;
 /** Load the panel once; a failed load is retried by the next call. */
 function loadPanel() {
@@ -66,6 +67,7 @@ hub?.registerPlugin(PLUGIN_ID, () => {
     <React.Fragment>
       {args[args.length - 1] as ReactNode}
       <ScheduleMonitor />
+      <ScanMonitor />
     </React.Fragment>
   ));
 });

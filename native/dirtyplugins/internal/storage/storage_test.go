@@ -301,6 +301,31 @@ func TestBackupWaitsForAnotherConnectionsLock(t *testing.T) {
 	t.Logf("backup waited %v", time.Since(started))
 }
 
+// The first page load after an installation makes several calls at once.
+func TestSimultaneousFirstCalls(t *testing.T) {
+	t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", "")
+	for range 10 {
+		root := t.TempDir()
+		start, failed := make(chan struct{}), make(chan error, 8)
+		for range cap(failed) {
+			go func() {
+				<-start
+				_, err := WithDatabase(root, func(conn *sql.Conn, _ string) (any, error) {
+					var version int
+					return nil, conn.QueryRowContext(context.Background(), "SELECT version FROM dirty_schema_versions").Scan(&version)
+				})
+				failed <- err
+			}()
+		}
+		close(start)
+		for range cap(failed) {
+			if err := <-failed; err != nil {
+				t.Error(err)
+			}
+		}
+	}
+}
+
 func TestBackupPathFollowsLinks(t *testing.T) {
 	real := t.TempDir()
 	link := filepath.Join(t.TempDir(), "linked")

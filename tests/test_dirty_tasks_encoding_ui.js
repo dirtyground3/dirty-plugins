@@ -5,14 +5,15 @@ const { requireSource } = require("./plugin_paths");
 const { createTasksHarness } = require("./tasks_harness");
 const { text } = require("./ui_harness");
 const rules = requireSource("DirtyTasks", "src/encoding/domain/rules.ts");
-const rule = { ...rules.newRule(), condition: { all: true }, name: "Fixture rule" };
-const settings = { rules: [rule], automationPaused: true };
+const profile = { ...rules.newProfile(), name: "Fixture profile" };
+const rule = { ...rules.newRule(), condition: { all: true }, name: "Fixture rule", profile: profile.id };
+const settings = { profiles: [profile], rules: [rule], automationPaused: true };
 const file = {
   id: "op",
   sceneId: "1",
   title: "Synthetic",
   source: "synthetic.mp4",
-  rule,
+  rule: { ...profile, ...rule },
   status: "ready",
   dimensions: [320, 180],
   savings: 100,
@@ -41,6 +42,13 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 
+/** Opens a rule or profile by clicking its row, which shows every setting at once. */
+async function open(h, name) {
+  const row = h.nodes(node => node.type === "button" && node.props.className === "dirty-ui-row-summary");
+  row.find(node => text(node).includes(name)).props.onClick();
+  await h.flush();
+}
+
 async function editingAndSaving() {
   const h = createTasksHarness({ settings, preview });
   h.load();
@@ -57,10 +65,16 @@ async function editingAndSaving() {
   const menu = h.nodes(node => node.type === "ActionMenu" && /^Actions for/.test(node.props.ariaLabel))[0];
   assert.deepEqual(
     Array.from(menu.props.items, item => item.label),
-    ["Edit", "Move up", "Move down", "Duplicate", "Delete rule"],
+    ["Move up", "Move down", "Duplicate", "Delete rule"],
   );
-  menu.props.items[0].onSelect();
-  await h.flush();
+  await open(h, "Fixture rule");
+  const labels = Array.from(
+    h.nodes(node => node.type === "Field"),
+    node => node.props.label,
+  );
+  assert.deepEqual(labels.slice(0, 2), ["Name", "Profile"]);
+  assert(!labels.includes("Quality"), "a rule only chooses a filter and a profile");
+  await open(h, "balanced · 1 rule");
   assert(h.nodes(node => node.type === "Field" && node.props.label === "Quality").length);
   assert.equal(h.nodes(node => node.type === "Field" && /bitrate/i.test(node.props.label)).length, 0);
   await h.field("Quality", "custom");
@@ -81,7 +95,7 @@ async function editingAndSaving() {
   await h.advance(500);
   assert.equal(h.writes.length, 1);
   assert.equal(
-    h.writes[0].rules[0].mbps,
+    h.writes[0].profiles[0].mbps,
     "2.5",
     "preserve raw settings representation until the existing backend normalizes it",
   );
@@ -106,15 +120,15 @@ async function editingAndSaving() {
     "native filter payload remains untouched, without the All flag",
   );
   const updatedMenu = h.nodes(node => node.type === "ActionMenu" && /^Actions for/.test(node.props.ariaLabel))[0];
-  updatedMenu.props.items[3].onSelect();
+  updatedMenu.props.items[2].onSelect();
   await h.flush();
   await h.advance(500);
   const duplicated = h.writes.at(-1).rules[1];
   assert.equal(duplicated.enabled, false);
   assert.equal(duplicated.mode, undefined);
   assert.notEqual(duplicated.id, rule.id);
-  await h.click("Detect");
   assert(h.nodes(node => node.type === "option" && node.props.value === "nvenc").length);
+  assert.equal(h.calls.filter(call => call.mode === "capabilities").length, 1, "encoders are detected once, unasked");
   h.unmount();
   assert.equal(h.timers.size, 0);
   assert.equal(h.dirty.at(-1), false);
@@ -176,18 +190,20 @@ async function jobsReviewAndCleanup() {
   h.load();
   await h.flush();
   assert(h.button("Cancel preview"));
-  assert.equal(h.button("Run…"), undefined);
+  assert.equal(h.button("Encode 1 file"), undefined);
   assert.equal(h.nodes(node => node.type === "progress")[0].props.value, 0.2);
   await h.click("Cancel preview");
   assert.equal(h.button("Stopping…").props.disabled, true);
   assert(h.calls.some(call => call.mode === "cancelPreview" && call.id === preview.id));
   await h.preview(preview);
-  await h.click("Run…");
-  const dialog = h.nodes(node => node.type === "Dialog" && node.props.ariaLabel === "Confirm manual run")[0];
-  assert.equal(dialog.props.open, true);
+  await h.click("Show files");
+  const include = h.nodes(node => node.type === "SettingsToggle" && /Include scene/.test(text(node.props.label)))[0];
+  include.props.onChange(false);
+  await h.flush();
   await h.run(run); // Transport fixture returns this run for startRun.
-  await h.click("Start run");
-  assert(h.calls.some(call => call.mode === "startRun" && call.task === "encoding"));
+  await h.click("Encode selected files");
+  const started = h.calls.find(call => call.mode === "startRun" && call.task === "encoding");
+  assert.deepEqual([started.id, ...started.excludedScenes], [preview.id, "1"], "the reviewed preview runs as shown");
   assert.equal(h.nodes(node => node.type === "video").length, 0);
   assert.equal(h.button("Accept and replace"), undefined);
   await h.run({ ...run, status: "recovery" });
@@ -279,8 +295,7 @@ async function workflowErrorAfterSave() {
   await h.flush();
   await h.click("Preview");
   assert(h.nodes(node => node.type === "StateView" && /attention/.test(node.props.title)).length);
-  h.nodes(node => node.type === "ActionMenu" && /^Actions for/.test(node.props.ariaLabel))[0].props.items[0].onSelect();
-  await h.flush();
+  await open(h, "Fixture rule");
   await h.field("Name", "Edited after preview failure");
   await h.advance(500);
   assert.equal(
@@ -373,9 +388,7 @@ async function viewFilteredScenes() {
   const h = createTasksHarness({ settings: { ...settings, rules: [{ ...rule, condition: {} }] } });
   h.load();
   await h.flush();
-  const menu = h.nodes(node => node.type === "ActionMenu" && /^Actions for/.test(node.props.ariaLabel))[0];
-  menu.props.items[0].onSelect();
-  await h.flush();
+  await open(h, "Fixture rule");
   assert.equal(h.button("View scenes").props.disabled, true, "an empty filter takes every scene");
   assert(text(h.tree).includes("All scenes"));
   assert.equal(
@@ -403,10 +416,7 @@ async function viewFilteredScenes() {
   const captured = createTasksHarness({ settings, capture: true });
   captured.load();
   await captured.flush();
-  captured
-    .nodes(node => node.type === "ActionMenu" && /^Actions for/.test(node.props.ariaLabel))[0]
-    .props.items[0].onSelect();
-  await captured.flush();
+  await open(captured, "Fixture rule");
   captured.nodes(node => node.type === "SceneFilterEditor")[0].props.onChange({ scene: { tags: {} }, find: {}, query });
   await captured.flush();
   assert.equal(
@@ -421,7 +431,7 @@ async function performanceAndProgress() {
   const h = createTasksHarness({ settings, combined: true });
   h.load();
   await h.flush();
-  assert(text(h.tree).includes("Performance & parallelism · Sequential"));
+  assert(text(h.tree).includes("PerformanceSequential"));
   await h.field("Performance profile", "balanced");
   await h.advance(500);
   assert.equal(h.writes.at(-1).performance.profile, "balanced");
@@ -439,9 +449,7 @@ async function performanceAndProgress() {
   h.folderPickers[0].onSelect("/mnt/archive");
   await h.flush();
   await h.field("Files", "2");
-  h.nodes(n => n.type === "ActionMenu" && /^Actions for/.test(n.props.ariaLabel))[0].props.items[0].onSelect();
-  await h.flush();
-  await h.field("Files at once for this rule", "2");
+  await h.field("Fixture rule", "2");
   await h.advance(500);
   assert.deepEqual(h.writes.at(-1).performance, {
     profile: "custom",
@@ -453,7 +461,7 @@ async function performanceAndProgress() {
     folders: [{ path: "/mnt/archive", files: 2 }],
   });
   assert.equal(h.writes.at(-1).rules[0].maxFiles, 2);
-  await h.field("Files at once for this rule", "");
+  await h.field("Fixture rule", "");
   await h.field("FFmpeg processes", "");
   await h.advance(500);
   assert.equal(h.writes.at(-1).rules[0].maxFiles, undefined);
@@ -493,7 +501,194 @@ async function performanceAndProgress() {
   }
 }
 
+async function sharedProfiles() {
+  const second = { ...rule, id: "rule-second", name: "Second rule" };
+  const profiles = [profile, ...rules.DEFAULT_PROFILES];
+  const h = createTasksHarness({
+    settings: { ...settings, profiles, rules: [rule, second] },
+    preview,
+    operation: args =>
+      args.mode === "checkProfile"
+        ? args.profile.options === "-tune flim"
+          ? { encoder: "libx264", problem: "invalid tune 'flim'" }
+          : { encoder: "libx264", command: "ffmpeg" }
+        : undefined,
+  });
+  h.load();
+  await h.flush();
+  const menu = label => h.nodes(node => node.type === "ActionMenu" && node.props.ariaLabel === label)[0].props.items;
+  const choose = async (label, item) => {
+    menu(label)
+      .find(entry => entry.label === item)
+      .onSelect();
+    await h.flush();
+  };
+  const labels = items => Array.from(items, item => item.label);
+  const last = () => h.writes.at(-1);
+  assert(text(h.tree).includes("All scenes → Fixture profile"));
+  assert(text(h.tree).includes("Resize · max 1080p · H.264 · balanced · 2 rules"));
+  assert.deepEqual(labels(menu("Profile actions for Balanced 1080p")), ["Duplicate", "Export", "Delete profile"]);
+  const removal = menu("Profile actions for Fixture profile").at(-1);
+  assert.equal(removal.label, "Delete profile (2 rules)");
+  assert.equal(removal.disabled, true);
+
+  // Renaming a profile keeps the preview; changing what it does discards it, for every rule that uses it.
+  const shown = () => h.nodes(node => node.type === "SettingsSection" && node.props.title === "Preview").length;
+  await open(h, "2 rules");
+  await h.field("Name", "Shared");
+  assert.equal(shown(), 1);
+  await h.field("Quality level", 48 - 25);
+  assert.equal(shown(), 0);
+  await h.advance(500);
+  assert.equal(last().profiles[0].quality, "small");
+  assert.equal(last().rules[0].quality, undefined, "a rule stores only which profile it uses");
+
+  // A duplicate, which opens at once, separates one rule from the others.
+  await choose("Profile actions for Shared", "Duplicate");
+  await open(h, "Fixture rule");
+  const copy = h.nodes(node => node.type === "option" && text(node) === "Shared copy")[0].props.value;
+  await h.field("Profile", copy);
+  await h.field("Quality level", 48 - 19);
+  await h.advance(500);
+  const shared = last().profiles[0],
+    copied = last().profiles[1];
+  assert.deepEqual([shared.quality, copied.quality, copied.name], ["small", "high", "Shared copy"]);
+  assert.deepEqual([last().rules[0].profile, last().rules[1].profile], [copied.id, shared.id]);
+
+  // The profiles that settings start with can change like any other.
+  await h.field("Profile", "profile-smaller");
+  await open(h, "H.265");
+  await h.field("Quality level", 52 - 27);
+  await h.advance(500);
+  const smaller = () => last().profiles.find(item => item.id === "profile-smaller");
+  assert.equal(last().rules[0].profile, "profile-smaller");
+  assert.equal(smaller().quality, "small");
+
+  // Every control writes its own value, and its default choice stores nothing.
+  await h.field("Quality level", 52 - 23);
+  await h.field("Encoding speed", 5);
+  await h.field("Resolution", "1280x720");
+  await h.field("Frame rate", "30");
+  await h.field("Color", "10");
+  await h.advance(500);
+  const advanced = () => text(h.nodes(node => node.props?.className === "dirty-tasks-encoding-advanced")[0]);
+  assert(advanced().startsWith("AdvancedSlower · 30 fps · 10-bit"), "a closed section lists what it changes");
+  let { quality, crf, speed, action, width, height, fps, bits } = smaller();
+  assert.deepEqual(
+    [quality, crf, speed, action, width, height, fps, bits],
+    ["crf", 23, "slower", "resize", 1280, 720, 30, 10],
+  );
+  await h.field("Video codec", "h264");
+  await h.field("Encoding speed", 3);
+  await h.field("Resolution", "same");
+  await h.field("Frame rate", "");
+  await h.advance(500);
+  ({ quality, crf, action } = smaller());
+  assert.deepEqual([quality, crf, action], ["crf", 21, "reencode"], "the slider keeps its place in the other codec");
+  for (const key of ["speed", "fps", "bits"]) assert(!(key in smaller()), key + " is not stored by default");
+
+  // Converting only the audio is a visible choice in every profile, and looking at it loses nothing.
+  const press = async label => {
+    const button = h.nodes(node => node.type === "button" && "aria-pressed" in node.props && text(node) === label)[0];
+    button.props.onClick();
+    await h.flush();
+  };
+  const fields = () =>
+    Array.from(
+      h.nodes(node => node.type === "Field"),
+      node => node.props.label,
+    );
+  await h.field("Resolution", "1280x720");
+  assert(!fields().includes("Audio"), "resizing always converts audio for browsers");
+  await press("Audio only");
+  await h.advance(500);
+  assert.deepEqual([smaller().action, smaller().audio], ["reencode", "only"]);
+  assert(
+    text(h.tree).includes("Convert for browsers") && !fields().includes("Quality") && !fields().includes("Video codec"),
+  );
+  assert(fields().includes("Container"));
+  const level = () =>
+    h.nodes(node => node.props && "checked" in node.props && text(node.props.label) === "Level volume")[0];
+  level().props.onChange(true);
+  await h.advance(500);
+  assert.equal(smaller().level, true);
+  level().props.onChange(false);
+  await h.advance(500);
+  assert(!("level" in smaller()), "leveling is stored only when it is on");
+  await press("Repair");
+  await h.advance(500);
+  assert.equal(smaller().action, "repair");
+  assert(fields().includes("Quality level") && !fields().includes("Quality") && !fields().includes("Resolution"));
+  await h.field("Check", "quick");
+  await h.field("If damaged", "direct");
+  await h.advance(500);
+  assert.deepEqual([smaller().check, smaller().direct], ["quick", true]);
+  await h.field("Check", "");
+  await h.field("If damaged", "");
+  await h.advance(500);
+  assert(!("check" in smaller()) && !("direct" in smaller()), "the default repair choices are not stored");
+  await press("Audio only");
+  await press("Video");
+  await h.advance(500);
+  assert.deepEqual([smaller().action, smaller().height, smaller().audio], ["resize", 720, undefined]);
+  await h.field("Resolution", "same");
+  await h.field("Audio", "keep");
+  await h.advance(500);
+  assert.equal(smaller().audio, "keep");
+  assert(!level(), "audio that stays as it is cannot be leveled");
+  await h.field("Audio", "aac");
+  await h.advance(500);
+  assert(!("audio" in smaller()), "the default audio choice is not stored");
+
+  // Extra options wait for a chosen encoder, are tested with FFmpeg and hold back a save while wrong.
+  const checks = () => h.calls.filter(call => call.mode === "checkProfile");
+  const saved = () => h.writes.length;
+  let before = saved();
+  await h.field("Extra FFmpeg options (optional)", "-bf 4");
+  await h.advance(1000);
+  const wrong = label => h.nodes(node => node.type === "Field" && node.props.label === label)[0].props.error;
+  assert.match(wrong("Extra FFmpeg options (optional)"), /Choose CPU or a GPU under Encoder/);
+  assert.deepEqual([saved(), checks().length], [before, 0]);
+  await h.field("Encoder", "cpu");
+  await h.advance(1000);
+  assert.equal(smaller().options, "-bf 4");
+  assert.equal(checks().at(-1).profile.options, "-bf 4");
+  assert(checks().at(-1).profile.name, "the server refuses a profile without a name");
+  assert(text(h.tree).includes("FFmpeg accepts this with libx264."));
+  before = saved();
+  await h.field("Extra video filters (optional)", "movie=x");
+  await h.advance(1000);
+  assert.equal(wrong("Extra video filters (optional)"), "“movie” is not available here");
+  assert.equal(saved(), before);
+  await h.field("Extra video filters (optional)", "");
+  await h.field("Extra FFmpeg options (optional)", "-tune flim");
+  await h.advance(1000);
+  assert(text(h.tree).includes("FFmpeg refuses this: invalid tune 'flim'."));
+  assert(advanced().startsWith("AdvancedCheck the extra FFmpeg options"));
+  await h.field("Extra FFmpeg options (optional)", "");
+  await h.advance(1000);
+  for (const key of ["options", "filters"]) assert(!(key in smaller()), key + " is not stored when empty");
+
+  // An unused profile can be deleted, after confirmation.
+  await choose("Profile actions for Shared copy", "Delete profile");
+  const dialog = h.nodes(node => node.type === "Dialog" && node.props.ariaLabel === "Delete profile")[0];
+  assert.equal(dialog.props.open, true);
+  assert(text(dialog).includes("Delete profile: Shared copy?"));
+  await h.click("Delete profile");
+  await h.advance(500);
+  assert.deepEqual(
+    Array.from(last().profiles, item => item.name),
+    ["Shared", "Balanced 1080p", "Smaller files", "Plays everywhere", "Repair"],
+  );
+  assert.equal(last().rules.length, 2);
+  await choose("Profile actions for Shared", "Duplicate");
+  await h.advance(500);
+  assert.equal(last().profiles[1].name, "Shared copy", "a duplicate follows its original");
+  h.unmount();
+}
+
 async function main() {
+  await sharedProfiles();
   await performanceAndProgress();
   await editingAndSaving();
   await serializedSavesAndFailures();

@@ -1,6 +1,19 @@
 import { constants as allConstants } from "@generated/dirtyTasks.settings";
 const constants = allConstants.encoding;
-import type { AudioMode, Condition, Rule, SettingsValue, MediaFile, Sample, Option, LimitKey } from "../types";
+import { extrasProblem } from "./extras";
+import type {
+  AudioMode,
+  Condition,
+  Profile,
+  Quality,
+  Recipe,
+  Rule,
+  SettingsValue,
+  MediaFile,
+  Sample,
+  Option,
+  LimitKey,
+} from "../types";
 export const performanceSpec = constants.performance;
 export const limitKeys = Object.keys(performanceSpec.fields) as LimitKey[];
 export function limitError(key: LimitKey, value?: number) {
@@ -14,6 +27,9 @@ export function limitError(key: LimitKey, value?: number) {
 // for a 1080p, 30 fps output.
 export const QUALITY_MBPS_1080P: Record<string, Record<string, number>> = constants.qualityMbps1080p;
 export const CRF: Record<string, Record<string, number>> = constants.crf;
+export const CRF_RANGE = constants.crfRange as Record<string, number[]>;
+export const SPEEDS: Option[] = constants.speeds.map((item): Option => [item.value, item.label]);
+export const FRAME_RATES: Option[] = constants.frameRates.map((item): Option => [String(item.value), item.label]);
 export const QUALITIES: Option[] = constants.qualities.map((item): Option => [item.value, item.label]);
 export const VMAF_TARGETS: Option[] = constants.vmafTargets.map((item): Option => [String(item.value), item.label]);
 // Typical audio track, used only for the in-editor estimate; the planner
@@ -26,19 +42,42 @@ export const RESOLUTIONS: Option[] = [
   ["2560x1440", "1440p"],
   ["3840x2160", "2160p (4K)"],
 ];
-export const ACTIONS: Record<string, string> = { resize: "Resize", reencode: "Reencode" };
+export const ACTIONS: Record<string, string> = { resize: "Resize", reencode: "Reencode", repair: "Repair" };
+/** What a video profile does with audio. Converting only the audio is a kind of profile of its own. */
 export const AUDIO_MODES: Option[] = [
-  ["aac", "Convert WMA audio to AAC"],
-  ["keep", "Keep all audio as it is"],
-  ["only", "Only convert WMA audio · keep the video"],
+  ["aac", "Convert for browsers"],
+  ["keep", "Same as original"],
 ];
 export const AUDIO_HELP: Record<AudioMode, string> = {
-  aac: "Browsers cannot play WMA audio, so it becomes AAC. Other audio tracks are copied unchanged.",
-  keep: "Every audio track is copied unchanged. Files with WMA audio still need Stash's live conversion to play.",
-  only: "Copies the video unchanged and converts only WMA audio to AAC, so Stash can play the file directly. Skips files without WMA audio or with video browsers cannot play. Also takes files that the other rules leave unchanged.",
+  aac: "Audio that browsers cannot play, such as WMA, AC3 or MP2, becomes AAC. Other audio tracks are copied unchanged.",
+  keep: "Every audio track is copied unchanged. Files with WMA, AC3 or similar audio still need Stash's live conversion to play.",
+  only: "Copies the video unchanged and converts audio that browsers cannot play, such as WMA, AC3 or MP2, to AAC. Skips files that need no change or whose video browsers cannot play. Also takes files that the other rules leave unchanged.",
 };
 
-/** Rules that only convert WMA audio copy the video. Earlier previews and runs store a separate action. */
+export const REPAIR_HELP =
+  "Checks each whole video for damage and skips healthy ones. A damaged one is copied into a clean file without losing quality. Only what is still damaged, the video or the audio, is re-encoded. Missing parts cannot be brought back.";
+export const CHECKS: Option[] = [
+  ["", "Every frame"],
+  ["quick", "Quick · keyframes only"],
+];
+export const CHECK_HELP =
+  "Quick decodes all the audio but only the keyframes of the video, usually one every few seconds. It is often several times faster and still finds videos that were cut off, but can miss small damage.";
+export const REPAIR_STARTS: Option[] = [
+  ["", "Copy first"],
+  ["direct", "Re-encode right away"],
+];
+export const REPAIR_START_HELP =
+  "Copying takes seconds, keeps the quality and is often enough. Re-encoding right away saves that attempt and its check when you know that copying does not help.";
+/** What a repair did, for the list of files. */
+export function repairSummary(op: { status: string; remade?: string }) {
+  if (op.remade)
+    return (op.remade === "both" ? "Video and audio" : op.remade === "video" ? "Video" : "Audio") + " re-encoded";
+  return { completed: "Copied into a clean file", unchanged: "Nothing to repair" }[op.status] || "Checked when run";
+}
+export const LEVEL_HELP =
+  "Raises quiet videos and lowers loud ones to a similar volume. Quiet and loud moments keep their difference. Videos that are already level are skipped or keep their audio.";
+
+/** Rules that only change the audio copy the video. Earlier previews and runs store a separate action. */
 export function audioOnly(rule: { action: string; audio?: string }) {
   return rule.action === "audio" || (rule.action === "reencode" && rule.audio === "only");
 }
@@ -73,22 +112,37 @@ export function createdFiles(output: number, original: number, count: number): s
   return count > 1 ? "Created " + comparison + " files" : "Created a " + comparison + " file";
 }
 
-export function newRule(): Rule {
+export const newId = (kind: string) => kind + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+
+/** The profiles that settings start with. After that they are like any other. */
+export const DEFAULT_PROFILES = constants.profiles as Profile[];
+
+export function findProfile(id: string, profiles: Profile[]): Profile | undefined {
+  return profiles.find(profile => profile.id === id);
+}
+
+export function newRule(profiles: Profile[] = DEFAULT_PROFILES): Rule {
   return {
-    id: "rule-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2),
+    id: newId("rule"),
     name: "New rule",
     enabled: false,
     condition: { scene: {}, find: {}, query: "" },
-    action: "resize",
-    width: 1920,
-    height: 1080,
-    quality: "balanced",
-    vmaf: 95,
-    mbps: 4,
-    codec: "h264",
-    encoder: "auto",
-    format: "keep",
+    profile: (findProfile(DEFAULT_PROFILES[0].id, profiles) || profiles[0])?.id || "",
   };
+}
+
+export function newProfile(from: Profile = DEFAULT_PROFILES[0], name = "New profile"): Profile {
+  return { ...copy(from), id: newId("profile"), name };
+}
+
+/** The parts of the settings a preview depends on: file limits, unused profiles and profile names are not. */
+export function planKey(value: SettingsValue): string {
+  return JSON.stringify(
+    value.rules.map(({ maxFiles: _maxFiles, profile, ...rule }) => {
+      const { id: _id, name: _name, ...recipe } = findProfile(profile, value.profiles) || { id: "", name: "" };
+      return [rule, recipe];
+    }),
+  );
 }
 
 export function normalize(value: Partial<SettingsValue>): SettingsValue {
@@ -96,41 +150,81 @@ export function normalize(value: Partial<SettingsValue>): SettingsValue {
   return {
     schemaVersion: 1,
     performance: { profile: performanceSpec.defaultProfile, ...value.performance },
-    rules: list.map(({ trigger: _trigger, ...rule }) => fitQuality(fitAction(rule))),
+    profiles: (Array.isArray(value.profiles) ? value.profiles : DEFAULT_PROFILES).map(fitRecipe),
+    rules: list.map(({ trigger: _trigger, ...rule }) => fitCondition(rule)),
     automationPaused: value.automationPaused !== false,
   };
 }
 
-/** The audio action and the All scenes switch became a Reencode audio choice and an empty filter. */
-export function fitAction(rule: Rule): Rule {
-  const stored = rule as Omit<Rule, "action" | "condition"> & {
-    action: string;
-    condition?: Condition & { all?: boolean };
-  };
-  let next = rule;
-  if (stored.action === "audio") next = { ...next, action: "reencode", audio: "only" };
-  if (stored.condition && "all" in stored.condition) {
-    const { all: _all, ...condition } = stored.condition;
-    next = { ...next, condition };
-  }
+/** The scene filter editor's All scenes flag is an empty filter here. */
+function fitCondition(rule: Rule): Rule {
+  if (!rule.condition || !("all" in rule.condition)) return rule;
+  const { all: _all, ...condition } = rule.condition as Condition & { all?: boolean };
+  return { ...rule, condition };
+}
+
+/** Drops choices that the profile's action does not offer. */
+export function fitRecipe(profile: Profile): Profile {
+  let next = profile;
   if ("audio" in next && (next.action !== "reencode" || next.audio === "aac")) {
     const { audio: _audio, ...rest } = next;
     next = rest;
   }
-  return next;
+  if ("level" in next && (!next.level || next.audio === "keep")) {
+    const { level: _level, ...rest } = next;
+    next = rest;
+  }
+  if ("check" in next && (next.action !== "repair" || next.check !== "quick")) {
+    const { check: _check, ...rest } = next;
+    next = rest;
+  }
+  if ("direct" in next && (next.action !== "repair" || next.direct !== true)) {
+    const { direct: _direct, ...rest } = next;
+    next = rest;
+  }
+  if (next.action === "repair") {
+    const { level: _level, fps: _fps, bits: _bits, options: _options, filters: _filters, ...rest } = next;
+    next = constantQuality(rest) == null ? { ...rest, quality: "balanced" } : rest;
+  }
+  if (next.crf != null && next.quality !== "crf") {
+    const { crf: _crf, ...rest } = next;
+    next = rest;
+  }
+  if (next.bits === 10 && next.codec !== "hevc") {
+    const { bits: _bits, ...rest } = next;
+    next = rest;
+  }
+  return next.action === "resize" && next.quality === "source" ? { ...next, quality: "balanced" } : next;
 }
 
-export function fitQuality(rule: Rule): Rule {
-  return rule && rule.action === "resize" && rule.quality === "source"
-    ? Object.assign({}, rule, { quality: "balanced" })
-    : rule;
-}
-
+/** The ways to set the quality. The presets are points on the constant quality slider. */
 export function qualities(action: string): Option[] {
-  return action === "resize" ? QUALITIES.filter(item => item[0] !== "source") : QUALITIES;
+  return QUALITIES.filter(item => !(item[0] in CRF.h264) && (action !== "resize" || item[0] !== "source"));
 }
 
-export function quality(rule: Pick<Rule, "quality">): string {
+/** The CRF of a preset or of the slider; undefined when something else sets the quality. */
+export function constantQuality(rule: Pick<Recipe, "quality" | "crf" | "codec">): number | undefined {
+  return rule.quality === "crf" ? Number(rule.crf) : (CRF[rule.codec] || CRF.h264)[rule.quality || ""];
+}
+
+/** A preset's CRF is stored as the preset, so returning to it finds the files already encoded with it. */
+export function withCrf<T extends Recipe>(rule: T, crf: number): T {
+  const preset = Object.keys(CRF[rule.codec]).find(key => CRF[rule.codec][key] === crf) as Quality | undefined;
+  const { crf: _crf, ...rest } = rule;
+  return (preset ? { ...rest, quality: preset } : { ...rest, quality: "crf", crf }) as T;
+}
+
+/** The same CRF looks different in each codec, so the slider keeps its place instead. */
+export function withCodec(profile: Profile, codec: Recipe["codec"]): Profile {
+  const next = { ...profile, codec };
+  return fitRecipe(
+    profile.quality === "crf"
+      ? withCrf(next, Number(profile.crf) + CRF_RANGE[codec][0] - CRF_RANGE[profile.codec][0])
+      : next,
+  );
+}
+
+export function quality(rule: Pick<Recipe, "quality">): string {
   return rule.quality || "custom";
 }
 
@@ -158,31 +252,54 @@ export function validation(value: SettingsValue): string {
     }
   }
   let ids: Record<string, boolean> = {};
-  for (let i = 0; i < value.rules.length; i++) {
-    let r = value.rules[i];
-    if (!["resize", "reencode"].includes(r.action)) return "Choose an action.";
-    if (r.audio != null && (r.action !== "reencode" || !AUDIO_MODES.some(item => item[0] === r.audio)))
-      return "Choose what happens to the audio for “" + r.name + "”.";
+  for (const r of value.rules) {
     if (!r.id || ids[r.id]) return "Rules need unique IDs.";
-    if (limitError("files", r.maxFiles)) return "Check the file limit for “" + r.name + "”.";
     ids[r.id] = true;
+    if (limitError("files", r.maxFiles)) return "Check the file limit for “" + r.name + "”.";
     if (r.enabled && !r.name.trim()) return "Name each enabled rule.";
-    // Converting only the audio copies the video, so the video settings stay hidden and unchecked.
-    let video = !audioOnly(r);
-    if (video && r.quality === "visual" && !VMAF_TARGETS.some(item => Number(item[0]) === r.vmaf))
-      return "Choose a visual quality target for “" + r.name + "”.";
-    if (
-      video &&
-      quality(r) === "custom" &&
-      (!Number.isFinite(Number(r.mbps)) || Number(r.mbps) < 0.05 || Number(r.mbps) > 1000)
-    )
-      return "Target video bitrate must be 0.05–1000 Mbps.";
-    if (
-      r.action === "resize" &&
-      [r.width, r.height].some(v => !Number.isInteger(Number(v)) || Number(v) < 2 || Number(v) > 16384)
-    )
-      return "Dimensions must be whole numbers from 2 to 16384.";
+    if (!findProfile(r.profile, value.profiles)) return "Choose a profile for “" + r.name + "”.";
   }
+  for (const p of value.profiles) {
+    if (!p.id || ids[p.id]) return "Profiles need unique IDs.";
+    ids[p.id] = true;
+    const error = profileError(p);
+    if (error) return error;
+  }
+  return "";
+}
+
+export function profileError(p: Profile): string {
+  if (!p.name.trim()) return "Name each profile.";
+  const problem = recipeError(p);
+  return problem && "Profile “" + p.name + "”: " + problem;
+}
+
+function recipeError(r: Recipe): string {
+  if (!(r.action in ACTIONS)) return "choose an action.";
+  if (r.audio != null && (r.action !== "reencode" || !(r.audio in AUDIO_HELP)))
+    return "choose what happens to the audio.";
+  if (r.level != null && (typeof r.level !== "boolean" || r.audio === "keep")) return "check Level volume.";
+  if (r.speed != null && !SPEEDS.some(item => item[0] === r.speed)) return "choose an encoding speed.";
+  if (r.fps != null && !FRAME_RATES.some(item => Number(item[0]) === r.fps)) return "choose a frame rate limit.";
+  if (r.bits != null && r.bits !== 8 && !(r.bits === 10 && r.codec === "hevc"))
+    return "color must be 8-bit, or 10-bit with H.265.";
+  if ([r.options, r.filters].some(text => text != null && typeof text !== "string")) return "check the extra options.";
+  const extras = extrasProblem(r);
+  if (extras) return extras + ".";
+  // Converting only the audio copies the video, so the video settings stay hidden and unchecked.
+  if (audioOnly(r)) return "";
+  const [low, high] = CRF_RANGE[r.codec] || CRF_RANGE.h264;
+  if (r.quality === "crf" && !(Number.isInteger(r.crf) && Number(r.crf) >= low && Number(r.crf) <= high))
+    return "constant quality must be a whole number from " + low + " to " + high + ".";
+  if (r.quality === "visual" && !VMAF_TARGETS.some(item => Number(item[0]) === r.vmaf))
+    return "choose a visual quality target.";
+  if (quality(r) === "custom" && (!Number.isFinite(Number(r.mbps)) || Number(r.mbps) < 0.05 || Number(r.mbps) > 1000))
+    return "the video bitrate must be 0.05–1000 Mbps.";
+  if (
+    r.action === "resize" &&
+    [r.width, r.height].some(v => !Number.isInteger(Number(v)) || Number(v) < 2 || Number(v) > 16384)
+  )
+    return "dimensions must be whole numbers from 2 to 16384.";
   return "";
 }
 
@@ -190,19 +307,38 @@ export function visualPreset(vmaf?: number): string {
   return Number(vmaf) >= 96 ? "high" : Number(vmaf) >= 94 ? "balanced" : "small";
 }
 
-export function targetMbps(rule: Rule, width: number, height: number, fps?: number, sourceBitrate?: number): number {
+/** The frame rate after the limit. The server drops frames evenly by the same rule. */
+export function reducedRate(fps: number, limit?: number): number {
+  if (!limit || fps <= limit * 1.02) return fps;
+  const rate = fps / Math.ceil(fps / limit - 0.02);
+  return rate < limit * 0.8 ? limit : rate;
+}
+
+/** The usual 1080p bitrate of a CRF: each step from the measured presets multiplies it by the same factor. */
+function typicalMbps(codec: string, crf: number): number {
+  const values = CRF[codec],
+    rates = QUALITY_MBPS_1080P[codec],
+    other = crf < values.balanced ? "high" : "small";
+  const steps = (crf - values.balanced) / (values[other] - values.balanced);
+  return rates.balanced * Math.pow(rates[other] / rates.balanced, steps);
+}
+
+export function targetMbps(rule: Recipe, width: number, height: number, fps?: number, sourceBitrate?: number): number {
   if (quality(rule) === "custom") return Number(rule.mbps);
   if (rule.quality === "source") return Number(sourceBitrate || 0) / 1e6;
-  let base = (QUALITY_MBPS_1080P[rule.codec] || QUALITY_MBPS_1080P.h264)[
-    rule.quality === "visual" ? visualPreset(rule.vmaf) : rule.quality || ""
-  ];
-  let motion = Math.sqrt(Math.max(1, Math.min(Number(fps) || 30, 120) / 30));
+  let base =
+    rule.quality === "crf"
+      ? typicalMbps(rule.codec, Number(rule.crf))
+      : (QUALITY_MBPS_1080P[rule.codec] || QUALITY_MBPS_1080P.h264)[
+          rule.quality === "visual" ? visualPreset(rule.vmaf) : rule.quality || ""
+        ];
+  let motion = Math.sqrt(Math.max(1, Math.min(reducedRate(Number(fps) || 30, rule.fps), 120) / 30));
   return (
     Math.round(Math.max(0.2, base * Math.pow(Math.max(1, width * height) / (1920 * 1080), 0.75) * motion) * 100) / 100
   );
 }
 
-export function outputSize(width: number, height: number, rule: Rule): [number, number] {
+export function outputSize(width: number, height: number, rule: Recipe): [number, number] {
   if (rule.action !== "resize") return [width, height];
   let bw = Number(rule.width),
     bh = Number(rule.height);
@@ -216,9 +352,10 @@ export function outputSize(width: number, height: number, rule: Rule): [number, 
   return [Math.max(2, Math.floor((width * factor) / 2) * 2), Math.max(2, Math.floor((height * factor) / 2) * 2)];
 }
 
-export function fileBitrates(rule: Rule, file: MediaFile): { source: number; target: number } | null {
+export function fileBitrates(rule: Recipe, file: MediaFile): { source: number; target: number } | null {
   if (
     audioOnly(rule) ||
+    rule.action === "repair" ||
     quality(rule) === "source" ||
     !Number(file.size) ||
     !Number(file.duration) ||
@@ -227,7 +364,14 @@ export function fileBitrates(rule: Rule, file: MediaFile): { source: number; tar
   )
     return null;
   let output = outputSize(file.width, file.height, rule);
-  if (rule.action === "resize" && output[0] === file.width && output[1] === file.height) return null;
+  let rate = Number(file.frame_rate) || 0;
+  if (
+    rule.action === "resize" &&
+    output[0] === file.width &&
+    output[1] === file.height &&
+    reducedRate(rate, rule.fps) === rate
+  )
+    return null;
   let target = targetMbps(rule, output[0], output[1], file.frame_rate);
   let source = Number(file.bit_rate) / 1e6 - ESTIMATE_AUDIO_MBPS;
   // The planner never raises a bitrate; such files are skipped or converted as-is.
@@ -235,7 +379,7 @@ export function fileBitrates(rule: Rule, file: MediaFile): { source: number; tar
   return { source, target };
 }
 
-export function fileSaving(rule: Rule, file: MediaFile): number {
+export function fileSaving(rule: Recipe, file: MediaFile): number {
   let rates = fileBitrates(rule, file);
   if (!rates) return 0;
   return Math.max(
@@ -244,7 +388,7 @@ export function fileSaving(rule: Rule, file: MediaFile): number {
   );
 }
 
-export function estimate(rule: Rule, sample: Sample) {
+export function estimate(rule: Recipe, sample: Sample) {
   let sampledBytes = 0,
     savedBytes = 0,
     seconds = 0,
@@ -276,11 +420,11 @@ export function estimate(rule: Rule, sample: Sample) {
   };
 }
 
-export function qualityHint(rule: Rule): string {
+export function qualityHint(rule: Recipe): string {
   if (quality(rule) === "custom")
     return (
       "Video bitrate for every file, never above its original bitrate. Audio and subtitles are kept as they are" +
-      (rule.audio === "keep" ? "." : ", except WMA audio, which becomes AAC.")
+      (rule.audio === "keep" ? "." : ", except audio browsers cannot play, which becomes AAC.")
     );
   if (rule.quality === "visual")
     return "When the run reaches each video, it test-encodes three short clips and keeps the smallest setting that still looks this close to the original, measured with VMAF. That adds about half a minute per video; Preview stays quick and shows typical estimates.";
@@ -296,7 +440,7 @@ export function qualityHint(rule: Rule): string {
   let label = (RESOLUTIONS.find(item => item[0] === width + "x" + height) || [0, width + "×" + height])[1];
   return (
     "Constant quality (CRF " +
-    (CRF[rule.codec] || CRF.h264)[rule.quality || ""] +
+    constantQuality(rule) +
     "): each scene gets the bits it needs, never more than the original. " +
     "Typically about " +
     targetMbps(rule, width, height) +
@@ -500,8 +644,14 @@ export function filterSummary(condition: Condition, hideNames?: boolean): string
   return labels.join(" · ") || "All scenes";
 }
 
-export function actionSummary(rule: Rule): string {
-  if (audioOnly(rule)) return "Convert WMA audio to AAC · video copied";
+export function actionSummary(rule: Recipe): string {
+  if (audioOnly(rule)) return "Audio for browsers" + (rule.level ? " · volume leveled" : "") + " · video copied";
+  if (rule.action === "repair")
+    return (
+      "Repair · " +
+      (rule.check ? "quick check · " : "") +
+      (rule.direct ? "re-encodes what is damaged" : "re-encodes only what stays damaged")
+    );
   let parts = [ACTIONS[rule.action]];
   if (rule.action === "resize")
     parts.push(
@@ -519,9 +669,16 @@ export function actionSummary(rule: Rule): string {
         ? "same bitrate"
         : rule.quality === "visual"
           ? "visual match VMAF " + rule.vmaf
-          : (QUALITIES.find(item => item[0] === rule.quality) || ["", rule.quality || ""])[1].toLowerCase(),
+          : rule.quality === "crf"
+            ? "CRF " + rule.crf
+            : (QUALITIES.find(item => item[0] === rule.quality) || ["", rule.quality || ""])[1].toLowerCase(),
   );
+  if (rule.speed) parts.push((SPEEDS.find(item => item[0] === rule.speed) || ["", rule.speed])[1].toLowerCase());
+  if (rule.fps) parts.push("max " + rule.fps + " fps");
+  if (rule.bits === 10) parts.push("10-bit");
+  if (rule.options || rule.filters) parts.push("extra FFmpeg options");
   if (rule.audio === "keep") parts.push("audio kept");
+  if (rule.level) parts.push("volume leveled");
   return parts.join(" · ");
 }
 

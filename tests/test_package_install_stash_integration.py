@@ -21,27 +21,12 @@ import zipfile
 
 from check_package_contents import FORBIDDEN
 from plugin_paths import ROOT, runtime_path
-from test_dirty_tasks_stash_integration import Fixture, wait_for
+from stash_fixture import Fixture, wait_for
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
-
-
-def operation(fixture, plugin_id, mode, **args):
-    value = fixture.gql("mutation($id:ID!,$args:Map!){runPluginOperation(plugin_id:$id,args:$args)}",
-                        {"id": plugin_id, "args": dict(args, mode=mode)})["runPluginOperation"]
-    for _ in range(5):
-        if isinstance(value, str):
-            value = json.loads(value)
-        elif isinstance(value, dict) and "output" in value:
-            value = value["output"]
-        else:
-            break
-    if isinstance(value, dict) and value.get("error"):
-        raise RuntimeError(plugin_id + " " + mode + ": " + value["error"])
-    return value
 
 
 def installed_directory(plugins, plugin_id):
@@ -124,7 +109,7 @@ def main():
         print("PASS: all seven load at their manifest versions and serve their staged release bundles"
               + (" (enabled after install: " + ", ".join(disabled) + ")" if disabled else ""), flush=True)
 
-        settings = operation(fixture, "dirtyPlugins", "getAllSettings")
+        settings = fixture.operation("dirtyPlugins", "getAllSettings")
         assert isinstance(settings.get("settings"), dict)
         definitions = settings["settingsDefinitions"]
         for plugin in registry:
@@ -133,13 +118,13 @@ def main():
             if definition.is_file():
                 assert definitions[plugin["id"]] == json.loads(definition.read_text(encoding="utf-8")), plugin["id"]
         fixture.gql("mutation{setPluginsEnabled(enabledMap:{multiscreen:false})}")
-        assert operation(fixture, "dirtyPlugins", "getAllSettings")["settingsDefinitions"]["multiscreen"] == definitions["multiscreen"]
+        assert fixture.operation("dirtyPlugins", "getAllSettings")["settingsDefinitions"]["multiscreen"] == definitions["multiscreen"]
         fixture.gql("mutation{setPluginsEnabled(enabledMap:{multiscreen:true})}")
         print("PASS: installed settings definitions come from the packages, including disabled plugins", flush=True)
-        rank = operation(fixture, "dirtyRank", "getSettings")
+        rank = fixture.operation("dirtyRank", "getSettings")
         assert rank["settings"] == {} and rank["revision"] == 0, rank
-        assert isinstance(operation(fixture, "dirtyTasks", "listRuns", task="encoding"), (dict, list))
-        assert operation(fixture, "dirtyCaptions", "indexStatus")["status"] is None
+        assert isinstance(fixture.operation("dirtyTasks", "listRuns", task="encoding"), (dict, list))
+        assert fixture.operation("dirtyCaptions", "indexStatus")["status"] is None
         print("PASS: the installed Go hub answers for itself, Rank, DirtyTasks and Captions", flush=True)
     except Exception:
         if fixture.log:

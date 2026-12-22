@@ -230,7 +230,10 @@ class Organization(unittest.TestCase):
         def call(mode, **args):
             return backend.call(mode, task=None, section="encoding", **args)
 
-        self.assertEqual(call("getTaskSettings"), {"settings": {"rules": [], "automationPaused": True}, "revision": 0})
+        initial = call("getTaskSettings")
+        shipped = [profile["id"] for profile in initial["settings"].pop("profiles")]
+        self.assertEqual(shipped, ["profile-1080p", "profile-smaller", "profile-everywhere", "profile-repair"])
+        self.assertEqual(initial, {"settings": {"rules": [], "automationPaused": True}, "revision": 0})
         video = {"id": "video", "enabled": True, "name": "Small", "action": "resize", "width": 640, "height": 360,
                  "quality": "visual", "vmaf": 95, "encoder": "cpu", "codec": "h264", "format": "keep",
                  "mode": "automatic", "trigger": "manual", "condition": {"all": True, "scene": {"organized": True}}}
@@ -247,7 +250,9 @@ class Organization(unittest.TestCase):
         self.assertEqual(backend.call("getTaskSettings", task=None, section="organization"), before)
         stored = backend.request(backend.hub, {"mode": "getSettings", "pluginId": "dirtyTasks"})["settings"]["encoding"]
         self.assertNotIn("automationPaused", stored)
-        self.assertEqual(stored["rules"][1]["audio"], "only")
+        self.assertEqual([(p["id"], p.get("audio")) for p in stored["profiles"]],
+                         [("profile-video", None), ("profile-audio", "only"), *((key, None) for key in shipped)])
+        self.assertEqual([r["profile"] for r in stored["rules"]], ["profile-video", "profile-audio"])
         for rule in stored["rules"]:
             self.assertNotIn("trigger", rule)
             self.assertNotIn("mode", rule)

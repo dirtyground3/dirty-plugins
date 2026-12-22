@@ -1,9 +1,10 @@
 import { React, hub, ui, runTask } from "../../runtime";
 import { loadSettings, saveSettings, useSaveError } from "../../settings";
-import { copy, newRule, normalize, validation } from "../domain/rules";
+import { copy, newId, newRule, normalize, planKey, validation } from "../domain/rules";
 import { FINISHED, PLANNING, RECOVERABLE, previewDescription, runDescription } from "../domain/workflow";
 import { RuleRow } from "./RuleRow";
 import { Performance } from "./Performance";
+import { Profiles } from "./Profiles";
 import { Results } from "./Results";
 import { RunHistory } from "./RunHistory";
 import { WorkflowDialogs } from "./WorkflowDialogs";
@@ -12,6 +13,7 @@ import type {
   SettingsValue,
   WorkflowRecord,
   Capabilities,
+  Profile,
   Rule,
   OperationMode,
   Operation,
@@ -48,6 +50,7 @@ export function Settings(props: SettingsProps) {
   const [workflowError, setError] = useState("");
   const error = useSaveError(settings) || workflowError;
   const mounted = useRef(true);
+  const detecting = useRef(false);
   const [caps, setCaps] = useState<Capabilities | null>(null);
   const [preview, setPreview] = useState<WorkflowRecord | null>(null);
   const [previewId, setPreviewId] = useState("");
@@ -56,7 +59,6 @@ export function Settings(props: SettingsProps) {
   const [history, setHistory] = useState<WorkflowRecord[]>([]);
   const [page, setPage] = useState(1);
   const [excluded, setExcluded] = useState<string[]>([]);
-  const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState("");
   const [openRule, setOpenRule] = useState("");
   const [removing, setRemoving] = useState("");
@@ -115,14 +117,14 @@ export function Settings(props: SettingsProps) {
       clearInterval(timer);
     };
   }, [previewId, runId, page, props.active]);
-  function changed(next: SettingsValue, affectsPreview = true) {
+  function changed(next: SettingsValue) {
+    const affectsPreview = planKey(draft) !== planKey(next);
     function apply(value: SettingsValue) {
       setDraft(value);
       if (affectsPreview) {
         setPreviewId("");
         setPreview(null);
         setExcluded([]);
-        setConfirm(false);
         setRemoving("");
       }
     }
@@ -131,9 +133,17 @@ export function Settings(props: SettingsProps) {
   }
   function updateRule(index: number, value: Rule) {
     let next = copy(draft);
-    const previous = next.rules[index];
     next.rules[index] = value;
-    changed(next, previous.maxFiles === value.maxFiles);
+    changed(next);
+  }
+  function updateProfile(value: Profile) {
+    changed({ ...draft, profiles: draft.profiles.map(item => (item.id === value.id ? value : item)) });
+  }
+  function addProfile(value: Profile, after?: Profile) {
+    const profiles = draft.profiles.slice();
+    const index = after ? profiles.findIndex(item => item.id === after.id) : -1;
+    profiles.splice(index < 0 ? profiles.length : index + 1, 0, value);
+    changed({ ...draft, profiles });
   }
   function act(mode: OperationMode, args?: Record<string, unknown>) {
     setBusy(mode);
@@ -148,9 +158,7 @@ export function Settings(props: SettingsProps) {
         if (mode === "startRun") {
           setRunId((value as WorkflowRecord).id);
           setPreviewId("");
-          setConfirm(false);
         }
-        if (mode === "capabilities") setCaps(value as Capabilities);
         if (args && args.id === runId) return operation("getRun", { id: runId, page }).then(setRun);
         return value;
       })
@@ -163,22 +171,39 @@ export function Settings(props: SettingsProps) {
   }
   function addRule() {
     let next = copy(draft),
-      rule = newRule();
+      rule = newRule(next.profiles);
     next.rules.push(rule);
     changed(next);
     setOpenRule(rule.id);
   }
   let readyCount = (preview && preview.counts && preview.counts.ready) || 0;
-  let actions = (preview && preview.readyActions) || { resize: 0, reencode: 0 };
-  let removeIndex = draft.rules.findIndex(r => r.id === removing);
+  const removingRule = draft.rules.find(r => r.id === removing),
+    removingProfile = draft.profiles.find(p => p.id === removing);
+  const detection = {
+    capabilities: caps,
+    onDetect: () => {
+      if (detecting.current) return;
+      detecting.current = true;
+      operation("capabilities")
+        .then(value => {
+          if (mounted.current) setCaps(value as Capabilities);
+        })
+        // The next editor tries again; meanwhile a saved GPU stays selectable.
+        .catch(() => {
+          detecting.current = false;
+        });
+    },
+  };
   let runActive = run && FINISHED.indexOf(run.status) < 0;
   return (
     <div className={"dirty-tasks-encoding" + (capture ? " dirty-tasks-encoding-capture" : "")}>
       <div className="dirty-ui-toolbar">
         <h3>Rules</h3>
         <ui.SaveStatus
-          state={invalid ? "invalid" : error ? "error" : dirty ? "pending" : "saved"}
-          message={invalid || status}
+          state={
+            invalid && settings.status.state !== "loading" ? "invalid" : error ? "error" : dirty ? "pending" : "saved"
+          }
+          message={settings.status.state === "loading" ? status : invalid || status}
         />
         <span className="dirty-ui-spacer" />
         <ui.Button onClick={addRule}>Add rule</ui.Button>
@@ -203,7 +228,7 @@ export function Settings(props: SettingsProps) {
       {!draft.rules.length ? (
         <ui.StateView
           title="Start with a rule"
-          detail="A rule picks scenes with a Stash filter and creates resized or reencoded versions. Nothing runs until you preview and confirm."
+          detail="A rule picks scenes with a Stash filter and encodes them with a profile. Nothing runs until you preview and confirm."
           actions={
             <ui.Button tone="primary" onClick={addRule}>
               Add rule
@@ -221,14 +246,10 @@ export function Settings(props: SettingsProps) {
                 index={index}
                 capture={capture}
                 last={index === draft.rules.length - 1}
-                capabilities={caps}
+                profiles={draft.profiles}
                 open={openRule === r.id}
                 onToggle={() => {
                   setOpenRule(openRule === r.id ? "" : r.id);
-                }}
-                detecting={busy === "capabilities"}
-                onDetect={() => {
-                  act("capabilities");
                 }}
                 onChange={value => {
                   updateRule(index, value);
@@ -244,7 +265,7 @@ export function Settings(props: SettingsProps) {
                 onDuplicate={() => {
                   let next = copy(draft),
                     duplicate = copy(r);
-                  duplicate.id = newRule().id;
+                  duplicate.id = newId("rule");
                   duplicate.enabled = false;
                   duplicate.name += " copy";
                   next.rules.splice(index + 1, 0, duplicate);
@@ -259,11 +280,29 @@ export function Settings(props: SettingsProps) {
           })}
         </div>
       )}
-      <Performance
-        value={draft.performance}
-        capture={capture}
-        onChange={performance => changed({ ...draft, performance }, false)}
-      />
+      <div className="dirty-tasks-encoding-group">
+        <Profiles
+          profiles={draft.profiles}
+          rules={draft.rules}
+          {...detection}
+          onAdd={addProfile}
+          onChange={updateProfile}
+          onRemove={setRemoving}
+          onError={message => hub.ui.notify(message, "error")}
+        />
+        <Performance
+          value={draft.performance}
+          capture={capture}
+          onChange={performance => changed({ ...draft, performance })}
+          rules={draft.rules}
+          onRule={rule =>
+            updateRule(
+              draft.rules.findIndex(item => item.id === rule.id),
+              rule,
+            )
+          }
+        />
+      </div>
       {preview && (
         <Results
           kind="preview"
@@ -310,11 +349,15 @@ export function Settings(props: SettingsProps) {
                   <ui.Button
                     tone="primary"
                     disabled={Boolean(busy) || dirty || !readyCount}
-                    onClick={() => {
-                      setConfirm(true);
-                    }}
+                    onClick={() => act("startRun", { id: previewId, excludedScenes: excluded })}
                   >
-                    {readyCount ? "Run…" : "Nothing to run"}
+                    {!readyCount
+                      ? "Nothing to encode"
+                      : excluded.length
+                        ? "Encode selected files"
+                        : (preview?.readyActions?.repair === readyCount ? "Check and repair " : "Encode ") +
+                          readyCount +
+                          (readyCount === 1 ? " file" : " files")}
                   </ui.Button>
                 )}
               </React.Fragment>
@@ -424,26 +467,20 @@ export function Settings(props: SettingsProps) {
         }}
       />
       <WorkflowDialogs
-        confirm={confirm}
-        removing={draft.rules[removeIndex]}
-        readyCount={readyCount}
-        excluded={excluded}
-        actions={actions}
-        busy={Boolean(busy)}
-        dirty={dirty}
-        onCloseRun={() => {
-          setConfirm(false);
-        }}
+        removing={
+          removingRule
+            ? { kind: "rule", name: removingRule.name }
+            : removingProfile && { kind: "profile", name: removingProfile.name }
+        }
         onCloseRemove={() => {
           setRemoving("");
         }}
-        onStart={() => {
-          act("startRun", { id: previewId, excludedScenes: excluded });
-        }}
         onRemove={() => {
-          let next = copy(draft);
-          next.rules.splice(removeIndex, 1);
-          changed(next);
+          changed({
+            ...draft,
+            rules: draft.rules.filter(r => r.id !== removing),
+            profiles: draft.profiles.filter(p => p.id !== removing),
+          });
           setRemoving("");
         }}
       />

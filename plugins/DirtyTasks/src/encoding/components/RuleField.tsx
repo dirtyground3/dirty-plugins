@@ -1,6 +1,7 @@
 import { React, ui } from "../../runtime";
 import type { ReactNode, ChangeEvent } from "react";
 import type { NumericDraft, Option } from "../types";
+/** One row of a list: the label, then the control. The help is its tooltip, so rows stay one line. */
 export function field(
   id: string,
   label: string,
@@ -12,6 +13,7 @@ export function field(
 ) {
   let props = {
     value,
+    title: help,
     onChange: (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
       change(event.target.value);
     },
@@ -29,9 +31,32 @@ export function field(
     <input {...Object.assign(props, { type: /-(width|height|rate)$/.test(id) ? "number" : "text", step: "any" })} />
   );
   return (
-    <ui.Field id={id} label={label} help={help} action={action}>
+    <ui.Field id={id} label={label} action={action}>
       {control}
     </ui.Field>
+  );
+}
+/** A range input between two words, with its value beside it. Field adds the ID. */
+export function Slider(props: {
+  id?: string;
+  "aria-describedby"?: string;
+  value: number;
+  min: number;
+  max: number;
+  low: string;
+  high: string;
+  text: string;
+  title: string;
+  onChange(event: ChangeEvent<HTMLInputElement>): void;
+}) {
+  const { low, high, text, ...input } = props;
+  return (
+    <div className="dirty-tasks-encoding-slider">
+      <span className="dirty-tasks-encoding-slider-low">{low}</span>
+      <input type="range" step={1} aria-valuetext={text} {...input} />
+      <span className="dirty-tasks-encoding-slider-high">{high}</span>
+      <output htmlFor={props.id}>{text}</output>
+    </div>
   );
 }
 export function hidden(text: string) {

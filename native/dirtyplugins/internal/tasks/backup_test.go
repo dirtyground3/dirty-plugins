@@ -59,6 +59,9 @@ func TestBackupTaskCopiesLiveDatabasesAndSavedFiles(t *testing.T) {
 	t.Cleanup(func() { call = oldCall })
 	dbPath := stashDB
 	call = func(_ *stash.Connection, query string, _ map[string]any, target any) error {
+		if strings.Contains(query, "findScene(") {
+			return json.Unmarshal([]byte(`{"s5":{"id":"5"}}`), target)
+		}
 		if query != backupQuery {
 			t.Fatalf("unexpected GraphQL call %q", query)
 		}
@@ -126,15 +129,15 @@ func TestBackupTaskCopiesLiveDatabasesAndSavedFiles(t *testing.T) {
 	}
 	source := job{trigger: "identify", id: "19", startTime: at.Format(time.RFC3339)}
 	if _, err := storage.WithDatabase(hubRoot, func(conn *sql.Conn, _ string) (any, error) {
-		return record(conn, "identify-fixture", source, 5)
+		return record(conn, source, 5)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	result, err := run("automation", map[string]any{"source": "identify-fixture"})
+	result, err := run("automation", map[string]any{"source": source.key()})
 	if err != nil || result.(map[string]any)["backup"].(backupResult).Size == 0 {
 		t.Fatalf("Identify automation must make a backup: %v, %v", result, err)
 	}
-	repeated, err := run("automation", map[string]any{"source": "identify-fixture"})
+	repeated, err := run("automation", map[string]any{"source": source.key()})
 	if err != nil || repeated.(map[string]any)["skipped"] != "nothing recorded" {
 		t.Fatalf("an Identify job can only take the recorded backup once: %v, %v", repeated, err)
 	}

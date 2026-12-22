@@ -306,6 +306,27 @@ class SourceUpdates(unittest.TestCase):
             "alias_list": ["A", "B"], "urls": ["https://example.test/ann"], "career_start": "2010"})
         self.assertEqual(by_careers[False][0][1]["career_length"], "2010 -")
 
+    def test_performer_details_can_be_left_out(self):
+        for careers in (True, False):
+            backend, stash = self.start(str(careers))
+            stash.careers = careers
+            performer_library(stash)
+            chosen = {"performerUpdateEnabled": True, "performerEndpoint": stash.endpoint, "performerUpdateMode": "replace"}
+            kept = {"gender", "country", "alias_list"}
+            fields = ["gender", "birthdate", "death_date", "country", "ethnicity", "eye_color", "hair_color", "height_cm",
+                      "measurements", "fake_tits", "career", "tattoos", "piercings", "alias_list", "urls"]
+            backend.settings(**chosen, performerSkippedFields=[key for key in fields if key not in kept])
+            backend.run("updatePerformers")
+            self.assertEqual(stash.writes, [("performerUpdate", {"id": "1", "gender": "FEMALE", "country": "FR", "alias_list": ["a", "B"]})])
+            backend.settings(**chosen, performerSkippedFields=["urls"])
+            backend.run("updatePerformers")
+            later = stash.writes[-1][1]
+            self.assertEqual(later["height_cm"], 170, "another choice checks everything again")
+            self.assertNotIn("urls", later)
+            backend.settings(**chosen, performerSkippedFields=fields)
+            result, _ = backend.run("updatePerformers")
+            self.assertEqual(result, {"skipped": True, "reason": "No performer details are selected."})
+
     def test_names_match_with_full_case_folding(self):
         backend, stash = self.start()
         stash.tags = {"10": {"id": "10", "name": "Straße", "aliases": [], "stash_ids": []}}

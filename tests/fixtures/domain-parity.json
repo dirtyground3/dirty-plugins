@@ -950,6 +950,420 @@
         ],
         "mbps": 5.0
       }
+    },
+    {
+      "name": "slider at the balanced preset",
+      "width": 1920,
+      "height": 1080,
+      "rule": {
+        "action": "reencode",
+        "width": 1280,
+        "height": 720,
+        "quality": "crf",
+        "codec": "h264",
+        "crf": 22
+      },
+      "fps": 30,
+      "sourceBitrate": null,
+      "expected": {
+        "size": [
+          1920,
+          1080
+        ],
+        "mbps": 5.0
+      }
+    },
+    {
+      "name": "slider at the high preset",
+      "width": 1920,
+      "height": 1080,
+      "rule": {
+        "action": "reencode",
+        "width": 1280,
+        "height": 720,
+        "quality": "crf",
+        "codec": "h264",
+        "crf": 19
+      },
+      "fps": 30,
+      "sourceBitrate": null,
+      "expected": {
+        "size": [
+          1920,
+          1080
+        ],
+        "mbps": 8.0
+      }
+    },
+    {
+      "name": "slider past the small preset",
+      "width": 1920,
+      "height": 1080,
+      "rule": {
+        "action": "reencode",
+        "width": 1280,
+        "height": 720,
+        "quality": "crf",
+        "codec": "h264",
+        "crf": 28
+      },
+      "fps": 30,
+      "sourceBitrate": null,
+      "expected": {
+        "size": [
+          1920,
+          1080
+        ],
+        "mbps": 1.8
+      }
+    },
+    {
+      "name": "slider between H.265 presets",
+      "width": 1920,
+      "height": 1080,
+      "rule": {
+        "action": "reencode",
+        "width": 1280,
+        "height": 720,
+        "quality": "crf",
+        "codec": "hevc",
+        "crf": 23
+      },
+      "fps": 30,
+      "sourceBitrate": null,
+      "expected": {
+        "size": [
+          1920,
+          1080
+        ],
+        "mbps": 3.56
+      }
+    },
+    {
+      "name": "60 fps limited to 30",
+      "width": 1920,
+      "height": 1080,
+      "rule": {
+        "action": "reencode",
+        "width": 1280,
+        "height": 720,
+        "quality": "balanced",
+        "codec": "h264",
+        "fps": 30
+      },
+      "fps": 59.94,
+      "sourceBitrate": null,
+      "expected": {
+        "size": [
+          1920,
+          1080
+        ],
+        "mbps": 5.0
+      }
+    },
+    {
+      "name": "120 fps limited to 60",
+      "width": 1920,
+      "height": 1080,
+      "rule": {
+        "action": "reencode",
+        "width": 1280,
+        "height": 720,
+        "quality": "balanced",
+        "codec": "h264",
+        "fps": 60
+      },
+      "fps": 120,
+      "sourceBitrate": null,
+      "expected": {
+        "size": [
+          1920,
+          1080
+        ],
+        "mbps": 7.07
+      }
+    },
+    {
+      "name": "a limit never raises the frame rate",
+      "width": 1920,
+      "height": 1080,
+      "rule": {
+        "action": "reencode",
+        "width": 1280,
+        "height": 720,
+        "quality": "balanced",
+        "codec": "h264",
+        "fps": 60
+      },
+      "fps": 30,
+      "sourceBitrate": null,
+      "expected": {
+        "size": [
+          1920,
+          1080
+        ],
+        "mbps": 5.0
+      }
+    }
+  ],
+  "encodingExtras": [
+    {
+      "options": "",
+      "filters": "",
+      "encoder": "cpu",
+      "error": ""
+    },
+    {
+      "options": "  ",
+      "filters": "  ",
+      "encoder": "cpu",
+      "error": ""
+    },
+    {
+      "options": "-bf 4 -tune film",
+      "filters": "",
+      "encoder": "cpu",
+      "error": ""
+    },
+    {
+      "options": "-tune:v film -profile:v:0 high",
+      "filters": "",
+      "encoder": "cpu",
+      "error": ""
+    },
+    {
+      "options": "-x265-params \"aq-mode=3:psy-rd=2.0:no-sao=1:rc_lookahead=40\"",
+      "filters": "",
+      "encoder": "cpu",
+      "error": ""
+    },
+    {
+      "options": "-aq-strength '1.2'",
+      "filters": "",
+      "encoder": "cpu",
+      "error": ""
+    },
+    {
+      "options": "-qmin -1",
+      "filters": "",
+      "encoder": "cpu",
+      "error": ""
+    },
+    {
+      "options": "",
+      "filters": "hqdn3d=1.5, unsharp=5:5:0.8",
+      "encoder": "cpu",
+      "error": ""
+    },
+    {
+      "options": "",
+      "filters": "delogo=x=10:y=10:w=80:h=20,hflip",
+      "encoder": "cpu",
+      "error": ""
+    },
+    {
+      "options": "-bf",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "“-bf” needs a value"
+    },
+    {
+      "options": "-bf -tune film",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "“-bf” needs a value"
+    },
+    {
+      "options": "-tune \"\"",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "“-tune” needs a value"
+    },
+    {
+      "options": "film",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "“film” is not an option; write a name and a value, such as -bf 4"
+    },
+    {
+      "options": "-tune \"film",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "Close the quotation mark"
+    },
+    {
+      "options": "-preset slow",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "“-preset” is set by Speed"
+    },
+    {
+      "options": "-crf:v 20",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "“-crf” is set by Quality"
+    },
+    {
+      "options": "-vf hflip",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "“-vf” is set by Extra video filters"
+    },
+    {
+      "options": "-i secret.mp4",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "“-i” is not available here"
+    },
+    {
+      "options": "-map 0",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "“-map” is not available here"
+    },
+    {
+      "options": "-y 1",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "“-y” is not available here"
+    },
+    {
+      "options": "-f mpegts",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "“-f” is not available here"
+    },
+    {
+      "options": "-passlogfile x",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "“-passlogfile” is not available here"
+    },
+    {
+      "options": "-stats x",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "“-stats” is not available here"
+    },
+    {
+      "options": "-tune film out.mp4",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "“out.mp4” is not an option; write a name and a value, such as -bf 4"
+    },
+    {
+      "options": "-/tune file",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "“-/tune” is not an option; write a name and a value, such as -bf 4"
+    },
+    {
+      "options": "-attach:a x",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "“-attach:a” is not an option; write a name and a value, such as -bf 4"
+    },
+    {
+      "options": "-x264-params stats=C:/x",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "-x264-params: “stats” is not available here"
+    },
+    {
+      "options": "-x265-params aq-mode=1:csv=x.csv",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "-x265-params: “csv” is not available here"
+    },
+    {
+      "options": "-x265-params crf=10",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "-x265-params: “crf” is set by Quality"
+    },
+    {
+      "options": "-x265-params analysis-save=x",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "-x265-params: “analysis-save” is not available here"
+    },
+    {
+      "options": "-x265-params aq-mode=1:",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "-x265-params: “” is not available here"
+    },
+    {
+      "options": "",
+      "filters": "scale=640:360",
+      "encoder": "cpu",
+      "error": "“scale” is set by Resolution"
+    },
+    {
+      "options": "",
+      "filters": "crop=100:100",
+      "encoder": "cpu",
+      "error": "“crop” is not available here"
+    },
+    {
+      "options": "",
+      "filters": "movie=secret.mp4",
+      "encoder": "cpu",
+      "error": "“movie” is not available here"
+    },
+    {
+      "options": "",
+      "filters": "metadata=print",
+      "encoder": "cpu",
+      "error": "“metadata” is not available here"
+    },
+    {
+      "options": "",
+      "filters": "hqdn3d=1.5,",
+      "encoder": "cpu",
+      "error": "“” is not a filter; write filters such as hqdn3d=1.5, separated by commas"
+    },
+    {
+      "options": "",
+      "filters": "hflip[a]",
+      "encoder": "cpu",
+      "error": "“hflip[a]” is not a filter; write filters such as hqdn3d=1.5, separated by commas"
+    },
+    {
+      "options": "",
+      "filters": "hflip;vflip",
+      "encoder": "cpu",
+      "error": "“hflip;vflip” is not a filter; write filters such as hqdn3d=1.5, separated by commas"
+    },
+    {
+      "options": "",
+      "filters": "eq=contrast='1'",
+      "encoder": "cpu",
+      "error": "“eq=contrast='1'” is not a filter; write filters such as hqdn3d=1.5, separated by commas"
+    },
+    {
+      "options": "",
+      "filters": "hqdn3d=a\\b",
+      "encoder": "cpu",
+      "error": "“hqdn3d=a\\b” is not a filter; write filters such as hqdn3d=1.5, separated by commas"
+    },
+    {
+      "options": "-bf 4444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444",
+      "filters": "",
+      "encoder": "cpu",
+      "error": "Extra FFmpeg options are too long"
+    },
+    {
+      "options": "-tune film",
+      "filters": "",
+      "encoder": "auto",
+      "error": "Choose an encoder instead of Auto for the extra FFmpeg options"
+    },
+    {
+      "options": "",
+      "filters": "hflip",
+      "encoder": "auto",
+      "error": ""
     }
   ],
   "presets": [

@@ -20,7 +20,7 @@ import time
 import urllib.request
 
 from plugin_paths import ROOT, runtime_path
-from test_dirty_tasks_stash_integration import Fixture, stage_plugin, add_build_mode_argument, select_build_mode
+from stash_fixture import Fixture, stage_plugin, add_build_mode_argument, select_build_mode
 
 ABSOLUTE = re.compile(r"(?i)[a-z]:[\\/]|\\\\")
 EMBEDDED = re.compile(r"(?i)(?<![a-z0-9])[a-z]:[\\/]|\\\\(?=[^\\\s])")

@@ -2,7 +2,7 @@
 
 Newest first. Each GitHub Release of DirtyTasks uses the entry that names its version.
 
-- **DirtyTasks 1.2.0:** no Python needed, automatic tasks without an open tab, and parallel encoding.
+- **DirtyTasks 1.2.0:** no Python needed, automatic tasks without an open tab, encoding profiles, video repair and parallel encoding.
   - Python is no longer needed. DirtyPlugins now includes the program that does the
     server work, for Windows, Linux and macOS.
   - For this update, install the new version of DirtyPlugins and of every other
@@ -31,11 +31,24 @@ Newest first. Each GitHub Release of DirtyTasks uses the entry that names its ve
     encoders, quality samples, disk space and validation. Sequential remains the default.
   - Limit simultaneous files per rule, drive or folder. See active files, processing
     rates, time estimates and resource use during a run. Stash attaches one output at a time.
-  - Encoding converts WMA audio to AAC. The new **Convert WMA audio (copy video)** action
-    keeps the video unchanged for files with browser-compatible video.
+  - **Encoding profiles** hold the resolution, quality, codec, encoder and audio settings.
+    A rule now needs only its scenes and a profile, rules can share one, and profiles can be
+    exported and imported. Existing rules keep their settings, in profiles named after them.
+  - The Encoding tab is simpler, with fewer clicks and less text. Quality and speed are direct
+    controls, and profiles accept extra FFmpeg options and video filters.
+  - Encoding converts audio that browsers cannot play, such as WMA, to AAC. A profile can
+    also level the volume, or change only the audio and copy the video unchanged.
+  - A **Repair** profile finds videos that freeze, skip, stop early or show a wrong length,
+    such as two minutes shown as four. It copies a damaged video into a clean file and
+    re-encodes only the parts that are still broken. A quick check reads only keyframes.
+    Healthy files are skipped, and originals stay until you replace them.
+  - Catalogue lets you choose which performer details are updated.
+  - The refresh tasks are now named **refresh all scene tags** and **refresh all performer details**.
   - Stash loads the DirtyTasks settings panel only when you open it.
-  - Automatic triggers run on the Stash server with no open tab and no
-    background process.
+  - Automatic triggers run on the Stash server with no background process.
+  - **Run after Scan** handles the scenes a Scan changed and those you edited or matched
+    since the last Scan, instead of the whole library. Keep a Stash page open when you scan
+    without new files, or edited scenes wait for a later Scan.
   - A Scan you start after restarting Stash no longer goes unnoticed when it gets the
     same job number as an earlier Scan that DirtyTasks started itself.
   - **Run after Identify** replaces **Run after Generate**, which Stash does not
@@ -43,6 +56,8 @@ Newest first. Each GitHub Release of DirtyTasks uses the entry that names its ve
   - Schedules run during any Dirty plugin activity on the server. A time
     reached while Stash was idle runs at the next activity within ten minutes;
     later, Stash asks first.
+  - Switching an action back to **Run on a schedule** no longer shows its earlier times
+    as missed.
 
 - **DirtyTasks 1.0.16:** the schedule check that runs on every Stash page is faster.
   - Organization, backup and the tag source load only for the tasks that use them.

@@ -94,6 +94,9 @@ Rebuild after changing plugin source, schemas or scripts: tests read
   across tabs. `test_dirty_tasks_organization.py` checks
   settings, previews, file moves and recovery on a disposable library, and
   `test_dirty_tasks_sources.py` tag and performer updates from a fake stash-box.
+- `stash_fixture.py` holds what the opt-in Stash suites share: the isolated Stash,
+  its arguments (`--serve`, `--stop-file`, `--development`), plugin operations and
+  the served-bundle check.
 - `test_dirty_tasks_stash_integration.py` tests additive encoding in an
   isolated Stash with synthetic media: same scene, two files, retained original
   bytes/metadata/primary file, no duplicate encoding, and explicit job-wide primary
@@ -262,8 +265,8 @@ the browser. Stop watch for checks.
 `test_bundle_size.js` guards release output: every compiled bundle stays within
 its recorded budget in `fixtures/bundle-sizes.json` and carries no source map.
 The build's boundary rules keep foreign inputs, including chart code outside
-Stats, out of every bundle. Raise a budget only with a reason recorded in the
-fixture's note.
+Stats, out of every bundle. Raise a budget only with a reason given in the
+commit message.
 
 Manual synthetic benchmarks: `node tests/benchmark_rank_scores.js 27e810f`,
 `node tests/benchmark_rank_cold.js` and

@@ -15,9 +15,10 @@ import (
 type sourceUpdate struct {
 	connection *stash.Connection
 	source     *tagSource
-	mode       string // merge or replace
-	item       string // names one item in the log
-	force      bool   // also update what was checked within the last day
+	mode       string   // merge or replace
+	skipped    []string // performer fields the user left out
+	item       string   // names one item in the log
+	force      bool     // also update what was checked within the last day
 	checks     checkCache
 	result     *counters
 	processed  int
@@ -49,6 +50,9 @@ func runSource(conn *sql.Conn, connection *stash.Connection, action, trigger str
 	if !enabled || endpoint == "" {
 		return skip(label + " updates are disabled or no source is selected.")
 	}
+	if action == "performers" && len(settings.PerformerSkippedFields) == len(organizationConstants.PerformerFields) {
+		return skip("No performer details are selected.")
+	}
 	source, patterns, err := loadSource(connection, endpoint)
 	if err != nil {
 		return nil, err
@@ -57,7 +61,7 @@ func runSource(conn *sql.Conn, connection *stash.Connection, action, trigger str
 	if err != nil {
 		return nil, err
 	}
-	update := &sourceUpdate{connection: connection, source: source, mode: mode, item: item, force: force, checks: checks, log: log,
+	update := &sourceUpdate{connection: connection, source: source, mode: mode, skipped: settings.PerformerSkippedFields, item: item, force: force, checks: checks, log: log,
 		result: newCounters(append(append([]string{"completed", "failed", "skipped", "unchanged", "cached"}, counted...), "requests")...)}
 	if action == "performers" {
 		err = update.updatePerformers()

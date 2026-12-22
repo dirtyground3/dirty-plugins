@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -73,7 +74,8 @@ func TestSharedEncodingRules(t *testing.T) {
 				Mbps float64
 			}
 		}
-		Presets []struct {
+		EncodingExtras []struct{ Options, Filters, Encoder, Error string }
+		Presets        []struct {
 			Codec, Preset string
 			VMAF          number
 			CRF           float64
@@ -82,7 +84,7 @@ func TestSharedEncodingRules(t *testing.T) {
 	if err := json.Unmarshal(raw, &fixtures); err != nil {
 		t.Fatal(err)
 	}
-	if len(fixtures.Encoding) == 0 || len(fixtures.Presets) == 0 {
+	if len(fixtures.Encoding) == 0 || len(fixtures.EncodingExtras) == 0 || len(fixtures.Presets) == 0 {
 		t.Fatal("no shared encoding cases")
 	}
 	for _, fixture := range fixtures.Encoding {
@@ -92,10 +94,77 @@ func TestSharedEncodingRules(t *testing.T) {
 			t.Errorf("%s: %v at %g Mbps (%v), want %+v", fixture.Name, size, mbps, err, fixture.Expected)
 		}
 	}
+	for _, fixture := range fixtures.EncodingExtras {
+		got := ""
+		if err := (encodingRule{Options: fixture.Options, Filters: fixture.Filters, Encoder: fixture.Encoder}).checkExtras(); err != nil {
+			got = err.Error()
+		}
+		if got != fixture.Error {
+			t.Errorf("%q %q: %q, want %q", fixture.Options, fixture.Filters, got, fixture.Error)
+		}
+	}
 	for _, fixture := range fixtures.Presets {
 		preset := visualPreset(fixture.VMAF)
 		if crf := encodingSpec.CRF[fixture.Codec][preset]; preset != fixture.Preset || crf != fixture.CRF {
 			t.Errorf("%s VMAF %v: %s at CRF %g, want %s at %g", fixture.Codec, fixture.VMAF, preset, crf, fixture.Preset, fixture.CRF)
 		}
+	}
+}
+
+func TestFrameRateLimit(t *testing.T) {
+	for _, test := range []struct {
+		source string
+		limit  number
+		want   string
+	}{
+		{"60000/1001", 30, "60000/2002"},
+		{"50/1", 30, "50/2"},
+		{"120/1", 30, "120/4"},
+		{"30000/1001", 30, ""},
+		{"25/1", 60, ""},
+		{"60/1", 0, ""},
+		{"40/1", 30, "30"}, // half would be too low
+		{"0/0", 30, ""},
+	} {
+		media := &mediaInfo{Streams: []mediaStream{{CodecType: "video", AvgFrameRate: test.source}}}
+		if got := outputRate(encodingRule{FPS: test.limit}, media); got != test.want {
+			t.Errorf("%s limited to %v: %q, want %q", test.source, test.limit, got, test.want)
+		}
+	}
+}
+
+func TestVideoArguments(t *testing.T) {
+	op := &encodingOperation{FPS: "60/2"}
+	args := func(encoder, speed string, bits number) string {
+		op.Rule.Speed, op.Rule.Bits = speed, bits
+		return strings.Join(videoArgs(op, encoder, nil), " ")
+	}
+	for _, test := range []struct{ got, want string }{
+		{args("libx265", "", 0), "-preset:v:0 medium"},
+		{args("libx265", "slow", 10), "-preset:v:0 slow"},
+		{args("libx265", "slow", 10), "-pix_fmt:v:0 yuv420p10le"},
+		{args("hevc_nvenc", "veryslow", 10), "-preset:v:0 p7"},
+		{args("hevc_nvenc", "", 10), "-pix_fmt:v:0 p010le"},
+		{args("h264_qsv", "faster", 8), "-preset:v:0 faster"},
+		{args("h264_qsv", "faster", 8), "-pix_fmt:v:0 nv12"},
+		{args("h264_amf", "veryslow", 0), "-quality:v:0 quality"},
+		{args("h264_amf", "fast", 0), "-quality:v:0 speed"},
+	} {
+		if !strings.Contains(test.got+" ", test.want+" ") {
+			t.Errorf("%q does not contain %q", test.got, test.want)
+		}
+	}
+	if got := args("h264_nvenc", "", 0); strings.Contains(got, "preset") || strings.Contains(got, "pix_fmt") {
+		t.Errorf("defaults changed: %s", got)
+	}
+	if got := videoFilters(op, "scale=2:2") + " " + videoFilters(op, ""); got != "fps=60/2,scale=2:2 fps=60/2" {
+		t.Errorf("filters: %s", got)
+	}
+	// A quality measured with other settings does not hold for this encode.
+	search := encodingOperation{Rule: encodingRule{Codec: "hevc", raw: map[string]any{"vmaf": 95}}, Identity: &sourceIdentity{}}
+	before := search.searchKey("libx265")
+	search.Rule.Speed = "slow"
+	if search.searchKey("libx265") == before {
+		t.Error("the quality search ignores the speed")
 	}
 }

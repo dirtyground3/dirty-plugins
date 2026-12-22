@@ -209,7 +209,7 @@ test("rule edits, performance, backup and trigger undo/redo use existing seriali
   assert.equal(scheduleTips(), 1, "undo restores the scheduled rule and its tooltip");
   await h.field("Performance profile", "balanced");
   await h.shortcut("z");
-  assert(text(h.tree).includes("Performance & parallelism · Sequential"));
+  assert(text(h.tree).includes("PerformanceSequential"));
   await h.shortcut("y");
   await h.advance(500);
   assert.equal(h.writes.at(-1).performance.profile, "balanced");
@@ -235,16 +235,16 @@ test("rule edits, performance, backup and trigger undo/redo use existing seriali
 test("undoing a resolution preset reopens the restored custom dimensions", async () => {
   const h = await settings();
   await h.select("encoding");
-  await h.click("Add rule");
-  await h.field("Maximum resolution", "custom");
+  await h.click("Add profile");
+  await h.field("Resolution", "custom");
   await h.field("Maximum width", "1600");
-  await h.field("Maximum resolution", "1280x720");
+  await h.field("Resolution", "1280x720");
   const width = () => h.nodes(n => n.type === "Field" && n.props.label === "Maximum width")[0];
   assert.equal(width(), undefined);
   await h.shortcut("z");
   assert(width(), "the restored non-preset width must be visible");
   await h.advance(500);
-  assert.equal(Number(h.writes.at(-1).rules[0].width), 1600);
+  assert.equal(Number(h.writes.at(-1).profiles.at(-1).width), 1600);
   await h.shortcut("y");
   assert.equal(width(), undefined);
   h.unmount();

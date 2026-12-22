@@ -80,7 +80,10 @@ them; `testdata` in `internal/tasks` holds real examples:
 - the encoding rule, completed-output and quality-search keys
 - the identities of cached stash-box checks
 
-Encoding rules therefore keep their stored JSON beside the typed fields.
+Encoding rules therefore keep their stored JSON beside the typed fields. A rule
+in settings names a profile; `resolve` merges the profile's recipe back into it,
+so previews, runs and these keys see the same rule as before profiles. The
+schema's profiles are only what settings without a `profiles` list start with.
 
 ## DirtyTasks automation
 
@@ -90,11 +93,12 @@ every trigger runs inside a normal Stash call:
 
 | Trigger | How it runs |
 | --- | --- |
-| After Scan, After Identify | `Scene.Create.Post` and `Scene.Update.Post` hooks find their job in `jobQueue`, record the scene ID by job ID and start time, and the first one queues one DirtyTasks task. Stash runs one job at a time, so that task starts afterwards and handles exactly those scenes. |
+| After Scan, After Identify | `Scene.Create.Post` and `Scene.Update.Post` hooks find their job in `jobQueue`, record the scene ID by job ID and start time, and the first one queues one DirtyTasks task. Stash runs one job at a time, so that task starts afterwards and handles those scenes. |
+| Edits before a Scan | With an action after Scan, `Scene.Update.Post` hooks of other edits record the scene. The next Scan's task takes them too. A Scan without new or changed files calls no hook, so open pages report finished Scans with `afterScan`, which queues a task only when edited scenes wait. The source row stays after its task took the scenes, so a Scan never gets two. |
 | Schedule | Every DirtyPlugins call compares the time with a stored next-due time: one database read, no Stash query. A due slot is claimed atomically and queued. Later than the grace period, it is offered as missed. |
 
-Hooks outside a Scan or Identify (manual edits) and hooks from DirtyTasks' own
-jobs are ignored. Generate and Auto Tag fire no hooks, so there is no trigger
+The tag, primary file and caption updates of Dirty plugin jobs do not count as
+edits. Generate and Auto Tag fire no hooks, so there is no trigger
 for them. Pages start no timers.
 
 ## DirtyTasks encoding

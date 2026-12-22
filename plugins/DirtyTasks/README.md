@@ -23,8 +23,7 @@ operations or changes completed backups.
 Move into folders, Rename files, Update scene tags, Update performer details,
 each encoding rule and Back up library data have an independent **Manual only**,
 **Run after Scan**, **Run after Identify** or **Run on a schedule** selector.
-Triggers autosave. Automatic tasks run on the Stash server, so no browser
-needs to stay open. Point to the ⓘ beside a trigger for details. Changing a
+Triggers autosave. Automatic tasks run on the Stash server. Point to the ⓘ beside a trigger for details. Changing a
 trigger does not launch work. Manual Preview/Run, the Refresh buttons and
 Back up now remain available.
 
@@ -33,10 +32,13 @@ Back up now remain available.
 DirtyTasks keeps no process running. Each trigger runs inside a normal Stash
 request, so nothing needs to start again after a machine or container restart.
 
-- **Run after Scan** handles the scenes a Scan adds or changes. Stash reports
-  each one to DirtyTasks, which queues one task that starts when the Scan
-  finishes. A Scan that changes nothing queues nothing. Scans started by Dirty
-  plugins and edits saved during a Scan do not count.
+- **Run after Scan** handles the scenes a Scan adds or changes, and the scenes
+  edited since the last Scan, for example matched with the Tagger. One task
+  starts when the Scan finishes. If nothing was changed or edited, nothing runs.
+  Scans started by Dirty plugins do not count.
+  Stash does not tell plugins about a Scan that finds no new or changed file.
+  An open Stash page reports it, so keep one open for edited scenes to run then;
+  otherwise they wait for a later Scan.
 - **Run after Identify** handles the scenes whose details an Identify changed,
   whether it covers the whole library, chosen folders or selected scenes.
   Stash does not report performer changes.
@@ -59,8 +61,8 @@ activity within ten minutes of its time. Later, **Missed scheduled tasks** on
 the next page load lets you run the selected ones now or skip them
 until their next time. Closing the card asks again on the next page load. Each
 action offers only its latest missed time, and each time runs or is skipped
-once, whichever tab answers. A new or changed schedule starts from the moment
-it is saved, so its earlier times never count as missed. Disabled actions and
+once, whichever tab answers. A new or changed schedule, or one you switch back
+to, starts from the moment it is saved, so its earlier times never count as missed. Disabled actions and
 rules are not scheduled. Documentation captures (`?docsCapture=1`) never show
 the card.
 
@@ -160,12 +162,14 @@ source, each with its own source, trigger and **Existing values** choice:
   aliases and URLs, converted as Stash converts them when scraping.
   **Merge** fills in empty details and adds missing aliases and URLs.
   **Replace** lets the source's values win; details it leaves empty are kept.
+  **Details to update** chooses which of these may change; the others are left
+  as they are.
   Names, disambiguations and images never change. Performers linked more than
   once, or whose source entry is missing, deleted or merged, are skipped.
 
 Successful checks are cached for one day; **Refresh tags now** and **Refresh
-performers now** bypass that cache. Changing Merge or Replace checks
-everything again. Each action saves independently once it has a source.
+performers now** bypass that cache. Changing Merge or Replace, or the
+details to update, checks everything again. Each action saves independently once it has a source.
 Reopening Catalogue refreshes the available sources. If your saved source
 is unavailable, select **Reload sources**.
 
@@ -180,40 +184,148 @@ page opens, organization jobs change, and the Stash tab regains focus.
 
 In **Run history**, select **View run** beside a date to reopen the run details.
 
-Ordered rules choose scenes through native Stash filters and resize or
-reencode them. A rule without a filter takes every scene. The first enabled
+Ordered rules choose scenes through native Stash filters, and each rule's
+**Profile** says how to encode them. A rule without a filter takes every scene. The first enabled
 matching rule wins, for both manual and automatic evaluations.
 If that rule uses a different trigger, the scene is skipped instead of falling
-through to a later rule. Rules that only convert audio (see below) follow the
-same order among themselves, but never compete with the others: wherever they
-are in the list, they take the files that the other rules leave unchanged.
-Rules autosave; new rules are disabled.
-Quality presets, visual-quality measurement, custom bitrate, codec, hardware
-encoder detection/CPU fallback and container preservation remain available.
+through to a later rule. Rules that repair and rules that only change audio (see
+below) each follow the same order among themselves, but never compete with the
+others: wherever they are in the list, repairs come first and audio rules take
+the files that the other rules leave unchanged.
+Rules and profiles autosave; new rules are disabled.
+
+### Profiles
+
+A profile holds the encoding settings. Any number of rules can share one, and
+changing it changes all of them.
+
+A rule only has a name, a scene filter and a profile. Every encoding setting is
+in **Profiles**, below the rules: select a profile to change it. The everyday
+settings come first; **Advanced** holds the rest and lists what differs from the
+defaults. Point at a setting for a short explanation.
+
+| Setting | What it does |
+| --- | --- |
+| **Type** | **Video** uses all the settings below. **Audio only** copies the video and changes only the audio. **Repair** fixes damaged files |
+| **Quality** | **Constant quality** uses the slider below. **Match visual quality** measures each video, **Same bitrate** only converts, and **Custom bitrate** sets one yourself |
+| **Quality level** | The CRF: right looks better, left makes smaller files. The space each rule saves follows the slider |
+| **Encoding speed** | How long encoding takes, not how the video plays. Slower encodes use the space better: a cleaner picture, a smaller file or both. The effect is small on a GPU |
+| **Resolution** | A limit takes only videos above it and never upscales |
+| **Frame rate** | A limit drops frames evenly: 50 fps becomes 25 and 59.94 becomes 29.97. It never raises the rate. Files with a timecode track are blocked |
+| **Color** | **8-bit** plays everywhere. **10-bit** needs H.265 and shows smoother gradients |
+| **Audio** | Audio that browsers cannot play becomes AAC, or every track stays as it is. Profiles that limit the resolution always convert it |
+| **Level volume** | Brings quiet and loud videos to a similar volume. Off by default |
+| **Video codec**, **Encoder**, **Container** | H.264 or H.265, GPU or CPU (this computer's encoders are detected when you open a profile), and whether the file type may change |
+
+A setting left at **Same as original** or **Medium** is not stored, so videos
+encoded before these settings existed are not encoded again.
+
+Two boxes cover what the controls do not:
+
+- **Extra FFmpeg options** takes encoder options as name and value pairs, such
+  as `-bf 4 -tune film` or `-x265-params "aq-mode=3:psy-rd=2"`. Each encoder has
+  its own options, so choose CPU or a GPU instead of Auto. If that GPU is
+  unavailable, the file fails instead of using the CPU.
+- **Extra video filters** takes filters separated by commas, such as
+  `hqdn3d=1.5,unsharp`. They run before resizing. Useful ones are `bwdif` and
+  `yadif` (deinterlace), `hqdn3d` and `nlmeans` (reduce noise), `deband`,
+  `deblock`, `unsharp`, `cas`, `eq`, `hue`, `delogo`, `hflip` and `vflip`.
+
+DirtyTasks tests both with FFmpeg after each change and shows what is wrong.
+Preview blocks the files of a profile that FFmpeg refuses. **Match visual
+quality** measures with the same options and compares with the filtered
+original. **Show full command** shows the FFmpeg command of the profile.
+
+Only options and filters that cannot open another file are accepted, because
+profiles can be imported. Options that a control already sets, and filters that
+change the picture size, such as `crop`, are refused too.
+
+- Each profile shows how many rules use it. To change only one of them,
+  **Duplicate** the profile from its menu and choose the copy in that rule.
+- Four profiles are there from the start. Change, rename or delete them as you like.
+
+  | Profile | Use it for |
+  | --- | --- |
+  | **Balanced 1080p** | Shrinking 4K and other large videos to at most 1080p, in H.264 |
+  | **Smaller files** | The same resolution in less space, in H.265. Old devices and some browsers cannot play it |
+  | **Plays everywhere** | Old formats such as WMV or AVI: high-quality H.264 at the same resolution |
+  | **Repair** | Videos that freeze, skip, stop early or show a wrong length |
+
+  They keep the container when it fits and otherwise create an MP4 or MKV.
+- The **Profiles** list below the rules adds, edits, duplicates and deletes
+  them. A profile that a rule uses cannot be deleted.
+- **Export** saves a profile as a small JSON file, and **Import…** adds one from
+  a file as a new profile. The file holds only the profile's name and encoding settings.
+
+Rules made before profiles keep their settings in a profile named after them.
+Rules with the same settings share one. Nothing is encoded again, and
+renaming a profile never changes what a rule does.
+
+### Repairing damaged videos
+
+A **Repair** profile does the least that gives a video without errors:
+
+1. It reads the whole video, and also compares its real length with the length
+   the file claims, so a two-minute video that shows as four counts as damaged.
+   A healthy one is skipped and not checked again until the file changes.
+2. It copies a damaged one into a clean file, without losing quality, and
+   checks the copy.
+3. If errors remain, it re-encodes only the damaged part, the video or the
+   audio, with the profile's quality settings. If that is not enough, it
+   re-encodes both.
+
+Two settings make this quicker:
+
+- **Check → Quick** decodes all the audio but only the keyframes of the video. It
+  is often several times faster and still finds videos that were cut off, but it
+  can miss small damage between keyframes, also when it checks the result. A
+  later full check does not rely on it.
+- **If damaged → Re-encode right away** leaves out step 2. That saves time only
+  when copying would not have been enough; otherwise copying is quicker and
+  keeps the quality.
+
+Checking every frame takes time, so choose the videos that misbehave with a
+filter rather than the whole library. **Preview** lists the
+videos to check; only the run finds out what each one needs, and its file list
+shows what was done.
+
+Missing parts cannot be brought back: a video that was cut off ends where its
+data ends, and a damaged moment can still show a glitch. An MP4 that was cut off
+before its index cannot be read at all and needs a new download. Files that
+DirtyTasks created are not checked.
+
+### Files and results
+
 MP4/M4V files with a single continuous embedded timecode track are supported;
 MOV timecode tracks are copied. The output must preserve the timecode, video,
 audio and subtitles. Unknown data tracks and timecode layouts that cannot be
 preserved remain blocked, even when the source file exists.
-Audio is copied unchanged, except WMA: browsers cannot play it, so Stash could
-only stream the file through a live conversion. WMA audio becomes AAC
-(96 kbps per channel), and a WMV with **Allow MP4 or MKV if needed** becomes
+Audio is copied unchanged when it is AAC, MP3, Opus or Vorbis. Stash can only
+stream other audio, such as WMA, AC3 or MP2, through a live conversion, so it
+becomes AAC (96 kbps per channel), and a WMV with **MP4 or MKV if needed** becomes
 an MP4 that Stash plays directly. Every encode has a keyframe every two seconds, so
 seeking starts close to the chosen time.
-Reencode's **Audio** choice changes this:
+A profile can change this:
 
-- **Convert WMA audio to AAC** is the default described above.
-- **Keep all audio as it is** copies WMA audio as well.
-- **Only convert WMA audio · keep the video** fixes files whose video already
+- **Audio → Convert for browsers** is the default described above.
+- **Audio → Same as original** copies every track.
+- **Type → Audio only** fixes files whose video already
   plays in browsers, such as H.265 MKVs that still carry WMA audio: it
   converts only the audio and copies the video unchanged. Filter by **Audio
-  codec** = `wmav2` to find them. It also accepts files that an earlier rule
-  created; files without WMA audio, or with video that browsers cannot play
-  (such as VC-1 in a WMV), are skipped.
+  codec** = `wmav2` or `ac3` to find them. It also accepts files that an earlier
+  rule created; files whose audio already plays, or with video that browsers
+  cannot play (such as VC-1 in a WMV), are skipped.
+- **Level volume** measures each audio track and moves all of it to about
+  -16 LUFS, by at most 20 dB. Quiet and loud moments keep their difference, and
+  a limiter catches peaks. Changed tracks become AAC. In an **Audio only**
+  profile, the new file is about as large as the original, which is kept;
+  videos that are already level and files that DirtyTasks created are skipped.
+  In a **Video** profile, it applies to the videos that the profile encodes.
 
 **View scenes** beside the filter selector opens the matching scene list in a
 new tab, with the selected filters applied.
 
-Preview and confirm a manual run. Each validated output is saved beside its
+Select **Preview**, then **Encode** to start a manual run. Each validated output is saved beside its
 source with a distinct name, scanned, and attached to the **same scene**.
 Both files remain on disk and attached. The original remains the primary file
 until you choose otherwise in the finished job's details.
@@ -225,9 +337,9 @@ encoded again while its output remains attached.
 Validation shows progress through the full decode. Content checks show progress
 through the file's bytes, and indexing/attachment have their own activity labels.
 
-### Performance & parallelism
+### Performance
 
-Open **Encoding → Performance & parallelism**. Settings save automatically
+Open **Encoding → Performance**. Settings save automatically
 and apply to new previews and runs, including automatic runs. Active and
 paused runs keep the limits they started with.
 
@@ -268,7 +380,7 @@ slow a mechanical drive or a busy network share.
 
 Use **Add folder…** to cap a drive root or library folder. Files share
 the limits of all their parent folders. Drives are identified by the filesystem
-reported to Stash. Under a rule's **Advanced** options, **Files at once for this
+reported to Stash. **Files at once per
 rule** caps how many of that rule's files are processed together, for example
 to keep a 4K or visual-quality rule from taking every slot. Empty uses
 **Simultaneous files**. The tightest applicable limit wins.

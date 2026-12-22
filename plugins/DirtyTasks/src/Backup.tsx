@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { constants } from "@generated/dirtyTasks.settings";
 import { hub, PluginApi, React, ui, PLUGIN_ID, queueTask } from "./runtime";
-import { asObject } from "../../DirtyPlugins/src/shared/values";
 import { loadSettings, saveSettings, useSaveError } from "./settings";
 import { Info } from "./Info";
 import type { TaskHistory } from "./history";

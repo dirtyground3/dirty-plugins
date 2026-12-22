@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
@@ -77,6 +78,7 @@ type organizationSettings struct {
 	PerformerUpdateEnabled bool         `json:"performerUpdateEnabled"`
 	PerformerEndpoint      string       `json:"performerEndpoint"`
 	PerformerUpdateMode    string       `json:"performerUpdateMode"`
+	PerformerSkippedFields []string     `json:"performerSkippedFields"`
 	ApprovedStrategyHash   string       `json:"approvedStrategyHash"`
 	ApprovedPlanDigest     string       `json:"approvedPlanDigest"`
 }
@@ -90,8 +92,9 @@ type organizationView struct {
 
 // organizationConstants are the shared constants generated from the settings schema.
 var organizationConstants = func() (constants struct {
-	RuleNameLength int `json:"ruleNameLength"`
-	DefaultFilters struct {
+	RuleNameLength  int         `json:"ruleNameLength"`
+	PerformerFields [][2]string `json:"performerFields"` // what a performer update can change: key and label
+	DefaultFilters  struct {
 		Condition        ruleCondition `json:"condition"`
 		RequireVariables bool          `json:"requireVariables"`
 	} `json:"defaultFilters"`
@@ -151,6 +154,7 @@ func parseOrganization(raw []byte) (organizationSettings, error) {
 		PerformerUpdateEnabled *bool             `json:"performerUpdateEnabled"`
 		PerformerEndpoint      string            `json:"performerEndpoint"`
 		PerformerUpdateMode    string            `json:"performerUpdateMode"`
+		PerformerSkippedFields []string          `json:"performerSkippedFields"`
 		ApprovedStrategyHash   string            `json:"approvedStrategyHash"`
 		ApprovedPlanDigest     string            `json:"approvedPlanDigest"`
 
@@ -234,6 +238,11 @@ func parseOrganization(raw []byte) (organizationSettings, error) {
 	settings.PerformerEndpoint = strings.TrimSpace(input.PerformerEndpoint)
 	settings.TagUpdateMode = updateMode(input.TagUpdateMode)
 	settings.PerformerUpdateMode = updateMode(input.PerformerUpdateMode)
+	for _, field := range organizationConstants.PerformerFields {
+		if slices.Contains(input.PerformerSkippedFields, field[0]) {
+			settings.PerformerSkippedFields = append(settings.PerformerSkippedFields, field[0])
+		}
+	}
 	settings.ApprovedStrategyHash = digestValue(input.ApprovedStrategyHash)
 	settings.ApprovedPlanDigest = digestValue(input.ApprovedPlanDigest)
 	return settings, nil

@@ -387,6 +387,18 @@ async function main() {
   await captured.flush();
   assert(!text(captured.tree).includes("Missed scheduled tasks"), "documentation captures hide the prompt");
   captured.unmount();
+  // A finished Scan is reported once per page; the server decides whether anything waits for it.
+  const scanJob = { id: 11, startTime: "2026-12-22T10:35:12Z", status: "FINISHED", description: "Scanning..." };
+  for (const job of [
+    { ...scanJob, status: "CANCELLED" },
+    { ...scanJob, description: "Generating..." },
+    scanJob,
+    scanJob,
+  ])
+    await h.event({ type: "REMOVE", job: { ...job } });
+  assert.deepEqual(JSON.parse(JSON.stringify(h.calls.filter(call => call.mode === "afterScan"))), [
+    { mode: "afterScan", jobId: "11", startTime: scanJob.startTime },
+  ]);
   h.unmount();
   await h.flush();
   assert.equal(h.timers.size, 0);

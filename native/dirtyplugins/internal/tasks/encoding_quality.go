@@ -52,13 +52,9 @@ func (w *encodingWork) measureSample(ctx context.Context, window sampleWindow, c
 		start, duration := fmt.Sprintf("%.3f", window.start), fmt.Sprintf("%.3f", window.duration)
 		scale := fmt.Sprintf("scale=%d:%d", op.Dimensions[0], op.Dimensions[1])
 		args := []string{"-hide_banner", "-v", "error", "-nostdin", "-n", "-filter_threads", "1",
-			"-ss", start, "-t", duration, "-threads", "1", "-i", op.Source, "-map", "0:V:0", "-an", "-sn", "-dn", "-vf", scale,
+			"-ss", start, "-t", duration, "-threads", "1", "-i", op.Source, "-map", "0:V:0", "-an", "-sn", "-dn", "-vf", videoFilters(op, scale),
 			"-fps_mode", "passthrough", "-c:v:0", op.Encoder}
-		args = append(args, qualityArgs(op.Encoder, float64(crf), 0)...)
-		args = append(args, seekableKeyframes(op.Encoder)...)
-		if resource == budgetSoftware {
-			args = append(args, "-preset", "medium")
-		}
+		args = append(args, videoArgs(op, op.Encoder, qualityArgs(op.Encoder, float64(crf), 0))...)
 		args = append(args, gpuArgs(op.Encoder, batch.limits.GPU)...)
 		args = append(args, "-threads:v:0", strconv.Itoa(threads), "-f", "matroska", clip)
 		run := func(args []string) (string, error) {
@@ -81,7 +77,7 @@ func (w *encodingWork) measureSample(ctx context.Context, window sampleWindow, c
 		}
 		defer os.Remove(clip)
 		graph := fmt.Sprintf("[0:%d]%s:flags=bicubic,setpts=N/(25*TB),format=yuv420p[ref];"+
-			"[1:v:0]setpts=N/(25*TB),format=yuv420p[dist];[dist][ref]libvmaf=n_threads=%d", video.Index, scale, threads)
+			"[1:v:0]setpts=N/(25*TB),format=yuv420p[dist];[dist][ref]libvmaf=n_threads=%d", video.Index, videoFilters(op, scale), threads)
 		output, err := run([]string{"-hide_banner", "-v", "info", "-nostdin", "-filter_complex_threads", "1", "-ss", start, "-t", duration,
 			"-threads", "1", "-i", op.Source, "-threads", "1", "-i", clip, "-lavfi", graph, "-f", "null", "-"})
 		if err != nil {
@@ -144,7 +140,7 @@ func (w *encodingWork) searchQuality(ctx context.Context) (qualityChoice, error)
 	windows := sampleWindows(op.Media.Duration)
 	workers := min(len(windows), limits.Quality, limits.FFmpeg, limits.CPU)
 	threads := min(limits.Threads, max(1, limits.CPU/workers))
-	bounds := qualityCRFRange[op.Rule.Codec]
+	bounds := encodingSpec.CRFRange[op.Rule.Codec]
 	value := int(encodingSpec.CRF[op.Rule.Codec][visualPreset(op.Rule.VMAF)])
 	target := float64(op.Rule.VMAF)
 	tested := map[int]qualityChoice{}

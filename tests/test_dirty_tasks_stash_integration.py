@@ -1,144 +1,18 @@
 """Opt-in integration against an isolated Stash; never contacts port 9999.
 
 python -B tests/test_dirty_tasks_stash_integration.py --binary /path/to/stash
-Add --serve to leave the synthetic fixture open for browser review until Ctrl+C.
+Add --serve to leave the synthetic fixture open for browser review until Ctrl+C or --stop-file.
 Add --development after `npm run build:dev` to decode the served inline TSX maps.
 """
-from plugin_paths import runtime_path
-import argparse
-import base64
 import http.server
 import json
-import os
+from fractions import Fraction
 from pathlib import Path
-import re
 import shutil
-import socket
 import subprocess
-import tempfile
 import threading
-import time
-import urllib.request
 
-REPO = Path(__file__).resolve().parents[1]
-
-
-def wait_for(function, timeout=90):
-    deadline = time.monotonic() + timeout
-    last = None
-    while time.monotonic() < deadline:
-        try:
-            result = function()
-            if result:
-                return result
-        except Exception as error:
-            last = error
-        time.sleep(.25)
-    raise RuntimeError("Timed out: " + str(last))
-
-
-def stage_plugin(root, directory, plugin_id):
-    """Install one staged plugin into the fixture, as its package would."""
-    shutil.copytree(runtime_path(directory), root / "plugins" / plugin_id)
-
-
-class Fixture:
-    def __init__(self, binary, prefix="dirty-tasks-stash-", prepare=None):
-        self.prefix = prefix
-        self.directory = tempfile.TemporaryDirectory(prefix=prefix, ignore_cleanup_errors=True)
-        self.root = Path(self.directory.name)
-        self.process = None
-        self.log = None
-        try:
-            self._start(binary, prepare)
-        except BaseException:
-            self.close()
-            raise
-
-    def _start(self, binary, prepare):
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
-            self.port = listener.getsockname()[1]
-        self.url = "http://127.0.0.1:" + str(self.port)
-        assert self.port != 9999
-        for name in ("media", "generated", "metadata", "cache", "blobs", "plugins", "scrapers"):
-            (self.root / name).mkdir()
-        for name, installed in (("DirtyPlugins", "dirtyPlugins"), ("DirtyTasks", "dirtyTasks")):
-            stage_plugin(self.root, name, installed)
-        config = {"database": str(self.root / "stash.sqlite"), "generated": str(self.root / "generated"),
-                  "metadata": str(self.root / "metadata"), "cache": str(self.root / "cache"),
-                  "blobs_path": str(self.root / "blobs"), "plugins_path": str(self.root / "plugins"),
-                  "scrapers_path": str(self.root / "scrapers"), "ffmpeg_path": shutil.which("ffmpeg"),
-                  "ffprobe_path": shutil.which("ffprobe")}
-        lines = [key + ": " + json.dumps(value) for key, value in config.items()]
-        lines += ["stash:", "  - path: " + json.dumps(str(self.root / "media")), "    excludeimage: false", "    excludevideo: false"]
-        (self.root / "config.yml").write_text("\n".join(lines), encoding="utf-8")
-        if prepare:
-            prepare(self.root)
-        self.log = (self.root / "stash.log").open("wb")
-        environment = os.environ.copy()
-        environment.pop("DIRTY_PLUGINS_DATABASE_PATH", None)
-        self.process = subprocess.Popen([str(Path(binary).resolve()), "--config", str(self.root / "config.yml"), "--host", "127.0.0.1", "--port", str(self.port), "--nobrowser"],
-                                        cwd=self.root, env=environment, stdout=self.log, stderr=self.log,
-                                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        wait_for(lambda: self.gql("{version{version}}"))
-
-    def gql(self, query, variables=None):
-        request = urllib.request.Request(self.url + "/graphql", json.dumps({"query": query, "variables": variables or {}}).encode(), {"Content-Type": "application/json"})
-        with urllib.request.urlopen(request, timeout=120) as response:
-            result = json.load(response)
-        if result.get("errors"):
-            raise RuntimeError(str(result["errors"]))
-        return result["data"]
-
-    def op(self, mode, **args):
-        args["mode"] = mode
-        args.setdefault("task", "encoding")
-        value = self.gql("mutation($args:Map!){runPluginOperation(plugin_id:\"dirtyTasks\",args:$args)}", {"args": args})["runPluginOperation"]
-        for _ in range(4):
-            if isinstance(value, str):
-                value = json.loads(value)
-            elif isinstance(value, dict) and "error" in value:
-                raise RuntimeError(value["error"])
-            elif isinstance(value, dict) and "output" in value:
-                value = value["output"]
-            else:
-                break
-        return value
-
-    def settings(self, rules, paused=True, performance=None):
-        execution = self.op("getTaskSettings", section="execution")
-        self.op("saveTaskSettings", section="execution", expectedRevision=execution["revision"],
-                settings={**execution["settings"], "encoding": {str(r["id"]): "manual" if paused else "scan" for r in rules}})
-        revision = self.op("getTaskSettings", section="encoding")["revision"]
-        return self.op("saveTaskSettings", section="encoding", expectedRevision=revision,
-                       settings={"rules": rules, "automationPaused": paused, "performance": performance or {}})
-
-    def scan(self):
-        self.gql("mutation($input:ScanMetadataInput!){metadataScan(input:$input)}", {"input": {"paths": [str(self.root / "media")], "scanGenerateCovers": False}})
-        wait_for(lambda: not self.gql("{jobQueue{id}}") ["jobQueue"])
-
-    def wait_record(self, mode, record_id, statuses):
-        def poll():
-            value = self.op(mode, id=record_id)
-            if value["status"] in ("failed", "recovery"):
-                raise AssertionError(json.dumps(value))
-            return value if value["status"] in statuses else None
-        return wait_for(poll)
-
-    def close(self):
-        if self.process:
-            self.process.terminate()
-            try:
-                self.process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait()
-        if self.log:
-            self.log.close()
-        # Only this freshly-created, named fixture tree is ever cleaned up.
-        assert self.root.name.startswith(self.prefix)
-        self.directory.cleanup()
+from stash_fixture import open_fixture, parse_arguments, serve, verify_served_bundle, wait_for
 
 
 def identify_scene(fixture, scene_id, title="Synthetic encoding fixture"):
@@ -175,110 +49,10 @@ def identify_scene(fixture, scene_id, title="Synthetic encoding fixture"):
             thread.join()
 
 
-def add_build_mode_argument(parser):
-    parser.add_argument("--development", action="store_true",
-                        help="Check a development build (npm run build:dev) and decode its inline TSX maps")
-
-
-# The staged build the checks expect; the served bundle shows which one Stash loaded.
-EXPECTED_MODE = {"value": "release"}
-
-
-def select_build_mode(args):
-    EXPECTED_MODE["value"] = "development" if args.development else "release"
-
-
-def verify_served_bundle(fixture, directory, plugin_id, entry, components, required=()):
-    """Check Stash's real aggregated endpoint, not individual assets.
-
-    Release staging must be served byte-for-byte without a map (the build's
-    boundary plugin already admits only the plugin's own inputs). A development
-    build also decodes the inline map at the named components' compiled entry
-    lines back to their embedded TSX.
-    """
-    staged = runtime_path(directory, entry).read_bytes()
-    with urllib.request.urlopen(fixture.url + "/plugin/" + plugin_id + "/javascript") as response:
-        served = response.read()
-    assert served == staged + b"\n", "Stash must serve the exact sole compiled bundle plus its final newline"
-    owner = "plugins/" + directory + "/"
-    registry = json.loads((REPO / "scripts" / "plugin-registry.json").read_text(encoding="utf-8"))
-    # Declared, pinned npm packages (Stats' modular ECharts) are the only other allowed inputs.
-    packages = ["node_modules/" + name + "/" for item in registry if item["directory"] == directory
-                for name in item.get("bundledPackages", [])]
-    # Generated settings metadata the plugin declares is data, not another plugin's implementation.
-    generated = [".build/generated/" + name + ".settings.ts" for item in registry if item["directory"] == directory
-                 for name in item.get("generatedImports", [])]
-    mode = "development" if b"sourceMappingURL=data:" in served else "release"
-    assert mode == EXPECTED_MODE["value"], "Stash serves a " + mode + " build; run the matching npm run build command"
-    if mode == "release":
-        return "exact sole served release bundle without a map"
-    assert served.count(b"sourceMappingURL=data:") == 1, "one bundle, one inline development map"
-    encoded = re.search(rb"sourceMappingURL=data:application/json;base64,([^\s]+)", served).group(1)
-    source_map = json.loads(base64.b64decode(encoded))
-    assert source_map["version"] == 3 and source_map["mappings"]
-    assert len(source_map["sources"]) == len(source_map["sourcesContent"])
-    # Map sources are relative to the staged output (for example ../../../generated/<id>.settings.ts).
-    # Every bundle also compiles the hub's shared host binding and value helpers.
-    shared = "plugins/DirtyPlugins/src/shared/"
-    assert all(owner in name or shared in name or any(name.endswith(path[len(".build"):]) for path in generated)
-               or any(package in name for package in packages)
-               for name in source_map["sources"]), "only plugin-owned and shared sources; no React or hub copies"
-    assert all(isinstance(text, str) and text for text in source_map["sourcesContent"])
-    assert all(any(name.endswith(suffix) for name in source_map["sources"]) for suffix in required)
-    verify_component_mappings(served, source_map, components)
-    return ("exact sole served development bundle, one inline map, " + directory + " and shared sources, decoded "
-            + "/".join(sorted(components)) + " TSX")
-
-
 def verify_frontend(fixture):
     detail = verify_served_bundle(fixture, "DirtyTasks", "dirtyTasks", "dirtyTasks.js",
                                   {"Settings": "src/index", "ScheduleMonitor": "src/schedules"})
     print("PASS: " + detail, flush=True)
-
-
-def verify_component_mappings(served, source_map, components):
-
-    # Decode standard base64 VLQ mappings at two compiled component entry lines.
-    # This checks the real served offsets and embedded TSX, without fetching
-    # authored source URLs (Stash intentionally serves only aggregated assets).
-    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-    def vlq(segment):
-        values, value, shift = [], 0, 0
-        for char in segment:
-            digit = alphabet.index(char)
-            value |= (digit & 31) << shift
-            if digit & 32:
-                shift += 5
-            else:
-                values.append(-(value >> 1) if value & 1 else value >> 1)
-                value, shift = 0, 0
-        assert shift == 0
-        return values
-
-    lines = served.decode().splitlines()
-    wanted = {next(i for i, line in enumerate(lines) if "function " + name + "(" in line): name
-                for name in components}
-    source, original_line, original_column = 0, 0, 0
-    mapped = set()
-    for line_number, line in enumerate(source_map["mappings"].split(";")):
-        for segment in filter(None, line.split(",")):
-            fields = vlq(segment)
-            if len(fields) < 4:
-                continue
-            source += fields[1]
-            original_line += fields[2]
-            original_column += fields[3]
-            if line_number in wanted:
-                name = wanted[line_number]
-                target = components[name]
-                suffix = "/" + target + ".tsx" if "/" in target else "/components/" + target + ".tsx"
-                assert source_map["sources"][source].endswith(suffix)
-                authored = source_map["sourcesContent"][source].splitlines()[original_line]
-                assert "function " + name + "(" in authored
-                mapped.add(name)
-                # Later tokens on this generated line may map to the body.
-                del wanted[line_number]
-    assert mapped == set(components)
 
 
 def exercise(fixture):
@@ -369,6 +143,11 @@ def exercise(fixture):
     exercise_parallel(fixture, dict(rule, width=320, height=180))
     exercise_scan(fixture, dict(rule, width=160, height=90))
     exercise_audio(fixture, rule)
+    exercise_volume(fixture, rule)
+    exercise_repair(fixture, rule)
+    exercise_shipped_profiles(fixture)
+    exercise_profile_parameters(fixture)
+    exercise_extra_options(fixture)
 
 
 def exercise_parallel(fixture, rule):
@@ -447,28 +226,206 @@ def exercise_audio(fixture, rule):
     print("PASS: WMA audio converted to AAC with H.264 video and the original file retained", flush=True)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binary", required=True)
-    parser.add_argument("--serve", action="store_true")
-    add_build_mode_argument(parser)
-    args = parser.parse_args()
-    select_build_mode(args)
-    fixture = Fixture(args.binary)
+def exercise_volume(fixture, rule):
+    """A quiet AC3 file is raised and becomes AAC, a level one is skipped, and neither is offered again."""
+    fixture.settings([])
+    levels = {"quiet": ("ac3", "-12dB"), "level": ("aac", "5dB")}
+    paths = {name: fixture.root / "media" / (name + "-volume.mp4") for name in levels}
+    for index, (name, (codec, volume)) in enumerate(levels.items()):
+        subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25",
+                        "-f", "lavfi", "-i", f"sine=frequency={410 + 40 * index}", "-t", "4", "-vf", f"hue=h={40 + 80 * index}",
+                        "-c:v", "libx264", "-af", "volume=" + volume, "-c:a", codec, str(paths[name])], check=True)
+    originals = {name: path.read_bytes() for name, path in paths.items()}
+    fixture.scan()
+    scenes = fixture.gql("{findScenes(filter:{per_page:-1}){scenes{id files{path}}}}")["findScenes"]["scenes"]
+    ids = {scene["files"][0]["path"]: int(scene["id"]) for scene in scenes}
+    fixture.settings([dict(rule, id=name, name=name, action="reencode", audio="only", level=True, condition={"scene": {"id": {
+        "value": ids[str(path)], "modifier": "EQUALS"}}}) for name, path in paths.items()])
+    preview = fixture.wait_record("getPreview", fixture.op("preview")["id"], {"ready"})
+    assert preview["readyActions"]["audio"] == 2, preview
+    run = fixture.wait_record("getRun", fixture.op("startRun", id=preview["id"])["id"], {"completed"})
+    results = {operation["rule"]["id"]: operation for operation in run["operations"]}
+    assert results["quiet"]["status"] == "completed" and results["quiet"]["gains"][0] > 5, run
+    assert results["level"]["status"] == "unchanged" and "already level" in results["level"]["reason"], run
+    assert all(path.read_bytes() == originals[name] for name, path in paths.items())
+    measured = subprocess.run([shutil.which("ffmpeg"), "-hide_banner", "-nostats", "-i", results["quiet"]["destination"],
+                               "-map", "0:a", "-af", "ebur128=framelog=verbose", "-f", "null", "-"], check=True, capture_output=True, text=True).stderr
+    loudness = float(measured.rsplit("I:", 1)[1].split()[0])
+    assert abs(loudness + 16) < 1 and "Audio: aac" in measured, measured
+    preview = fixture.wait_record("getPreview", fixture.op("preview")["id"], {"ready"})
+    assert not preview["counts"].get("ready") and preview["counts"].get("unchanged") == 3, preview
+    print(f"PASS: a quiet AC3 track became AAC at {loudness} LUFS; a level video was skipped and nothing repeats", flush=True)
+
+
+def exercise_repair(fixture, rule):
+    """Each damaged file gets the smallest repair that works; a healthy one is skipped and remembered."""
+    fixture.settings([])
+    media = fixture.root / "media"
+    ffmpeg = [shutil.which("ffmpeg"), "-v", "error"]
+    paths, originals = {}, {}
+    for index, name in enumerate(("healthy", "cut", "picture", "sound")):
+        paths[name] = media / (name + "-repair.mpg")  # Stash does not scan .ts files by default
+        subprocess.run([*ffmpeg, "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25", "-f", "lavfi", "-i", f"sine=frequency={600 + 40 * index}",
+                        "-t", "8", "-vf", f"hue=h={20 + 70 * index}", "-c:v", "libx264", "-g", "50", "-c:a", "aac", "-f", "mpegts", str(paths[name])], check=True)
+    for name, track in (("picture", 256), ("sound", 257)):
+        data, seen = bytearray(paths[name].read_bytes()), 0
+        for at in range(len(data) // 188 // 3 * 188, len(data) - 187, 188):
+            if (data[at + 1] & 31) << 8 | data[at + 2] == track:
+                seen += 1
+                if seen % 6 == 0:
+                    data[at + 20:at + 120] = bytes(value ^ 0x5A for value in data[at + 20:at + 120])
+        paths[name].write_bytes(data)
+    whole = media / "whole.mkv"
+    subprocess.run([*ffmpeg, "-i", str(paths["cut"]), "-c", "copy", str(whole)], check=True)
+    data = whole.read_bytes()
+    whole.unlink()
+    paths["cut"].unlink()
+    paths["cut"] = media / "cut-repair.mkv"
+    paths["cut"].write_bytes(data[:len(data) * 2 // 3])
+    originals = {name: path.read_bytes() for name, path in paths.items()}
+    fixture.scan()
+    scenes = fixture.gql("{findScenes(filter:{per_page:-1}){scenes{id files{path}}}}")["findScenes"]["scenes"]
+    ids = {scene["files"][0]["path"]: int(scene["id"]) for scene in scenes}
+    choices = {"healthy": {"check": "quick"}, "picture": {"check": "quick"}, "sound": {"direct": True}}
+    fixture.settings([dict(rule, id=name, name=name, action="repair", quality="balanced", codec="h264", encoder="cpu", format="allow", **choices.get(name, {}),
+                           condition={"scene": {"id": {"value": ids[str(path)], "modifier": "EQUALS"}}}) for name, path in paths.items()])
+    preview = fixture.wait_record("getPreview", fixture.op("preview")["id"], {"ready"})
+    assert preview["readyActions"]["repair"] == 4, preview
+    run = fixture.wait_record("getRun", fixture.op("startRun", id=preview["id"])["id"], {"completed"})
+    results = {operation["rule"]["id"]: operation for operation in run["operations"]}
+    assert results["healthy"]["status"] == "unchanged" and results["healthy"]["reason"] == "No damage found", run
+    assert {name: results[name].get("remade") for name in ("cut", "picture", "sound")} == {"cut": None, "picture": "video", "sound": "audio"}, run
+    for name in ("cut", "picture", "sound"):
+        assert results[name]["status"] == "completed", results[name]
+        errors = subprocess.run([*ffmpeg, "-xerror", "-i", results[name]["destination"], "-f", "null", "-"], capture_output=True, text=True)
+        assert errors.returncode == 0 and not errors.stderr.strip(), (name, errors.stderr)
+    assert all(path.read_bytes() == originals[name] for name, path in paths.items())
+    preview = fixture.wait_record("getPreview", fixture.op("preview")["id"], {"ready"})
+    assert not preview["counts"].get("ready"), preview
+    print("PASS: repairs copied a cut-off video, re-encoded only the damaged picture or sound, skipped a healthy one and repeat nothing", flush=True)
+
+
+def exercise_shipped_profiles(fixture):
+    """The other steps save rules from before profiles; these use each profile that settings start with."""
+    fixture.settings([])
+    expected = {"profile-1080p": ("h264", 1920, 1080), "profile-smaller": ("hevc", 2560, 1440),
+                "profile-everywhere": ("h264", 2560, 1440)}
+    paths = {profile: fixture.root / "media" / (profile + ".wmv") for profile in expected}
+    for index, path in enumerate(paths.values()):
+        subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=2560x1440:rate=25",
+                        "-f", "lavfi", "-i", f"sine=frequency={500 + 50 * index}", "-t", "2", "-c:v", "wmv2",
+                        "-b:v", f"{40 + index}M", "-c:a", "wmav2", str(path)], check=True)
+    fixture.scan()
+    scenes = fixture.gql("{findScenes(filter:{per_page:-1}){scenes{id files{path}}}}")["findScenes"]["scenes"]
+    ids = {scene["files"][0]["path"]: int(scene["id"]) for scene in scenes}
+    fixture.settings([{"id": profile, "name": profile, "enabled": True, "profile": profile,
+                       "condition": {"scene": {"id": {"value": ids[str(path)], "modifier": "EQUALS"}}}}
+                      for profile, path in paths.items()])
+    preview = fixture.wait_record("getPreview", fixture.op("preview")["id"], {"ready"})
+    assert preview["counts"].get("ready") == 3, preview
+    run = fixture.wait_record("getRun", fixture.op("startRun", id=preview["id"])["id"], {"completed"})
+    assert run["counts"].get("completed") == 3, run
+    for operation in run["operations"]:
+        output = operation["destination"]
+        streams = json.loads(subprocess.check_output([shutil.which("ffprobe"), "-v", "error", "-show_streams", "-of", "json", output]))["streams"]
+        video, audio = streams
+        assert (video["codec_name"], video["width"], video["height"]) == expected[operation["rule"]["id"]], streams
+        assert audio["codec_name"] == "aac" and output.endswith(".mp4"), streams
+        print("PASS: " + operation["rule"]["id"] + " turned a WMV into " + video["codec_name"] + " MP4", flush=True)
+
+
+def exercise_profile_parameters(fixture):
+    """Quality level, speed, frame rate and color reach FFmpeg, on the CPU and on the GPU if there is one."""
+    fixture.settings([])
+    tuned = {"action": "reencode", "width": 1920, "height": 1080, "codec": "hevc", "format": "allow",
+             "quality": "crf", "crf": 29, "speed": "faster", "fps": 30, "bits": 10}
+    profiles = {"cpu": dict(tuned, encoder="cpu"), "auto": dict(tuned, encoder="auto"),
+                "limit": dict(tuned, encoder="auto", action="resize", codec="h264", bits=8, crf=27),
+                "visual": dict(tuned, encoder="cpu", quality="visual", vmaf=90)}
+    del profiles["visual"]["crf"]
+    paths = {key: fixture.root / "media" / ("tuned-" + key + ".mp4") for key in profiles}
+    for index, path in enumerate(paths.values()):
+        subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=60000/1001",
+                        "-f", "lavfi", "-i", f"sine=frequency={900 + 50 * index}", "-t", "3", "-c:v", "libx264",
+                        "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-b:v", "40M", "-minrate", "40M", "-maxrate", "40M",
+                        "-bufsize", "40M", "-x264-params", "nal-hrd=cbr", "-c:a", "aac", str(path)], check=True)
+    fixture.scan()
+    scenes = fixture.gql("{findScenes(filter:{per_page:-1}){scenes{id files{path}}}}")["findScenes"]["scenes"]
+    ids = {scene["files"][0]["path"]: int(scene["id"]) for scene in scenes}
+    fixture.settings([dict(profile, id=key, name=key, enabled=True,
+                           condition={"scene": {"id": {"value": ids[str(paths[key])], "modifier": "EQUALS"}}})
+                      for key, profile in profiles.items()])
+    preview = fixture.wait_record("getPreview", fixture.op("preview")["id"], {"ready"})
+    assert preview["counts"].get("ready") == len(profiles), preview
+    run = fixture.wait_record("getRun", fixture.op("startRun", id=preview["id"])["id"], {"completed"})
+    assert run["counts"].get("completed") == len(profiles), run
+    for operation in run["operations"]:
+        key = operation["rule"]["id"]
+        streams = json.loads(subprocess.check_output([shutil.which("ffprobe"), "-v", "error", "-show_streams", "-of", "json",
+                                                      operation["destination"]]))["streams"]
+        video = streams[0]
+        rate = float(Fraction(video["avg_frame_rate"]))
+        assert abs(rate - 29.97) < 0.1 and ("10" in video["pix_fmt"]) == (profiles[key]["bits"] == 10), video
+        assert operation["crf"] == profiles[key].get("crf", operation["crf"]), operation
+        print(f"PASS: {key} profile: {video['codec_name']} {video['pix_fmt']} {rate:.2f} fps, CRF {operation['crf']:g}"
+              + (f", VMAF {operation['vmaf']}" if operation.get("vmaf") else ""), flush=True)
+
+
+def exercise_extra_options(fixture):
+    """Extra options and filters change the output, mistakes are found first and nothing can name a file."""
+    base = {"id": "p", "name": "Extra", "action": "reencode", "width": 1920, "height": 1080, "codec": "h264", "encoder": "cpu",
+            "format": "allow", "quality": "crf", "crf": 27, "speed": "veryfast"}
+    check = lambda **changes: fixture.op("checkProfile", profile={**base, **changes})
+    good = check(options="-bf 0 -x264-params aq-mode=3", filters="hue=s=0")
+    assert good["encoder"] == "libx264" and "problem" not in good, good
+    assert "-bf:v:0 0 -x264-params:v:0 aq-mode=3" in good["command"] and "-filter:v:0 hue=s=0" in good["command"], good
+    for changes, expected in [({"options": "-tune flim"}, "flim"), ({"options": "-x264-params aq-mode=banana"}, "aq-mode"),
+                              ({"options": "-spatial_aq 1"}, "not an option of libx264"), ({"filters": "hqdn3d=nosuch=2"}, "nosuch"),
+                              ({"options": "-x265-params aq-mode=banana", "codec": "hevc"}, "banana"),
+                              ({"options": "-x264-params stats=x"}, "not available"), ({"filters": "movie=x"}, "not available")]:
+        assert expected in check(**changes).get("problem", ""), (changes, check(**changes))
     try:
-        print("FIXTURE " + fixture.url + " " + str(fixture.root), flush=True)
+        fixture.settings([dict(base, id="bad", enabled=True, condition={}, options="-passlogfile x")])
+        raise AssertionError("a file option was saved")
+    except RuntimeError as error:
+        assert "not available" in str(error), error
+    print("PASS: FFmpeg's complaints are reported and options that name files are refused", flush=True)
+
+    fixture.settings([])
+    rules = {"extra": dict(base, options="-bf 0", filters="hue=s=0"),
+             "measured": dict(base, quality="visual", vmaf=90, options="-bf 0", filters="hue=s=0,hqdn3d=4"),
+             "typo": dict(base, options="-tune flim")}
+    paths = {key: fixture.root / "media" / ("extra-" + key + ".mp4") for key in rules}
+    for index, path in enumerate(paths.values()):
+        subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30", "-t", "3",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-b:v", f"{30 + index}M", "-minrate", f"{30 + index}M",
+                        "-maxrate", f"{30 + index}M", "-bufsize", "30M", "-x264-params", "nal-hrd=cbr", str(path)], check=True)
+    fixture.scan()
+    scenes = fixture.gql("{findScenes(filter:{per_page:-1}){scenes{id files{path}}}}")["findScenes"]["scenes"]
+    ids = {scene["files"][0]["path"]: int(scene["id"]) for scene in scenes}
+    fixture.settings([dict(rule, id=key, name=key, enabled=True,
+                           condition={"scene": {"id": {"value": ids[str(paths[key])], "modifier": "EQUALS"}}}) for key, rule in rules.items()])
+    preview = fixture.wait_record("getPreview", fixture.op("preview")["id"], {"ready"})
+    blocked = [op for op in preview["operations"] if op["status"] == "blocked"]
+    assert preview["counts"].get("ready") == 2 and [op["rule"]["id"] for op in blocked] == ["typo"] and "flim" in blocked[0]["reason"], preview
+    run = fixture.wait_record("getRun", fixture.op("startRun", id=preview["id"])["id"], {"completed"})
+    done = [op for op in run["operations"] if op["status"] == "completed"]
+    assert len(done) == 2, run
+    for operation in done:
+        output = operation["destination"]
+        video = json.loads(subprocess.check_output([shutil.which("ffprobe"), "-v", "error", "-show_streams", "-of", "json", output]))["streams"][0]
+        frame = subprocess.check_output([shutil.which("ffmpeg"), "-v", "error", "-i", output, "-frames:v", "1", "-pix_fmt", "yuv420p", "-f", "rawvideo", "-"])
+        color = frame[1280 * 720:]
+        assert video["has_b_frames"] == 0 and max(abs(value - 128) for value in color) <= 3, video
+        print("PASS: " + operation["rule"]["id"] + " profile: no B-frames and no color"
+              + (f", VMAF {operation['vmaf']} against the filtered original" if operation.get("vmaf") else ""), flush=True)
+
+
+def main():
+    args = parse_arguments(__doc__)
+    with open_fixture(args, "DirtyTasks") as fixture:
         exercise(fixture)
-        if args.serve:
-            print("UI " + fixture.url + "/plugins/dirty-plugins?plugin=dirtyTasks", flush=True)
-            while True:
-                time.sleep(1)
-    except Exception as error:
-        fixture.log.flush()
-        print((fixture.root / "stash.log").read_text(errors="replace")[-2500:], flush=True)
-        print("INTEGRATION FAILURE: " + repr(error), flush=True)
-        raise
-    finally:
-        fixture.close()
+        serve(args, fixture, "/plugins/dirty-plugins?plugin=dirtyTasks")
 
 
 if __name__ == "__main__":

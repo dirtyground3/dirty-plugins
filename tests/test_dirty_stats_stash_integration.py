@@ -3,7 +3,6 @@
 Run after npm run build. --serve --stop-file retains the fixture for browser QA.
 Never connects to the live library on port 9999.
 """
-import argparse
 import base64
 from datetime import date, timedelta
 import hashlib
@@ -12,26 +11,10 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import time
 import urllib.request
 
 from plugin_paths import runtime_path
-from test_dirty_tasks_stash_integration import Fixture, stage_plugin, add_build_mode_argument, select_build_mode, verify_served_bundle
-
-
-def shared(fixture, mode, **args):
-    result = fixture.gql('mutation($args:Map!){runPluginOperation(plugin_id:"dirtyPlugins",args:$args)}',
-                         {"args": {"mode": mode, **args}})["runPluginOperation"]
-    for _ in range(5):
-        if isinstance(result, str):
-            result = json.loads(result)
-        elif "output" in result:
-            result = result["output"]
-        else:
-            break
-    if result.get("error"):
-        raise RuntimeError(result["error"])
-    return result
+from stash_fixture import open_fixture, parse_arguments, serve, verify_served_bundle
 
 
 def verify_frontend(fixture):
@@ -81,10 +64,10 @@ def exercise(fixture):
                                 "tag_ids": tags[:1 + index % 3], "studio_id": studios[index % 2]}})
         for _ in range(index + 1):
             fixture.gql('mutation($id:ID!){sceneAddPlay(id:$id){__typename}}', {"id": scene["id"]})
-    snapshot = shared(fixture, "getSettings", pluginId="dirtyStats")
+    snapshot = fixture.operation("dirtyPlugins", "getSettings", pluginId="dirtyStats")
     settings = {**snapshot["settings"], "growthDateBasis": "scene_date", "growthGrouping": "month", "growthShowForecast": True,
                 "growthShowCapacity": True, "scatterMinRating": 5, "scatterMaxScenes": 10}
-    shared(fixture, "setSettings", pluginId="dirtyStats", settings=settings, expectedRevision=snapshot["revision"])
+    fixture.operation("dirtyPlugins", "setSettings", pluginId="dirtyStats", settings=settings, expectedRevision=snapshot["revision"])
     media = {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
     snapshot_query = '{findScenes(filter:{per_page:-1,sort:"id"}){scenes{id title date rating100 play_count o_counter files{id path size} performers{id} studio{id} tags{id}}}findPerformers(filter:{per_page:-1,sort:"id"}){performers{id name country rating100 birthdate death_date}}}'
     (fixture.root / "acceptance.json").write_text(json.dumps({"hashes": media, "query": snapshot_query,
@@ -101,29 +84,13 @@ def verify_unchanged(fixture):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binary", required=True)
-    parser.add_argument("--serve", action="store_true")
-    parser.add_argument("--stop-file", type=Path)
-    add_build_mode_argument(parser)
-    args = parser.parse_args()
-    select_build_mode(args)
-    fixture = Fixture(args.binary)
-    try:
-        stage_plugin(fixture.root, "DirtyStats", "dirtyStats")
-        fixture.gql("mutation{reloadPlugins}")
-        fixture.gql("mutation{setPluginsEnabled(enabledMap:{dirtyPlugins:true,dirtyStats:true,dirtyTasks:false})}")
-        print("FIXTURE " + fixture.url + " " + str(fixture.root), flush=True)
+    args = parse_arguments(__doc__)
+    with open_fixture(args, "DirtyStats") as fixture:
         verify_frontend(fixture)
         print("FIXTURE_IDS " + json.dumps(exercise(fixture)), flush=True)
-        print("UI " + fixture.url + "/plugins/dirty-stats/dashboard", flush=True)
-        if args.serve:
-            while not args.stop_file or not args.stop_file.exists():
-                time.sleep(1)
+        serve(args, fixture, "/plugins/dirty-stats/dashboard")
         verify_frontend(fixture)
         verify_unchanged(fixture)
-    finally:
-        fixture.close()
 
 
 if __name__ == "__main__":

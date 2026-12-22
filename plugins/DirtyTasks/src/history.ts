@@ -31,7 +31,7 @@ export function createTaskHistory() {
       undo.push(step);
       if (undo.length > 50) undo.shift();
       typing = field?.matches?.(
-        'input[type="text"], input[type="number"], input[type="time"], input:not([type]), textarea',
+        'input[type="text"], input[type="number"], input[type="time"], input[type="range"], input:not([type]), textarea',
       )
         ? { field, step, time: now }
         : undefined;

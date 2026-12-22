@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,7 +17,7 @@ import (
 
 // Each scheduled action keeps the last slot it handled. A slot runs once:
 // automatically within the grace period, otherwise it is offered as missed until someone runs or skips it.
-// Changing a schedule starts it afresh from now.
+// Changing a schedule, or leaving it and coming back, starts it afresh from now.
 const (
 	scheduleNamespace = "dirtyTasks.schedule"
 	dueNamespace      = "dirtyTasks.scheduleDue"
@@ -96,9 +97,37 @@ type Missed struct {
 	Slot  float64 `json:"slot"`
 }
 
+// forgetUnscheduled drops the slots of actions that no longer run on a schedule.
+// Their saved time stays in the settings, so a kept slot would make every time
+// that passed meanwhile look missed once the action is scheduled again.
+func forgetUnscheduled(conn *sql.Conn, actions []action) error {
+	stored, err := storage.Query(conn, func(row storage.Row, key *string) error { return row.Scan(key) },
+		"SELECT key FROM dirty_metadata WHERE namespace=?", scheduleNamespace)
+	if err != nil {
+		return err
+	}
+	stale := slices.DeleteFunc(stored, func(key string) bool {
+		return slices.ContainsFunc(actions, func(a action) bool { return a.key == key && a.schedule != nil })
+	})
+	if len(stale) == 0 {
+		return nil
+	}
+	return storage.Write(conn, func() error {
+		for _, key := range stale {
+			if _, err := conn.ExecContext(ctx(), "DELETE FROM dirty_metadata WHERE namespace=? AND key=?", scheduleNamespace, key); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // due splits the scheduled actions into on-time and missed slots and returns the
 // next slot. A new or changed schedule starts at now, so nothing before it is due.
 func due(conn *sql.Conn, actions []action, at time.Time) (onTime, missed []Missed, upcoming *float64, err error) {
+	if err = forgetUnscheduled(conn, actions); err != nil {
+		return
+	}
 	grace := time.Duration(graceMinutes) * time.Minute
 	for _, a := range actions {
 		if a.schedule == nil {

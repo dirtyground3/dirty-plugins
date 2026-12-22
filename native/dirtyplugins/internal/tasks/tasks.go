@@ -18,8 +18,8 @@ import (
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
 
-// Plan is one automation run: the actions using its trigger and, after a Scan
-// or Identify, exactly the scenes that job added or changed.
+// Plan is one automation run: the actions using its trigger and, after a Scan or
+// Identify, the scenes that job changed. A Scan's also has those edited since the last one.
 type Plan struct {
 	Trigger   string   `json:"trigger"`
 	JobID     string   `json:"jobId,omitempty"`
@@ -83,6 +83,8 @@ type taskArgs struct {
 	Hook              protocol.Hook   `json:"hookContext"`
 	Choices           []missedChoice  `json:"choices"`
 	Source            string          `json:"source"` // a hook's recorded job
+	JobID             string          `json:"jobId"`
+	StartTime         string          `json:"startTime"`
 	Slot              float64         `json:"slot"`
 	Actions           []string        `json:"actions"`
 	Section           string          `json:"section"`
@@ -126,6 +128,10 @@ func operation(mode string, args taskArgs, request protocol.Request, log io.Writ
 	switch mode {
 	case "sceneHook":
 		return func(conn *sql.Conn, _ string) (any, error) { return hook(conn, connection, args.Hook) }
+	case "afterScan":
+		return func(conn *sql.Conn, _ string) (any, error) {
+			return afterScan(conn, connection, job{id: args.JobID, startTime: args.StartTime})
+		}
 	case "automation":
 		return func(conn *sql.Conn, path string) (any, error) { return automation(conn, path, connection, args, log) }
 	case "checkSchedules":
@@ -173,6 +179,9 @@ func automation(conn *sql.Conn, path string, connection *stash.Connection, args 
 		source, scenes, found, err := take(conn, key)
 		if err != nil || !found {
 			return map[string]any{"skipped": "nothing recorded"}, err
+		}
+		if scenes, err = existingScenes(connection, scenes); err != nil {
+			return nil, err
 		}
 		plan = Plan{Trigger: source.trigger, JobID: source.id, StartTime: source.startTime, Scenes: scenes}
 		for _, a := range actions {

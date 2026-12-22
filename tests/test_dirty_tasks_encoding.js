@@ -2,22 +2,76 @@
 const assert = require("node:assert/strict");
 const { requireSource, runSource } = require("./plugin_paths");
 const a = requireSource("DirtyTasks", "src/encoding/domain/rules.ts");
+const files = requireSource("DirtyTasks", "src/encoding/domain/profileFile.ts");
 const rule = a.newRule();
+const check = profile => a.validation({ rules: [], profiles: [profile] });
 assert.equal(rule.enabled, false);
 assert.equal(rule.mode, undefined);
-assert.equal(rule.format, "keep");
-assert.equal(rule.quality, "balanced", "new rules use a quality preset instead of a raw bitrate");
-assert.equal(a.validation({ rules: [rule] }), "");
+assert.equal(a.validation(a.normalize({ rules: [rule] })), "", "settings start with profiles that a new rule can use");
 rule.enabled = true;
-assert.equal(a.validation({ rules: [rule] }), "", "an empty filter takes every scene");
+assert.equal(a.validation(a.normalize({ rules: [rule] })), "", "an empty filter takes every scene");
 assert.equal(a.filterSummary(rule.condition), "All scenes");
-rule.mbps = "bad";
-assert.equal(a.validation({ rules: [rule] }), "", "presets ignore the hidden custom bitrate");
-rule.quality = "custom";
-assert.match(a.validation({ rules: [rule] }), /bitrate/);
-rule.mbps = 4;
-delete rule.quality;
-assert.equal(a.validation({ rules: [rule] }), "", "rules saved before presets keep their custom bitrate");
+assert.match(a.validation({ rules: [{ ...rule, profile: "gone" }], profiles: [] }), /Choose a profile/);
+assert.equal(a.normalize({ profiles: [] }).profiles.length, 0, "deleted profiles stay deleted");
+assert.equal(
+  a.newRule([{ ...a.newProfile(), id: "only" }]).profile,
+  "only",
+  "without the usual one, the first profile",
+);
+assert.equal(a.newRule([]).profile, "", "without profiles, the rule asks for one");
+const profile = a.newProfile();
+assert.equal(profile.format, "allow", "older containers such as WMV can become MP4");
+assert.equal(profile.quality, "balanced", "new profiles use a quality preset instead of a raw bitrate");
+assert.match(check({ ...profile, name: " " }), /Name each profile/);
+profile.mbps = "bad";
+assert.equal(check(profile), "", "presets ignore the hidden custom bitrate");
+profile.quality = "custom";
+assert.match(check(profile), /bitrate/);
+profile.mbps = 4;
+delete profile.quality;
+assert.equal(check(profile), "", "profiles without a quality use their custom bitrate");
+{
+  // Only what changes the encoded files or the scene choice invalidates a preview.
+  const own = a.newProfile(undefined, "Mine");
+  const value = a.normalize({ profiles: [own, ...a.DEFAULT_PROFILES], rules: [{ ...rule, profile: own.id }] });
+  const plan = changes => a.planKey({ ...value, ...changes });
+  assert.equal(plan({ profiles: [{ ...own, name: "Renamed" }] }), a.planKey(value));
+  assert.equal(plan({ rules: [{ ...value.rules[0], maxFiles: 1 }] }), a.planKey(value));
+  assert.notEqual(plan({ profiles: [{ ...own, codec: "hevc" }] }), a.planKey(value));
+  assert.notEqual(plan({ rules: [{ ...value.rules[0], profile: "profile-smaller" }] }), a.planKey(value));
+}
+{
+  const own = {
+    ...a.newProfile(undefined, "4K: H.265 / slow"),
+    codec: "hevc",
+    quality: "visual",
+    vmaf: 97,
+    speed: "slow",
+    fps: 30,
+    bits: 10,
+    encoder: "cpu",
+    options: "-bf 4",
+    filters: "hflip",
+  };
+  const { id, ...exported } = own;
+  const { id: importedId, ...imported } = files.readProfile(files.profileText(own));
+  const sorted = value => JSON.stringify(Object.entries(value).sort());
+  assert.equal(sorted(imported), sorted(exported), "an exported profile imports unchanged");
+  assert.notEqual(importedId, id, "importing never replaces a profile");
+  assert.equal(files.profileFileName(own), "4K-H-265-slow.encoding-profile.json");
+  const file = changes => JSON.stringify({ ...JSON.parse(files.profileText(own)), ...changes });
+  assert.equal(files.readProfile(file({ audio: "keep", surprise: 1 })).surprise, undefined);
+  for (const text of ["", "null", "[]", "{}", file({ name: 7 })])
+    assert.throws(() => files.readProfile(text), /not a DirtyTasks encoding profile/);
+  for (const changes of [{ codec: "av1" }, { encoder: "other" }, { format: "zip" }])
+    assert.throws(() => files.readProfile(file(changes)), /does not support/);
+  assert.throws(() => files.readProfile(file({ vmaf: 12 })), /visual quality target/);
+  assert.throws(() => files.readProfile(file({ speed: "warp" })), /encoding speed/);
+  assert.throws(() => files.readProfile(file({ options: "-x265-params csv=C:/x.csv" })), /not available here/);
+  assert.throws(() => files.readProfile(file({ filters: 7 })), /extra options/);
+  const { bits: _bits, ...older } = JSON.parse(files.profileText(own));
+  assert.equal(files.readProfile(JSON.stringify(older)).bits, undefined, "a missing choice stays the default");
+}
 assert.equal(a.targetMbps({ quality: "balanced", codec: "h264" }, 1920, 1080), 5);
 assert.equal(a.targetMbps({ quality: "balanced", codec: "hevc" }, 3840, 2160), 8.49);
 assert.equal(a.targetMbps({ quality: "small", codec: "hevc" }, 854, 480), 0.53);
@@ -59,35 +113,64 @@ assert.equal(
   0,
   "conversions are not counted as savings",
 );
-assert.match(a.validation({ rules: [{ ...a.newRule(), action: "delete" }] }), /Choose an action/);
-const legacyAudio = { ...a.newRule(), action: "audio", quality: "custom", mbps: "bad", condition: { all: true } };
-const audio = a.normalize({ rules: [legacyAudio] }).rules[0];
-assert.equal(audio.action, "reencode", "the audio action became a Reencode audio choice");
-assert.equal(audio.audio, "only");
-const reencode = { ...a.newRule(), action: "reencode" };
+assert.match(check({ ...a.newProfile(), action: "delete" }), /choose an action/);
+const legacyAudio = { action: "audio" };
+const reencode = { ...a.newProfile(), action: "reencode" };
+const audio = { ...reencode, audio: "only", quality: "custom", mbps: "bad" };
 assert.deepEqual(
-  a.normalize({ rules: [{ ...reencode, audio: "aac" }] }),
-  a.normalize({ rules: [reencode] }),
+  a.normalize({ profiles: [{ ...reencode, audio: "aac" }] }),
+  a.normalize({ profiles: [reencode] }),
   "explicit AAC and the default have the same stored form",
 );
-assert.equal(a.normalize({ rules: [{ ...reencode, audio: "keep" }] }).rules[0].audio, "keep");
-assert.equal(JSON.stringify(audio.condition), JSON.stringify({}), "All scenes became an empty filter");
+assert.equal(a.normalize({ profiles: [{ ...reencode, audio: "keep" }] }).profiles[0].audio, "keep");
 assert.equal(
-  a.validation({ rules: [audio] }),
-  "",
-  "converting only audio copies the video, so video settings are hidden",
+  JSON.stringify(a.normalize({ rules: [{ ...a.newRule(), condition: { all: true } }] }).rules[0].condition),
+  JSON.stringify({}),
+  "All scenes became an empty filter",
 );
-assert.equal(a.actionSummary(audio), "Convert WMA audio to AAC · video copied");
-assert.equal(a.actionSummary(legacyAudio), "Convert WMA audio to AAC · video copied", "stored runs keep their label");
+assert.equal(check(audio), "", "converting only audio copies the video, so video settings are hidden");
+assert.equal(a.actionSummary(audio), "Audio for browsers · video copied");
+assert.equal(a.actionSummary({ ...audio, level: true }), "Audio for browsers · volume leveled · video copied");
+assert.equal(a.actionSummary(legacyAudio), "Audio for browsers · video copied", "stored runs keep their label");
 assert.equal(rulesApi.fileSaving(audio, hd), 0, "audio conversions are not counted as savings");
-assert.match(a.validation({ rules: [{ ...audio, audio: "loud" }] }), /audio/);
-assert.match(
-  a.validation({ rules: [{ ...a.newRule(), audio: "keep" }] }),
-  /audio/,
-  "only Reencode has an audio choice",
-);
+const repair = a.normalize({
+  profiles: [
+    {
+      ...reencode,
+      action: "repair",
+      quality: "visual",
+      audio: "keep",
+      fps: 30,
+      bits: 8,
+      level: true,
+      options: "-bf 0",
+    },
+  ],
+}).profiles[0];
+assert.equal(repair.quality, "balanced");
+for (const key of ["audio", "fps", "bits", "level", "options"])
+  assert(!(key in repair), key + " has no use in a repair");
+assert.equal(check(repair), "");
+assert.equal(a.actionSummary(repair), "Repair · re-encodes only what stays damaged");
+assert(!("check" in repair) && !("direct" in repair));
+const quick = a.normalize({ profiles: [{ ...repair, check: "quick", direct: true }] }).profiles[0];
+assert.equal(a.actionSummary(quick), "Repair · quick check · re-encodes what is damaged");
+const video = a.normalize({ profiles: [{ ...quick, action: "reencode" }] }).profiles[0];
+assert(!("check" in video) && !("direct" in video));
+assert.equal(rulesApi.fileSaving(repair, hd), 0);
+assert.equal(rulesApi.repairSummary({ status: "ready" }), "Checked when run");
+assert.equal(rulesApi.repairSummary({ status: "completed" }), "Copied into a clean file");
+assert.equal(rulesApi.repairSummary({ status: "unchanged" }), "Nothing to repair");
+assert.equal(rulesApi.repairSummary({ status: "completed", remade: "audio" }), "Audio re-encoded");
+assert.match(check({ ...audio, audio: "loud" }), /audio/);
+assert.equal(check({ ...audio, level: true }), "");
+assert.match(check({ ...audio, level: "yes" }), /Level volume/);
+assert.equal(a.normalize({ profiles: [{ ...reencode, level: true }] }).profiles[0].level, true);
+for (const dropped of [{ level: false }, { level: true, audio: "keep" }])
+  assert(!("level" in a.normalize({ profiles: [{ ...reencode, ...dropped }] }).profiles[0]));
+assert.match(check({ ...a.newProfile(), audio: "keep" }), /audio/, "only Reencode has an audio choice");
 assert.equal(
-  a.normalize({ rules: [{ ...a.newRule(), action: "resize", audio: "keep" }] }).rules[0].audio,
+  a.normalize({ profiles: [{ ...a.newProfile(), action: "resize", audio: "keep" }] }).profiles[0].audio,
   undefined,
   "switching to Resize drops the audio choice",
 );
@@ -121,16 +204,16 @@ assert.equal(
 assert.equal(sampled.exact, false);
 assert.equal(
   JSON.stringify(rulesApi.qualities("resize").map(item => item[0])),
-  JSON.stringify(["high", "balanced", "small", "visual", "custom"]),
+  JSON.stringify(["crf", "visual", "custom"]),
   "Resize cannot keep the source bitrate",
 );
-const visual = Object.assign(a.newRule(), {
+const visual = Object.assign(a.newProfile(), {
   action: "reencode",
   quality: "visual",
   vmaf: 95,
 });
-assert.equal(a.validation({ rules: [visual] }), "");
-assert.match(a.validation({ rules: [Object.assign({}, visual, { vmaf: 80 })] }), /visual quality target/);
+assert.equal(check(visual), "");
+assert.match(check(Object.assign({}, visual, { vmaf: 80 })), /visual quality target/);
 assert.equal(a.actionSummary(visual), "Reencode · H.264 · visual match VMAF 95");
 assert.equal(
   a.targetMbps(Object.assign({}, visual, { vmaf: 97 }), 1920, 1080),
@@ -144,26 +227,41 @@ assert.match(
 assert.match(rulesApi.qualityHint(visual), /When the run reaches each video/, "quality is measured during the run");
 assert(rulesApi.qualities("reencode").some(item => item[0] === "source"));
 assert.equal(
-  rulesApi.normalize({ rules: [{ id: "r", action: "resize", quality: "source" }] }).rules[0].quality,
+  rulesApi.normalize({ profiles: [{ id: "p", action: "resize", quality: "source" }] }).profiles[0].quality,
   "balanced",
-  "saved Resize rules move to a preset",
+  "Resize profiles move to a preset",
 );
 assert.equal(
-  rulesApi.normalize({ rules: [{ id: "r", action: "reencode", quality: "source" }] }).rules[0].quality,
+  rulesApi.normalize({ profiles: [{ id: "p", action: "reencode", quality: "source" }] }).profiles[0].quality,
   "source",
 );
 assert.equal(
   a.actionSummary({ action: "resize", width: 1280, height: 720, codec: "hevc", quality: "small" }),
-  "Resize · max 720p · H.265 · smallest files",
+  "Resize · max 720p · H.265 · small files",
 );
 assert.equal(
   a.actionSummary({ action: "reencode", codec: "h264", quality: "custom", mbps: 3 }),
   "Reencode · H.264 · 3 Mbps",
 );
-rule.width = "";
-assert.match(a.validation({ rules: [rule] }), /Dimensions/);
-rule.action = "reencode";
-assert.equal(a.validation({ rules: [rule] }), "", "reencode does not use hidden resize dimensions");
+const tuned = { ...a.newProfile(), codec: "hevc", quality: "crf", crf: 23, speed: "slow", fps: 30, bits: 10 };
+assert.equal(check(tuned), "");
+assert.equal(a.actionSummary(tuned), "Resize · max 1080p · H.265 · CRF 23 · slow · max 30 fps · 10-bit");
+for (const bad of [{ crf: 60 }, { crf: 22.5 }, { speed: "warp" }, { fps: 12 }, { bits: 12 }, { codec: "h264" }])
+  assert.notEqual(check({ ...tuned, ...bad }), "", JSON.stringify(bad));
+assert.equal(a.withCrf(tuned, 24).quality, "balanced", "a preset's value is stored as the preset");
+assert(!("crf" in a.withCrf(tuned, 24)));
+assert.equal(a.withCodec(tuned, "h264").bits, undefined, "H.264 has no 10-bit choice");
+assert.deepEqual(
+  [a.reducedRate(59.94, 30), a.reducedRate(50, 30), a.reducedRate(25, 30), a.reducedRate(40, 30)],
+  [29.97, 25, 25, 30],
+);
+const fast = { size: 1e9, duration: 600, width: 1920, height: 1080, bit_rate: 13e6, frame_rate: 60 };
+assert.equal(a.fileSaving(a.newProfile(), fast), 0, "already within the resolution");
+assert(a.fileSaving({ ...a.newProfile(), fps: 30 }, fast) > 0, "but above the frame rate limit");
+profile.width = "";
+assert.match(check(profile), /dimensions/);
+profile.action = "reencode";
+assert.equal(check(profile), "", "reencode does not use hidden resize dimensions");
 assert.equal(a.filterSummary({ scene: {}, find: {} }), "All scenes");
 // Mirrors Stash's ListFilterModel.getEncodedParams: braces become parentheses
 // outside strings, then the criterion is URI-encoded as one c= parameter.

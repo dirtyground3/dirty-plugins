@@ -3,32 +3,15 @@
 Run after npm run build. --serve --stop-file keeps the instance for browser QA.
 Never connects to the live library on port 9999.
 """
-import argparse
 import base64
 import hashlib
 import json
 from pathlib import Path
 import shutil
 import subprocess
-import time
 import urllib.request
 
-from test_dirty_tasks_stash_integration import Fixture, stage_plugin, add_build_mode_argument, select_build_mode, verify_served_bundle
-
-
-def operation(fixture, mode, **args):
-    result = fixture.gql('mutation($args:Map!){runPluginOperation(plugin_id:"dirtyRank",args:$args)}',
-                         {"args": {"mode": mode, **args}})["runPluginOperation"]
-    for _ in range(5):
-        if isinstance(result, str):
-            result = json.loads(result)
-        elif "output" in result:
-            result = result["output"]
-        else:
-            break
-    if result.get("error"):
-        raise RuntimeError(result["error"])
-    return result
+from stash_fixture import open_fixture, parse_arguments, serve, verify_served_bundle
 
 
 def verify_frontend(fixture):
@@ -104,20 +87,20 @@ const media = requireSource('DirtyRank', 'src/domain/media.ts');
     for index, scene in enumerate(scenes):
         fixture.gql('mutation($input:SceneUpdateInput!){sceneUpdate(input:$input){id}}',
                     {"input": {"id": scene["id"], "rating100": 100 - index * 10}})
-    snapshot = operation(fixture, "getSettings")
+    snapshot = fixture.operation("dirtyRank", "getSettings")
     settings = {**snapshot["settings"], "categories": json.dumps({"FEMALE": [{"id": "appearance", "name": "Appearance"}]}),
                 "includePerformersWithoutImages": True, "autoPlayTopScenes": False, "showRatingsBeforeVote": True,
                 "leaderboardTopCount": 3, "leaderboardPerformerCount": 6, "leaderboardView": "gallery"}
-    operation(fixture, "saveSettings", settings=settings, expectedRevision=snapshot["revision"])
+    fixture.operation("dirtyRank", "saveSettings", settings=settings, expectedRevision=snapshot["revision"])
     for index in range(16):
         left, right = people[index % 8], people[(index + 1) % 8]
-        operation(fixture, "record", leftId=left["id"], rightId=right["id"], verdictId="fixture-seed-" + str(index),
+        fixture.operation("dirtyRank", "record", leftId=left["id"], rightId=right["id"], verdictId="fixture-seed-" + str(index),
                   categoryId="appearance", cohort="FEMALE", score=2 if index % 3 else 0)
-    before = operation(fixture, "loadAll")
+    before = fixture.operation("dirtyRank", "loadAll")
     args = {"leftId": people[0]["id"], "rightId": people[1]["id"], "verdictId": "fixture-roundtrip", "categoryId": "appearance", "cohort": "FEMALE"}
-    operation(fixture, "record", **args, score=-2)
-    operation(fixture, "undo", **args)
-    after = operation(fixture, "loadAll")
+    fixture.operation("dirtyRank", "record", **args, score=-2)
+    fixture.operation("dirtyRank", "undo", **args)
+    after = fixture.operation("dirtyRank", "loadAll")
     assert {key: value["pools"] for key, value in before["states"].items()} == {
         key: value["pools"] for key, value in after["states"].items()}, "record/undo restores exact rating pools"
     assert after["revision"] > before["revision"], "undo publishes a fresh revision"
@@ -142,29 +125,13 @@ def verify_unchanged(fixture):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binary", required=True)
-    parser.add_argument("--serve", action="store_true")
-    parser.add_argument("--stop-file", type=Path)
-    add_build_mode_argument(parser)
-    args = parser.parse_args()
-    select_build_mode(args)
-    fixture = Fixture(args.binary, prefix="dirty-rank-stash-",
-                      prepare=lambda root: stage_plugin(root, "DirtyRank", "dirtyRank"))
-    try:
-        fixture.gql("mutation{reloadPlugins}")
-        fixture.gql("mutation{setPluginsEnabled(enabledMap:{dirtyPlugins:true,dirtyRank:true,dirtyTasks:false})}")
-        assert operation(fixture, "getSettings", backendVersion=1) == {"revision": 0, "settings": {}}
-        print("FIXTURE " + fixture.url + " " + str(fixture.root), flush=True)
+    args = parse_arguments(__doc__)
+    with open_fixture(args, "DirtyRank", prefix="dirty-rank-stash-") as fixture:
+        assert fixture.operation("dirtyRank", "getSettings", backendVersion=1) == {"revision": 0, "settings": {}}
         verify_frontend(fixture)
         print("FIXTURE_IDS " + json.dumps(exercise(fixture)), flush=True)
-        print("UI " + fixture.url + "/plugins/dirty-rank", flush=True)
-        if args.serve:
-            while not args.stop_file or not args.stop_file.exists():
-                time.sleep(1)
+        serve(args, fixture, "/plugins/dirty-rank")
         verify_unchanged(fixture)
-    finally:
-        fixture.close()
 
 
 if __name__ == "__main__":

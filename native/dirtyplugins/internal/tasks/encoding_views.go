@@ -27,6 +27,8 @@ type operationView struct {
 	CRF           *float64        `json:"crf"`
 	VMAF          *float64        `json:"vmaf"`
 	Convert       *bool           `json:"convert"`
+	Gains         []float64       `json:"gains,omitempty"`
+	Remade        string          `json:"remade,omitempty"`
 	Identity      *sourceIdentity `json:"identity"`
 	Media         *mediaInfo      `json:"media"`
 	Rule          encodingRule    `json:"rule"`
@@ -46,7 +48,7 @@ func optional[T comparable](value T) *T {
 func viewOperation(op *encodingOperation) operationView {
 	return operationView{ID: op.ID, SceneID: op.SceneID, Title: op.Title, FileID: op.FileID, Source: op.Source,
 		Destination: optional(op.Destination), Status: op.Status, Reason: optional(op.Reason), Savings: op.Savings,
-		Dimensions: op.Dimensions, Mbps: op.Mbps, CRF: op.CRF, VMAF: op.VMAF, Convert: optional(op.Convert),
+		Dimensions: op.Dimensions, Mbps: op.Mbps, CRF: op.CRF, VMAF: op.VMAF, Convert: optional(op.Convert), Gains: op.Gains, Remade: op.Remade,
 		Identity: op.Identity, Media: op.Media, Rule: op.Rule, ActualSavings: op.ActualSavings,
 		OutputSize: optional(op.OutputSize), AddedBytes: optional(op.AddedBytes)}
 }
@@ -106,7 +108,7 @@ func summarize(view *recordView, operations []*encodingOperation, page int) {
 	view.Total, view.Page = len(operations), page
 	view.Pages = max(1, (len(operations)+operationsPerPage-1)/operationsPerPage)
 	view.Counts = map[string]int{}
-	view.ReadyActions = map[string]int{"resize": 0, "reencode": 0, "audio": 0}
+	view.ReadyActions = map[string]int{"resize": 0, "reencode": 0, "audio": 0, "repair": 0}
 	reasons := map[string]int{}
 	for _, op := range operations {
 		view.Counts[op.Status]++
@@ -116,7 +118,7 @@ func summarize(view *recordView, operations []*encodingOperation, page int) {
 			switch {
 			case op.Rule.audioOnly():
 				view.ReadyActions["audio"]++
-			case op.Rule.Action == "resize" || op.Rule.Action == "reencode":
+			case op.Rule.Action == "resize" || op.Rule.Action == "reencode" || op.Rule.repair():
 				view.ReadyActions[op.Rule.Action]++
 			}
 		case "blocked", "unchanged", "manual":

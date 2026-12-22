@@ -79,14 +79,24 @@ func withDatabase(root string, create bool, operation func(*sql.Conn, string) (a
 	defer conn.Close()
 	var result any
 	ready, err := initialize(conn, create)
+	// Several first calls may set up the database at once, and SQLite does not
+	// wait for the lock that changing the journal mode needs.
+	for deadline := time.Now().Add(busyWait); isBusy(err) && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+		ready, err = initialize(conn, create)
+	}
 	if err == nil && ready {
 		result, err = operation(conn, path)
 	}
-	var sqliteErr *sqlite.Error
-	if errors.As(err, &sqliteErr) && sqliteErr.Code()&255 == 5 {
+	if isBusy(err) {
 		return nil, errors.New("database is locked")
 	}
 	return result, err
+}
+
+func isBusy(err error) bool {
+	var sqliteErr *sqlite.Error
+	return errors.As(err, &sqliteErr) && sqliteErr.Code()&255 == 5
 }
 
 // busyWait matches the five-second busy timeout every connection sets.

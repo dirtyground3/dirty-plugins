@@ -136,7 +136,12 @@ function createRenderer({ host, keyedAddress = false } = {}) {
         if (!owners.has(key)) owners.set(key, { slots: [], cursor: 0, effects: [], address: key });
         owner = owners.get(key);
         owner.cursor = 0;
-        return visit(node.type(node.props), key);
+        // Like React, a component receives its children as a prop.
+        const { children } = node;
+        const props = children?.length
+          ? { ...node.props, children: children.length > 1 ? children : children[0] }
+          : node.props;
+        return visit(node.type(props), key);
       }
       const extra = (host && host(node, address)) || [];
       return { ...node, children: visit([...(node.children || []), ...extra], address + "/children") };

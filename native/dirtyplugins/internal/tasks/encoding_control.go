@@ -503,7 +503,7 @@ func automaticRules(rules []encodingRule, kind string, ruleIDs []string) []encod
 }
 
 // readEncodingSettings is the encoding section as previews and runs snapshot
-// it: each rule carries the trigger execution assigns it.
+// it: each rule carries its profile's recipe and the trigger execution assigns it.
 func readEncodingSettings(conn *sql.Conn) (encodingSettingsValue, error) {
 	var settings encodingSettingsValue
 	execution, err := readExecution(conn)
@@ -518,7 +518,13 @@ func readEncodingSettings(conn *sql.Conn) (encodingSettingsValue, error) {
 	if err == nil {
 		err = stored.check()
 	}
-	return stored.project(execution), err
+	if err == nil {
+		stored, err = stored.resolve()
+	}
+	if err != nil {
+		return settings, err
+	}
+	return stored.project(execution), nil
 }
 
 func readEncodingRules(conn *sql.Conn) ([]encodingRule, error) {

@@ -1,4 +1,11 @@
-import { filterError, levelError, renameRuleError, ruleError, settingsFromConfiguration } from "./domain/settings";
+import {
+  filterError,
+  levelError,
+  performerUpdateIncomplete,
+  renameRuleError,
+  ruleError,
+  settingsFromConfiguration,
+} from "./domain/settings";
 import type { DestinationOverrides, Preview, PreviewFilter, Settings } from "./types";
 import type { TaskHistory } from "../history";
 export const TRIGGER_LABELS = { manual: "", scan: "Scan", identify: "Identify", schedule: "Schedule" };
@@ -68,6 +75,7 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
     performerUpdateEnabled,
     performerEndpoint,
     performerUpdateMode,
+    performerSkippedFields,
   }: Settings) => ({
     tagUpdateEnabled,
     taggerEndpoint,
@@ -75,13 +83,14 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
     performerUpdateEnabled,
     performerEndpoint,
     performerUpdateMode,
+    performerSkippedFields,
   });
   // Both actions share storage with the strategy. Save each complete action even
-  // while the other one is waiting for its source.
+  // while the other one is incomplete.
   function catalogueDraft() {
     const { draft, savedSettings } = state;
     const scene = draft.tagUpdateEnabled && !draft.taggerEndpoint ? savedSettings : draft;
-    const performer = draft.performerUpdateEnabled && !draft.performerEndpoint ? savedSettings : draft;
+    const performer = performerUpdateIncomplete(draft) ? savedSettings : draft;
     return {
       ...savedSettings,
       tagUpdateEnabled: scene.tagUpdateEnabled,
@@ -90,6 +99,7 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
       performerUpdateEnabled: performer.performerUpdateEnabled,
       performerEndpoint: performer.performerEndpoint,
       performerUpdateMode: performer.performerUpdateMode,
+      performerSkippedFields: performer.performerSkippedFields,
     };
   }
   const pendingCatalogue = () => signature(catalogueDraft()) !== signature(state.savedSettings);

@@ -7,7 +7,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,8 +19,9 @@ import (
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
 
-// fakeStash answers the two requests DirtyTasks sends and counts them.
+// fakeStash answers the requests automation sends and counts them.
 type fakeStash struct {
+	gone    []int64 // deleted scenes
 	jobs    []map[string]string
 	queued  []map[string]any
 	queries int
@@ -33,6 +36,21 @@ func (f *fakeStash) install(t *testing.T) {
 		var raw []byte
 		if strings.Contains(query, "jobQueue") {
 			raw, _ = json.Marshal(map[string]any{"jobQueue": f.jobs})
+		} else if strings.Contains(query, "findJob") {
+			raw = []byte(`{"findJob":null}`)
+			for _, job := range f.jobs {
+				if job["id"] == variables["id"] {
+					raw, _ = json.Marshal(map[string]any{"findJob": job})
+				}
+			}
+		} else if strings.Contains(query, "findScene(") {
+			found := map[string]any{}
+			for _, match := range regexp.MustCompile(`s(\d+):`).FindAllStringSubmatch(query, -1) {
+				if id, _ := strconv.ParseInt(match[1], 10, 64); !slices.Contains(f.gone, id) {
+					found["s"+match[1]] = map[string]string{"id": match[1]}
+				}
+			}
+			raw, _ = json.Marshal(found)
 		} else {
 			if f.fail != nil {
 				return f.fail
@@ -151,9 +169,6 @@ func TestHookQueuesOneJobPerScan(t *testing.T) {
 			}
 		}
 		fake.jobs = []map[string]string{{"id": "3", "status": "RUNNING", "description": "Scanning...", "startTime": "2026-12-19T10:00:00+01:00"}}
-		if result, _ := hook(conn, nil, sceneHook(1, map[string]any{"title": "edited"})); result.(map[string]any)["ignored"] != "an edit during the Scan" {
-			t.Fatal(result)
-		}
 		fake.fail = errors.New("plugin dirtyTasks is disabled")
 		if _, err := hook(conn, nil, sceneHook(7, nil)); err == nil || !strings.Contains(err.Error(), "disabled") {
 			t.Fatal(err)
@@ -196,6 +211,108 @@ func TestHookQueuesOneJobPerScan(t *testing.T) {
 		fake.jobs = []map[string]string{{"id": "8", "status": "RUNNING", "description": "Identifying...", "startTime": "2026-12-19T11:00:00Z"}}
 		if _, err := hook(conn, nil, sceneHook(5, map[string]any{"id": "5", "title": "Identified"})); err != nil || len(fake.queued) != 2 {
 			t.Fatal(err, fake.queued)
+		}
+	})
+}
+
+func TestScanTakesEditedScenes(t *testing.T) {
+	fake := &fakeStash{}
+	fake.install(t)
+	var plans []Plan
+	previous := Perform
+	t.Cleanup(func() { Perform = previous })
+	Perform = func(_ *sql.Conn, _ string, _ *stash.Connection, p Plan, _ io.Writer) (any, error) {
+		plans = append(plans, p)
+		return p, nil
+	}
+	database(t, func(conn *sql.Conn) {
+		edit := func(id int64, fields ...string) map[string]any {
+			t.Helper()
+			result, err := hook(conn, nil, protocol.Hook{ID: id, Type: "Scene.Update.Post", Input: map[string]any{}, InputFields: fields})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return result.(map[string]any)
+		}
+		finish := func(id string) map[string]any {
+			t.Helper()
+			result, err := afterScan(conn, nil, job{id: id, startTime: "2026-12-22T10:35:12Z"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return result.(map[string]any)
+		}
+		run := func() {
+			t.Helper()
+			var args taskArgs
+			if err := request(fake.queued[len(fake.queued)-1]["args"].(map[string]any)).Decode(&args); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := automation(conn, "", nil, args, io.Discard); err != nil {
+				t.Fatal(err)
+			}
+		}
+		save(t, conn, map[string]any{"execution": map[string]any{"rename": "identify"}, "organization": map[string]any{"renameEnabled": true}})
+		if result := edit(1, "id", "title"); result["ignored"] != "no action runs after Scan" {
+			t.Fatal(result)
+		}
+		save(t, conn, map[string]any{"execution": map[string]any{"move": "scan"}})
+		if finish("9"); len(fake.queued) != 0 {
+			t.Fatal("a Scan without changes or edits queued a job", fake.queued)
+		}
+		// Edits while Dirty plugins run: only their own updates are left out.
+		fake.jobs = []map[string]string{{"id": "8", "status": "RUNNING", "description": "Running plugin task: DirtyTasks: after Scan #6", "startTime": "2026-12-22T10:34:00Z"}}
+		if result := edit(4, "ids", "tag_ids"); result["ignored"] != "an update by a Dirty plugin" {
+			t.Fatal(result)
+		}
+		edit(2, "id", "stash_ids", "tag_ids")
+		fake.jobs = nil
+		edit(3, "id", "tag_ids")
+		edit(3, "id", "title")
+		edit(7, "id", "title")
+		fake.gone = []int64{7}
+		if len(fake.queued) != 0 {
+			t.Fatal("an edit alone queued a job")
+		}
+		// Every open page reports the finished Scan; the job may already have run.
+		finish("11")
+		finish("11")
+		if len(fake.queued) != 1 || fake.queued[0]["description"] != "DirtyTasks: after Scan #11" {
+			t.Fatal(fake.queued)
+		}
+		run()
+		if len(plans) != 1 || plans[0].Trigger != "scan" || !slices.Equal(plans[0].Scenes, []int64{2, 3}) {
+			t.Fatalf("%+v", plans)
+		}
+		edit(5, "id", "title")
+		if finish("11"); len(fake.queued) != 1 {
+			t.Fatal("one Scan queued two jobs")
+		}
+		// A Scan that changes files handles them and the edited scenes in its one job.
+		fake.jobs = []map[string]string{{"id": "12", "status": "RUNNING", "description": "Scanning...", "startTime": "2026-12-22T10:35:12Z", "addTime": "2026-12-22T10:35:12Z"}}
+		if _, err := hook(conn, nil, sceneHook(6, nil)); err != nil {
+			t.Fatal(err)
+		}
+		edit(9, "id", "title")
+		run()
+		if finish("12"); len(fake.queued) != 2 || !slices.Equal(plans[1].Scenes, []int64{5, 6, 9}) {
+			t.Fatalf("%v %+v", fake.queued, plans)
+		}
+		// The page's report of an internal Scan is ignored and keeps the edits; a failed queue is tried again.
+		edit(5, "id", "title")
+		added, _ := time.Parse(time.RFC3339, fake.jobs[0]["addTime"])
+		fake.jobs[0]["id"] = "13"
+		storage.RegisterInternalScan(conn, "13", added)
+		if result := finish("13"); result["skipped"] != "a scan started by a Dirty plugin" {
+			t.Fatal(result)
+		}
+		fake.fail = errors.New("offline")
+		if _, err := afterScan(conn, nil, job{id: "14", startTime: "2026-12-22T11:00:00Z"}); err == nil {
+			t.Fatal("a failed queue was hidden")
+		}
+		fake.fail = nil
+		if finish14, err := afterScan(conn, nil, job{id: "14", startTime: "2026-12-22T11:00:00Z"}); err != nil || finish14.(map[string]any)["queuedJobId"] != "90" {
+			t.Fatal(finish14, err)
 		}
 	})
 }
@@ -269,6 +386,50 @@ func TestSchedulesRunOncePerSlot(t *testing.T) {
 		}
 		if result, _ := checkSchedules(conn); len(result.(map[string]any)["missed"].([]Missed)) != 0 {
 			t.Fatal("answered slots are still offered", result)
+		}
+	})
+}
+
+// Leaving Schedule ends it: choosing it again, with the time it kept, starts from
+// that moment instead of offering the slots that passed in between.
+func TestReturningToAScheduleStartsAfresh(t *testing.T) {
+	fake := &fakeStash{}
+	fake.install(t)
+	start := time.Date(2026, 12, 21, 12, 0, 0, 0, time.Local)
+	at := clock(t, start)
+	database(t, func(conn *sql.Conn) {
+		daily := map[string]any{"time": "03:00", "days": []int{0, 1, 2, 3, 4, 5, 6}}
+		choose := func(backup, tags string) {
+			t.Helper()
+			save(t, conn, map[string]any{
+				"organization": map[string]any{"tagUpdateEnabled": true, "taggerEndpoint": "https://box.test/graphql"},
+				"execution":    map[string]any{"backup": backup, "tags": tags, "schedules": map[string]any{"backup": daily, "tags": daily}}})
+			if queued, err := CheckDue(conn, nil); err != nil || len(queued) != 0 {
+				t.Fatal(queued, err)
+			}
+		}
+		missed := func() (keys []string) {
+			t.Helper()
+			result, err := checkSchedules(conn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, item := range result.(map[string]any)["missed"].([]Missed) {
+				keys = append(keys, item.Key)
+			}
+			return keys
+		}
+		choose("schedule", "schedule")
+		choose("scan", "schedule")
+		*at = start.Add(48 * time.Hour)
+		choose("schedule", "schedule")
+		// Tags stayed on its schedule, so its slot is still offered.
+		if got := missed(); !slices.Equal(got, []string{"tags"}) {
+			t.Fatalf("missed = %v, want only tags", got)
+		}
+		*at = start.Add(72 * time.Hour)
+		if got := missed(); !slices.Equal(got, []string{"tags", "backup"}) {
+			t.Fatalf("missed = %v, want the slot after the return too", got)
 		}
 	})
 }

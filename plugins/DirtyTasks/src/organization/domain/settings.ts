@@ -102,6 +102,18 @@ export function parseUpdateMode(value: unknown): UpdateMode {
   return value === "replace" ? "replace" : "merge";
 }
 
+export function parseSkippedFields(value: unknown): string[] {
+  return Array.isArray(value) ? PERFORMER_FIELDS.map(([key]) => key).filter(key => value.includes(key)) : [];
+}
+
+/** An enabled action saves only once it has a source and something to update. */
+export function performerUpdateIncomplete(settings: Settings): boolean {
+  return (
+    settings.performerUpdateEnabled &&
+    (!settings.performerEndpoint || settings.performerSkippedFields.length === PERFORMER_FIELDS.length)
+  );
+}
+
 /** Settings saved before move rules held one destination and an optional Stash ID requirement. */
 function parseMoveRules(source: Record<string, unknown>): MoveRule[] {
   if (Object.prototype.hasOwnProperty.call(source, "moveRules"))
@@ -123,6 +135,8 @@ function parseMoveRules(source: Record<string, unknown>): MoveRule[] {
 // Defaults and the variable menu are generated from schemas/dirtyTasks.settings.json,
 // which the Go server reads as well.
 export const DEFAULT_SETTINGS = constants.defaultSettings as Settings;
+/** What a performer update can change: [key, label]. */
+export const PERFORMER_FIELDS = constants.performerFields as unknown as [string, string][];
 // [token, label, menu group]. Order within a group is the menu order.
 export const VARIABLES = constants.variables as unknown as Variable[];
 
@@ -209,6 +223,7 @@ export function settingsFromConfiguration(configuration: unknown): Settings {
     performerUpdateEnabled: parseBoolean(source.performerUpdateEnabled, false),
     performerEndpoint: typeof source.performerEndpoint === "string" ? source.performerEndpoint.trim() : "",
     performerUpdateMode: parseUpdateMode(source.performerUpdateMode),
+    performerSkippedFields: parseSkippedFields(source.performerSkippedFields),
     approvedStrategyHash: parseApprovalHash(source.approvedStrategyHash),
     approvedPlanDigest: parseApprovalHash(source.approvedPlanDigest),
   };

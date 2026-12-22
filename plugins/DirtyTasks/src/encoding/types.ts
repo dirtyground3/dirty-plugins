@@ -10,11 +10,49 @@ export interface PerformanceSettings extends Partial<Record<LimitKey, number>> {
 }
 export type Option = [string, string];
 export type AudioMode = "aac" | "keep" | "only";
-export type Quality = "high" | "balanced" | "small" | "visual" | "source" | "custom";
+export type Quality = "high" | "balanced" | "small" | "crf" | "visual" | "source" | "custom";
 export interface Condition {
   scene?: Record<string, unknown>;
   find?: { q?: string; [key: string]: unknown };
   query?: string;
+}
+/** What an encode does to a file. */
+export interface Recipe {
+  /** "repair" copies a damaged file into a clean one and re-encodes only what stays damaged. */
+  action: "resize" | "reencode" | "repair";
+  /** Reencode only: "aac" converts audio browsers cannot play (default), "keep" copies all audio, "only" copies the video. */
+  audio?: AudioMode;
+  /** Repair only: "quick" decodes keyframes only. Not stored when every frame is checked. */
+  check?: "quick";
+  /** Repair only: re-encodes what is damaged without trying a copy first. Stored only when on. */
+  direct?: boolean;
+  /** Evens out the volume. Stored only when on, and not with "keep". */
+  level?: boolean;
+  // Keep raw field text until validation/save, including empty and invalid input.
+  width: NumericDraft;
+  height: NumericDraft;
+  mbps: NumericDraft;
+  quality?: Quality;
+  /** Only with quality "crf"; the presets store their name instead. */
+  crf?: number;
+  vmaf?: number;
+  /** An encoder preset name. Medium is not stored. */
+  speed?: string;
+  /** Highest frame rate. Not stored when the original rate stays. */
+  fps?: number;
+  /** Color depth. Not stored when the original's stays. */
+  bits?: number;
+  /** Extra FFmpeg encoder options and video filters. Not stored when empty. */
+  options?: string;
+  filters?: string;
+  codec: "h264" | "hevc";
+  encoder: string;
+  format: "keep" | "allow";
+}
+/** A named recipe that any number of rules can use. */
+export interface Profile extends Recipe {
+  id: string;
+  name: string;
 }
 export interface Rule {
   id: string;
@@ -22,22 +60,12 @@ export interface Rule {
   enabled: boolean;
   trigger?: import("../execution").RunMode;
   condition: Condition;
-  action: "resize" | "reencode";
-  /** Reencode only: "aac" converts WMA audio (default), "keep" copies all audio, "only" copies the video. */
-  audio?: AudioMode;
-  // Keep raw field text until validation/save, including empty and invalid input.
-  width: NumericDraft;
-  height: NumericDraft;
-  mbps: NumericDraft;
-  quality?: Quality;
-  vmaf?: number;
-  codec: "h264" | "hevc";
-  encoder: string;
-  format: "keep" | "allow";
+  profile: string;
   maxFiles?: number;
 }
 export interface SettingsValue extends Record<string, unknown> {
   schemaVersion: number;
+  profiles: Profile[];
   rules: Rule[];
   automationPaused: boolean;
   performance: PerformanceSettings;
@@ -67,7 +95,7 @@ export interface FileOperation {
   title: string;
   source: string;
   destination?: string;
-  rule: Rule;
+  rule: Recipe & { id: string; name: string };
   status: string;
   savings: number;
   actualSavings?: number;
@@ -77,6 +105,10 @@ export interface FileOperation {
   vmaf?: number;
   mbps?: number;
   convert?: boolean;
+  /** Volume change of each audio track in dB, once measured. */
+  gains?: number[];
+  /** What a repair re-encoded. Absent when copying was enough. */
+  remade?: "audio" | "video" | "both";
   media?: MediaInfo;
   identity?: { size: number };
   reason?: string;
@@ -111,7 +143,7 @@ export interface WorkflowRecord {
   skipReasons?: [string, number][];
   cancelRequested?: boolean;
   pauseRequested?: boolean;
-  readyActions?: { resize: number; reencode: number; audio?: number };
+  readyActions?: { resize: number; reencode: number; audio?: number; repair?: number };
   fileActions?: { makePrimary: boolean; deleteOriginals: boolean; error?: string };
   fileAction?: {
     mode: FileActionMode;
@@ -126,6 +158,12 @@ export interface WorkflowRecord {
 export type FileActionMode = "makePrimary" | "deleteOriginals";
 export interface Capabilities {
   encoders: Record<string, string[]>;
+}
+/** FFmpeg's answer to a profile: the encoder it would use, its command, and what is wrong. */
+export interface ProfileCheck {
+  encoder?: string;
+  command?: string;
+  problem?: string;
 }
 export interface OperationResults {
   listRuns: WorkflowRecord[];

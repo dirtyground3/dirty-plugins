@@ -1,5 +1,5 @@
 import { React, ui } from "../../runtime";
-import { audioOnly, bytes, createdFiles, sizeComparison } from "../domain/rules";
+import { audioOnly, bytes, createdFiles, repairSummary, sizeComparison } from "../domain/rules";
 import { hidden } from "./RuleField";
 import type { ResultsProps } from "./Results";
 export function OperationTable(props: Pick<ResultsProps, "record" | "capture" | "excluded" | "onExclude" | "onPage">) {
@@ -54,8 +54,10 @@ export function OperationTable(props: Pick<ResultsProps, "record" | "capture" | 
                     </details>
                   </td>
                   <td>
-                    {audioOnly(op.rule) ? (
-                      "WMA audio → AAC · video copied"
+                    {op.rule.action === "repair" ? (
+                      repairSummary(op)
+                    ) : audioOnly(op.rule) ? (
+                      "Audio → AAC · video copied"
                     ) : op.dimensions ? (
                       op.dimensions.join(" × ") +
                       " · " +
@@ -69,6 +71,14 @@ export function OperationTable(props: Pick<ResultsProps, "record" | "capture" | 
                       (op.convert ? " (original bitrate)" : "")
                     ) : (
                       <span>{op.rule.action}</span>
+                    )}
+                    {op.gains?.some(Boolean) && (
+                      <div>
+                        {"Volume " +
+                          op.gains
+                            .map(gain => (gain > 0 ? "+" : gain < 0 ? "−" : "") + Math.abs(gain) + " dB")
+                            .join(", ")}
+                      </div>
                     )}
                     <div className="dirty-tasks-encoding-muted">{op.rule.name}</div>
                   </td>

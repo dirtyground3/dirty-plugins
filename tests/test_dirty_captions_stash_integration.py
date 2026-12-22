@@ -5,7 +5,6 @@ Add --probe-helper with a compiled captions test executable to exercise Stop.
 Add --serve --stop-file for browser review.
 Never uses the live port 9999, personal media, or the live database.
 """
-import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import hashlib
@@ -19,19 +18,18 @@ import tempfile
 import time
 from unittest import mock
 
-from test_dirty_tasks_stash_integration import Fixture, stage_plugin, wait_for, add_build_mode_argument, select_build_mode, verify_served_bundle
+from stash_fixture import open_fixture, parse_arguments, serve, verify_served_bundle, wait_for
 from test_dirty_file_extractor_stash_integration import finish, job
-from test_dirty_tasks_organization_stash_integration import operation
 
 
 def op(fixture, mode, **args):
-    return operation(fixture, "dirtyCaptions", mode=mode, **args)
+    return fixture.operation("dirtyCaptions", mode, **args)
 
 
 def settings(fixture, values=None):
     if values is None:
-        return operation(fixture, "dirtyPlugins", mode="getSettings", pluginId="dirtyCaptions")["settings"]
-    return operation(fixture, "dirtyPlugins", mode="setSettings", pluginId="dirtyCaptions", settings=values)
+        return fixture.operation("dirtyPlugins", "getSettings", pluginId="dirtyCaptions")["settings"]
+    return fixture.operation("dirtyPlugins", "setSettings", pluginId="dirtyCaptions", settings=values)
 
 
 def all_scenes(fixture):
@@ -222,7 +220,6 @@ def run_fixture(args, probe_root=None):
                        "DIRTY_CAPTION_FIXTURE_HEARTBEAT": str(probe_root / "heartbeat")}
 
     def prepare(root):
-        stage_plugin(root, "DirtyCaptions", "dirtyCaptions")
         if probe_root:
             config = root / "config.yml"
             lines = config.read_text(encoding="utf-8").splitlines()
@@ -230,38 +227,18 @@ def run_fixture(args, probe_root=None):
             config.write_text("\n".join(probe if line.startswith("ffprobe_path:") else line for line in lines) + "\n",
                               encoding="utf-8")
 
-    with mock.patch.dict(os.environ, environment):
-        fixture = Fixture(args.binary, prefix="dirty-captions-stash-", prepare=prepare)
-    try:
-        fixture.gql("mutation{reloadPlugins}")
-        fixture.gql("mutation{setPluginsEnabled(enabledMap:{dirtyPlugins:true,dirtyCaptions:true})}")
-        print("FIXTURE " + fixture.url + " " + str(fixture.root), flush=True)
+    with mock.patch.dict(os.environ, environment), \
+            open_fixture(args, "DirtyCaptions", "DirtyTasks", prefix="dirty-captions-stash-", prepare=prepare) as fixture:
         verify_frontend(fixture)
         ids = exercise(fixture)
         if probe_root:
             verify_interruption(fixture, probe_root / "arm", probe_root / "heartbeat")
         print("FIXTURE_IDS " + json.dumps(ids), flush=True)
-        if args.serve:
-            print("UI " + fixture.url + "/scenes/" + ids["captions"], flush=True)
-            while not args.stop_file or not args.stop_file.exists():
-                time.sleep(1)
-    except Exception:
-        fixture.log.flush()
-        print((fixture.root / "stash.log").read_text(encoding="utf-8", errors="replace")[-3500:], flush=True)
-        raise
-    finally:
-        fixture.close()
+        serve(args, fixture, "/scenes/" + ids["captions"])
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binary", required=True)
-    parser.add_argument("--probe-helper", type=Path)
-    parser.add_argument("--serve", action="store_true")
-    parser.add_argument("--stop-file", type=Path)
-    add_build_mode_argument(parser)
-    args = parser.parse_args()
-    select_build_mode(args)
+    args = parse_arguments(__doc__, lambda parser: parser.add_argument("--probe-helper", type=Path))
     if args.probe_helper:
         with tempfile.TemporaryDirectory(prefix="dirty-captions-probe-") as directory:
             run_fixture(args, Path(directory))

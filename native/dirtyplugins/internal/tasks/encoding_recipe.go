@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -26,6 +27,59 @@ func resizeDimensions(rule encodingRule, width, height int) []int {
 	return []int{max(2, int(float64(width)*factor)/2*2), max(2, int(float64(height)*factor)/2*2)}
 }
 
+// reducedRate is the frame rate after the rule's limit, and how many source
+// frames make one output frame. Whole divisions drop frames evenly: 59.94 becomes
+// 29.97 and 50 becomes 25. A rate that would fall far below the limit gets the limit.
+func reducedRate(fps float64, limit number) (rate float64, divisor int) {
+	if limit <= 0 || fps <= float64(limit)*1.02 {
+		return fps, 1
+	}
+	divisor = int(math.Ceil(fps/float64(limit) - 0.02))
+	if rate = fps / float64(divisor); rate < float64(limit)*0.8 {
+		return float64(limit), 0
+	}
+	return rate, divisor
+}
+
+// outputRate is the value of FFmpeg's fps filter, or empty when the rate stays.
+func outputRate(rule encodingRule, media *mediaInfo) string {
+	video := mainVideo(media.Streams)
+	if video == nil || rule.audioOnly() {
+		return ""
+	}
+	rate, divisor := reducedRate(frameRate(video.AvgFrameRate), rule.FPS)
+	if divisor == 1 {
+		return ""
+	}
+	top, bottom, _ := strings.Cut(video.AvgFrameRate, "/")
+	below, err := strconv.Atoi(bottom)
+	if divisor == 0 || err != nil {
+		return strconv.FormatFloat(rate, 'f', -1, 64)
+	}
+	return top + "/" + strconv.Itoa(below*divisor)
+}
+
+// constantQuality is the CRF of a preset or of the quality slider.
+func constantQuality(rule encodingRule) (float64, bool) {
+	if rule.Quality == "crf" {
+		return float64(rule.CRF), true
+	}
+	crf, found := encodingSpec.CRF[rule.Codec][rule.Quality]
+	return crf, found
+}
+
+// typicalMbps is the usual 1080p bitrate of a CRF. It follows the measured
+// presets: each step multiplies the bitrate by the same factor.
+func typicalMbps(codec string, crf float64) float64 {
+	values, rates := encodingSpec.CRF[codec], encodingSpec.QualityMbps1080[codec]
+	other := "small"
+	if crf < values["balanced"] {
+		other = "high"
+	}
+	steps := (crf - values["balanced"]) / (values[other] - values["balanced"])
+	return rates["balanced"] * math.Pow(rates[other]/rates["balanced"], steps)
+}
+
 func targetMbps(rule encodingRule, dimensions []int, media *mediaInfo) (float64, error) {
 	switch rule.Quality {
 	case "custom", "":
@@ -40,9 +94,14 @@ func targetMbps(rule encodingRule, dimensions []int, media *mediaInfo) (float64,
 	if quality == "visual" {
 		quality = visualPreset(rule.VMAF)
 	}
+	base := encodingSpec.QualityMbps1080[rule.Codec][quality]
+	if quality == "crf" {
+		base = typicalMbps(rule.Codec, float64(rule.CRF))
+	}
+	fps, _ := reducedRate(cmp.Or(media.FPS, 30), rule.FPS)
 	pixels := max(1, float64(dimensions[0])*float64(dimensions[1])) / (1920 * 1080)
-	motion := math.Sqrt(max(1, min(cmp.Or(media.FPS, 30), 120)/30))
-	return rounded(max(0.2, encodingSpec.QualityMbps1080[rule.Codec][quality]*math.Pow(pixels, 0.75)*motion), 100), nil
+	motion := math.Sqrt(max(1, min(fps, 120)/30))
+	return rounded(max(0.2, base*math.Pow(pixels, 0.75)*motion), 100), nil
 }
 
 func visualPreset(vmaf number) string {
@@ -58,14 +117,26 @@ func visualPreset(vmaf number) string {
 
 func rounded(value, places float64) float64 { return math.RoundToEven(value*places) / places }
 
+// browserAudio is the audio that Stash sends to browsers without a live conversion.
+var browserAudio = []string{"aac", "mp3", "opus", "vorbis"}
+
 func outputCodec(stream mediaStream, rule encodingRule) string {
-	if stream.CodecType == "audio" && rule.Audio != "keep" {
-		switch stream.CodecName {
-		case "wmav1", "wmav2", "wmapro", "wmalossless", "wmavoice":
-			return "aac"
-		}
+	if stream.CodecType == "audio" && stream.CodecName != "" && rule.Audio != "keep" && !rule.repair() &&
+		(rule.Level || !slices.Contains(browserAudio, stream.CodecName)) {
+		return "aac"
 	}
 	return stream.CodecName
+}
+
+func (op *encodingOperation) outputCodec(stream mediaStream) string {
+	if op.remakes("audio") && stream.CodecType == "audio" && stream.CodecName != "" {
+		return "aac"
+	}
+	return outputCodec(stream, op.Rule)
+}
+
+func convertsAudio(media *mediaInfo, rule encodingRule) bool {
+	return slices.ContainsFunc(media.Streams, func(stream mediaStream) bool { return outputCodec(stream, rule) != stream.CodecName })
 }
 
 func aacBitrate(stream mediaStream) int { return 96000 * max(1, cmp.Or(stream.Channels, 2)) }
@@ -107,6 +178,7 @@ func outputContainer(path string, rule encodingRule, media *mediaInfo) (suffix, 
 	for _, stream := range media.Streams {
 		switch stream.CodecType {
 		case "video":
+			mp4 = mp4 && (!rule.repair() || slices.Contains([]string{"h264", "hevc", "av1", "vp9", "mpeg4"}, stream.CodecName))
 		case "audio":
 			mp4 = mp4 && slices.Contains([]string{"aac", "mp3", "ac3", "eac3", "alac"}, outputCodec(stream, rule))
 		case "subtitle":
@@ -158,10 +230,20 @@ func outputContainer(path string, rule encodingRule, media *mediaInfo) (suffix, 
 // The caller then checks saved results and estimates the savings.
 func (op *encodingOperation) setRecipe() error {
 	rule, media := op.Rule, op.Media
-	op.Dimensions = resizeDimensions(rule, media.Width, media.Height)
+	if err := rule.checkExtras(); err != nil {
+		return err
+	}
+	op.Dimensions, op.FPS = resizeDimensions(rule, media.Width, media.Height), outputRate(rule, media)
+	if op.FPS != "" && slices.ContainsFunc(media.Streams, timecodeStream) {
+		return encodingError("Timecode tracks need the original frame rate")
+	}
 	if rule.audioOnly() {
-		if !slices.ContainsFunc(media.Streams, func(stream mediaStream) bool { return outputCodec(stream, rule) != stream.CodecName }) {
-			op.Status, op.Reason = "unchanged", "No WMA audio to convert"
+		if !rule.Level && !convertsAudio(media, rule) {
+			op.Status, op.Reason = "unchanged", "Its audio already plays in browsers"
+			return nil
+		}
+		if !slices.ContainsFunc(media.Streams, func(stream mediaStream) bool { return stream.CodecType == "audio" }) {
+			op.Status, op.Reason = "unchanged", "No audio"
 			return nil
 		}
 		if !slices.Contains([]string{"h264", "hevc", "vp8", "vp9", "av1"}, media.Codec) {
@@ -170,13 +252,19 @@ func (op *encodingOperation) setRecipe() error {
 		}
 		mbps := rounded(media.Bitrate/1e6, 1000)
 		op.Mbps = &mbps
+	} else if rule.repair() {
+		mbps := rounded(media.Bitrate/1e6, 1000)
+		op.Mbps = &mbps
+		if crf, found := constantQuality(rule); found {
+			op.CRF = &crf
+		}
 	} else {
 		mbps, err := targetMbps(rule, op.Dimensions, media)
 		if err != nil {
 			return err
 		}
 		op.Mbps = &mbps
-		if crf, found := encodingSpec.CRF[rule.Codec][rule.Quality]; found {
+		if crf, found := constantQuality(rule); found {
 			op.CRF = &crf
 		}
 	}
@@ -188,6 +276,8 @@ func (op *encodingOperation) setRecipe() error {
 	variant := fmt.Sprintf("%s-%dx%d", rule.Codec, op.Dimensions[0], op.Dimensions[1])
 	if rule.audioOnly() {
 		variant = "aac"
+	} else if rule.repair() {
+		variant = "repaired"
 	}
 	name := filepath.Base(op.Source)
 	stem := []rune(strings.TrimSuffix(name, filepath.Ext(name)))
@@ -200,7 +290,6 @@ const qualitySearchVersion = 4
 const qualitySampleSeconds = 4
 
 var qualitySamplePoints = []float64{0.2, 0.5, 0.8}
-var qualityCRFRange = map[string][2]int{"h264": {14, 34}, "hevc": {16, 36}}
 
 type qualityChoice struct {
 	CRF     float64 `json:"crf"`
@@ -211,8 +300,15 @@ type qualityChoice struct {
 
 func (op *encodingOperation) searchKey(encoder string) string {
 	// Saved keys hold the sample duration with a decimal.
-	return digest([]any{qualitySearchVersion, op.QuickHash, op.Identity.Size, op.Dimensions, encoder,
-		op.Rule.raw["vmaf"], qualityCRFRange[op.Rule.Codec], json.Number(fmt.Sprintf("%d.0", qualitySampleSeconds)), qualitySamplePoints})
+	key := []any{qualitySearchVersion, op.QuickHash, op.Identity.Size, op.Dimensions, encoder,
+		op.Rule.raw["vmaf"], encodingSpec.CRFRange[op.Rule.Codec], json.Number(fmt.Sprintf("%d.0", qualitySampleSeconds)), qualitySamplePoints}
+	if op.FPS != "" || op.Rule.Bits != 0 || op.Rule.Speed != "" {
+		key = append(key, op.FPS, op.Rule.Bits, op.Rule.Speed)
+	}
+	if op.Rule.hasExtras() {
+		key = append(key, op.Rule.Options, op.Rule.Filters)
+	}
+	return digest(key)
 }
 
 func visualSkipReason(choice qualityChoice, media *mediaInfo, rule encodingRule) string {

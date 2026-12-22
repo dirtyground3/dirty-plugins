@@ -204,7 +204,7 @@ func (s encodingStore) revalidateScene(run *encodingRun, op *encodingOperation) 
 	}
 	matching := ""
 	for _, rule := range run.Settings.Rules {
-		if !rule.Enabled || rule.audioOnly() != op.Rule.audioOnly() {
+		if !rule.Enabled || rule.kind() != op.Rule.kind() {
 			continue
 		}
 		matches, err := s.matchesScene(op.SceneID, rule.Condition)
@@ -253,6 +253,7 @@ type encodingWork struct {
 	op           *encodingOperation
 	measurements map[string]qualityChoice
 	notSmaller   bool
+	skip         string // why the file needs nothing
 }
 
 func (w *encodingWork) report(stage string, fraction *float64) {
@@ -340,9 +341,10 @@ func (b *encodingBatch) prepare(ctx context.Context, run *encodingRun, batch []*
 					return err
 				}
 			}
-			if work.notSmaller {
-				completed := completedEncoding{ActionKey: work.op.ActionKey, QuickHash: work.op.QuickHash, Hash: work.op.SourceHash, NotSmaller: true}
-				if _, err := putRecord(b.conn, recordCompleted, work.op.completedKey(), completed, anyRevision); err != nil {
+			if work.notSmaller || work.skip != "" {
+				completed := completedEncoding{ActionKey: work.op.ActionKey, QuickHash: work.op.QuickHash, Hash: work.op.SourceHash,
+					NotSmaller: work.notSmaller, Skip: work.skip}
+				if _, err := putRecord(b.conn, recordCompleted, work.op.skipKey(), completed, anyRevision); err != nil {
 					return err
 				}
 			}
@@ -479,11 +481,11 @@ func (w *encodingWork) prepareFile(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	encoder, err := w.findEncoder(ctx)
-	if err != nil {
-		return err
+	produce := w.encodeWithProfile
+	if op.Rule.repair() {
+		produce = w.repair
 	}
-	if err := w.encode(ctx, encoder); err != nil {
+	if err := produce(ctx); err != nil {
 		return err
 	}
 	if op.Status == "unchanged" {
@@ -506,7 +508,7 @@ func (w *encodingWork) prepareFile(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	converting := op.Rule.Quality == "source" || op.Convert || op.Rule.audioOnly()
+	converting := op.Rule.Quality == "source" || op.Convert || op.Rule.audioOnly() || op.Rule.repair()
 	if !converting && identity.Size >= op.Identity.Size {
 		w.notSmaller = true
 		return encodingError("Output is not smaller; original retained")
@@ -514,8 +516,10 @@ func (w *encodingWork) prepareFile(ctx context.Context) error {
 	if !converting && op.Rule.Action == "reencode" && (output.Bitrate == 0 || output.Bitrate >= op.Media.Bitrate) {
 		return encodingError("Could not validate a lower video bitrate")
 	}
-	if err := w.validateDecode(ctx); err != nil {
-		return err
+	if !op.Rule.repair() { // a repair has already checked its output
+		if err := w.validateDecode(ctx); err != nil {
+			return err
+		}
 	}
 	w.report("Checking encoded file contents", nil)
 	if err := batch.budget.withSlots(ctx, mediaSlots{budgetHash: 1}, func() error {
@@ -532,6 +536,14 @@ func (w *encodingWork) prepareFile(ctx context.Context) error {
 	return nil
 }
 
+func (w *encodingWork) encodeWithProfile(ctx context.Context) error {
+	encoder, err := w.findEncoder(ctx)
+	if err != nil {
+		return err
+	}
+	return w.encode(ctx, encoder)
+}
+
 func (w *encodingWork) validateDecode(ctx context.Context) error {
 	b := w.batch
 	w.report("Validating", nil)
@@ -546,15 +558,21 @@ func (w *encodingWork) validateDecode(ctx context.Context) error {
 }
 
 func (w *encodingWork) process(ctx context.Context, stage string, args []string) error {
+	_, err := w.runMedia(ctx, stage, args)
+	return err
+}
+
+// runMedia runs FFmpeg for this file and returns the end of its messages.
+func (w *encodingWork) runMedia(ctx context.Context, stage string, args []string) (string, error) {
 	progress := media.Progress{Duration: max(1, w.op.Media.Duration), Update: func(fraction float64) { w.report(stage, &fraction) }}
 	stderr, err := runFFmpeg(ctx, w.batch.tools.FFmpeg, w.batch.limits.Priority, args, &progress)
 	if ctx.Err() != nil {
-		return context.Cause(ctx)
+		return "", context.Cause(ctx)
 	}
 	if err != nil {
-		return ffmpegFailure(stderr)
+		return "", ffmpegFailure(stderr)
 	}
-	return nil
+	return stderr, nil
 }
 
 type detectedEncoder struct {
@@ -565,10 +583,10 @@ type detectedEncoder struct {
 
 func (w *encodingWork) findEncoder(ctx context.Context) (string, error) {
 	rule := w.op.Rule
-	if rule.audioOnly() {
+	if rule.audioOnly() || rule.repair() && !w.op.remakes("video") {
 		return "copy", nil
 	}
-	key := [2]string{rule.Codec, rule.Encoder}
+	key := rule.encoderChoice()
 	entry := &detectedEncoder{ready: make(chan struct{})}
 	if cached, exists := w.batch.encoders.LoadOrStore(key, entry); exists {
 		entry = cached.(*detectedEncoder)
@@ -591,7 +609,7 @@ func (w *encodingWork) detectEncoder(ctx context.Context) (string, error) {
 	policy := w.fallbackPolicy()
 	switch rule.Encoder {
 	case "auto":
-		choices = []string{"nvenc", "qsv", "amf", "cpu"}
+		choices = automaticEncoders
 	case "cpu":
 	default:
 		if policy == "cpu" {
@@ -618,7 +636,7 @@ func (w *encodingWork) detectEncoder(ctx context.Context) (string, error) {
 			}
 			var ready bool
 			err := batch.budget.withSlots(ctx, slots, func() error {
-				ready = encoderUsable(ctx, batch.tools.FFmpeg, name, batch.limits.Priority, batch.limits.GPU)
+				ready = encoderUsable(ctx, batch.tools.FFmpeg, name, pixelFormat(name, rule.Bits), batch.limits.Priority, batch.limits.GPU)
 				return context.Cause(ctx)
 			})
 			if err != nil {
@@ -632,11 +650,20 @@ func (w *encodingWork) detectEncoder(ctx context.Context) (string, error) {
 	return "", encodingError("No usable encoder for the selected codec")
 }
 
+// fallback is what happens when a chosen GPU is unavailable. Extra options
+// belong to that GPU's encoder, so the CPU cannot take over with them.
+func (r encodingRule) fallback(limits encodingLimits) string {
+	if limits.Fallback == "cpu" && strings.TrimSpace(r.Options) != "" {
+		return "fail"
+	}
+	return limits.Fallback
+}
+
 func (w *encodingWork) fallbackPolicy() string {
 	if w.op.Rule.Encoder == "auto" || w.op.Rule.Encoder == "cpu" {
 		return "cpu"
 	}
-	return w.batch.limits.Fallback
+	return w.op.Rule.fallback(w.batch.limits)
 }
 
 func (w *encodingWork) encode(ctx context.Context, encoder string) error {
@@ -678,6 +705,11 @@ func (w *encodingWork) runEncode(ctx context.Context) error {
 			return err
 		}
 	}
+	if op.Rule.Level && op.Gains == nil {
+		if err := w.measureVolume(ctx); err != nil || op.Status == "unchanged" {
+			return err
+		}
+	}
 	stage := "Encoding"
 	slots := mediaSlots{budgetFFmpeg: 1}
 	switch {
@@ -691,6 +723,9 @@ func (w *encodingWork) runEncode(ctx context.Context) error {
 	}
 	if op.Fallback {
 		stage = "Encoding (CPU fallback)"
+	}
+	if op.Rule.repair() {
+		stage = op.repairStage()
 	}
 	w.report(stage, nil)
 	args, err := encodingCommand(op, limits)

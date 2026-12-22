@@ -32,6 +32,8 @@ export interface Settings extends Record<string, unknown> {
   performerUpdateEnabled: boolean;
   performerEndpoint: string;
   performerUpdateMode: UpdateMode;
+  /** Details a performer update leaves alone, in the order of PERFORMER_FIELDS. */
+  performerSkippedFields: string[];
   approvedStrategyHash: string;
   approvedPlanDigest: string;
 }

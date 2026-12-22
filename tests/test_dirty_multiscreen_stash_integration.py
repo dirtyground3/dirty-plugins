@@ -3,21 +3,18 @@
 Run after npm run build; --serve --stop-file keeps the fixture for browser review.
 Never reads the live library or connects to port 9999.
 """
-import argparse
 import hashlib
 import json
 from pathlib import Path
 import shutil
 import subprocess
-import time
 import urllib.request
 
-from test_dirty_tasks_stash_integration import Fixture, stage_plugin, add_build_mode_argument, select_build_mode, verify_served_bundle
+from stash_fixture import open_fixture, parse_arguments, serve, verify_served_bundle
 
 
 def set_settings(fixture, **settings):
-    args = {"mode": "setSettings", "pluginId": "multiscreen", "settings": settings}
-    return fixture.gql('mutation($args:Map!){runPluginOperation(plugin_id:"dirtyPlugins",args:$args)}', {"args": args})
+    return fixture.operation("dirtyPlugins", "setSettings", pluginId="multiscreen", settings=settings)
 
 
 def verify_frontend(fixture):
@@ -216,34 +213,13 @@ def verify_unchanged(fixture):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binary", required=True)
-    parser.add_argument("--serve", action="store_true")
-    parser.add_argument("--stop-file", type=Path)
-    parser.add_argument("--transcode", action="store_true", help="Use synthetic FFV1 media to exercise native source fallback and seek offsets")
-    add_build_mode_argument(parser)
-    args = parser.parse_args()
-    select_build_mode(args)
-    fixture = Fixture(args.binary)
-    try:
-        stage_plugin(fixture.root, "DirtyMultiscreen", "multiscreen")
-        fixture.gql("mutation{reloadPlugins}")
-        fixture.gql("mutation{setPluginsEnabled(enabledMap:{dirtyPlugins:true,multiscreen:true,dirtyTasks:false})}")
-        print("FIXTURE " + fixture.url + " " + str(fixture.root), flush=True)
+    args = parse_arguments(__doc__, lambda parser: parser.add_argument(
+        "--transcode", action="store_true", help="Use synthetic FFV1 media to exercise native source fallback and seek offsets"))
+    with open_fixture(args, "DirtyMultiscreen") as fixture:
         verify_frontend(fixture)
-        ids = exercise(fixture, args.transcode)
-        print("FIXTURE_IDS " + json.dumps(ids), flush=True)
-        if args.serve:
-            print("UI " + fixture.url + "/scenes", flush=True)
-            while not args.stop_file or not args.stop_file.exists():
-                time.sleep(1)
+        print("FIXTURE_IDS " + json.dumps(exercise(fixture, args.transcode)), flush=True)
+        serve(args, fixture, "/scenes")
         verify_unchanged(fixture)
-    except Exception:
-        fixture.log.flush()
-        print((fixture.root / "stash.log").read_text(errors="replace")[-3000:], flush=True)
-        raise
-    finally:
-        fixture.close()
 
 
 if __name__ == "__main__":

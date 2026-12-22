@@ -170,7 +170,8 @@ type previewPlanner struct {
 	limits      encodingLimits
 	tools       encodingTools
 	toolsLoaded bool
-	encoders    map[[2]string]string
+	encoders    map[encoderChoice]string
+	extras      map[string]error
 	batch       []*encodingOperation
 }
 
@@ -184,9 +185,9 @@ func (s encodingStore) buildPreview(ctx context.Context, preview *encodingPrevie
 	}
 	preview.Operations = []*encodingOperation{}
 	var enabled []encodingRule
-	for _, audioOnly := range []bool{false, true} {
+	for kind := range 3 {
 		for _, rule := range preview.Settings.Rules {
-			if rule.Enabled && rule.audioOnly() == audioOnly {
+			if rule.Enabled && rule.kind() == kind {
 				enabled = append(enabled, rule)
 			}
 		}
@@ -214,9 +215,9 @@ func (s encodingStore) buildPreview(ctx context.Context, preview *encodingPrevie
 			allowedScenes[strconv.FormatInt(id, 10)] = true
 		}
 	}
-	p := previewPlanner{encodingStore: s, limits: limits, encoders: map[[2]string]string{}}
+	p := previewPlanner{encodingStore: s, limits: limits, encoders: map[encoderChoice]string{}, extras: map[string]error{}}
 	listed := map[string]int{}
-	won := map[bool]map[string]bool{false: {}, true: {}}
+	won := [3]map[string]bool{{}, {}, {}}
 	started := seconds(now())
 	accept := func(op *encodingOperation) {
 		if earlier, found := listed[op.FileID]; !found {
@@ -249,10 +250,10 @@ func (s encodingStore) buildPreview(ctx context.Context, preview *encodingPrevie
 				return err
 			}
 			reportProgress(log, fraction)
-			if won[rule.audioOnly()][scene.ID] {
+			if won[rule.kind()][scene.ID] {
 				continue
 			}
-			won[rule.audioOnly()][scene.ID] = true
+			won[rule.kind()][scene.ID] = true
 			ids := make([]string, len(scene.Files))
 			sceneShared := false
 			for i, file := range scene.Files {
@@ -284,7 +285,7 @@ func (p *previewPlanner) addCandidate(ctx context.Context, preview *encodingPrev
 		op.Status, op.Reason = "manual", "Winning rule uses a different trigger"
 	case preview.AutomationTrigger == "schedule" && !slices.Contains(preview.RuleIDs, rule.ID):
 		op.Status, op.Reason = "manual", "Winning rule is scheduled at another time"
-	case !rule.audioOnly():
+	case !rule.audioOnly() || rule.Level: // leveling must not take its own output again
 		var generated map[string]any
 		if _, err := getRecord(p.conn, recordGenerated, op.FileID, &generated); err != nil {
 			return err
@@ -382,6 +383,9 @@ func (p *previewPlanner) inspectBatch(ctx context.Context, accept func(*encoding
 			}
 			if err != nil {
 				op.Status, op.Reason = "blocked", err.Error()
+				if op.Rule.repair() && strings.HasPrefix(err.Error(), "Could not probe media") {
+					op.Reason = "Too damaged to read; it needs a new download"
+				}
 			}
 		})
 	}
@@ -391,7 +395,11 @@ func (p *previewPlanner) inspectBatch(ctx context.Context, accept func(*encoding
 			return err
 		}
 		if op.Status == "ready" {
-			if err := op.setRecipe(); err != nil {
+			err := op.setRecipe()
+			if err == nil && op.Status == "ready" && op.Rule.hasExtras() {
+				err = p.checkExtras(ctx, op.Rule)
+			}
+			if err != nil {
 				op.Status, op.Reason = "blocked", err.Error()
 			}
 		}
@@ -412,6 +420,7 @@ type completedEncoding struct {
 	QuickHash    string `json:"quickHash"`
 	OutputFileID string `json:"outputFileId"`
 	NotSmaller   bool   `json:"notSmaller"`
+	Skip         string `json:"skip,omitempty"` // why the file needs nothing
 }
 
 func (p *previewPlanner) planRecipe(ctx context.Context, op *encodingOperation) error {
@@ -420,17 +429,32 @@ func (p *previewPlanner) planRecipe(ctx context.Context, op *encodingOperation) 
 	if _, err := getRecord(p.conn, recordCompleted, op.completedKey(), &completed); err != nil {
 		return err
 	}
+	if rule.repair() {
+		// A full check also answers a quick one.
+		for _, key := range []string{op.skipKey(), op.healthKey("")} {
+			if completed.ActionKey != "" {
+				break
+			}
+			if _, err := getRecord(p.conn, recordCompleted, key, &completed); err != nil {
+				return err
+			}
+		}
+	}
 	codecChanged := media.Codec != rule.Codec
 	switch {
+	case completed.Skip != "" && completed.QuickHash == op.QuickHash:
+		op.Status, op.Reason = "unchanged", completed.Skip
 	case completed.ActionKey == op.ActionKey && completed.QuickHash == op.QuickHash &&
 		(completed.NotSmaller || slices.Contains(op.SceneFiles, completed.OutputFileID)):
 		op.Status, op.Reason = "unchanged", "An encoded version already exists for these settings"
 		if completed.NotSmaller {
 			op.Reason = "Would not get smaller with these settings"
 		}
+	case rule.repair():
+		return nil // the run finds out what the file needs
 	case rule.audioOnly():
 		// Its video is copied.
-	case rule.Action == "resize" && slices.Equal(op.Dimensions, []int{media.Width, media.Height}):
+	case rule.Action == "resize" && slices.Equal(op.Dimensions, []int{media.Width, media.Height}) && op.FPS == "":
 		op.Status, op.Reason = "unchanged", "Already within the requested resolution"
 	case rule.Quality == "visual":
 		if err := p.applySavedQuality(ctx, op); err != nil {
@@ -441,7 +465,7 @@ func (p *previewPlanner) planRecipe(ctx context.Context, op *encodingOperation) 
 			op.Status, op.Reason = "blocked", display.Error()
 			return nil
 		}
-	case rule.Quality == "source" && rule.Action == "reencode" && !codecChanged:
+	case rule.Quality == "source" && rule.Action == "reencode" && !codecChanged && op.FPS == "":
 		op.Status, op.Reason = "unchanged", "Already uses "+map[string]string{"h264": "H.264", "hevc": "H.265"}[rule.Codec]
 	case rule.Quality != "source" && media.Bitrate > 0 && media.Bitrate <= *op.Mbps*1e6:
 		if rule.Action == "reencode" && codecChanged {
@@ -458,37 +482,68 @@ func (p *previewPlanner) planRecipe(ctx context.Context, op *encodingOperation) 
 	return nil
 }
 
+// encoder is the encoder a run would use now, or empty when none works.
+func (p *previewPlanner) encoder(ctx context.Context, rule encodingRule) (string, error) {
+	key := rule.encoderChoice()
+	encoder, cached := p.encoders[key]
+	if cached {
+		return encoder, nil
+	}
+	choices, fallback := []string{rule.Encoder}, rule.fallback(p.limits)
+	switch rule.Encoder {
+	case "auto":
+		choices = automaticEncoders
+	case "cpu":
+	default:
+		if fallback == "wait" {
+			encoder, choices = encoderName(rule.Codec, rule.Encoder), nil
+		} else if fallback == "cpu" {
+			choices = append(choices, "cpu")
+		}
+	}
+	for _, kind := range choices {
+		if p.tools.FFmpeg == "" {
+			return "", missingTool("ffmpeg")
+		}
+		name := encoderName(rule.Codec, kind)
+		if encoderUsable(ctx, p.tools.FFmpeg, name, pixelFormat(name, rule.Bits), p.limits.Priority, p.limits.GPU) {
+			encoder = name
+			break
+		}
+		if err := context.Cause(ctx); err != nil {
+			return "", err
+		}
+	}
+	p.encoders[key] = encoder
+	return encoder, nil
+}
+
+// checkExtras tests each profile's extra options once per preview. Without a
+// working encoder there is nothing to test; the run reports that itself.
+func (p *previewPlanner) checkExtras(ctx context.Context, rule encodingRule) error {
+	key := rule.actionKey()
+	if result, tested := p.extras[key]; tested {
+		return result
+	}
+	encoder, err := p.encoder(ctx, rule)
+	if err != nil {
+		return err
+	}
+	if encoder != "" && encoderUsable(ctx, p.tools.FFmpeg, encoder, pixelFormat(encoder, rule.Bits), p.limits.Priority, p.limits.GPU) {
+		err = p.tools.testExtras(ctx, rule, encoder, p.limits.Priority, p.limits.GPU)
+	}
+	if cause := context.Cause(ctx); cause != nil {
+		return cause
+	}
+	p.extras[key] = err
+	return err
+}
+
 func (p *previewPlanner) applySavedQuality(ctx context.Context, op *encodingOperation) error {
 	rule := op.Rule
-	key := [2]string{rule.Codec, rule.Encoder}
-	encoder, cached := p.encoders[key]
-	if !cached {
-		choices := []string{rule.Encoder}
-		switch rule.Encoder {
-		case "auto":
-			choices = []string{"nvenc", "qsv", "amf", "cpu"}
-		case "cpu":
-		default:
-			if p.limits.Fallback == "wait" {
-				encoder, choices = encoderName(rule.Codec, rule.Encoder), nil
-			} else if p.limits.Fallback == "cpu" {
-				choices = append(choices, "cpu")
-			}
-		}
-		for _, kind := range choices {
-			if p.tools.FFmpeg == "" {
-				return missingTool("ffmpeg")
-			}
-			name := encoderName(rule.Codec, kind)
-			if encoderUsable(ctx, p.tools.FFmpeg, name, p.limits.Priority, p.limits.GPU) {
-				encoder = name
-				break
-			}
-			if err := context.Cause(ctx); err != nil {
-				return err
-			}
-		}
-		p.encoders[key] = encoder
+	encoder, err := p.encoder(ctx, rule)
+	if err != nil {
+		return err
 	}
 	if encoder == "" {
 		return encodingError("No usable encoder for the selected codec")

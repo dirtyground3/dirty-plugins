@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"database/sql"
+	"encoding/json"
 	"io"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
@@ -10,17 +11,18 @@ import (
 
 // encodingArgs are the arguments the panel and queued steps send.
 type encodingArgs struct {
-	ID                string   `json:"id"`
-	Page              int      `json:"page"`
-	Automatic         bool     `json:"automatic"`
-	ExcludedScenes    []string `json:"excludedScenes"`
-	ActionID          string   `json:"actionId"`
-	Confirmed         bool     `json:"confirmed"`
-	Retry             bool     `json:"retry"`
-	Trigger           string   `json:"trigger"`
-	AutomationTrigger string   `json:"automationTrigger"`
-	RuleIDs           []string `json:"ruleIds"`
-	Scenes            []int64  `json:"scenes"`
+	ID                string          `json:"id"`
+	Page              int             `json:"page"`
+	Automatic         bool            `json:"automatic"`
+	ExcludedScenes    []string        `json:"excludedScenes"`
+	ActionID          string          `json:"actionId"`
+	Confirmed         bool            `json:"confirmed"`
+	Retry             bool            `json:"retry"`
+	Trigger           string          `json:"trigger"`
+	AutomationTrigger string          `json:"automationTrigger"`
+	RuleIDs           []string        `json:"ruleIds"`
+	Scenes            []int64         `json:"scenes"`
+	Profile           json.RawMessage `json:"profile"`
 }
 
 // runEncoding serves encoding previews, status views and run controls.
@@ -33,6 +35,8 @@ func runEncoding(conn *sql.Conn, connection *stash.Connection, request protocol.
 	switch request.Mode {
 	case "capabilities":
 		return s.capabilities()
+	case "checkProfile":
+		return s.inspectProfile(args.Profile)
 	case "preview":
 		return s.queuePreview(args.Automatic)
 	case "plan":

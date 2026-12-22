@@ -23,11 +23,92 @@ func decodeEncoding(raw json.RawMessage) (encodingSection, error) {
 	if section.Rules == nil {
 		section.Rules = []encodingRule{}
 	}
-	if slices.ContainsFunc(section.Rules, func(r encodingRule) bool { return r.raw == nil }) {
-		return encodingSection{}, errors.New("Check the encoding settings: a rule is empty")
+	if slices.ContainsFunc(slices.Concat(section.Rules, section.Profiles), func(r encodingRule) bool { return r.raw == nil }) {
+		return encodingSection{}, errors.New("Check the encoding settings: a rule or profile is empty")
+	}
+	fresh := section.Profiles == nil
+	if err := section.adoptRecipes(); err != nil {
+		return encodingSection{}, fmt.Errorf("Check the encoding settings: %w", err)
+	}
+	if fresh {
+		section.Profiles = append(section.Profiles, encodingSpec.Profiles...)
 	}
 	return section, nil
 }
+
+// adoptRecipes moves the recipes of rules saved without a profile into profiles
+// named after them. Rules with the same recipe share one.
+func (s *encodingSection) adoptRecipes() error {
+	shared := map[string]string{}
+	for i, rule := range s.Rules {
+		if rule.Profile != "" {
+			continue
+		}
+		own, recipe := map[string]any{}, map[string]any{}
+		for key, value := range rule.raw {
+			if slices.Contains(ruleKeys, key) {
+				own[key] = value
+			} else if key != "profile" {
+				recipe[key] = value
+			}
+		}
+		key := digest(recipe)
+		if shared[key] == "" {
+			shared[key] = "profile-" + rule.ID
+			recipe["id"], recipe["name"] = shared[key], cmp.Or(strings.TrimSpace(rule.Name), "Profile")
+			profile, err := ruleFromFields(recipe)
+			if err != nil {
+				return err
+			}
+			s.Profiles = append(s.Profiles, profile)
+		}
+		own["profile"] = shared[key]
+		var err error
+		if s.Rules[i], err = ruleFromFields(own); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s encodingSection) profile(id string) (encodingRule, bool) {
+	index := slices.IndexFunc(s.Profiles, func(p encodingRule) bool { return p.ID == id })
+	if index < 0 {
+		return encodingRule{}, false
+	}
+	return s.Profiles[index], true
+}
+
+// resolve gives each rule its profile's recipe. Profile names stay out, so
+// renaming one keeps previews and remembered outputs.
+func (s encodingSection) resolve() (encodingSection, error) {
+	rules := make([]encodingRule, len(s.Rules))
+	for i, rule := range s.Rules {
+		profile, found := s.profile(rule.Profile)
+		if !found {
+			return encodingSection{}, errMissingProfile
+		}
+		raw := map[string]any{}
+		for key, value := range profile.raw {
+			if !slices.Contains(ruleKeys, key) {
+				raw[key] = value
+			}
+		}
+		for _, key := range ruleKeys {
+			if value, found := rule.raw[key]; found {
+				raw[key] = value
+			}
+		}
+		var err error
+		if rules[i], err = ruleFromFields(raw); err != nil {
+			return encodingSection{}, err
+		}
+	}
+	s.Rules, s.Profiles = rules, nil
+	return s, nil
+}
+
+var errMissingProfile = errors.New("Choose a profile for each rule")
 
 // project adds the trigger execution assigns to each rule, Manual when it has none.
 func (s encodingSection) project(execution executionConfig) encodingSettingsValue {
@@ -45,10 +126,19 @@ func (s encodingSection) project(execution executionConfig) encodingSettingsValu
 
 type encodingChoice[T comparable] struct{ Value T }
 type encodingSchema struct {
-	FieldOrder      []string
-	Qualities       []encodingChoice[string]
-	VMAFTargets     []encodingChoice[float64]
-	CRF             map[string]map[string]float64 `json:"crf"`
+	FieldOrder  []string
+	Profiles    []encodingRule // what settings start with
+	Qualities   []encodingChoice[string]
+	VMAFTargets []encodingChoice[float64]
+	CRF         map[string]map[string]float64 `json:"crf"`
+	CRFRange    map[string][2]int             `json:"crfRange"`
+	Speeds      []encodingChoice[string]
+	FrameRates  []encodingChoice[float64]
+	Extras      struct {
+		MaxLength                int
+		Options, Params, Filters string
+		Owned                    map[string]string
+	}
 	QualityMbps1080 map[string]map[string]float64 `json:"qualityMbps1080p"`
 	Performance     struct {
 		DefaultProfile        string
@@ -143,21 +233,31 @@ func checkPerformance(raw json.RawMessage) error {
 	return nil
 }
 
-func (r encodingRule) check() error {
+func (r encodingRule) checkRule() error {
 	if _, found := r.raw["maxFiles"]; found {
 		if err := checkLimit("files", int64(r.MaxFiles)); err != nil {
 			return err
 		}
 	}
+	if r.Enabled && strings.TrimSpace(r.Name) == "" {
+		return errors.New("Enabled rules need a name")
+	}
+	return nil
+}
+
+func (r encodingRule) checkProfile() error {
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("Each profile needs a name")
+	}
 	resize := r.Action == "resize"
-	if !resize && r.Action != "reencode" {
-		return errors.New("Invalid rule action")
+	if !resize && r.Action != "reencode" && !r.repair() {
+		return errors.New("Invalid profile action")
 	}
 	if !slices.Contains([]string{"", "aac", "keep", "only"}, r.Audio) {
 		return errors.New("Invalid audio choice")
 	}
-	if r.Enabled && strings.TrimSpace(r.Name) == "" {
-		return errors.New("Enabled rules need a name")
+	if r.Level && r.Audio == "keep" {
+		return errors.New("Leveling the volume changes the audio, so it cannot stay as it is")
 	}
 	if (r.Codec != "h264" && r.Codec != "hevc") || !slices.Contains([]string{"auto", "cpu", "nvenc", "qsv", "amf"}, r.Encoder) {
 		return errors.New("Invalid codec or encoder")
@@ -167,6 +267,25 @@ func (r encodingRule) check() error {
 	}
 	if !validChoice(encodingSpec.Qualities, r.Quality) {
 		return errors.New("Invalid quality preset")
+	}
+	if bounds := encodingSpec.CRFRange[r.Codec]; !r.audioOnly() && r.Quality == "crf" &&
+		!(r.CRF >= number(bounds[0]) && r.CRF <= number(bounds[1]) && float64(r.CRF) == math.Trunc(float64(r.CRF))) {
+		return fmt.Errorf("Constant quality must be a whole number from %d to %d", bounds[0], bounds[1])
+	}
+	if _, constant := constantQuality(r); r.repair() && !constant {
+		return errors.New("Repair needs a constant quality")
+	}
+	if r.Speed != "" && !validChoice(encodingSpec.Speeds, r.Speed) {
+		return errors.New("Choose an encoding speed")
+	}
+	if r.FPS != 0 && !validChoice(encodingSpec.FrameRates, float64(r.FPS)) {
+		return errors.New("Choose a frame rate limit")
+	}
+	if r.Bits != 0 && r.Bits != 8 && !(r.Bits == 10 && r.Codec == "hevc") {
+		return errors.New("Color must be 8-bit, or 10-bit with H.265")
+	}
+	if err := r.checkExtras(); err != nil {
+		return err
 	}
 	if !r.audioOnly() && r.Quality == "visual" && !validChoice(encodingSpec.VMAFTargets, float64(r.VMAF)) {
 		return errors.New("Choose a visual quality target")
@@ -193,7 +312,20 @@ func (s *encodingSection) check() error {
 			return errors.New("Each rule needs a unique ID")
 		}
 		seen[rule.ID] = true
-		if err := rule.check(); err != nil {
+		if err := rule.checkRule(); err != nil {
+			return err
+		}
+		if _, found := s.profile(rule.Profile); !found {
+			return errMissingProfile
+		}
+	}
+	seen = map[string]bool{"": true}
+	for _, profile := range s.Profiles {
+		if seen[profile.ID] {
+			return errors.New("Each profile needs a unique ID")
+		}
+		seen[profile.ID] = true
+		if err := profile.checkProfile(); err != nil {
 			return err
 		}
 	}

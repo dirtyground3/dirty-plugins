@@ -3,33 +3,22 @@
 Run after npm run build. --serve --stop-file retains the fixture for UI review.
 Never connects to live port 9999 or reads its media/database.
 """
-import argparse
 import hashlib
 import json
 from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
-import time
 
-from test_dirty_tasks_stash_integration import Fixture, identify_scene, add_build_mode_argument, select_build_mode, verify_served_bundle
+from stash_fixture import open_fixture, parse_arguments, serve, verify_served_bundle, wait_for
+from test_dirty_tasks_stash_integration import identify_scene
 from tasks_tagger_fixture import exercise_tag_updates
 
 
-def operation(fixture, plugin, **args):
-    if plugin == "dirtyTasks": args.setdefault("task", "organization")
-    value = fixture.gql('mutation($plugin:ID!,$args:Map!){runPluginOperation(plugin_id:$plugin,args:$args)}',
-                        {"plugin": plugin, "args": args})["runPluginOperation"]
-    for _ in range(5):
-        if isinstance(value, str):
-            value = json.loads(value)
-        elif isinstance(value, dict) and "error" in value:
-            raise RuntimeError(value["error"])
-        elif isinstance(value, dict) and "output" in value:
-            value = value["output"]
-        else:
-            return value
-    raise AssertionError(value)
+def operation(fixture, plugin, mode, **args):
+    if plugin == "dirtyTasks":
+        args.setdefault("task", "organization")
+    return fixture.operation(plugin, mode, **args)
 
 
 def settings(fixture, values=None):
@@ -141,6 +130,34 @@ def exercise(fixture):
     identify_scene(fixture, future_scene["id"], "Future reviewed")
     assert [path.name for path in automated_folder.iterdir()] == ["Future reviewed.mp4"]
     hashes["future reviewed.mp4"] = hashes[future.name]
+    # A scene matched after its Scan is moved by the next Scan, even when that Scan finds no changed file.
+    future_path = Path(next(scene for scene in scenes(fixture) if scene["id"] == future_scene["id"])["files"][0]["path"])
+    untouched = {scene["id"]: scene["files"][0]["path"] for scene in scenes(fixture) if scene["id"] != future_scene["id"]}
+    deleted = synthetic(fixture, "deleted", "white")
+    fixture.scan()
+    deleted_scene = next(scene for scene in scenes(fixture) if Path(scene["files"][0]["path"]).name == "deleted.mp4")
+    studio = fixture.gql('mutation{studioCreate(input:{name:"Matched later"}){id}}')["studioCreate"]["id"]
+    edit = "mutation($id:ID!,$studio:ID!){sceneUpdate(input:{id:$id,studio_id:$studio}){id}}"
+    for scene in (future_scene, deleted_scene):
+        fixture.gql(edit, {"id": scene["id"], "studio": studio})
+    fixture.gql("mutation($id:ID!){sceneDestroy(input:{id:$id,delete_file:true})}", {"id": deleted_scene["id"]})
+    assert future_path.exists(), "an edit alone moves nothing"
+
+    def scan_and_report():
+        """Run a Scan and report it as an open Stash page does."""
+        job = fixture.gql("mutation($input:ScanMetadataInput!){metadataScan(input:$input)}", {"input": {"paths": [str(fixture.root / "media")], "scanGenerateCovers": False}})["metadataScan"]
+        wait_for(lambda: not fixture.gql("{jobQueue{id}}")["jobQueue"])
+        start = fixture.gql("query($id:ID!){findJob(input:{id:$id}){startTime}}", {"id": job})["findJob"]["startTime"]
+        results = [operation(fixture, "dirtyTasks", mode="afterScan", jobId=job, startTime=start) for _ in range(2)]
+        wait_for(lambda: not fixture.gql("{jobQueue{id}}")["jobQueue"])
+        return results
+
+    first, second = scan_and_report()
+    assert "queuedJobId" in first and "skipped" in second, (first, second)
+    assert not future_path.exists() and (fixture.root / "media" / "Automated" / "Matched later" / future_path.name).exists()
+    assert {scene["id"]: scene["files"][0]["path"] for scene in scenes(fixture) if scene["id"] != future_scene["id"]} == untouched
+    assert all("skipped" in result for result in scan_and_report()), "nothing waits after the run"
+    print("PASS: the next Scan moves a scene edited after its own Scan, once and alone, and passes over a deleted one", flush=True)
     print("PASS: Scan moves without renaming; Identify renames independently under the same approval; a repeated Scan changes nothing", flush=True)
 
     current = scenes(fixture)
@@ -231,40 +248,16 @@ def exercise_destinations(fixture):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binary", required=True)
-    parser.add_argument("--serve", action="store_true")
-    parser.add_argument("--stop-file", type=Path)
-    add_build_mode_argument(parser)
-    args = parser.parse_args()
-    select_build_mode(args)
-    routing = Fixture(args.binary, prepare=add_video_sources)
-    try:
-        routing.gql("mutation{reloadPlugins}")
-        routing.gql("mutation{setPluginsEnabled(enabledMap:{dirtyPlugins:true,dirtyTasks:true})}")
+    args = parse_arguments(__doc__)
+    with open_fixture(args, "DirtyTasks", prepare=add_video_sources) as routing:
         exercise_destinations(routing)
-    finally:
-        routing.close()
-    fixture = Fixture(args.binary)
-    try:
-        fixture.gql("mutation{reloadPlugins}")
-        fixture.gql("mutation{setPluginsEnabled(enabledMap:{dirtyPlugins:true,dirtyTasks:true})}")
-        print("FIXTURE " + fixture.url + " " + str(fixture.root), flush=True)
+    with open_fixture(args, "DirtyTasks") as fixture:
         verify_frontend(fixture)
         ids = exercise(fixture)
         exercise_tag_updates(fixture, operation, settings)
         exercise_organization_recovery(fixture)
         print("FIXTURE_IDS " + json.dumps(ids), flush=True)
-        if args.serve:
-            print("UI " + fixture.url + "/plugins/dirty-plugins?plugin=dirtyTasks&docsCapture=1", flush=True)
-            while not args.stop_file or not args.stop_file.exists():
-                time.sleep(1)
-    except Exception:
-        fixture.log.flush()
-        print((fixture.root / "stash.log").read_text(encoding="utf-8", errors="replace")[-3000:], flush=True)
-        raise
-    finally:
-        fixture.close()
+        serve(args, fixture, "/plugins/dirty-plugins?plugin=dirtyTasks&docsCapture=1")
 
 
 if __name__ == "__main__":

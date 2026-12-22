@@ -56,24 +56,36 @@ func (n *number) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// encodingRule is one encoding rule. Its hashes cover every stored field, so the
-// stored JSON is kept and written back unchanged beside the fields Go reads.
+// encodingRule is one encoding rule with the recipe of its profile, as previews
+// and runs use it. In settings, a rule names its profile and a profile holds only
+// an ID, a name and the recipe. Hashes cover every stored field, so the stored
+// JSON is kept and written back unchanged beside the fields Go reads.
 type encodingRule struct {
 	ID        string        `json:"-"` // text or a number
 	Name      string        `json:"name"`
 	Enabled   bool          `json:"enabled"`
 	Trigger   string        `json:"trigger"` // older runs stored the trigger in the rule
-	Action    string        `json:"action"`  // resize or reencode
+	Action    string        `json:"action"`  // resize, reencode or repair
 	Audio     string        `json:"audio"`   // reencode only: aac (default), keep or only
+	Check     string        `json:"check"`   // repair only: quick decodes keyframes; empty decodes every frame
+	Direct    bool          `json:"direct"`  // repair only: re-encode without trying a copy first
+	Level     bool          `json:"level"`   // even out the volume; not with audio keep
 	Codec     string        `json:"codec"`   // h264 or hevc
 	Encoder   string        `json:"encoder"` // auto, cpu, nvenc, qsv or amf
 	Format    string        `json:"format"`  // keep or allow
-	Quality   string        `json:"quality"` // high, balanced, small, visual, source or custom
+	Quality   string        `json:"quality"` // high, balanced, small, crf, visual, source or custom
+	CRF       number        `json:"crf"`     // with quality crf only
 	VMAF      number        `json:"vmaf"`
 	Mbps      number        `json:"mbps"`
 	Width     number        `json:"width"`
 	Height    number        `json:"height"`
+	FPS       number        `json:"fps"`     // highest frame rate; 0 keeps the original
+	Bits      number        `json:"bits"`    // 8 or 10; 0 keeps the original color
+	Speed     string        `json:"speed"`   // empty is medium on the CPU and the GPU's own default
+	Options   string        `json:"options"` // extra encoder options, checked by extraOptions
+	Filters   string        `json:"filters"` // extra video filters, checked by extraFilters
 	MaxFiles  int           `json:"maxFiles"`
+	Profile   string        `json:"profile"` // in settings only
 	Condition ruleCondition `json:"condition"`
 	raw       map[string]any
 }
@@ -96,10 +108,35 @@ func (r *encodingRule) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// ruleKeys are the fields of a rule that do not change what it does to a file.
+// Every other field belongs to its profile's recipe.
+var ruleKeys = []string{"id", "name", "mode", "trigger", "enabled", "condition", "maxFiles"}
+
+func ruleFromFields(raw map[string]any) (encodingRule, error) {
+	var rule encodingRule
+	err := rule.UnmarshalJSON(mustJSON(raw))
+	return rule, err
+}
+
 func (r encodingRule) MarshalJSON() ([]byte, error) { return json.Marshal(r.raw) }
 
-// audioOnly rules convert WMA audio and copy the video.
+// audioOnly rules convert or level the audio and copy the video.
 func (r encodingRule) audioOnly() bool { return r.Action == "reencode" && r.Audio == "only" }
+
+// repair rules copy a damaged file into a clean one and re-encode only what
+// stays damaged.
+func (r encodingRule) repair() bool { return r.Action == "repair" }
+
+// kind groups the rules that compete for a scene, in the order they are tried.
+func (r encodingRule) kind() int {
+	switch {
+	case r.repair():
+		return 0
+	case r.audioOnly():
+		return 2
+	}
+	return 1
+}
 
 // fitRule reads rules saved before the audio action and the All scenes switch
 // became a Reencode audio choice and an empty filter.
@@ -117,6 +154,20 @@ func fitRule(rule map[string]any) map[string]any {
 	}
 	if rule["action"] != "reencode" || rule["audio"] == "aac" {
 		delete(rule, "audio")
+	}
+	if rule["level"] == false || rule["audio"] == "keep" {
+		delete(rule, "level")
+	}
+	if rule["action"] == "repair" {
+		for _, key := range []string{"level", "fps", "bits", "options", "filters"} {
+			delete(rule, key)
+		}
+	}
+	if rule["action"] != "repair" || rule["check"] != "quick" {
+		delete(rule, "check")
+	}
+	if rule["action"] != "repair" || rule["direct"] != true {
+		delete(rule, "direct")
 	}
 	return rule
 }
@@ -156,6 +207,7 @@ type mediaStream struct {
 	Channels       int               `json:"channels,omitempty"`
 	BitRate        string            `json:"bit_rate,omitempty"`
 	AvgFrameRate   string            `json:"avg_frame_rate,omitempty"`
+	PixFmt         string            `json:"pix_fmt,omitempty"`
 	StartTime      string            `json:"start_time,omitempty"`
 	Duration       string            `json:"duration,omitempty"`
 	NbFrames       string            `json:"nb_frames,omitempty"`
@@ -180,11 +232,14 @@ type encodingOperation struct {
 	QuickHash             string          `json:"quickHash,omitempty"`
 	Media                 *mediaInfo      `json:"media,omitempty"`
 	Dimensions            []int           `json:"dimensions,omitempty"`
+	FPS                   string          `json:"fps,omitempty"` // only when the rule lowers the frame rate
 	Mbps                  *float64        `json:"mbps,omitempty"`
 	CRF                   *float64        `json:"crf,omitempty"`
 	VMAF                  *float64        `json:"vmaf,omitempty"`
 	MeasuredWith          string          `json:"measuredWith,omitempty"`
 	Convert               bool            `json:"convert,omitempty"`
+	Gains                 []float64       `json:"gains,omitempty"`  // dB for each audio track, once measured
+	Remade                string          `json:"remade,omitempty"` // what a repair re-encoded: video, audio or both
 	ActionKey             string          `json:"actionKey,omitempty"`
 	Destination           string          `json:"destination,omitempty"`
 	Muxer                 string          `json:"muxer,omitempty"`
@@ -207,6 +262,7 @@ type encodingOperation struct {
 // encodingSection is the stored encoding section.
 type encodingSection struct {
 	SchemaVersion int             `json:"schemaVersion,omitzero"`
+	Profiles      []encodingRule  `json:"profiles,omitzero"`
 	Rules         []encodingRule  `json:"rules"`
 	Performance   json.RawMessage `json:"performance,omitempty"`
 }
@@ -334,13 +390,17 @@ func rulesDigest(rules []encodingRule) string {
 }
 
 // actionKey identifies what a rule does to a file's bytes. Converting only the
-// audio depends only on the format policy; the default audio choice is not stored.
+// audio depends only on the format policy and leveling; default choices are not stored.
 func (r encodingRule) actionKey() string {
 	if r.audioOnly() {
-		return digest(map[string]any{"action": "audio", "format": r.raw["format"]})
+		key := map[string]any{"action": "audio", "format": r.raw["format"]}
+		if r.Level {
+			key["level"] = true
+		}
+		return digest(key)
 	}
 	value := maps.Clone(r.raw)
-	for _, key := range []string{"id", "name", "mode", "trigger", "enabled", "condition", "maxFiles"} {
+	for _, key := range ruleKeys {
 		delete(value, key)
 	}
 	if value["audio"] == "aac" {
@@ -351,3 +411,20 @@ func (r encodingRule) actionKey() string {
 
 // completedKey names the remembered outcome of one source file and recipe.
 func (op *encodingOperation) completedKey() string { return digest([]any{op.FileID, op.ActionKey}) }
+
+// skipKey names why a run left a file alone. A healthy file stays healthy when
+// the settings of a repair change.
+func (op *encodingOperation) skipKey() string {
+	if op.Rule.repair() {
+		return op.healthKey(op.Rule.Check)
+	}
+	return op.completedKey()
+}
+
+func (op *encodingOperation) healthKey(check string) string {
+	key := []any{op.FileID, "repair"}
+	if check != "" {
+		key = append(key, check)
+	}
+	return digest(key)
+}
