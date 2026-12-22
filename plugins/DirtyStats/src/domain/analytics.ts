@@ -1,6 +1,6 @@
 import { world } from "../runtime";
 import { CONSTELLATION_EDGE_BUDGET, displayedConstellationLinks } from "./constellationLinks";
-import { statsTheme, themeColor } from "../settings";
+import { chartColors, themeColor } from "../settings";
 import type { StatsFilter } from "../runtime";
 import type {
   ChartEvent,
@@ -21,7 +21,6 @@ import type {
   StatsStudioPoint,
   StatsTagClusters,
   TagRow,
-  WorldData,
   WorldFeature,
 } from "../types";
 const MONTHS = [
@@ -1035,8 +1034,7 @@ function tagDnaColor(row: TagRow, metric: string, maximum: number) {
 
 function tagRampColor(ratio: number) {
   const clamped = Math.max(0, Math.min(1, ratio));
-  const low = statsTheme().tagLow,
-    high = statsTheme().tagHigh;
+  const { tagLow: low, tagHigh: high } = chartColors();
   return "rgb(" + low.map((channel, index) => Math.round(channel + (high[index] - channel) * clamped)).join(",") + ")";
 }
 
@@ -1081,7 +1079,7 @@ export function tagDnaSeriesData(stats: { rows: TagRow[] }, metric: string, maxT
       },
       itemStyle: {
         color: fill,
-        borderColor: row.id === selected ? themeColor("selection") : themeColor("background"),
+        borderColor: row.id === selected ? themeColor("selection") : themeColor("bg"),
         borderWidth: row.id === selected ? 4 : 2,
       },
     };

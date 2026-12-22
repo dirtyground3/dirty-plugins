@@ -1,61 +1,44 @@
-import { PerformerCards } from "./Cards";
-import { StatsState, chartImage, exportButton, pageToolbar } from "./Primitives";
+import { ChartPage, SettingSelect, useChartPage, usePageChart } from "./ChartPage";
+import { StatsState } from "./Primitives";
 import {
   aggregateScatter,
   nearestScatterOption,
-  performerVariables,
   scatterClickHitsPoint,
   scatterGuideForClick,
   scatterSeriesData,
 } from "../domain/analytics";
+import { scatterOption } from "../domain/chartOptions";
 import { React } from "../runtime";
-import { STATS_SETTING_SPECS, useChartTheme, useStatsSetting } from "../settings";
-import * as chartLifecycle from "../domain/charts";
-import * as chartOptions from "../domain/chartOptions";
-import * as dataLoader from "../domain/data";
+import { STATS_SETTING_SPECS, useStatsSetting } from "../settings";
 import type * as R from "react";
 import type { PageProps } from "../props";
-import type { ChartInstance, StatsPerformer, StatsScene } from "../types";
+
 export function PerformerScatterPage(props: PageProps): R.ReactElement | null {
-  const chartTheme = useChartTheme();
-  const pageData = dataLoader.usePageData<StatsScene & StatsPerformer>(),
-    performers = pageData.rows,
-    loading = pageData.loading,
-    error = pageData.error;
-  const [chartError, setChartError] = React.useState("");
-  const [selected, setSelected] = React.useState<string | null>(null);
   const [minRating, setMinRating] = useStatsSetting("scatterMinRating");
   const [maxScenes, setMaxScenes] = useStatsSetting("scatterMaxScenes");
-  const [refresh, setRefresh] = React.useState(0);
-  const node = React.useRef<HTMLDivElement>(null),
-    chartRef = React.useRef<ChartInstance | null>(null);
-  const queryKey = JSON.stringify(performerVariables(props.filter, 1));
+  const page = useChartPage({
+    filter: props.filter,
+    entity: "performers",
+    query:
+      "query DirtyStatsPerformerScatter($filter:FindFilterType!,$performerFilter:PerformerFilterType){findPerformers(filter:$filter,performer_filter:$performerFilter){count performers{id name rating100 scene_count}}}",
+    resetOn: [minRating, maxScenes],
+  });
+  const { rows: performers, selected } = page;
   const stats = React.useMemo(
     () => aggregateScatter(performers, minRating, maxScenes),
     [performers, minRating, maxScenes],
   );
-  React.useEffect(() => {
-    setSelected(null);
-  }, [queryKey, minRating, maxScenes]);
-  pageData.useLoad(
+  usePageChart(
+    page,
     {
-      query:
-        "query DirtyStatsPerformerScatter($filter:FindFilterType!,$performerFilter:PerformerFilterType){findPerformers(filter:$filter,performer_filter:$performerFilter){count performers{id name rating100 scene_count}}}",
-      variables: page => performerVariables(props.filter, page),
-      entity: "performers",
-    },
-    [queryKey, refresh],
-  );
-  chartLifecycle.useChart(() => {
-    if (loading || error || !node.current || !stats.points.length) return;
-    return {
-      node: node.current,
-      chartRef,
-      configure: chart => {
+      shown: stats.points.length,
+      option: () => scatterOption(stats, selected, maxScenes, minRating),
+      seriesData: () => scatterSeriesData(stats, selected),
+      clicks: chart => {
         chart.on("click", event => {
-          if (event.componentType === "series" && event.data && event.data.id)
-            setSelected(current => (current === event.data.id ? null : event.data.id));
+          if (event.componentType === "series" && event.data?.id) page.toggle(event.data.id);
         });
+        // A click on empty space near an axis moves that limit.
         chart.getZr().on("click", event => {
           const pixel = [event.offsetX, event.offsetY];
           if (!stats.points.length || !chart.containPixel({ gridIndex: 0 }, pixel)) return;
@@ -70,133 +53,56 @@ export function PerformerScatterPage(props: PageProps): R.ReactElement | null {
             /* keep the container fallback */
           }
           const guide = scatterGuideForClick(rect, pixel);
-          if (guide === "scatterMinRating") {
+          if (guide === "scatterMinRating")
             setMinRating(nearestScatterOption(STATS_SETTING_SPECS.scatterMinRating.options, value[0]));
-          } else if (guide === "scatterMaxScenes") {
+          else if (guide === "scatterMaxScenes")
             setMaxScenes(nearestScatterOption(STATS_SETTING_SPECS.scatterMaxScenes.options, value[1]));
-          }
         });
-        chart.setOption(chartOptions.scatterOption(stats, selected, maxScenes, minRating));
-        setChartError("");
       },
-      onError: err => {
-        setChartError(err.message);
-      },
-    };
-  }, [stats, loading, error, chartTheme]);
-  React.useEffect(() => {
-    if (chartRef.current) chartRef.current.setOption({ series: [{ data: scatterSeriesData(stats, selected) }] });
-  }, [selected, stats, loading, error, chartTheme]);
+    },
+    [stats],
+  );
   const hasLimits = minRating > 0 || maxScenes > 0;
   const matching = React.useMemo(() => {
     if (selected != null) return stats.points.filter(point => point.id === selected);
     return hasLimits ? stats.points.filter(point => point.highlight) : stats.points;
   }, [stats, selected, hasLimits]);
   return (
-    <section className="dirty-stats-content">
-      {pageToolbar(
-        loading
+    <ChartPage
+      page={page}
+      summary={
+        page.loading
           ? "Loading performers..."
-          : stats.points.length + " rated performers \u00b7 " + stats.highlights + " high rating, few scenes",
-        loading,
-        () => {
-          setRefresh(refresh + 1);
-        },
-      )}
-      {error ? (
-        <StatsState detail={error + " Use Refresh to retry."} role="alert" title="Could not load performers" />
-      ) : null}
-      {!loading && !error && stats.points.length ? (
-        <section className="dirty-stats-map-panel dirty-ui-panel" aria-label="Performer rating versus scene count">
-          <div className="dirty-stats-map-controls">
-            {selected != null ? (
-              <button
-                className="btn btn-secondary dirty-ui-button"
-                onClick={() => {
-                  setSelected(null);
-                }}
-              >
-                Clear selection
-              </button>
-            ) : null}
-            <label className="dirty-stats-date-basis">
-              {"Minimum rating"}
-              <select
-                className="form-control dirty-ui-select dirty-stats-statistic"
-                value={minRating}
-                onChange={event => {
-                  setMinRating(Number(event.target.value));
-                }}
-              >
-                {STATS_SETTING_SPECS.scatterMinRating.options.map(value => {
-                  return (
-                    <option key={value} value={value}>
-                      {value ? value + "+" : "Any"}
-                    </option>
-                  );
-                })}
-              </select>
-            </label>
-            <label className="dirty-stats-date-basis">
-              {"Maximum scenes"}
-              <select
-                className="form-control dirty-ui-select dirty-stats-statistic"
-                value={maxScenes}
-                onChange={event => {
-                  setMaxScenes(Number(event.target.value));
-                }}
-              >
-                {STATS_SETTING_SPECS.scatterMaxScenes.options.map(value => {
-                  return (
-                    <option key={value} value={value}>
-                      {value ? value : "Any"}
-                    </option>
-                  );
-                })}
-              </select>
-            </label>
-            {exportButton(
-              chartRef,
-              "DirtyStats-rating-vs-scenes.png",
-              loading || Boolean(error) || Boolean(chartError),
-            )}
-          </div>
-          {chartImage(
-            node,
-            "dirty-stats-growth-chart",
-            "Scatter plot of performer rating out of ten versus number of scenes. Highlighted points have a high rating and few scenes.",
-          )}
-        </section>
-      ) : null}
-      {chartError ? <StatsState detail={chartError} role="alert" title="Chart unavailable" /> : null}
-      {!loading && !error && !stats.points.length ? (
-        <StatsState title="No rated performers match these filters." />
-      ) : null}
-      <p>
-        Each dot shows a performer's rating out of ten and their scene count. The cards below show performers who meet
-        the selected limits. Click any dot to show that performer. Click empty space near the bottom to set the minimum
-        rating or near the left to set the maximum scenes.
-      </p>
-      {!loading && !error && (stats.missingRating || stats.missingScenes) ? (
-        <p role="status">
-          {stats.missingRating +
+          : stats.points.length + " rated performers · " + stats.highlights + " high rating, few scenes"
+      }
+      failure="performers"
+      label="Performer rating versus scene count"
+      shown={stats.points.length}
+      controls={
+        <React.Fragment>
+          <SettingSelect
+            name="scatterMinRating"
+            label="Minimum rating"
+            format={value => (value ? value + "+" : "Any")}
+          />
+          <SettingSelect name="scatterMaxScenes" label="Maximum scenes" format={value => value || "Any"} />
+        </React.Fragment>
+      }
+      filename="DirtyStats-rating-vs-scenes.png"
+      image="Scatter plot of performer rating out of ten versus number of scenes. Highlighted points have a high rating and few scenes."
+      empty={<StatsState title="No rated performers match these filters." />}
+      about="Each dot shows a performer's rating out of ten and their scene count. The cards below show performers who meet the selected limits. Click any dot to show that performer. Click empty space near the bottom to set the minimum rating or near the left to set the maximum scenes."
+      omitted={
+        stats.missingRating || stats.missingScenes
+          ? stats.missingRating +
             " performers without a rating and " +
             stats.missingScenes +
-            " with an unavailable scene count were omitted."}
-        </p>
-      ) : null}
-      {!loading && !error ? (
-        <PerformerCards
-          performers={matching}
-          filter={props.filter}
-          title={selected == null ? "Matching performers" : "Selected performer"}
-          selection={selected}
-          clearSelection={() => {
-            setSelected(null);
-          }}
-          clearLabel="Clear selection"
-        />
-      ) : null}
-    </section>
+            " with an unavailable scene count were omitted."
+          : null
+      }
+      performers={matching}
+      title={selected == null ? "Matching performers" : "Selected performer"}
+      clearLabel="Clear selection"
+    />
   );
 }

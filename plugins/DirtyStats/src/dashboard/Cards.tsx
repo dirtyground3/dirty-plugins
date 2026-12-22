@@ -1,4 +1,5 @@
 import { State } from "./Chart";
+import { PerformerCard, deceasedIds } from "../components/Cards";
 import { orderedCards } from "../domain/analytics";
 import { useDeletedCard } from "../domain/data";
 import { docsCaptureEnabled } from "../domain/filters";
@@ -48,7 +49,7 @@ export function PerformerCardWidget(props: CardWidgetProps): R.ReactElement | nu
   if (!ready || query.loading || deletedId) return <State title="Loading performer cards…" />;
   if (query.error) return <State title="Could not load performer cards" detail={query.error.message} role="alert" />;
   const cards = orderedCards(query.data && query.data.findPerformers ? query.data.findPerformers.performers : [], ids);
-  const deceasedIds = new Set(rows.filter(performer => performer.death_date).map(performer => String(performer.id)));
+  const deceased = deceasedIds(rows);
   return (
     <div className="dirty-stats-dashboard-performer-cards">
       {props.widget.options.showHeader === false ? null : (
@@ -57,15 +58,9 @@ export function PerformerCardWidget(props: CardWidgetProps): R.ReactElement | nu
         </p>
       )}
       <div className="dirty-stats-dashboard-card-grid">
-        {cards.map(performer => {
-          const deceased = deceasedIds.has(String(performer.id));
-          return (
-            <div key={performer.id} className={"dirty-stats-performer-column" + (deceased ? " is-deceased" : "")}>
-              {deceased ? <span className="dirty-stats-memorial-label">In memoriam</span> : null}
-              <api.components.PerformerCard performer={performer} />
-            </div>
-          );
-        })}
+        {cards.map(performer => (
+          <PerformerCard key={performer.id} performer={performer} deceased={deceased.has(String(performer.id))} />
+        ))}
       </div>
     </div>
   );

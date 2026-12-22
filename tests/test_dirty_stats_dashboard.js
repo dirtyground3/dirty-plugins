@@ -181,21 +181,6 @@ assert.equal(
 );
 
 assert.deepEqual(plain(helpers.normalizeWidgets([], false)), [], "an intentionally empty dashboard must remain empty");
-assert.deepEqual(
-  plain(
-    helpers.requiredGroups([
-      { statistic: "ratings" },
-      { statistic: "countRating" },
-      { statistic: "repeatOffenders" },
-      { statistic: "qualityEfficiency" },
-      { statistic: "tags" },
-      { statistic: "origin" },
-      { statistic: "birthdays" },
-    ]),
-  ),
-  ["performers", "scenes", "tags"],
-  "compatible widgets share dashboard datasets while tag payloads load only for Tag DNA",
-);
 const resources = plain(
   helpers.requiredResources([
     { statistic: "ratings", filter: { find: {}, object: {}, count: 0 } },
@@ -708,13 +693,13 @@ for (const name of Object.keys(ageMetricOptions)) {
 originContext.window.location = { pathname: "/plugins/dirty-stats/scenes" };
 const sceneFilter = { makeFindFilter: () => ({}), makeFilter: () => ({}) };
 const growthPage = originCore.views.GrowthPage;
-let growthHookIndex = 0;
 const growthReact = originContext.window.PluginApi.React;
 growthReact.useRef = value => ({ current: value });
 growthReact.useEffect = () => {};
 growthReact.useMemo = callback => callback();
-growthReact.useState = value => [growthHookIndex++ === 2 ? false : value, () => {}];
-const growthView = growthPage({ filter: sceneFilter });
+growthReact.useState = value => [value === true ? false : value, () => {}]; // not loading
+const growthShell = growthPage({ filter: sceneFilter });
+const growthView = growthShell.type(growthShell.props);
 assert.equal(
   nodes(growthView).filter(node => node.type === "p").length,
   0,
@@ -838,7 +823,7 @@ for (const size of ["small", "medium", "large"]) {
       "the performer count follows the shared preference",
     );
     assert.equal(
-      rendered.filter(node => node.type === "PerformerCard").length,
+      rendered.filter(node => node.type?.name === "PerformerCard").length,
       1,
       "hiding the count preserves native cards",
     );

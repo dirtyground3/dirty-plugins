@@ -10,13 +10,17 @@ const { installRegistration } = require("./shared_runtime");
 
 /** A Stats component compiled with its own runtime, with the chart module installed as the route does. */
 function runComponent(file, globals, { external, modules }) {
-  const charts = chartModule(globals.window);
-  const exports = runSource("DirtyStats", "component-test-entry.ts", globals, {
-    contents: 'export * from "./' + file.replace(/\.tsx$/, "") + '";\nexport { installCharts } from "./src/runtime";',
-    external: ["./echarts", ...external],
-    modules: { "./echarts": charts, ...modules },
-  });
-  exports.installCharts(charts);
+  const exports = runSource(
+    "DirtyStats",
+    "component-test-entry.ts",
+    { document: { documentElement: {} }, ...globals },
+    {
+      contents: 'export * from "./' + file.replace(/\.tsx$/, "") + '";\nexport { installCharts } from "./src/runtime";',
+      external,
+      modules,
+    },
+  );
+  exports.installCharts(chartModule(globals.window));
   return exports;
 }
 
@@ -228,9 +232,13 @@ test("performer versus scene ratings paginates native filters, selects performer
   await e.renderer.flush(render);
   tree = render();
   assert.equal(cards().props.performers.length, 2);
+  chart.handlers.get("click")({ componentType: "series", data: point });
+  await e.renderer.flush(render);
   findAll(tree, node => node.type === "button" && node.children.includes("Refresh"))[0].props.onClick();
   await e.renderer.flush(render);
   assert.equal(requests.length, 4, "refresh reloads all performer pages");
+  tree = render();
+  assert.equal(cards().props.performers.length, 2, "refresh clears the selection");
   e.renderer.unmount();
   assert.ok(requests.every(request => request.signal.aborted));
 });
@@ -393,7 +401,7 @@ test("full Origin retains map zoom across country, label, and theme changes and 
   assert.equal(chart.option.series[0].label.show, !checkbox.props.checked);
   e.modules.settings.syncSuiteTheme("paper");
   await e.renderer.flush(render);
-  assert.equal(chart.option.backgroundColor, e.modules.settings.themeColor("background"));
+  assert.equal(chart.option.backgroundColor, e.modules.settings.themeColor("bg"));
   assert.equal(chart.option.series[0].zoom, 3);
   assert.deepEqual(chart.option.series[0].center, [12, 24]);
   assert.equal(e.instances.length, 1);
@@ -439,7 +447,7 @@ test("dashboard reconciles requests individually, shares capacity, and rejects r
   await flush();
   assert.equal(calls.length, 4, "three datasets and one shared configuration request");
   const rows = key => calls.find(call => call.variables.filter?.q === key);
-  const sources = calls.find(call => call.query.includes("DashboardSources"));
+  const sources = calls.find(call => call.query.includes("DirtyStatsSources"));
   requested = [a, c, d];
   render();
   await flush();
@@ -524,10 +532,7 @@ test("dashboard capacity failure preserves rows and unmount discards delayed res
 });
 
 test("full Growth period selection reuses daily aggregation and preserves forecast values", async () => {
-  const e = environment({
-    graphql: async () => ({ configuration: { general: { stashes: [] } } }),
-    runPluginOperation: async () => ({ total: 10000, errors: [] }),
-  });
+  const e = environment();
   const scenes = Array.from({ length: 30 }, (_, i) => ({
     id: String(i),
     created_at: `2026-09-${String(i + 1).padStart(2, "0")}`,
@@ -561,7 +566,10 @@ test("full Growth period selection reuses daily aggregation and preserves foreca
             descriptors.push(describe);
           },
         },
-        "../domain/data": { usePageData: () => ({ rows: scenes, loading: false, error: "", useLoad() {} }) },
+        "../domain/data": {
+          usePageData: () => ({ rows: scenes, loading: false, error: "", useLoad() {} }),
+          fetchCapacity: async () => ({ total: 10000, errors: [] }),
+        },
       },
     },
   );
@@ -593,23 +601,6 @@ test("full Growth period selection reuses daily aggregation and preserves foreca
   assert.deepEqual(last.value, domain.forecastGrowth(...last.args));
   assert.ok(findAll(e.renderer.tree, node => node.props["aria-label"] === "Scene content growth").length);
   e.renderer.unmount();
-});
-
-test("the chart file loads once on demand and a failed load is retried", async () => {
-  // Outside the browser the import of the separate chart file fails, which exercises the retry.
-  const runtime = runSource("DirtyStats", "src/runtime.ts", { window: {} });
-  assert.equal(runtime.charts, null);
-  const first = runtime.loadCharts();
-  assert.equal(runtime.loadCharts(), first, "concurrent views share one load");
-  await assert.rejects(first);
-  assert.equal(runtime.charts, null);
-  const retry = runtime.loadCharts();
-  assert.notEqual(retry, first, "the next view retries a failed load");
-  await assert.rejects(retry);
-  const module = { charts: { init() {}, registerMap() {} }, world: { type: "FeatureCollection", features: [] } };
-  runtime.installCharts(module);
-  assert.equal(runtime.charts, module.charts);
-  assert.equal(runtime.world, module.world);
 });
 
 test("replaceStatsPage sends only the native statistics page to the dashboard", async () => {
@@ -782,9 +773,9 @@ test("every entry of the page menu links to its route", () => {
   const { StatisticSelector } = modules.Filters;
   window.DirtyPlugins.react.StatisticSelector = "selector";
   const { options } = StatisticSelector({ value: "dashboard" }).props;
-  assert.equal(options.length, modules.registry.STATISTIC_ORDER.length);
-  for (const option of options) assert.equal(option.to, modules.registry.STATISTIC_ROUTES[option.value]);
-  assert.equal(options[0].to, modules.registry.dashboardRoute);
+  assert.equal(options.length, modules.registry.statisticOrder.length);
+  for (const option of options) assert.equal(option.to, modules.registry.entries[option.value].route);
+  assert.equal(options[0].to, modules.registry.entries.dashboard.route);
 });
 
 test("scenes per studio nests four levels, shows gaps for direct scenes, and follows the chart's zoom", async () => {
@@ -877,12 +868,12 @@ test("scenes per studio nests four levels, shows gaps for direct scenes, and fol
   assert.equal(cards().props.title, "Scenes in Studio 2");
   assert.deepEqual(Array.from(new Set(cards().props.scenes.map(scene => scene.id))), ["b", "c", "d"]);
   await zoom("virtual root");
-  assert.equal(cards().props.selection, null, "going back to the whole chart shows all scenes");
+  assert.equal(cards().props.selection, false, "going back to the whole chart shows all scenes");
   await zoom("6");
-  assert.equal(cards().props.selection, "6");
+  assert.equal(cards().props.selection, true);
   cards().props.clearSelection();
   await e.renderer.flush(render);
-  assert.equal(cards().props.selection, null);
+  assert.equal(cards().props.selection, false);
   assert.equal(e.instances.length, 2, "clearing the selection also resets the chart's zoom");
   assert.ok(chart.disposed);
   e.renderer.unmount();

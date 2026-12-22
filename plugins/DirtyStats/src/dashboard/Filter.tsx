@@ -2,7 +2,6 @@ import { State } from "./Chart";
 import { normalizeFilter } from "../domain/dashboard";
 import { docsCaptureEnabled } from "../domain/filters";
 import { React, api, filterBridge, hub, ui } from "../runtime";
-import { statsThemeClass } from "../settings";
 import type * as R from "react";
 import type { FilterChooserProps, FilterDialogProps } from "../props";
 import type { SavedFilter } from "../runtime";
@@ -61,7 +60,7 @@ export function DashboardFilterChooser(props: FilterChooserProps): R.ReactElemen
 export function DashboardFilterDialog(props: FilterDialogProps): R.ReactElement | null {
   return (
     <ui.Dialog
-      backdropClassName={"dirty-stats-dashboard-dialog-backdrop " + statsThemeClass()}
+      backdropClassName="dirty-stats-dashboard-dialog-backdrop"
       className="dirty-stats-dashboard-filter-dialog dirty-ui-panel"
       labelledBy={props.labelId}
       allowNativePopup={true}

@@ -1,11 +1,5 @@
 import { React, hub, ui } from "../runtime";
-import {
-  getSaveStatus,
-  getSaveStatusRevision,
-  scheduleStatsSettingsSave,
-  subscribeSaveStatus,
-  themeColor,
-} from "../settings";
+import { getSaveStatus, getSaveStatusRevision, scheduleStatsSettingsSave, subscribeSaveStatus } from "../settings";
 import type * as R from "react";
 import type { StateProps } from "../props";
 import type { ChartInstance } from "../types";
@@ -80,11 +74,7 @@ export function exportButton(chartRef: R.MutableRefObject<ChartInstance | null>,
       className="btn btn-secondary dirty-ui-button dirty-stats-export"
       disabled={disabled}
       onClick={() => {
-        if (chartRef.current)
-          download(
-            chartRef.current.getDataURL({ type: "png", pixelRatio: 2, backgroundColor: themeColor("background") }),
-            filename,
-          );
+        if (chartRef.current) download(chartRef.current.getDataURL({ type: "png", pixelRatio: 2 }), filename);
       }}
     >
       Export PNG

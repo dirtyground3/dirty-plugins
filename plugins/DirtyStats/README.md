@@ -3,9 +3,10 @@
 The frontend uses strict TypeScript and focused TSX components with React supplied
 by Stash and the DirtyPlugins public API. Run `npm run build` from the repository
 root and install `.build/plugins/DirtyStats/`; raw source is not installable.
-The staged plugin serves `dirtyStats.js` on every Stash page. The ECharts 5.6.0
-modules it uses and its world map data are in `assets/dirtyStatsCharts.js`, which
-loads only when a Stats page opens. Stash users need no Node or TypeScript tooling.
+The staged plugin serves the small `dirtyStats.js` on every Stash page. The Stats
+pages are in `assets/dirtyStatsPages.js`, and the ECharts 5.6.0 modules they use
+and the world map data are in `assets/dirtyStatsCharts.js`; both load only when a
+Stats page opens. Stash users need no Node or TypeScript tooling.
 
 Explore Stash statistics from the **bubble chart icon** (red, blue, and white
 circles) in the utility navigation. **Show DirtyStats in the Stash header** in

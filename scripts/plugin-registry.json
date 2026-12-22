@@ -41,7 +41,8 @@
     "id": "dirtyStats",
     "entry": "dirtyStats.js",
     "chunks": {
-      "src/echarts.ts": "assets/dirtyStatsCharts.js"
+      "src/echarts.ts": "assets/dirtyStatsCharts.js",
+      "src/pages.tsx": "assets/dirtyStatsPages.js"
     },
     "bundledPackages": [
       "echarts",

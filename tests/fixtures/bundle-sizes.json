@@ -22,12 +22,16 @@
       "budget": 142336
     },
     "DirtyStats": {
-      "measured": 176603,
-      "budget": 186368,
+      "measured": 4616,
+      "budget": 5120,
       "chunks": {
         "assets/dirtyStatsCharts.js": {
           "measured": 1010153,
           "budget": 1050624
+        },
+        "assets/dirtyStatsPages.js": {
+          "measured": 154415,
+          "budget": 162816
         }
       }
     },

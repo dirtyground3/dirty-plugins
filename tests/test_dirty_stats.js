@@ -698,7 +698,7 @@ assert.equal(tagDna.rows[1].rating, 9);
 assert.equal(a.tagDnaMetricLabel("rating"), "Average rating");
 assert.equal(a.tagDnaMetricLabel("play_count"), "Views per scene");
 assert.equal(a.tagDnaSeriesData(tagDna, "rating", 1, "a").length, 1);
-assert.equal(a.tagDnaSeriesData(tagDna, "rating", 1, "a")[0].itemStyle.borderColor, a.statsTheme().selection);
+assert.equal(a.tagDnaSeriesData(tagDna, "rating", 1, "a")[0].itemStyle.borderColor, a.themeColor("selection"));
 assert.equal(a.tagDnaSeriesData(tagDna, "rating", 0, null).length, 2, "zero removes the tag limit");
 function treemapContrast(item) {
   const channels = item.itemStyle.color.match(/\d+/g).map(Number);
@@ -1558,29 +1558,19 @@ async function testNativeRouteLoading() {
   await testNativeRouteLoading();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(a.statsSettings.visualTheme, "candy");
-  assert.equal(a.statsTheme().label, "Candy Pop");
-  assert.equal(a.statsTheme("unknown").key, "classic", "unknown themes fall back to the install default");
-  assert.equal(a.statsThemeClass(), "dirty-stats-theme-candy");
-  assert.equal(a.themePalette().length, 8);
-  context.document = { querySelector: () => ({}) };
+  assert.equal(a.chartColors().palette.length, 8);
   context.window.DirtyPlugins.theme.readRole = (_page, property) =>
-    property === "--dirty-stats-primary" ? "#123456" : "";
+    property === "--dirty-theme-primary" ? "#123456" : "#654321";
   assert.equal(a.themeColor("primary"), "#123456", "charts read the effective CSS theme role");
   const chart = a.initStatsChart({});
   chart.setOption({ itemStyle: { color: a.themeColor("primary"), borderColor: "#fff" } });
   assert.equal(chartOptions[0].itemStyle.color, "#123456", "chart presentation reads effective CSS roles");
   assert.equal(chartOptions[0].itemStyle.borderColor, "#fff", "intentional data outlines retain their colour");
-  assert.equal(
-    chart.getDataURL({ type: "png" }),
-    a.themeColor("background"),
-    "exports use the effective theme background",
-  );
+  assert.equal(chart.getDataURL({ type: "png" }), "#654321", "exports use the effective theme background");
   context.window.matchMedia = () => ({ matches: true });
   chart.setOption({ series: [] });
   assert.equal(chartOptions[1].animation, false, "reduced-motion mode disables chart animation");
   delete context.window.matchMedia;
-  delete context.document;
-  delete context.window.DirtyPlugins.theme.readRole;
   assert.equal(a.statsSettings.showMapNumbers, true, "stored display settings must load");
   assert.equal(a.statsSettings.sceneRatingRounding, 1);
   assert.equal(a.statsSettings.performerRatingRounding, 0);

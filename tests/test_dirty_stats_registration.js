@@ -3,9 +3,9 @@ const assert = require("node:assert/strict"),
   crypto = require("node:crypto"),
   fs = require("node:fs"),
   vm = require("node:vm");
-const { runtimePath, sourcePath } = require("./plugin_paths");
+const { runSource, runtimePath, sourcePath } = require("./plugin_paths");
 const { pluginFor } = require("../scripts/build-lib.cjs");
-const { element } = require("./ui_harness");
+const { createRenderer, element, findAll } = require("./ui_harness");
 const { installRegistration } = require("./shared_runtime");
 const code = fs.readFileSync(runtimePath("DirtyStats", "dirtyStats.js"), "utf8");
 const chartCode = fs.readFileSync(runtimePath("DirtyStats", "assets/dirtyStatsCharts.js"), "utf8");
@@ -18,18 +18,24 @@ assert(
 );
 // The build's boundary plugin admits only Stats source and these declared packages.
 assert.deepEqual(pluginFor("DirtyStats").bundledPackages, ["echarts", "zrender", "tslib"]);
-// ECharts and the world map load from their own file only when a Stats page opens. Stash serves
-// assets without Cache-Control, so the URL names the file's content: an update never meets a cached copy.
-const chartHash = crypto
-  .createHash("sha256")
-  .update(fs.readFileSync(runtimePath("DirtyStats", "assets/dirtyStatsCharts.js")))
-  .digest("hex")
-  .slice(0, 12);
-assert(
-  code.includes('import("/plugin/dirtyStats/assets/dirtyStatsCharts.js?v=' + chartHash + '")'),
-  "the page bundle imports the chart file by its content",
-);
-assert(!code.includes("Apache ECharts") && !code.includes("FeatureCollection"), "the page bundle has no charts or map");
+// The pages, ECharts and the world map load only when a Stats page opens. Stash serves assets
+// without Cache-Control, so each URL names its file's content: an update never meets a cached copy.
+const chunkUrl = file =>
+  "/plugin/dirtyStats/assets/" +
+  file +
+  "?v=" +
+  crypto
+    .createHash("sha256")
+    .update(fs.readFileSync(runtimePath("DirtyStats", "assets/" + file)))
+    .digest("hex")
+    .slice(0, 12);
+const pagesUrl = chunkUrl("dirtyStatsPages.js"),
+  chartsUrl = chunkUrl("dirtyStatsCharts.js");
+for (const url of [pagesUrl, chartsUrl])
+  assert(code.includes('import("' + url + '")'), "the entry imports each file by its content");
+const pagesCode = fs.readFileSync(runtimePath("DirtyStats", "assets/dirtyStatsPages.js"), "utf8");
+assert(!pagesCode.includes("FeatureCollection"), "the pages take the charts and the map from their own file");
+assert(!code.includes("Apache ECharts") && !code.includes("FeatureCollection"), "the entry has no charts or map");
 assert(chartCode.includes("DirtyStats bundles parts of Apache ECharts 5.6.0"), "chart file keeps its attribution");
 assert(
   chartCode.includes("FeatureCollection") && /export\s*\{[^}]*as charts/.test(chartCode),
@@ -149,7 +155,7 @@ function fixture(fail = {}) {
     listeners,
     themes,
     errors,
-    load: () => vm.runInContext(code, context),
+    load: (bundle = code) => vm.runInContext(bundle, context),
   };
 }
 const f = fixture();
@@ -161,7 +167,7 @@ assert.deepEqual(
   ["PerformerList", "SceneList", "App", "MainNavBar.UtilityItems"],
 );
 assert.equal(f.listeners.size, 1);
-assert.equal(f.themes.size, 1);
+assert.equal(f.themes.size, 0, "only the pages follow the theme");
 assert.equal(f.window.echarts, undefined, "ECharts stays private to the bundle");
 assert.equal(f.window.__dirtyStatsWorld, undefined);
 f.load();
@@ -170,35 +176,69 @@ assert.equal(f.patches.length, 4);
 assert.equal(f.listeners.size, 1);
 const original = { native: true },
   filter = {};
-for (const path of ["/performers", "/scenes", "/plugins/other", "/plugins/dirty-stats"]) {
-  f.window.location.pathname = path;
-  assert.equal(
-    f.patches[0].handler({ filter, extraCriteria: {} }, () => original),
-    original,
-  );
-  assert.equal(
-    f.patches[1].handler({ filter }, () => original),
-    original,
-  );
-}
+const list = (index, props) => f.patches[index].handler(props, () => original);
 f.window.location.pathname = "/plugins/dirty-stats/quality-efficiency";
-assert.equal(f.patches[1].handler({ filter }, () => original).type.name, "QualityEfficiencyPage");
-f.window.location.pathname = "/plugins/dirty-stats/performer-ratings";
-assert.equal(
-  f.patches[0].handler({ filter, extraCriteria: { dirtyStats: true } }, () => original).props.performerMode,
-  true,
-);
-// A failed registration is logged once and never retried by a reloaded bundle.
-f.window.location.pathname = "/plugins/dirty-stats/performer-scene-ratings";
-assert.equal(
-  f.patches[0].handler({ filter, extraCriteria: { dirtyStats: true } }, () => original).type.name,
-  "PerformerSceneRatingsPage",
-);
-assert.equal(
-  f.patches[0].handler({ filter, extraCriteria: {} }, () => original),
-  original,
-);
+assert.equal(list(1, { filter }), original, "native lists stay until the pages have loaded");
 
+// Opening a Stats page loads the pages and the charts together, once, and a failed load can be retried.
+async function testOnDemandPages() {
+  const f = fixture();
+  const renderer = createRenderer();
+  Object.assign(f.host.React, renderer.hooks);
+  f.hub.react.Button = "button";
+  f.hub.captureEnabled = () => false;
+  let online = false;
+  const imports = [];
+  f.context.loadChunk = async url => {
+    imports.push(url);
+    if (!online) throw new Error("offline");
+    return url === pagesUrl
+      ? runSource("DirtyStats", "src/pages.tsx", f.context)
+      : { charts: { init: () => {}, registerMap: () => {} }, world: { type: "FeatureCollection", features: [] } };
+  };
+  f.load(code.replaceAll("import(", "loadChunk("));
+  const [route] = f.routes;
+  const states = [];
+  f.hub.react.StateView = props => {
+    states.push(props.title);
+    return element("state", props, props.actions);
+  };
+  const render = () => renderer.render(element(route.component, {}));
+  render();
+  await renderer.flush(render);
+  assert.equal(states[0], "Loading DirtyStats…");
+  assert.equal(states.at(-1), "DirtyStats did not load");
+  const list = (path, index, props) => {
+    f.window.location.pathname = path;
+    return f.patches[index].handler(props, () => original);
+  };
+  const statistic = { filter, extraCriteria: { dirtyStats: true } };
+  assert.equal(list("/plugins/dirty-stats/ages", 1, { filter }), original, "lists stay native until the pages load");
+  assert.equal(f.themes.size, 0);
+
+  online = true;
+  imports.length = 0;
+  findAll(renderer.tree, node => node.type === "button")[0].props.onClick();
+  // The real route needs Stash's router; only the load matters here.
+  f.host.libraries.ReactRouterDOM.useLocation = () => ({ pathname: "/plugins/dirty-stats/dashboard", search: "" });
+  f.host.libraries.ReactRouterDOM.useHistory = () => ({ replace() {} });
+  render();
+  for (let turn = 0; turn < 20; turn++) await Promise.resolve();
+  assert.deepEqual(imports, [pagesUrl, chartsUrl]);
+  assert.equal(f.themes.size, 1, "the loaded pages follow the theme");
+
+  for (const path of ["/performers", "/scenes", "/plugins/other", "/plugins/dirty-stats"]) {
+    assert.equal(list(path, 0, { filter, extraCriteria: {} }), original);
+    assert.equal(list(path, 1, { filter }), original);
+  }
+  const name = (...args) => list(...args).type.name;
+  assert.equal(name("/plugins/dirty-stats/quality-efficiency", 1, { filter }), "QualityEfficiencyPage");
+  assert.equal(name("/plugins/dirty-stats/performer-ratings", 0, statistic), "PerformerRatingPage");
+  assert.equal(name("/plugins/dirty-stats/performer-scene-ratings", 0, statistic), "PerformerSceneRatingsPage");
+  assert.equal(list("/plugins/dirty-stats/performer-scene-ratings", 0, { filter, extraCriteria: {} }), original);
+}
+
+// A failed registration is logged once and never retried by a reloaded bundle.
 for (const failure of [{ route: true }, { patch: "PerformerList" }, { patch: "SceneList" }]) {
   const partial = fixture(failure);
   partial.load();
@@ -210,6 +250,8 @@ for (const failure of [{ route: true }, { patch: "PerformerList" }, { patch: "Sc
   assert.equal(partial.listeners.size, 0);
   assert.equal(partial.themes.size, 0);
 }
-console.log(
-  "DirtyStats compiled registration, modular ECharts registrations, map-free release bundle and duplicate/partial guards passed",
+testOnDemandPages().then(() =>
+  console.log(
+    "DirtyStats compiled registration, on-demand pages, modular ECharts registrations and duplicate/partial guards passed",
+  ),
 );

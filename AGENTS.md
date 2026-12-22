@@ -131,8 +131,10 @@ ui:
   `/plugin/<id>/assets/...` URL; a static import of a chunk fails the build.
   Stash serves assets without Cache-Control, so that URL carries the chunk's
   content hash (`?v=`) and an updated entry never runs with a stale chunk.
-  Stats keeps ECharts and the world map in `assets/dirtyStatsCharts.js`, which
-  `DirtyStatsRoute` waits for through `loadCharts()`. Tasks keeps its settings
+  Stats keeps its pages in `assets/dirtyStatsPages.js` and ECharts with the world map in
+  `assets/dirtyStatsCharts.js`; its entry holds only the routes, the header button and the
+  `/stats` redirect, and loads both when a Stats page opens. Show such a component through
+  `lazyComponent` (`shared/lazy.tsx`), which keeps it and offers a retry. Tasks keeps its settings
   panel in `assets/dirtyTasksPanel.js`; its entry holds only the monitors and
   the patch every page runs. Values both files use (window events, keys) live
   in a module each imports, never in module state, since each file has its own copy.

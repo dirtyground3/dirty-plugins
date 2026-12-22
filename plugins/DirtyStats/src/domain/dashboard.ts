@@ -9,7 +9,7 @@ import type {
   StatsScene,
   WidgetOptions,
 } from "../types";
-import { fetchAllPages, PERFORMER_SCENE_RATINGS_QUERY, STUDIO_TREE_QUERY } from "./data";
+import { entityRows, fetchAllPages, PERFORMER_SCENE_RATINGS_QUERY, STUDIO_TREE_QUERY } from "./data";
 import { widgetOrder, widgets } from "./registry";
 export const SIZES = ["small", "medium", "large"];
 export const SIZE_LABELS = { small: "Small", medium: "Medium", large: "Large" };
@@ -140,10 +140,6 @@ export function nextWidgetId(statistic: string, widgets: DashboardWidgetModel[])
   return id;
 }
 
-export function requiredGroups(widgets: DashboardWidgetModel[]) {
-  return Array.from(new Set(widgets.map(widget => WIDGETS[widget.statistic].group))).sort();
-}
-
 export function resourceKey(widget: DashboardWidgetModel) {
   return (
     WIDGETS[widget.statistic].group +
@@ -179,84 +175,58 @@ export function reorderWidgets(widgets: DashboardWidgetModel[], from: number, to
   return reordered;
 }
 
+/** Each widget group's request: its query, the entity it lists and, when not 500, its page size. */
+const GROUP_REQUESTS: Record<string, { query: string; entity: "performers" | "scenes"; perPage?: number }> = {
+  performerCards: {
+    query:
+      "query DirtyStatsDashboardPerformerCards($filter:FindFilterType!,$performerFilter:PerformerFilterType){findPerformers(filter:$filter,performer_filter:$performerFilter){count performers{id death_date}}}",
+    entity: "performers",
+  },
+  performerSceneRatings: { query: PERFORMER_SCENE_RATINGS_QUERY, entity: "performers", perPage: 100 },
+  performers: {
+    query:
+      "query DirtyStatsDashboardPerformers($filter:FindFilterType!,$performerFilter:PerformerFilterType){findPerformers(filter:$filter,performer_filter:$performerFilter){count performers{id name country rating100 scene_count birthdate death_date image_path}}}",
+    entity: "performers",
+  },
+  scenes: {
+    query:
+      "query DirtyStatsDashboardScenes($filter:FindFilterType!,$sceneFilter:SceneFilterType){findScenes(filter:$filter,scene_filter:$sceneFilter){count scenes{id title rating100 play_count o_counter studio{id name image_path} files{id size duration}}}}",
+    entity: "scenes",
+  },
+  studioTree: { query: STUDIO_TREE_QUERY, entity: "scenes" },
+  tags: {
+    query:
+      "query DirtyStatsDashboardTags($filter:FindFilterType!,$sceneFilter:SceneFilterType){findScenes(filter:$filter,scene_filter:$sceneFilter){count scenes{id rating100 play_count tags{id name}}}}",
+    entity: "scenes",
+  },
+  growth: {
+    query:
+      "query DirtyStatsDashboardGrowth($filter:FindFilterType!,$sceneFilter:SceneFilterType){findScenes(filter:$filter,scene_filter:$sceneFilter){count scenes{id created_at date files{id size mod_time}}}}",
+    entity: "scenes",
+  },
+  cast: {
+    query:
+      "query DirtyStatsDashboardCast($filter:FindFilterType!,$sceneFilter:SceneFilterType){findScenes(filter:$filter,scene_filter:$sceneFilter){count scenes{id date performers{id name gender birthdate}}}}",
+    entity: "scenes",
+  },
+};
+
 export async function fetchPages(group: string, savedFilter: SavedFilter, signal: AbortSignal, limit: number) {
-  let query: string, root: "findScenes" | "findPerformers", variables: (number: number) => Record<string, unknown>;
-  if (group === "performerCards") {
-    query =
-      "query DirtyStatsDashboardPerformerCards($filter:FindFilterType!,$performerFilter:PerformerFilterType){findPerformers(filter:$filter,performer_filter:$performerFilter){count performers{id death_date}}}";
-    root = "findPerformers";
-    variables = () => ({
-      filter: Object.assign({ sort: "name", direction: "ASC" }, savedFilter.find, { page: 1, per_page: limit }),
-      performerFilter: savedFilter.object,
-    });
-  } else if (group === "performerSceneRatings") {
-    query = PERFORMER_SCENE_RATINGS_QUERY;
-    root = "findPerformers";
-    variables = (number: number) => ({
-      filter: Object.assign({}, savedFilter.find, { page: number, per_page: 100, sort: "id", direction: "ASC" }),
-      performerFilter: savedFilter.object,
-    });
-  } else if (group === "performers") {
-    query =
-      "query DirtyStatsDashboardPerformers($filter:FindFilterType!,$performerFilter:PerformerFilterType){findPerformers(filter:$filter,performer_filter:$performerFilter){count performers{id name country rating100 scene_count birthdate death_date image_path}}}";
-    root = "findPerformers";
-    variables = (number: number) => ({
-      filter: Object.assign({}, savedFilter.find, { page: number, per_page: 500, sort: "id", direction: "ASC" }),
-      performerFilter: savedFilter.object,
-    });
-  } else if (group === "scenes") {
-    query =
-      "query DirtyStatsDashboardScenes($filter:FindFilterType!,$sceneFilter:SceneFilterType){findScenes(filter:$filter,scene_filter:$sceneFilter){count scenes{id title rating100 play_count o_counter studio{id name image_path} files{id size duration}}}}";
-    root = "findScenes";
-    variables = (number: number) => ({
-      filter: Object.assign({}, savedFilter.find, { page: number, per_page: 500, sort: "id", direction: "ASC" }),
-      sceneFilter: savedFilter.object,
-    });
-  } else if (group === "studioTree") {
-    query = STUDIO_TREE_QUERY;
-    root = "findScenes";
-    variables = (number: number) => ({
-      filter: Object.assign({}, savedFilter.find, { page: number, per_page: 500, sort: "id", direction: "ASC" }),
-      sceneFilter: savedFilter.object,
-    });
-  } else if (group === "tags") {
-    query =
-      "query DirtyStatsDashboardTags($filter:FindFilterType!,$sceneFilter:SceneFilterType){findScenes(filter:$filter,scene_filter:$sceneFilter){count scenes{id rating100 play_count tags{id name}}}}";
-    root = "findScenes";
-    variables = (number: number) => ({
-      filter: Object.assign({}, savedFilter.find, { page: number, per_page: 500, sort: "id", direction: "ASC" }),
-      sceneFilter: savedFilter.object,
-    });
-  } else if (group === "growth") {
-    query =
-      "query DirtyStatsDashboardGrowth($filter:FindFilterType!,$sceneFilter:SceneFilterType){findScenes(filter:$filter,scene_filter:$sceneFilter){count scenes{id created_at date files{id size mod_time}}}}";
-    root = "findScenes";
-    variables = (number: number) => ({
-      filter: Object.assign({}, savedFilter.find, { page: number, per_page: 500, sort: "id", direction: "ASC" }),
-      sceneFilter: savedFilter.object,
-    });
-  } else {
-    query =
-      "query DirtyStatsDashboardCast($filter:FindFilterType!,$sceneFilter:SceneFilterType){findScenes(filter:$filter,scene_filter:$sceneFilter){count scenes{id date performers{id name gender birthdate}}}}";
-    root = "findScenes";
-    variables = (number: number) => ({
-      filter: Object.assign({}, savedFilter.find, { page: number, per_page: 500, sort: "id", direction: "ASC" }),
-      sceneFilter: savedFilter.object,
-    });
-  }
+  const { query, entity, perPage = 500 } = GROUP_REQUESTS[group];
+  const cards = group === "performerCards";
   return fetchAllPages<StatsScene & StatsPerformer>({
     graphql: hub.graphql,
     query,
-    variables,
+    variables: page => ({
+      // Cards are one page in the filter's own order; the statistics read everything in a stable one.
+      filter: cards
+        ? { sort: "name", direction: "ASC", ...savedFilter.find, page: 1, per_page: limit }
+        : { ...savedFilter.find, page, per_page: perPage, sort: "id", direction: "ASC" },
+      [entity === "performers" ? "performerFilter" : "sceneFilter"]: savedFilter.object,
+    }),
     signal,
-    singlePage: group === "performerCards",
-    collection: response => {
-      const batch = response[root]!;
-      return {
-        count: batch.count,
-        rows: root === "findScenes" ? response.findScenes!.scenes : response.findPerformers!.performers,
-      };
-    },
+    singlePage: cards,
+    collection: response => entityRows(response, entity),
     failureLabel: "The library changed while the dashboard was loading. Refresh to try again.",
   });
 }

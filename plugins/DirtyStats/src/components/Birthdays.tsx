@@ -1,4 +1,5 @@
 import { PerformerCards } from "./Cards";
+import { useChartPage } from "./ChartPage";
 import { StatsState, pageToolbar } from "./Primitives";
 import {
   BIRTHDAY_MONTHS,
@@ -11,7 +12,6 @@ import {
 import { birthdayDayLabel, performerVariables } from "../domain/analytics";
 import { docsCaptureEnabled } from "../domain/filters";
 import { React } from "../runtime";
-import * as dataLoader from "../domain/data";
 import type * as R from "react";
 import type { BirthdayCalendarProps, PageProps } from "../props";
 import type { BirthdaySelection, StatsPerformer, StatsScene } from "../types";
@@ -96,38 +96,27 @@ export function BirthdayCalendar(props: BirthdayCalendarProps): R.ReactElement |
 }
 
 export function BirthdayPage(props: PageProps): R.ReactElement | null {
-  const pageData = dataLoader.usePageData<StatsScene & StatsPerformer>(),
-    performers = pageData.rows,
-    loading = pageData.loading,
-    error = pageData.error;
-  const [selected, setSelected] = React.useState<BirthdaySelection | null>(null);
-  const [refresh, setRefresh] = React.useState(0);
   const [now] = React.useState(() => new Date());
   const defaultSelectionQuery = React.useRef("");
   const docsCapture = React.useMemo(() => docsCaptureEnabled(window.location.search), []);
   const queryKey = JSON.stringify(performerVariables(props.filter, 1));
+  const page = useChartPage<StatsScene & StatsPerformer, BirthdaySelection>({
+    filter: props.filter,
+    entity: "performers",
+    query:
+      "query DirtyStatsBirthdays($filter:FindFilterType!,$performerFilter:PerformerFilterType){findPerformers(filter:$filter,performer_filter:$performerFilter){count performers{id name birthdate death_date image_path}}}",
+    onLoaded: result => {
+      if (defaultSelectionQuery.current !== queryKey) {
+        setSelected(birthdayDefaultSelection(aggregateBirthdays(result, now), now));
+        defaultSelectionQuery.current = queryKey;
+      }
+    },
+  });
+  const { rows: performers, loading, error, selected, setSelected } = page;
   const stats = React.useMemo(() => aggregateBirthdays(performers, now), [performers, now]);
   const upcoming = React.useMemo(
     () => stats.entries.slice().sort((a, b) => a.daysUntil - b.daysUntil || a.name.localeCompare(b.name)),
     [stats],
-  );
-  React.useEffect(() => {
-    setSelected(null);
-  }, [queryKey]);
-  pageData.useLoad(
-    {
-      query:
-        "query DirtyStatsBirthdays($filter:FindFilterType!,$performerFilter:PerformerFilterType){findPerformers(filter:$filter,performer_filter:$performerFilter){count performers{id name birthdate death_date image_path}}}",
-      variables: page => performerVariables(props.filter, page),
-      entity: "performers",
-      onLoaded: result => {
-        if (defaultSelectionQuery.current !== queryKey) {
-          setSelected(birthdayDefaultSelection(aggregateBirthdays(result, now), now));
-          defaultSelectionQuery.current = queryKey;
-        }
-      },
-    },
-    [queryKey, refresh],
   );
   const nowMonth = now.getUTCMonth() + 1,
     nowDay = now.getUTCDate(),
@@ -151,9 +140,7 @@ export function BirthdayPage(props: PageProps): R.ReactElement | null {
               " in the next 30 days" +
               (stats.missing ? " \u00b7 " + stats.missing + " missing birthdate" : ""),
         loading,
-        () => {
-          setRefresh(refresh + 1);
-        },
+        page.refresh,
       )}
       {error ? (
         <StatsState detail={error + " Use Refresh to retry."} role="alert" title="Could not load performers" />
@@ -251,7 +238,7 @@ export function BirthdayPage(props: PageProps): R.ReactElement | null {
                 : "Birthdays on " + birthdayDayLabel(selected.month, selected.day)
               : "Performers with birthdays"
           }
-          selection={selected}
+          selection={selected != null}
           clearSelection={() => {
             setSelected(null);
           }}

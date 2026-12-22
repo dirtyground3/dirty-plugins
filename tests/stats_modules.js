@@ -1,14 +1,27 @@
 "use strict";
+const fs = require("node:fs");
 const vm = require("node:vm");
-const { requireSource, runSource } = require("./plugin_paths");
+const { requireSource, runSource, sourcePath } = require("./plugin_paths");
 
 // Every Stats module in one bundle, so they share state as in the plugin bundle.
-// ECharts stays external: suites supply a fake chart engine as window.echarts.
+// Suites supply a fake chart engine as window.echarts.
 
 /** What src/echarts.ts provides: the suite's fake engine (empty when it draws no chart) and the real world map. */
 function chartModule(window) {
   return { charts: window.echarts || {}, world: requireSource("DirtyStats", "vendor/world.js").default };
 }
+
+const suiteCss = fs.readFileSync(sourcePath("DirtyPlugins", "dirtyPlugins.css"), "utf8");
+/** A --dirty-theme-* role as the hub's stylesheet resolves it for a theme; other themes build on :root. */
+function themeRole(theme, property) {
+  const values = [":root", ".dirty-ui-theme-" + theme].map(selector => {
+    const start = suiteCss.indexOf(selector + " {");
+    const block = start < 0 ? "" : suiteCss.slice(start, suiteCss.indexOf("}", start));
+    return new RegExp(property + ":\\s*([^;]+);").exec(block)?.[1];
+  });
+  return values[1] || values[0] || "";
+}
+
 const COMPONENTS = [
   "Primitives",
   "Filters",
@@ -48,7 +61,7 @@ const ENTRY = [
   'export { world, installCharts } from "./src/runtime";',
 ].join("\n");
 
-function prepare(context) {
+function prepare(context, currentTheme) {
   const api = context.window.PluginApi,
     hub = context.window.DirtyPlugins;
   hub.react ||= {};
@@ -59,11 +72,12 @@ function prepare(context) {
       currentKey: "classic",
       normalizeKey: key => key,
       ready: Promise.resolve("classic"),
-      readRole: () => "",
+      readRole: (_root, property) => themeRole(currentTheme(), property),
       subscribe: () => () => {},
     },
     hub.theme,
   );
+  context.document ||= { documentElement: {} };
   api.libraries ||= {};
   api.libraries.ReactRouterDOM ||= {};
 }
@@ -71,15 +85,11 @@ function prepare(context) {
 /** Evaluates the Stats modules against the context's window. */
 function load(context) {
   if (!vm.isContext(context)) vm.createContext(context);
-  prepare(context);
-  const charts = chartModule(context.window);
-  const modules = runSource("DirtyStats", "stats-test-entry.ts", context, {
-    contents: ENTRY,
-    external: ["./echarts"],
-    modules: { "./echarts": charts },
-  });
-  // The plugin waits for the chart file in its route; suites install it before rendering.
-  modules.installCharts(charts);
+  let modules = null;
+  prepare(context, () => modules.settings.statsSettings.visualTheme);
+  modules = runSource("DirtyStats", "stats-test-entry.ts", context, { contents: ENTRY });
+  // The plugin loads the chart file with its pages; suites install it before rendering.
+  modules.installCharts(chartModule(context.window));
   return modules;
 }
 

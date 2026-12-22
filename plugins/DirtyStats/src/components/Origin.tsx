@@ -88,7 +88,7 @@ export function StatsPage(props: PageProps): R.ReactElement | null {
       roam: true,
       selectable: true,
       selectedCountry,
-      backgroundColor: themeColor("background"),
+      backgroundColor: themeColor("bg"),
     });
     Object.assign(option.series[0], mapLayout(chartNode.current, true));
     chart.setOption(option);

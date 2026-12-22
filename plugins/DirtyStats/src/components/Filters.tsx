@@ -1,8 +1,8 @@
 import { performerVariables } from "../domain/analytics";
 import { nativeFilterQuery, restoredPerformerFilter, serializeDashboardFilter } from "../domain/filters";
-import { STATISTIC_LABELS, STATISTIC_ORDER, STATISTIC_ROUTES, ageRoute } from "../domain/registry";
+import { entries, statisticOrder } from "../domain/registry";
 import { React, api, filterBridge, hub } from "../runtime";
-import { getStatsSettingExtra, setStatsSettingExtra, statsThemeClass } from "../settings";
+import { getStatsSettingExtra, setStatsSettingExtra } from "../settings";
 import type * as R from "react";
 import type { FilterCaptureProps, SelectorProps } from "../props";
 import type { SavedFilter, StatsFilter } from "../runtime";
@@ -16,7 +16,7 @@ export function StatisticSelector(props: SelectorProps): R.ReactElement | null {
       id="dirty-stats-statistic"
       className="dirty-stats-selector"
       value={props.value}
-      options={STATISTIC_ORDER.map(key => ({ value: key, label: STATISTIC_LABELS[key], to: STATISTIC_ROUTES[key] }))}
+      options={statisticOrder.map(key => ({ value: key, label: entries[key].label, to: entries[key].route }))}
     />
   );
 }
@@ -113,7 +113,7 @@ export function AgePerformerControls(): R.ReactElement | null {
       <hub.react.Dialog
         open={open}
         id="dirty-stats-performer-dialog"
-        backdropClassName={"dirty-stats-performer-overlay " + statsThemeClass()}
+        backdropClassName="dirty-stats-performer-overlay"
         backdrop={
           <div
             className="dirty-stats-performer-backdrop"
@@ -152,7 +152,7 @@ export function AgePerformerControls(): R.ReactElement | null {
           <api.libraries.ReactRouterDOM.MemoryRouter
             initialEntries={[
               {
-                pathname: ageRoute,
+                pathname: entries.ages.route,
                 search:
                   "?" +
                   nativeFilterQuery(

@@ -1,5 +1,5 @@
 import type { StatsDefinition } from "../types";
-export const route = "/plugins/dirty-stats";
+import { dashboardRoute, route } from "../routes";
 
 const FREE_COUNT = "freeCount";
 
@@ -183,33 +183,9 @@ widgetOrder.forEach(name => {
 export const widgets = Object.assign({}, statistics);
 
 export const entries: Record<string, StatsDefinition> = Object.assign({}, statistics, {
-  dashboard: { label: "Dashboard", route: route + "/dashboard" },
+  dashboard: { label: "Dashboard", route: dashboardRoute },
 });
 
 export const statisticOrder = ["dashboard"].concat(
   widgetOrder.filter(key => key !== "performerCards" && key !== "libraryTotals"),
-);
-
-const routeOf = (key: string) => entries[key].route!;
-export const dashboardRoute = routeOf("dashboard");
-export const growthRoute = routeOf("growth");
-export const ageRoute = routeOf("ages");
-export const ratingRoute = routeOf("ratings");
-export const performerRatingRoute = routeOf("performerRatings");
-export const performerScatterRoute = routeOf("performerScatter");
-export const performerSceneRatingsRoute = routeOf("performerSceneRatings");
-export const countRatingRoute = routeOf("countRating");
-export const repeatOffenderRoute = routeOf("repeatOffenders");
-export const qualityEfficiencyRoute = routeOf("qualityEfficiency");
-export const constellationRoute = routeOf("constellation");
-export const studioRoute = routeOf("studios");
-export const studioTreeRoute = routeOf("studioTree");
-export const tagDnaRoute = routeOf("tags");
-export const birthdayRoute = routeOf("birthdays");
-export const STATISTIC_ORDER = statisticOrder;
-export const STATISTIC_ROUTES: Record<string, string> = Object.fromEntries(
-  statisticOrder.map(key => [key, routeOf(key)]),
-);
-export const STATISTIC_LABELS: Record<string, string> = Object.fromEntries(
-  statisticOrder.map(key => [key, entries[key].label]),
 );

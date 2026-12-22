@@ -48,16 +48,16 @@
 }
 
 /* Light themes keep native filter fields readable against suite surfaces. */
-#root :is(.dirty-stats-theme-destijl, .dirty-stats-theme-destijl-dark) .form-control,
-#root :is(.dirty-stats-theme-destijl, .dirty-stats-theme-destijl-dark) .btn-secondary,
-#root .dirty-stats-theme-paper .form-control,
-#root .dirty-stats-theme-paper .btn-secondary {
+:is(.dirty-ui-theme-destijl, .dirty-ui-theme-destijl-dark) #root .dirty-stats-page .form-control,
+:is(.dirty-ui-theme-destijl, .dirty-ui-theme-destijl-dark) #root .dirty-stats-page .btn-secondary,
+.dirty-ui-theme-paper #root .dirty-stats-page .form-control,
+.dirty-ui-theme-paper #root .dirty-stats-page .btn-secondary {
   border-color: var(--dirty-stats-border) !important;
   background: var(--dirty-stats-panel) !important;
   color: var(--dirty-stats-text) !important;
 }
 
-#root .dirty-stats-theme-paper .btn-primary {
+.dirty-ui-theme-paper #root .dirty-stats-page .btn-primary {
   border-color: var(--dirty-stats-primary) !important;
   background: var(--dirty-stats-soft) !important;
   color: var(--dirty-stats-primary) !important;
@@ -736,57 +736,57 @@
   transform: scale(.985);
 }
 
-.dirty-stats-theme-candy .dirty-stats-dashboard-widget {
+.dirty-ui-theme-candy .dirty-stats-dashboard-widget {
   box-shadow: 0 .5rem 1.25rem rgba(22, 8, 30, .28);
 }
 
-.dirty-stats-theme-tropical .dirty-stats-dashboard-widget {
+.dirty-ui-theme-tropical .dirty-stats-dashboard-widget {
   box-shadow: 0 .45rem 1rem rgba(4, 39, 41, .25);
 }
 
-.dirty-stats-theme-arcade .dirty-stats-dashboard-widget {
+.dirty-ui-theme-arcade .dirty-stats-dashboard-widget {
   box-shadow: 3px 3px 0 var(--dirty-stats-highlight);
 }
 
-.dirty-stats-theme-paper .dirty-stats-dashboard-widget {
+.dirty-ui-theme-paper .dirty-stats-dashboard-widget {
   box-shadow: 0 .35rem .8rem rgba(91, 73, 39, .13);
 }
 
-:is(.dirty-stats-theme-destijl, .dirty-stats-theme-destijl-dark) .dirty-stats-dashboard-widget {
+:is(.dirty-ui-theme-destijl, .dirty-ui-theme-destijl-dark) .dirty-stats-dashboard-widget {
   border: 3px solid var(--dirty-stats-border);
   box-shadow: var(--dirty-ui-shadow);
 }
 
-:is(.dirty-stats-theme-destijl, .dirty-stats-theme-destijl-dark) .dirty-stats-dashboard-widget-header {
+:is(.dirty-ui-theme-destijl, .dirty-ui-theme-destijl-dark) .dirty-stats-dashboard-widget-header {
   background: var(--dirty-stats-panel-alt);
   border-bottom: 2px solid var(--dirty-stats-border);
   border-left: 0.65rem solid var(--dirty-ui-icon-red);
 }
 
-:is(.dirty-stats-theme-destijl, .dirty-stats-theme-destijl-dark) .dirty-stats-dashboard-widget:nth-child(even) .dirty-stats-dashboard-widget-header {
+:is(.dirty-ui-theme-destijl, .dirty-ui-theme-destijl-dark) .dirty-stats-dashboard-widget:nth-child(even) .dirty-stats-dashboard-widget-header {
   border-left-color: var(--dirty-ui-icon-blue);
 }
 
-:is(.dirty-stats-theme-destijl, .dirty-stats-theme-destijl-dark) .dirty-stats-dashboard-widget-title {
+:is(.dirty-ui-theme-destijl, .dirty-ui-theme-destijl-dark) .dirty-stats-dashboard-widget-title {
   letter-spacing: 0.02em;
 }
 
-#root :is(.dirty-stats-theme-destijl, .dirty-stats-theme-destijl-dark) .dirty-stats-dashboard-open-link {
+:is(.dirty-ui-theme-destijl, .dirty-ui-theme-destijl-dark) #root .dirty-stats-page .dirty-stats-dashboard-open-link {
   background: var(--dirty-stats-panel) !important;
   border: 2px solid var(--dirty-stats-border);
   color: var(--dirty-stats-text) !important;
 }
 
-#root :is(.dirty-stats-theme-destijl, .dirty-stats-theme-destijl-dark) .dirty-stats-dashboard-open-link:hover,
-#root :is(.dirty-stats-theme-destijl, .dirty-stats-theme-destijl-dark) .dirty-stats-dashboard-open-link:focus-visible {
+:is(.dirty-ui-theme-destijl, .dirty-ui-theme-destijl-dark) #root .dirty-stats-page .dirty-stats-dashboard-open-link:hover,
+:is(.dirty-ui-theme-destijl, .dirty-ui-theme-destijl-dark) #root .dirty-stats-page .dirty-stats-dashboard-open-link:focus-visible {
   background: var(--dirty-ui-icon-blue) !important;
   color: var(--dirty-theme-on-accent) !important;
   outline: 2px solid var(--dirty-stats-primary);
   outline-offset: 2px;
 }
 
-.dirty-stats-theme-stockstash .dirty-stats-dashboard-widget,
-.dirty-stats-theme-stockstash.dirty-stats-page .dirty-ui-panel {
+.dirty-ui-theme-stockstash .dirty-stats-dashboard-widget,
+.dirty-ui-theme-stockstash .dirty-stats-page .dirty-ui-panel {
   border-color: transparent;
   box-shadow: var(--dirty-ui-shadow);
 }

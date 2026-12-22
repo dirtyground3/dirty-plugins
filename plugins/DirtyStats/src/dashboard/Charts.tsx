@@ -34,7 +34,7 @@ import {
 } from "../domain/chartOptions";
 import { aggregateGrowth, forecastGrowth, formatBytes } from "../domain/growth";
 import { React, world } from "../runtime";
-import { themeColor, themePalette } from "../settings";
+import { themeColor, chartColors } from "../settings";
 import type * as R from "react";
 import type {
   BirthdayEntry,
@@ -74,7 +74,7 @@ export function ratingWidget(
   }));
   const option: ChartOption = {
     backgroundColor: "transparent",
-    color: themePalette(),
+    color: chartColors().palette,
     tooltip: { trigger: "item", renderMode: "richText" },
     legend: {
       show: widget.size === "large",
@@ -805,6 +805,27 @@ export function monthCalendar(entries: BirthdayEntry[], year: number, month: num
   );
 }
 
+function birthdayList(entries: BirthdayEntry[]) {
+  return (
+    <ol className="dirty-stats-dashboard-upcoming">
+      {entries.map(entry => {
+        return (
+          <li key={entry.id} className={entry.deceased ? "is-deceased" : ""}>
+            <strong>{entry.name}</strong>
+            <span>
+              {birthdayDayLabel(entry.month, entry.day) +
+                (entry.daysUntil === 0
+                  ? " · today"
+                  : " · " + entry.daysUntil + " day" + (entry.daysUntil === 1 ? "" : "s")) +
+                (entry.deceased ? " · in memoriam" : "")}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export function birthdayWidget(performers: StatsPerformer[], widget: DashboardWidgetModel): R.ReactElement | null {
   const stats = aggregateBirthdays(performers);
   const upcoming = stats.entries
@@ -817,22 +838,7 @@ export function birthdayWidget(performers: StatsPerformer[], widget: DashboardWi
     return (
       <React.Fragment>
         {widgetHeader(widget, metric("birthdays", stats.valid), metric("next 30 days", stats.upcoming))}
-        <ol className="dirty-stats-dashboard-upcoming">
-          {upcoming.slice(0, 3).map(entry => {
-            return (
-              <li key={entry.id} className={entry.deceased ? "is-deceased" : ""}>
-                <strong>{entry.name}</strong>
-                <span>
-                  {birthdayDayLabel(entry.month, entry.day) +
-                    (entry.daysUntil === 0
-                      ? " · today"
-                      : " · " + entry.daysUntil + " day" + (entry.daysUntil === 1 ? "" : "s")) +
-                    (entry.deceased ? " · in memoriam" : "")}
-                </span>
-              </li>
-            );
-          })}
-        </ol>
+        {birthdayList(upcoming.slice(0, 3))}
       </React.Fragment>
     );
   const months = widget.size === "medium" ? [now.getUTCMonth() + 1] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
@@ -844,28 +850,35 @@ export function birthdayWidget(performers: StatsPerformer[], widget: DashboardWi
         metric("next 30 days", stats.upcoming),
         stats.today ? metric("today", stats.today) : null,
       )}
-      <ol className="dirty-stats-dashboard-upcoming">
-        {upcoming.map(entry => {
-          return (
-            <li key={entry.id} className={entry.deceased ? "is-deceased" : ""}>
-              <strong>{entry.name}</strong>
-              <span>
-                {birthdayDayLabel(entry.month, entry.day) +
-                  (entry.daysUntil === 0
-                    ? " · today"
-                    : " · " + entry.daysUntil + " day" + (entry.daysUntil === 1 ? "" : "s")) +
-                  (entry.deceased ? " · in memoriam" : "")}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
+      {birthdayList(upcoming)}
       <div className="dirty-stats-dashboard-calendars">
         {months.map(month => monthCalendar(stats.entries, year, month))}
       </div>
     </React.Fragment>
   );
 }
+
+const RENDERERS: Record<
+  string,
+  (rows: StatsEntity[], widget: DashboardWidgetModel, resource: ResourceState) => R.ReactElement | null
+> = {
+  performerCards: (rows, widget) => <PerformerCardWidget widget={widget} rows={rows} />,
+  origin: originWidget,
+  growth: (rows, widget, resource) => growthWidget(rows, resource.capacity, widget, resource.capacityError),
+  ages: ageWidget,
+  ratings: (rows, widget) => ratingWidget(rows, widget, "scene"),
+  performerRatings: (rows, widget) => ratingWidget(rows, widget, "performer"),
+  performerScatter: performerScatterWidget,
+  performerSceneRatings: performerSceneRatingsWidget,
+  countRating: countRatingWidget,
+  repeatOffenders: repeatOffenderWidget,
+  qualityEfficiency: qualityEfficiencyWidget,
+  studios: studioWidget,
+  studioTree: studioTreeWidget,
+  tags: tagDnaWidget,
+  constellation: constellationWidget,
+  birthdays: birthdayWidget,
+};
 
 export function renderWidget(
   widget: DashboardWidgetModel,
@@ -886,20 +899,5 @@ export function renderWidget(
     ) : (
       <State title="Could not load this widget" role="alert" />
     );
-  if (widget.statistic === "performerCards") return <PerformerCardWidget widget={widget} rows={rows} />;
-  if (widget.statistic === "origin") return originWidget(rows, widget);
-  if (widget.statistic === "growth") return growthWidget(rows, resource.capacity, widget, resource.capacityError);
-  if (widget.statistic === "ages") return ageWidget(rows, widget);
-  if (widget.statistic === "ratings") return ratingWidget(rows, widget, "scene");
-  if (widget.statistic === "performerRatings") return ratingWidget(rows, widget, "performer");
-  if (widget.statistic === "performerScatter") return performerScatterWidget(rows, widget);
-  if (widget.statistic === "performerSceneRatings") return performerSceneRatingsWidget(rows, widget);
-  if (widget.statistic === "countRating") return countRatingWidget(rows, widget);
-  if (widget.statistic === "repeatOffenders") return repeatOffenderWidget(rows, widget);
-  if (widget.statistic === "qualityEfficiency") return qualityEfficiencyWidget(rows, widget);
-  if (widget.statistic === "studios") return studioWidget(rows, widget);
-  if (widget.statistic === "studioTree") return studioTreeWidget(rows, widget);
-  if (widget.statistic === "tags") return tagDnaWidget(rows, widget);
-  if (widget.statistic === "constellation") return constellationWidget(rows, widget);
-  return birthdayWidget(rows, widget);
+  return RENDERERS[widget.statistic](rows, widget, resource);
 }

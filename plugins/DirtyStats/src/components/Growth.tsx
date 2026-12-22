@@ -1,7 +1,7 @@
-import { runHubOperation } from "../../../DirtyPlugins/src/shared/hubOperations";
-import { SceneCards } from "./Cards";
-import { StatsState, chartImage, exportButton, pageToolbar } from "./Primitives";
-import { sceneVariables } from "../domain/analytics";
+import { ChartPage, SettingCheck, SettingSelect, useChartPage, usePageChart } from "./ChartPage";
+import { StatsState } from "./Primitives";
+import { growthOption } from "../domain/chartOptions";
+import { fetchCapacity } from "../domain/data";
 import {
   aggregateGrowth,
   forecastGrowth,
@@ -12,43 +12,43 @@ import {
   periodGrowth,
   scenesInPeriod,
 } from "../domain/growth";
-import { React, hub } from "../runtime";
-import { themeColor, useChartTheme, useStatsSetting } from "../settings";
-import * as chartLifecycle from "../domain/charts";
-import * as chartOptions from "../domain/chartOptions";
-import * as dataLoader from "../domain/data";
+import { React } from "../runtime";
+import { themeColor, useStatsSetting } from "../settings";
 import type * as R from "react";
 import type { PageProps } from "../props";
-import type { Capacity, ChartInstance, ChartOption, StatsPerformer, StatsScene } from "../types";
+import type { Capacity, ChartOption, StatsPerformer, StatsScene } from "../types";
+
+const DATE_BASES: Record<string, { option: string; label: string }> = {
+  created_at: { option: "Created at", label: "scene creation date" },
+  mod_time: { option: "File modified at", label: "file modification date" },
+  scene_date: { option: "Scene date", label: "scene date" },
+};
+const GROUPINGS: Record<string, string> = { day: "Day", month: "Month", year: "Year" };
+const isoDay = (time: number) => new Date(time).toISOString().slice(0, 10);
+
 export function GrowthPage(props: PageProps): R.ReactElement | null {
-  const chartTheme = useChartTheme();
-  const pageData = dataLoader.usePageData<StatsScene & StatsPerformer>(),
-    scenes = pageData.rows,
-    loading = pageData.loading,
-    error = pageData.error;
-  const [chartError, setChartError] = React.useState("");
-  const [refresh, setRefresh] = React.useState(0);
-  const node = React.useRef<HTMLDivElement>(null),
-    chartRef = React.useRef<ChartInstance | null>(null),
-    periodZoomRef = React.useRef<number[] | null>(null);
+  const [dateBasis] = useStatsSetting("growthDateBasis");
+  const [grouping] = useStatsSetting("growthGrouping");
+  const [showCapacity] = useStatsSetting("growthShowCapacity");
+  const [showForecast] = useStatsSetting("growthShowForecast");
+  // The selection is a period: a first click sets the anchor, the second completes the period.
+  const page = useChartPage<StatsScene & StatsPerformer, number[]>({
+    filter: props.filter,
+    entity: "scenes",
+    query:
+      "query DirtyStatsGrowth($filter:FindFilterType!,$sceneFilter:SceneFilterType){findScenes(filter:$filter,scene_filter:$sceneFilter){count scenes{id created_at date files{id size mod_time}}}}",
+    resetOn: [dateBasis, grouping],
+  });
+  const { rows: scenes, loading, error, chartRef, chartTheme, selected: period, setSelected: setPeriod } = page;
+  const [anchor, setAnchor] = React.useState<number | null>(null);
+  const periodZoomRef = React.useRef<number[] | null>(null);
   const [capacity, setCapacity] = React.useState<Capacity | null>(null);
-  const [showCapacity, setShowCapacity] = useStatsSetting("growthShowCapacity");
   const [capacityError, setCapacityError] = React.useState("");
   React.useEffect(() => {
     let active = true;
     setCapacity(null);
     setCapacityError("");
-    hub
-      .graphql<{ configuration: { general: { stashes: Array<{ path: string; excludeVideo: boolean }> } } }>(
-        "query DirtyStatsSources{configuration{general{stashes{path excludeVideo}}}}",
-        {},
-      )
-      .then(data => {
-        const paths = data.configuration.general.stashes
-          .filter(source => !source.excludeVideo)
-          .map(source => source.path);
-        return runHubOperation<Capacity>(hub, { mode: "capacity", paths });
-      })
+    fetchCapacity()
       .then(result => {
         if (active) setCapacity(result);
       })
@@ -58,19 +58,7 @@ export function GrowthPage(props: PageProps): R.ReactElement | null {
     return () => {
       active = false;
     };
-  }, [refresh]);
-  const queryKey = JSON.stringify(sceneVariables(props.filter, 1));
-  const [dateBasis, setDateBasis] = useStatsSetting("growthDateBasis");
-  const [grouping, setGrouping] = useStatsSetting("growthGrouping");
-  const [showForecast, setShowForecast] = useStatsSetting("growthShowForecast");
-  const dateLabel =
-    dateBasis === "mod_time"
-      ? "file modification date"
-      : dateBasis === "scene_date"
-        ? "scene date"
-        : "scene creation date";
-  const [period, setPeriod] = React.useState<number[] | null>(null);
-  const [anchor, setAnchor] = React.useState<number | null>(null);
+  }, [page.refreshes]);
   const selectionRef = React.useRef<((day: number) => void) | null>(null);
   function rememberPeriodZoom() {
     const chart = chartRef.current;
@@ -88,9 +76,8 @@ export function GrowthPage(props: PageProps): R.ReactElement | null {
     }
   };
   React.useEffect(() => {
-    setPeriod(null);
     setAnchor(null);
-  }, [queryKey, dateBasis, grouping]);
+  }, [page.queryKey, dateBasis, grouping]);
   const selectedScenes = React.useMemo(() => scenesInPeriod(scenes, dateBasis, period), [scenes, dateBasis, period]);
   const stats = React.useMemo(() => aggregateGrowth(scenes, null, dateBasis, grouping), [scenes, dateBasis, grouping]);
   const daily = React.useMemo(() => aggregateGrowth(scenes, null, dateBasis), [scenes, dateBasis]);
@@ -98,24 +85,14 @@ export function GrowthPage(props: PageProps): R.ReactElement | null {
     () => forecastGrowth(daily, capacity && capacity.total, null, period),
     [daily, capacity, period],
   );
-  pageData.useLoad(
+  usePageChart(
+    page,
     {
-      query:
-        "query DirtyStatsGrowth($filter:FindFilterType!,$sceneFilter:SceneFilterType){findScenes(filter:$filter,scene_filter:$sceneFilter){count scenes{id created_at date files{id size mod_time}}}}",
-      variables: page => sceneVariables(props.filter, page),
-      entity: "scenes",
-    },
-    [queryKey, refresh],
-  );
-  chartLifecycle.useChart(() => {
-    if (loading || error || !node.current) return;
-    return {
-      node: node.current,
-      chartRef,
-      configure: chart => {
-        chart.setOption(chartOptions.growthOption(stats, grouping));
-        let pointerDown: number[] | null = null,
-          zr = chart.getZr();
+      shown: true,
+      option: () => growthOption(stats, grouping),
+      clicks: chart => {
+        let pointerDown: number[] | null = null;
+        const zr = chart.getZr();
         zr.on("mousedown", event => {
           pointerDown = [event.offsetX, event.offsetY];
         });
@@ -131,17 +108,14 @@ export function GrowthPage(props: PageProps): R.ReactElement | null {
             ) * 86400000;
           selectionRef.current?.(day);
         });
-        setChartError("");
       },
       beforeDispose: chart => {
         const zoom = chart.getOption ? growthDataZoomRange(chart.getOption()) : null;
         if (zoom) periodZoomRef.current = zoom;
       },
-      onError: err => {
-        setChartError(err.message);
-      },
-    };
-  }, [stats, loading, error, chartTheme]);
+    },
+    [stats],
+  );
   React.useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
@@ -198,141 +172,78 @@ export function GrowthPage(props: PageProps): R.ReactElement | null {
     if (preservedZoom && chart.dispatchAction) {
       const zooms = (chart.getOption().dataZoom || []).map((_zoom: unknown, index: number) => ({
         dataZoomIndex: index,
-        startValue: preservedZoom![0],
-        endValue: preservedZoom![1],
+        startValue: preservedZoom[0],
+        endValue: preservedZoom[1],
       }));
       if (zooms.length) chart.dispatchAction({ type: "dataZoom", silent: true, batch: zooms });
     }
     periodZoomRef.current = null;
   }, [period, anchor, stats, loading, error, capacity, showCapacity, showForecast, forecast, chartTheme]);
+  const selecting = Boolean(period) || anchor != null;
   return (
-    <section className="dirty-stats-content">
-      {pageToolbar(
+    <ChartPage
+      page={page}
+      alwaysPanel={true}
+      summary={
         loading
           ? "Loading scenes..."
           : stats.included +
-              " scenes \u00b7 " +
-              formatBytes(stats.bytes) +
-              (stats.excluded ? " \u00b7 " + stats.excluded + " excluded" : ""),
-        loading,
-        () => {
-          setRefresh(refresh + 1);
-        },
-      )}
-      {error ? (
-        <StatsState detail={error + " Use Refresh to retry."} role="alert" title="Could not load scenes" />
-      ) : null}
-      {capacityError && (showCapacity || showForecast) ? (
-        <StatsState detail={capacityError} role="status" title="Source capacity unavailable" />
-      ) : null}
-      <section className="dirty-stats-map-panel dirty-ui-panel" aria-label="Scene content growth">
-        <div className="dirty-stats-map-controls">
-          <label className="dirty-stats-date-basis">
-            {"Date basis"}
-            <select
-              className="form-control dirty-ui-select dirty-stats-statistic"
-              value={dateBasis}
-              onChange={event => {
-                setDateBasis(event.target.value);
-              }}
-            >
-              <option value="created_at">Created at</option>
-              <option value="mod_time">File modified at</option>
-              <option value="scene_date">Scene date</option>
-            </select>
-          </label>
-          <label
-            className="dirty-stats-numbers"
+            " scenes · " +
+            formatBytes(stats.bytes) +
+            (stats.excluded ? " · " + stats.excluded + " excluded" : "")
+      }
+      notice={
+        capacityError && (showCapacity || showForecast) ? (
+          <StatsState detail={capacityError} role="status" title="Source capacity unavailable" />
+        ) : null
+      }
+      failure="scenes"
+      label="Scene content growth"
+      shown={stats.included}
+      controls={
+        <React.Fragment>
+          <SettingSelect name="growthDateBasis" label="Date basis" format={value => DATE_BASES[value].option} />
+          <SettingCheck
+            name="growthShowCapacity"
+            label="Show capacity"
             title={capacityError ? "Source capacity unavailable: " + capacityError : undefined}
-          >
-            <input
-              type="checkbox"
-              checked={showCapacity}
-              onChange={event => {
-                setShowCapacity(event.target.checked);
-              }}
-            />
-            {"Show capacity"}
-          </label>
-          <label
-            className="dirty-stats-numbers"
+          />
+          <SettingCheck
+            name="growthShowForecast"
+            label="Show forecast"
             title={
               forecast.reason ||
-              (forecast.reachedAt
-                ? "Estimated capacity date: " + new Date(forecast.reachedAt!).toISOString().slice(0, 10) + " (UTC)"
-                : undefined)
+              (forecast.reachedAt ? "Estimated capacity date: " + isoDay(forecast.reachedAt) + " (UTC)" : undefined)
             }
-          >
-            <input
-              type="checkbox"
-              checked={showForecast}
-              onChange={event => {
-                setShowForecast(event.target.checked);
-              }}
-            />
-            {"Show forecast"}
-          </label>
-          <label className="dirty-stats-date-basis">
-            {"Group by"}
-            <select
-              className="form-control dirty-ui-select dirty-stats-statistic"
-              value={grouping}
-              onChange={event => {
-                setGrouping(event.target.value);
-              }}
-            >
-              <option value="day">Day</option>
-              <option value="month">Month</option>
-              <option value="year">Year</option>
-            </select>
-          </label>
-          {period || anchor != null ? (
-            <button
-              className="btn btn-secondary dirty-ui-button"
-              onClick={() => {
-                rememberPeriodZoom();
-                setPeriod(null);
-                setAnchor(null);
-              }}
-            >
-              Clear period
-            </button>
-          ) : null}
-          {!loading && !error && (period || anchor != null) ? (
+          />
+          <SettingSelect name="growthGrouping" label="Group by" format={value => GROUPINGS[value]} />
+          {!loading && !error && selecting ? (
             <span className="dirty-stats-period-status" role="status">
               {period
-                ? new Date(period[0]).toISOString().slice(0, 10) +
+                ? isoDay(period[0]) +
                   " to " +
-                  new Date(period[1]).toISOString().slice(0, 10) +
-                  " (UTC) \u00b7 " +
+                  isoDay(period[1]) +
+                  " (UTC) · " +
                   formatBytes(periodGrowth(stats.points, period)) +
-                  " added \u00b7 " +
+                  " added · " +
                   selectedScenes.length +
                   " scenes"
-                : "Start: " +
-                  new Date(anchor!).toISOString().slice(0, 10) +
-                  " (UTC). Click the end date to complete the period."}
+                : "Start: " + isoDay(anchor!) + " (UTC). Click the end date to complete the period."}
             </span>
           ) : null}
-          {exportButton(
-            chartRef,
-            "DirtyStats-content-growth-" + dateBasis + ".png",
-            loading || Boolean(error) || Boolean(chartError),
-          )}
-        </div>
-        {!loading && !error
-          ? chartImage(
-              node,
-              "dirty-stats-growth-chart",
-              "Cumulative scene file size over time, grouped by " + dateLabel + " in UTC.",
-            )
-          : null}
-      </section>
-      {chartError ? <StatsState detail={chartError} role="alert" title="Chart unavailable" /> : null}
-      {!loading && !error && !stats.included ? (
-        <StatsState title="No scenes with a valid selected date and file size match these filters." />
-      ) : null}
-      {!loading && !error ? <SceneCards scenes={selectedScenes} filter={props.filter} /> : null}
-    </section>
+        </React.Fragment>
+      }
+      filename={"DirtyStats-content-growth-" + dateBasis + ".png"}
+      image={"Cumulative scene file size over time, grouped by " + DATE_BASES[dateBasis].label + " in UTC."}
+      empty={<StatsState title="No scenes with a valid selected date and file size match these filters." />}
+      scenes={selectedScenes}
+      selecting={selecting}
+      clear={() => {
+        rememberPeriodZoom();
+        setPeriod(null);
+        setAnchor(null);
+      }}
+      clearLabel="Clear period"
+    />
   );
 }

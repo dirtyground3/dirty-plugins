@@ -1,5 +1,7 @@
+import { runHubOperation } from "../../../DirtyPlugins/src/shared/hubOperations";
 import { hub, React } from "../runtime";
 import type {
+  Capacity,
   EntityResponse,
   StatsEntityLoad,
   StatsPageEffect,
@@ -19,6 +21,16 @@ export const STUDIO_TREE_QUERY =
   "id name" +
   "}".repeat(STUDIO_ANCESTORS) +
   "}}}}";
+
+/** Size of the disks that hold the library's video sources. */
+export async function fetchCapacity(signal?: AbortSignal): Promise<Capacity | null> {
+  const { configuration } = await hub.graphql<{
+    configuration: { general: { stashes: Array<{ path: string; excludeVideo: boolean }> } };
+  }>("query DirtyStatsSources{configuration{general{stashes{path excludeVideo}}}}", {}, { signal });
+  if (signal?.aborted) return null;
+  const paths = configuration.general.stashes.filter(source => !source.excludeVideo).map(source => source.path);
+  return runHubOperation<Capacity>(hub, { mode: "capacity", paths });
+}
 
 /** Stash fails a whole ID lookup when one ID was deleted after the page loaded; this names that ID. */
 export function deletedCardId(error: { message?: string } | null | undefined, ids: Array<string | number>) {
@@ -42,11 +54,6 @@ export function useDeletedCard(
   return deletedId;
 }
 
-/**
- * @template T
- * @param {StatsPageRequest<T>} request
- * @returns {Promise<T[]>}
- */
 export async function fetchAllPages<T>(request: StatsPageRequest<T>) {
   let rows: T[] = [],
     page = 1,
@@ -66,9 +73,6 @@ export async function fetchAllPages<T>(request: StatsPageRequest<T>) {
 
 /**
  * Callers own data-specific state and filters; this hook owns request lifetime.
- * @template T
- * @param {StatsPageEffect<T>} options
- * @param {unknown[]} keys
  */
 export function usePageLoad<T>(options: StatsPageEffect<T>, keys: unknown[]) {
   React.useEffect(() => {
@@ -102,6 +106,13 @@ export function usePageLoad<T>(options: StatsPageEffect<T>, keys: unknown[]) {
     return () => controller.abort();
   }, keys);
 }
+/** The rows and total of a performer or scene query. */
+export function entityRows<T>(response: EntityResponse<T>, entity: "performers" | "scenes") {
+  return entity === "performers"
+    ? { count: response.findPerformers!.count, rows: response.findPerformers!.performers }
+    : { count: response.findScenes!.count, rows: response.findScenes!.scenes };
+}
+
 /** Ordinary entity pages share state; refresh and selection stay with their views. */
 export function usePageData<T = StatsScene & StatsPerformer>() {
   const rows = React.useState<T[]>([]),
@@ -112,14 +123,10 @@ export function usePageData<T = StatsScene & StatsPerformer>() {
     loading: loading[0],
     error: error[0],
     setError: error[1],
-    /** @param {StatsEntityLoad} options @param {unknown[]} keys */
     useLoad: (options: StatsEntityLoad<T>, keys: unknown[]) => {
       usePageLoad(
         Object.assign({}, options, {
-          collection: (response: EntityResponse<T>) =>
-            options.entity === "performers"
-              ? { count: response.findPerformers!.count, rows: response.findPerformers!.performers }
-              : { count: response.findScenes!.count, rows: response.findScenes!.scenes },
+          collection: (response: EntityResponse<T>) => entityRows(response, options.entity),
           failureLabel:
             options.failureLabel ||
             "The " +

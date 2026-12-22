@@ -1,73 +1,18 @@
-import { DashboardPage as Dashboard } from "../dashboard/Page";
+import { DashboardPage } from "../dashboard/Page";
 import { FilterStatisticSelector, StatisticSelector } from "./Filters";
 import { StatsSaveStatus, StatsState } from "./Primitives";
 import { nativeFilterQuery, statisticFilterSearch } from "../domain/filters";
-import {
-  STATISTIC_LABELS,
-  ageRoute,
-  birthdayRoute,
-  constellationRoute,
-  countRatingRoute,
-  dashboardRoute,
-  growthRoute,
-  performerRatingRoute,
-  performerScatterRoute,
-  performerSceneRatingsRoute,
-  qualityEfficiencyRoute,
-  ratingRoute,
-  repeatOffenderRoute,
-  studioRoute,
-  studioTreeRoute,
-  tagDnaRoute,
-} from "../domain/registry";
-import { React, api, charts, hub, loadCharts } from "../runtime";
-import { setStatsSettingExtra, statsThemeClass, useStatsSetting, statsSettingsReady } from "../settings";
+import { entries, statisticOrder } from "../domain/registry";
+import { React, api, hub } from "../runtime";
+import { setStatsSettingExtra, statsSettingsReady } from "../settings";
 import type * as R from "react";
 export function DirtyStatsRoute(): R.ReactElement | null {
   const page = React.useRef<HTMLElement>(null);
-  const [visualTheme] = useStatsSetting("visualTheme");
-  const themeClass = statsThemeClass(visualTheme);
   const location = api.libraries.ReactRouterDOM.useLocation();
   const history = api.libraries.ReactRouterDOM.useHistory();
-  const statistic =
-    location.pathname === dashboardRoute
-      ? "dashboard"
-      : location.pathname === performerScatterRoute
-        ? "performerScatter"
-        : location.pathname === performerSceneRatingsRoute
-          ? "performerSceneRatings"
-          : location.pathname === countRatingRoute
-            ? "countRating"
-            : location.pathname === repeatOffenderRoute
-              ? "repeatOffenders"
-              : location.pathname === qualityEfficiencyRoute
-                ? "qualityEfficiency"
-                : location.pathname === studioRoute
-                  ? "studios"
-                  : location.pathname === studioTreeRoute
-                    ? "studioTree"
-                    : location.pathname === tagDnaRoute
-                      ? "tags"
-                      : location.pathname === constellationRoute
-                        ? "constellation"
-                        : location.pathname === birthdayRoute
-                          ? "birthdays"
-                          : location.pathname === performerRatingRoute
-                            ? "performerRatings"
-                            : location.pathname === ratingRoute
-                              ? "ratings"
-                              : location.pathname === ageRoute
-                                ? "ages"
-                                : location.pathname === growthRoute
-                                  ? "growth"
-                                  : "origin";
-  hub.react.usePageTitle("DirtyStats", STATISTIC_LABELS[statistic]);
-  const sceneView =
-    statistic !== "origin" &&
-    statistic !== "performerRatings" &&
-    statistic !== "performerScatter" &&
-    statistic !== "performerSceneRatings" &&
-    statistic !== "birthdays";
+  const statistic = statisticOrder.find(key => entries[key].route === location.pathname) || "origin";
+  hub.react.usePageTitle("DirtyStats", entries[statistic].label);
+  const sceneView = entries[statistic].entity === "scenes";
   // Readiness belongs to the view that loaded its native components. A route
   // change renders before its effect runs, so a shared boolean can mount the
   // next view's controls while their lazy components are still undefined.
@@ -75,24 +20,6 @@ export function DirtyStatsRoute(): R.ReactElement | null {
     ready = state[0] === statistic,
     setReadyStatistic = state[1];
   const [error, setError] = React.useState("");
-  // Every Stats view renders inside this route, so it waits here for the separate chart file.
-  const [chartsReady, setChartsReady] = React.useState(Boolean(charts));
-  const [chartsError, setChartsError] = React.useState("");
-  React.useEffect(() => {
-    if (chartsReady) return;
-    let active = true;
-    loadCharts().then(
-      () => {
-        if (active) setChartsReady(true);
-      },
-      (err: Error) => {
-        if (active) setChartsError((err.message || String(err)) + " Reload the Stash page to try again.");
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, []);
   React.useEffect(() => {
     let active = true;
     setReadyStatistic(null);
@@ -125,30 +52,16 @@ export function DirtyStatsRoute(): R.ReactElement | null {
     const query = nativeFilterQuery(location.search);
     if (query) setStatsSettingExtra("statisticFilter_" + statistic, query);
   }, [ready, statistic, location.search]);
-  if (!chartsReady)
-    return (
-      <main ref={page} className={"dirty-stats-page " + themeClass}>
-        {chartsError ? (
-          <StatsState detail={chartsError} role="alert" title="Could not load the charts" />
-        ) : (
-          <StatsState title="Loading charts…" />
-        )}
-      </main>
-    );
   if (statistic === "dashboard") {
     return (
-      <main ref={page} className={"dirty-stats-page dirty-stats-dashboard-page " + themeClass}>
+      <main ref={page} className="dirty-stats-page dirty-stats-dashboard-page">
         <StatsSaveStatus />
-        {Dashboard ? (
-          <Dashboard selector={<StatisticSelector value={statistic} />} />
-        ) : (
-          <p role="status">Loading dashboard...</p>
-        )}
+        <DashboardPage selector={<StatisticSelector value={statistic} />} />
       </main>
     );
   }
   return (
-    <main ref={page} className={"dirty-stats-page dirty-stats-native-filters " + themeClass}>
+    <main ref={page} className="dirty-stats-page dirty-stats-native-filters">
       <StatsSaveStatus />
       {ready ? <FilterStatisticSelector page={page} value={statistic} /> : null}
       {error ? (
@@ -166,41 +79,5 @@ export function DirtyStatsRoute(): R.ReactElement | null {
         <StatsState detail="Loading filters…" title="Loading" />
       )}
     </main>
-  );
-}
-
-/** Stash's /stats route comes before plugin routes and cannot be patched, so `replaceStatsPage` redirects from it. */
-export function StatsPageRedirect(): null {
-  const [replaced] = useStatsSetting("replaceStatsPage");
-  const { pathname } = api.libraries.ReactRouterDOM.useLocation();
-  const history = api.libraries.ReactRouterDOM.useHistory();
-  const redirect = replaced && /^\/stats\/?$/.test(pathname);
-  React.useLayoutEffect(() => {
-    if (redirect) history.replace(hub.captureUrl(dashboardRoute));
-  }, [redirect]);
-  return null;
-}
-
-/** Header button to the dashboard; hidden until settings load and while `showInMenu` is off. */
-export function NavIcon(): R.ReactElement | null {
-  const [shown] = useStatsSetting("showInMenu");
-  const [loaded, setLoaded] = React.useState(false);
-  React.useEffect(() => {
-    let active = true;
-    void statsSettingsReady.then(() => {
-      if (active) setLoaded(true);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-  if (!loaded || !shown) return null;
-  return (
-    <hub.react.NavAction
-      to={dashboardRoute}
-      label="Open DirtyStats dashboard"
-      className="dirty-stats-nav dirty-stats-nav-button"
-      icon={<hub.react.NavIcon name="stats" />}
-    />
   );
 }

@@ -60,7 +60,7 @@ export function initStatsChart(node: HTMLElement, options?: ChartOption) {
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) option.animation = false;
     setOption(option, replace);
   };
-  chart.getDataURL = options => getDataURL({ ...options, backgroundColor: themeColor("background") });
+  chart.getDataURL = options => getDataURL({ ...options, backgroundColor: themeColor("bg") });
   return chart;
 }
 

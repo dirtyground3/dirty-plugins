@@ -27,7 +27,7 @@ import {
 import { CanvasRenderer } from "echarts/renderers";
 import type { ChartEngine } from "./runtime";
 
-// Compiled as its own file (assets/dirtyStatsCharts.js) that runtime.loadCharts() imports
+// Compiled as its own file (assets/dirtyStatsCharts.js) that the entry imports
 // when a Stats page opens, so other Stash pages never load the chart library or the map.
 // Only the series, components and renderer the Stats views configure. This
 // registers into the bundle's private ECharts registry; it touches no host API.

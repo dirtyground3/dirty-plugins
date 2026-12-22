@@ -22,12 +22,13 @@ def verify_frontend(fixture):
     loaded = [plugin for plugin in fixture.gql('{plugins{id version enabled}}')["plugins"] if plugin["id"] == "dirtyStats"]
     assert len(loaded) == 1 and loaded[0]["enabled"] and loaded[0]["version"] == expected_version
     detail = verify_served_bundle(fixture, "DirtyStats", "dirtyStats", "dirtyStats.js",
-                                  {"DirtyStatsRoute": "Route", "GrowthPage": "Growth", "DashboardPage": "src/dashboard/Page"})
-    # ECharts and the world map are a separate file that Stats pages import from the plugin's assets.
-    with urllib.request.urlopen(fixture.url + "/plugin/dirtyStats/assets/dirtyStatsCharts.js") as response:
-        assert response.read() == runtime_path("DirtyStats", "assets/dirtyStatsCharts.js").read_bytes()
-        assert response.headers.get_content_type() == "text/javascript", "module imports need a JavaScript type"
-    print("PASS: enabled " + expected_version + "; " + detail + "; chart file served as an asset", flush=True)
+                                  {"NavIcon": "src/navigation", "StatsPageRedirect": "src/navigation"})
+    # The pages, and ECharts with the world map, are files the entry imports from the plugin's assets.
+    for file in ("assets/dirtyStatsPages.js", "assets/dirtyStatsCharts.js"):
+        with urllib.request.urlopen(fixture.url + "/plugin/dirtyStats/" + file) as response:
+            assert response.read() == runtime_path("DirtyStats", file).read_bytes()
+            assert response.headers.get_content_type() == "text/javascript", "module imports need a JavaScript type"
+    print("PASS: enabled " + expected_version + "; " + detail + "; page and chart files served as assets", flush=True)
 
 
 def exercise(fixture):

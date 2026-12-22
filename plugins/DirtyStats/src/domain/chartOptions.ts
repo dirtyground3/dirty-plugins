@@ -11,9 +11,10 @@ import {
   tagClusterPositions,
 } from "./analytics";
 import { formatBytes } from "./growth";
-import { themeColor, themePalette } from "../settings";
+import { themeColor, chartColors } from "../settings";
 import type {
   ChartEvent,
+  ChartOption,
   StatsConstellationLink,
   StatsConstellationNode,
   StatsCountRatingPoint,
@@ -27,7 +28,34 @@ import type {
   StatsTagDatum,
 } from "../types";
 
-/** @param {{nodes: StatsConstellationNode[], links: StatsConstellationLink[]}} stats */
+/** The background, plot area and tooltip the axis charts share. */
+function plot(formatter: (p: ChartEvent) => string | undefined, grid: ChartOption = {}) {
+  return {
+    backgroundColor: themeColor("bg"),
+    grid: { left: 12, right: 24, top: 22, bottom: 60, containLabel: true, ...grid },
+    tooltip: { trigger: "item", renderMode: "richText", formatter },
+  };
+}
+
+/** A number axis from zero, named in the middle; `options` adds or replaces any part. */
+function yValueAxis(name: string, options: ChartOption = {}): ChartOption {
+  return {
+    type: "value",
+    name,
+    nameLocation: "middle",
+    nameGap: 45,
+    min: 0,
+    nameTextStyle: { color: themeColor("muted") },
+    axisLabel: { color: themeColor("muted") },
+    splitLine: { lineStyle: { color: themeColor("grid") } },
+    ...options,
+  };
+}
+
+function xValueAxis(name: string, options: ChartOption = {}): ChartOption {
+  return yValueAxis(name, { nameGap: 28, axisLine: { lineStyle: { color: themeColor("border") } }, ...options });
+}
+
 export function constellationOption(stats: { nodes: StatsConstellationNode[]; links: StatsConstellationLink[] }) {
   const largest = Math.max.apply(
     null,
@@ -42,7 +70,7 @@ export function constellationOption(stats: { nodes: StatsConstellationNode[]; li
   const categories = Array.from(categoryMap.values()),
     categoryIndexes = new Map(Array.from(categoryMap.keys()).map((key, index) => [key, index]));
   return {
-    backgroundColor: themeColor("background"),
+    backgroundColor: themeColor("bg"),
     legend: {
       type: "scroll",
       top: 8,
@@ -135,10 +163,9 @@ export function constellationOption(stats: { nodes: StatsConstellationNode[]; li
   };
 }
 
-/** @param {{included: number, points: number[][]}} stats @param {string} grouping */
 export function growthOption(stats: { included: number; points: number[][] }, grouping: string) {
   return {
-    backgroundColor: themeColor("background"),
+    backgroundColor: themeColor("bg"),
     useUTC: true,
     grid: { left: 12, right: 20, top: 22, bottom: 60, containLabel: true },
     tooltip: {
@@ -198,10 +225,9 @@ export function growthOption(stats: { included: number; points: number[][] }, gr
   };
 }
 
-/** @param {{rows: Array<{age: number, count: number}>}} stats */
 export function ageOption(stats: { rows: Array<{ age: number; count: number }> }) {
   return {
-    backgroundColor: themeColor("background"),
+    backgroundColor: themeColor("bg"),
     grid: { left: 48, right: 20, top: 22, bottom: 55, containLabel: true },
     tooltip: {
       trigger: "axis",
@@ -219,17 +245,7 @@ export function ageOption(stats: { rows: Array<{ age: number; count: number }> }
       axisLabel: { color: themeColor("muted"), hideOverlap: true },
       axisLine: { lineStyle: { color: themeColor("border") } },
     },
-    yAxis: {
-      type: "value",
-      name: "Scenes",
-      nameLocation: "middle",
-      nameGap: 35,
-      min: 0,
-      minInterval: 1,
-      nameTextStyle: { color: themeColor("muted") },
-      axisLabel: { color: themeColor("muted") },
-      splitLine: { lineStyle: { color: themeColor("grid") } },
-    },
+    yAxis: yValueAxis("Scenes", { nameGap: 35, minInterval: 1 }),
     dataZoom: [{ type: "inside" }],
     series: [
       {
@@ -243,10 +259,9 @@ export function ageOption(stats: { rows: Array<{ age: number; count: number }> }
   };
 }
 
-/** @param {{rows: Array<{name: string, value: number}>}} stats @param {string} entity */
 export function ratingOption(stats: { rows: Array<{ name: string; value: number }> }, entity: string) {
   return {
-    backgroundColor: themeColor("background"),
+    backgroundColor: themeColor("bg"),
     tooltip: {
       trigger: "item",
       renderMode: "richText",
@@ -276,14 +291,13 @@ export function ratingOption(stats: { rows: Array<{ name: string; value: number 
         selectedMode: "single",
         label: { show: false },
         labelLine: { show: false },
-        itemStyle: { borderColor: themeColor("background"), borderWidth: 2 },
+        itemStyle: { borderColor: themeColor("bg"), borderWidth: 2 },
         data: stats.rows,
       },
     ],
   };
 }
 
-/** @param {{points: StatsScatterPoint[]}} stats @param {string | null} selected @param {number} maxScenes @param {number} minRating */
 export function scatterOption(
   stats: { points: StatsScatterPoint[] },
   selected: string | null,
@@ -291,38 +305,15 @@ export function scatterOption(
   minRating: number,
 ) {
   return {
-    backgroundColor: themeColor("background"),
-    grid: { left: 12, right: 24, top: 22, bottom: 60, containLabel: true },
-    tooltip: {
-      trigger: "item",
-      renderMode: "richText",
-      formatter: (p: ChartEvent) =>
+    ...plot(
+      (p: ChartEvent) =>
         p.data.name + "\nRating " + p.value[0] + "/10\n" + p.value[1] + " scene" + (p.value[1] === 1 ? "" : "s"),
-    },
-    xAxis: {
-      type: "value",
-      name: "Rating (out of 10)",
-      nameLocation: "middle",
-      nameGap: 28,
-      min: 0,
-      max: 10,
-      nameTextStyle: { color: themeColor("muted") },
-      axisLabel: { color: themeColor("muted") },
-      axisLine: { lineStyle: { color: themeColor("border") } },
-      splitLine: { lineStyle: { color: themeColor("grid") } },
-    },
-    yAxis: {
-      type: "value",
-      name: "Scenes",
-      nameLocation: "middle",
-      nameGap: 45,
-      min: 0,
+    ),
+    xAxis: xValueAxis("Rating (out of 10)", { max: 10 }),
+    yAxis: yValueAxis("Scenes", {
       minInterval: 1,
       max: (value: { max: number }) => (maxScenes > 0 ? Math.max(value.max, maxScenes) : value.max),
-      nameTextStyle: { color: themeColor("muted") },
-      axisLabel: { color: themeColor("muted") },
-      splitLine: { lineStyle: { color: themeColor("grid") } },
-    },
+    }),
     series: [
       {
         type: "scatter",
@@ -413,15 +404,10 @@ export function performerSceneRatingOption(
   };
 }
 
-/** @param {{points: StatsCountRatingPoint[]}} stats @param {string} metric @param {string | null} selected */
 export function countRatingOption(stats: { points: StatsCountRatingPoint[] }, metric: string, selected: string | null) {
   return {
-    backgroundColor: themeColor("background"),
-    grid: { left: 12, right: 24, top: 22, bottom: 60, containLabel: true },
-    tooltip: {
-      trigger: "item",
-      renderMode: "richText",
-      formatter: (p: ChartEvent) =>
+    ...plot(
+      (p: ChartEvent) =>
         p.data.title +
         "\nScene rating " +
         p.value[0] +
@@ -429,30 +415,9 @@ export function countRatingOption(stats: { points: StatsCountRatingPoint[] }, me
         p.value[1] +
         " " +
         countRatingLabel(metric).toLowerCase(),
-    },
-    xAxis: {
-      type: "value",
-      name: "Scene rating (out of 10)",
-      nameLocation: "middle",
-      nameGap: 28,
-      min: 0,
-      max: 10,
-      nameTextStyle: { color: themeColor("muted") },
-      axisLabel: { color: themeColor("muted") },
-      axisLine: { lineStyle: { color: themeColor("border") } },
-      splitLine: { lineStyle: { color: themeColor("grid") } },
-    },
-    yAxis: {
-      type: "value",
-      name: countRatingLabel(metric),
-      nameLocation: "middle",
-      nameGap: 45,
-      min: 0,
-      minInterval: 1,
-      nameTextStyle: { color: themeColor("muted") },
-      axisLabel: { color: themeColor("muted") },
-      splitLine: { lineStyle: { color: themeColor("grid") } },
-    },
+    ),
+    xAxis: xValueAxis("Scene rating (out of 10)", { max: 10 }),
+    yAxis: yValueAxis(countRatingLabel(metric), { minInterval: 1 }),
     series: [
       {
         type: "scatter",
@@ -465,15 +430,10 @@ export function countRatingOption(stats: { points: StatsCountRatingPoint[] }, me
   };
 }
 
-/** @param {{rows: StatsRepeatRow[], totalScenes: number}} stats @param {string | null} selected */
 export function repeatOffenderOption(stats: { rows: StatsRepeatRow[]; totalScenes: number }, selected: string | null) {
   return {
-    backgroundColor: themeColor("background"),
-    grid: { left: 18, right: 28, top: 24, bottom: 68, containLabel: true },
-    tooltip: {
-      trigger: "item",
-      renderMode: "richText",
-      formatter: (p: ChartEvent) => {
+    ...plot(
+      (p: ChartEvent) => {
         if (!p.data || !p.data.id) return p.seriesName;
         return (
           p.data.title +
@@ -492,30 +452,18 @@ export function repeatOffenderOption(stats: { rows: StatsRepeatRow[]; totalScene
           "% of views"
         );
       },
-    },
-    xAxis: {
-      type: "value",
-      name: "Scenes, ranked by views (%)",
-      nameLocation: "middle",
+      { left: 18, right: 28, top: 24, bottom: 68 },
+    ),
+    xAxis: xValueAxis("Scenes, ranked by views (%)", {
       nameGap: 32,
-      min: 0,
       max: 100,
-      nameTextStyle: { color: themeColor("muted") },
       axisLabel: { color: themeColor("muted"), formatter: "{value}%" },
-      axisLine: { lineStyle: { color: themeColor("border") } },
-      splitLine: { lineStyle: { color: themeColor("grid") } },
-    },
-    yAxis: {
-      type: "value",
-      name: "Cumulative share of views",
-      nameLocation: "middle",
+    }),
+    yAxis: yValueAxis("Cumulative share of views", {
       nameGap: 48,
-      min: 0,
       max: 100,
-      nameTextStyle: { color: themeColor("muted") },
       axisLabel: { color: themeColor("muted"), formatter: "{value}%" },
-      splitLine: { lineStyle: { color: themeColor("grid") } },
-    },
+    }),
     dataZoom: [
       { type: "inside", xAxisIndex: 0 },
       { type: "slider", xAxisIndex: 0, bottom: 8, height: 18 },
@@ -553,47 +501,19 @@ export function repeatOffenderOption(stats: { rows: StatsRepeatRow[]; totalScene
   };
 }
 
-/** @param {{points: StatsQualityPoint[]}} stats @param {(params: any) => string} tooltip */
 export function qualityEfficiencyOption(stats: { points: StatsQualityPoint[] }, tooltip: (params: any) => string) {
   return {
-    backgroundColor: themeColor("background"),
-    grid: { left: 12, right: 24, top: 22, bottom: 60, containLabel: true },
-    tooltip: { trigger: "item", renderMode: "richText", formatter: tooltip },
-    xAxis: {
-      type: "value",
-      name: "Storage efficiency (playable minutes per GiB)",
-      nameLocation: "middle",
-      nameGap: 32,
-      min: 0,
-      nameTextStyle: { color: themeColor("muted") },
-      axisLabel: { color: themeColor("muted") },
-      axisLine: { lineStyle: { color: themeColor("border") } },
-      splitLine: { lineStyle: { color: themeColor("grid") } },
-    },
-    yAxis: {
-      type: "value",
-      name: "Scene rating (out of 10)",
-      nameLocation: "middle",
-      nameGap: 45,
-      min: 0,
-      max: 10,
-      nameTextStyle: { color: themeColor("muted") },
-      axisLabel: { color: themeColor("muted") },
-      splitLine: { lineStyle: { color: themeColor("grid") } },
-    },
+    ...plot(tooltip),
+    xAxis: xValueAxis("Storage efficiency (playable minutes per GiB)", { nameGap: 32 }),
+    yAxis: yValueAxis("Scene rating (out of 10)", { max: 10 }),
     series: [{ name: "Scenes", type: "scatter", progressive: 4000, data: qualityEfficiencySeriesData(stats) }],
   };
 }
 
-/** @param {StatsStudioPoint[]} points @param {number} maxBytes @param {string | null} selected */
 export function studioOption(points: StatsStudioPoint[], maxBytes: number, selected: string | null) {
   return {
-    backgroundColor: themeColor("background"),
-    grid: { left: 12, right: 24, top: 22, bottom: 60, containLabel: true },
-    tooltip: {
-      trigger: "item",
-      renderMode: "richText",
-      formatter: (p: ChartEvent) =>
+    ...plot(
+      (p: ChartEvent) =>
         p.data.name +
         "\n" +
         p.value[0] +
@@ -604,30 +524,9 @@ export function studioOption(points: StatsStudioPoint[], maxBytes: number, selec
         "/10\n" +
         formatBytes(p.data.bytes) +
         (p.data.unrated ? "\n" + p.data.unrated + " unrated" : ""),
-    },
-    xAxis: {
-      type: "value",
-      name: "Scenes",
-      nameLocation: "middle",
-      nameGap: 28,
-      min: 0,
-      minInterval: 1,
-      nameTextStyle: { color: themeColor("muted") },
-      axisLabel: { color: themeColor("muted") },
-      axisLine: { lineStyle: { color: themeColor("border") } },
-      splitLine: { lineStyle: { color: themeColor("grid") } },
-    },
-    yAxis: {
-      type: "value",
-      name: "Average rating (out of 10)",
-      nameLocation: "middle",
-      nameGap: 45,
-      min: 0,
-      max: 10,
-      nameTextStyle: { color: themeColor("muted") },
-      axisLabel: { color: themeColor("muted") },
-      splitLine: { lineStyle: { color: themeColor("grid") } },
-    },
+    ),
+    xAxis: xValueAxis("Scenes", { minInterval: 1 }),
+    yAxis: yValueAxis("Average rating (out of 10)", { max: 10 }),
     series: [
       {
         type: "scatter",
@@ -638,12 +537,11 @@ export function studioOption(points: StatsStudioPoint[], maxBytes: number, selec
   };
 }
 
-/** @param {StatsTagDatum[]} data @param {string} metric */
 /** A multi-level pie: a studio's own scenes are the gap its sub-studios leave in the next ring. */
 export function studioTreeOption(nodes: StatsStudioNode[], total: number) {
   return {
-    backgroundColor: themeColor("background"),
-    color: themePalette(),
+    backgroundColor: themeColor("bg"),
+    color: chartColors().palette,
     tooltip: {
       trigger: "item",
       renderMode: "richText",
@@ -670,7 +568,7 @@ export function studioTreeOption(nodes: StatsStudioNode[], total: number) {
         sort: null,
         nodeClick: "rootToNode",
         data: nodes,
-        itemStyle: { borderColor: themeColor("background"), borderWidth: 0.5 },
+        itemStyle: { borderColor: themeColor("bg"), borderWidth: 0.5 },
         label: {
           color: "#fff",
           textBorderColor: "rgba(0,0,0,.5)",
@@ -709,7 +607,7 @@ function tagDnaTooltipText(data: StatsTagDatum, metric: string) {
 export function tagBarOption(data: ReturnType<typeof tagBarSeriesData>, visible = 25) {
   const scrolls = data.length > visible;
   return {
-    backgroundColor: themeColor("background"),
+    backgroundColor: themeColor("bg"),
     grid: { left: 12, right: scrolls ? 54 : 34, top: 10, bottom: 34, containLabel: true },
     tooltip: {
       trigger: "item",
@@ -768,7 +666,7 @@ export function tagBarOption(data: ReturnType<typeof tagBarSeriesData>, visible 
 }
 
 export function tagClusterOption(stats: StatsTagClusters, detailed = true) {
-  const palette = themePalette(),
+  const palette = chartColors().palette,
     layout = constellationLayout(stats.nodes.length),
     largest = Math.max.apply(null, [1].concat(stats.nodes.map(item => item.value))),
     positions = tagClusterPositions(stats.nodes),
@@ -780,7 +678,7 @@ export function tagClusterOption(stats: StatsTagClusters, detailed = true) {
     },
   }));
   return {
-    backgroundColor: themeColor("background"),
+    backgroundColor: themeColor("bg"),
     legend: detailed
       ? {
           type: "scroll",
@@ -829,7 +727,7 @@ export function tagClusterOption(stats: StatsTagClusters, detailed = true) {
             y: positions[index][1],
             category: item.cluster,
             symbolSize: layout.symbolMin + layout.symbolRange * Math.sqrt(item.value / largest),
-            itemStyle: { borderColor: themeColor("background"), borderWidth: 1 },
+            itemStyle: { borderColor: themeColor("bg"), borderWidth: 1 },
             label: { show: detailed && leads },
           };
         }),
@@ -857,7 +755,7 @@ export function tagClusterOption(stats: StatsTagClusters, detailed = true) {
 
 export function tagDnaOption(data: StatsTagDatum[], metric: string) {
   return {
-    backgroundColor: themeColor("background"),
+    backgroundColor: themeColor("bg"),
     tooltip: {
       trigger: "item",
       renderMode: "richText",

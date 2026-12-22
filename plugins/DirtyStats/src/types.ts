@@ -1,4 +1,3 @@
-import type * as R from "react";
 import type { SavedFilter } from "./runtime";
 export interface StatsPageCollection<T> {
   count: number;
@@ -137,16 +136,6 @@ export interface StatsConstellationLink {
   targetName: string;
   value: number;
 }
-export interface StatsConstellationLayout {
-  symbolMin: number;
-  symbolRange: number;
-  labelLimit: number;
-  repulsion: number[];
-  edgeLength: number[];
-  gravity: number;
-  zoom: number;
-  edgeOpacity: number;
-}
 export interface StatsTagDatum {
   name: string;
   value: number;
@@ -176,7 +165,6 @@ export interface StatsTagClusters {
   clusters: { name: string; tags: number }[];
 }
 // ECharts owns series styling and formatter parameters; inputs above are domain data.
-export type StatsSeriesDatum = Record<string, unknown>;
 
 export interface EntityResponse<T> {
   findScenes?: { count: number; scenes: T[] };
@@ -283,27 +271,6 @@ export interface WorldFeature {
 export interface WorldData {
   type: string;
   features: WorldFeature[];
-}
-export interface StatsTheme {
-  key: string;
-  label: string;
-  background: string;
-  panel: string;
-  panelAlt: string;
-  primary: string;
-  secondary: string;
-  accent: string;
-  highlight: string;
-  text: string;
-  muted: string;
-  grid: string;
-  border: string;
-  selection: string;
-  soft: string;
-  softer: string;
-  tagLow: number[];
-  tagHigh: number[];
-  palette: string[];
 }
 export type SettingValue = string | number | boolean;
 export interface StatsSettings extends Record<string, SettingValue> {

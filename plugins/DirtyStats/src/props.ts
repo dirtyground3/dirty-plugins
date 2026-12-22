@@ -20,7 +20,7 @@ export interface PerformerCardsProps {
   filter?: StatsFilter;
   title?: string;
   country?: string;
-  selection?: unknown;
+  selection?: boolean;
   clearCountry?: () => void;
   clearSelection?: () => void;
   clearLabel?: string;
@@ -29,7 +29,7 @@ export interface SceneCardsProps {
   scenes: StatsScene[];
   filter: StatsFilter;
   title?: string;
-  selection?: unknown;
+  selection?: boolean;
   clearSelection?: () => void;
   clearLabel?: string;
 }

@@ -1,52 +1,35 @@
-import { SceneCards } from "./Cards";
-import { StatsState, chartImage, exportButton, pageToolbar } from "./Primitives";
-import { aggregateConstellation, constellationScenes, sceneVariables } from "../domain/analytics";
+import { ChartPage, SettingSelect, useChartPage, usePageChart } from "./ChartPage";
+import { StatsState } from "./Primitives";
+import { aggregateConstellation, constellationScenes } from "../domain/analytics";
+import { constellationOption } from "../domain/chartOptions";
 import { React } from "../runtime";
-import { STATS_SETTING_SPECS, useChartTheme, useStatsSetting } from "../settings";
-import * as chartLifecycle from "../domain/charts";
-import * as chartOptions from "../domain/chartOptions";
-import * as dataLoader from "../domain/data";
+import { useStatsSetting } from "../settings";
 import type * as R from "react";
 import type { PageProps } from "../props";
-import type { ChartInstance, ConstellationSelection, StatsPerformer, StatsScene } from "../types";
+import type { ConstellationSelection, StatsPerformer, StatsScene } from "../types";
+
 export function ConstellationPage(props: PageProps): R.ReactElement | null {
-  const chartTheme = useChartTheme();
-  const pageData = dataLoader.usePageData<StatsScene & StatsPerformer>(),
-    scenes = pageData.rows,
-    loading = pageData.loading,
-    error = pageData.error;
-  const [chartError, setChartError] = React.useState("");
-  const [refresh, setRefresh] = React.useState(0);
-  const [maxPerformers, setMaxPerformers] = useStatsSetting("constellationMaxPerformers");
-  const [minShared, setMinShared] = useStatsSetting("constellationMinShared");
-  const [selected, setSelected] = React.useState<ConstellationSelection | null>(null);
-  const node = React.useRef<HTMLDivElement>(null),
-    chartRef = React.useRef<ChartInstance | null>(null);
-  const queryKey = JSON.stringify(sceneVariables(props.filter, 1));
+  const [maxPerformers] = useStatsSetting("constellationMaxPerformers");
+  const [minShared] = useStatsSetting("constellationMinShared");
+  const page = useChartPage<StatsScene & StatsPerformer, ConstellationSelection>({
+    filter: props.filter,
+    entity: "scenes",
+    query:
+      "query DirtyStatsConstellation($filter:FindFilterType!,$sceneFilter:SceneFilterType){findScenes(filter:$filter,scene_filter:$sceneFilter){count scenes{id performers{id name gender}}}}",
+    resetOn: [maxPerformers, minShared],
+  });
+  const { rows: scenes, selected, setSelected, chartRef, chartTheme } = page;
   const stats = React.useMemo(
     () => aggregateConstellation(scenes, maxPerformers, minShared),
     [scenes, maxPerformers, minShared],
   );
   const matching = React.useMemo(() => constellationScenes(scenes, selected), [scenes, selected]);
-  React.useEffect(() => {
-    setSelected(null);
-  }, [queryKey, maxPerformers, minShared]);
-  pageData.useLoad(
+  usePageChart(
+    page,
     {
-      query:
-        "query DirtyStatsConstellation($filter:FindFilterType!,$sceneFilter:SceneFilterType){findScenes(filter:$filter,scene_filter:$sceneFilter){count scenes{id performers{id name gender}}}}",
-      variables: page => sceneVariables(props.filter, page),
-      entity: "scenes",
-    },
-    [queryKey, refresh],
-  );
-  chartLifecycle.useChart(() => {
-    if (loading || error || !node.current || !stats.nodes.length) return;
-    return {
-      node: node.current,
-      chartRef,
-      configure: chart => {
-        chart.setOption(chartOptions.constellationOption(stats));
+      shown: stats.nodes.length,
+      option: () => constellationOption(stats),
+      clicks: chart =>
         chart.on("click", event => {
           if (event.componentType !== "series") return;
           const choice =
@@ -64,14 +47,10 @@ export function ConstellationPage(props: PageProps): R.ReactElement | null {
                   key: "performer:" + event.data.id,
                 };
           setSelected(current => (current && current.key === choice.key ? null : choice));
-        });
-        setChartError("");
-      },
-      onError: err => {
-        setChartError(err.message);
-      },
-    };
-  }, [stats, loading, error, chartTheme]);
+        }),
+    },
+    [stats],
+  );
   React.useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
@@ -80,120 +59,62 @@ export function ConstellationPage(props: PageProps): R.ReactElement | null {
     const dataType = selected.type === "pair" ? "edge" : "node";
     const dataIndex =
       dataType === "edge"
-        ? stats.links.findIndex(link => "pair:" + link.id === selected!.key)
-        : stats.nodes.findIndex(item => "performer:" + item.id === selected!.key);
+        ? stats.links.findIndex(link => "pair:" + link.id === selected.key)
+        : stats.nodes.findIndex(item => "performer:" + item.id === selected.key);
     if (dataIndex >= 0) chart.dispatchAction({ type: "highlight", seriesIndex: 0, dataType, dataIndex });
   }, [selected, stats, chartTheme]);
-  const selectionTitle = !selected
-    ? "Scenes"
-    : selected.type === "pair"
-      ? "Scenes shared by " + selected.label
-      : "Scenes with " + selected.label;
   return (
-    <section className="dirty-stats-content">
-      {pageToolbar(
-        loading
+    <ChartPage
+      page={page}
+      summary={
+        page.loading
           ? "Building constellation..."
           : stats.totalScenes +
-              " matching scenes · " +
-              stats.totalPerformers +
-              " performers · " +
-              stats.nodes.length +
-              " shown · " +
-              stats.totalConnections +
-              " connections · " +
-              stats.links.length +
-              " shown" +
-              (stats.hiddenConnections ? " · " + stats.hiddenConnections + " hidden" : ""),
-        loading,
-        () => {
-          setRefresh(refresh + 1);
-        },
-      )}
-      {error ? <StatsState detail={error} role="alert" title="Could not build the constellation" /> : null}
-      {!loading && !error && stats.nodes.length ? (
-        <section className="dirty-stats-map-panel dirty-ui-panel" aria-label="Cast constellation">
-          <div className="dirty-stats-map-controls">
-            <label className="dirty-stats-date-basis">
-              {"Maximum performers"}
-              <select
-                className="form-control form-control-sm dirty-ui-select"
-                value={maxPerformers}
-                onChange={event => {
-                  setMaxPerformers(Number(event.target.value));
-                }}
-              >
-                {STATS_SETTING_SPECS.constellationMaxPerformers.options.map(value => {
-                  return (
-                    <option key={value} value={value}>
-                      {value === 0 ? "All" : value}
-                    </option>
-                  );
-                })}
-              </select>
-            </label>
-            <label className="dirty-stats-date-basis">
-              {"Minimum shared scenes"}
-              <select
-                className="form-control form-control-sm dirty-ui-select"
-                value={minShared}
-                onChange={event => {
-                  setMinShared(Number(event.target.value));
-                }}
-              >
-                {STATS_SETTING_SPECS.constellationMinShared.options.map(value => {
-                  return (
-                    <option key={value} value={value}>
-                      {value}
-                    </option>
-                  );
-                })}
-              </select>
-            </label>
-            {selected ? (
-              <button
-                className="btn btn-secondary dirty-ui-button"
-                onClick={() => {
-                  setSelected(null);
-                }}
-              >
-                Show all scenes
-              </button>
-            ) : null}
-            {exportButton(chartRef, "DirtyStats-cast-constellation.png", Boolean(chartError))}
-          </div>
-          {chartImage(
-            node,
-            "dirty-stats-constellation-chart",
-            "Network of performers connected by matching scenes. Larger performers appear in more scenes; thicker lines represent more shared scenes.",
-          )}
-        </section>
-      ) : null}
-      {chartError ? <StatsState detail={chartError} role="alert" title="Chart unavailable" /> : null}
-      {!loading && !error && !stats.nodes.length ? (
-        <StatsState title="No performers occur in the matching scenes." />
-      ) : null}
-      {!loading && !error && stats.nodes.length ? (
-        <p>
-          {stats.hiddenConnections
-            ? "The display keeps strongest connections and a spanning forest within 5,000 edges. Collaborator counts include hidden connections. "
-            : ""}
-          Click a performer to show their scenes, or click a connection to show shared scenes. Click the same item again
-          to clear it. Drag performers to rearrange the graph; scroll to zoom and drag the background to pan.
-        </p>
-      ) : null}
-      {!loading && !error ? (
-        <SceneCards
-          scenes={matching}
-          filter={props.filter}
-          title={selectionTitle}
-          selection={selected}
-          clearSelection={() => {
-            setSelected(null);
-          }}
-          clearLabel="Show all scenes"
-        />
-      ) : null}
-    </section>
+            " matching scenes · " +
+            stats.totalPerformers +
+            " performers · " +
+            stats.nodes.length +
+            " shown · " +
+            stats.totalConnections +
+            " connections · " +
+            stats.links.length +
+            " shown" +
+            (stats.hiddenConnections ? " · " + stats.hiddenConnections + " hidden" : "")
+      }
+      failure="scenes"
+      label="Cast constellation"
+      shown={stats.nodes.length}
+      controls={
+        <React.Fragment>
+          <SettingSelect
+            name="constellationMaxPerformers"
+            label="Maximum performers"
+            format={value => value || "All"}
+          />
+          <SettingSelect name="constellationMinShared" label="Minimum shared scenes" />
+        </React.Fragment>
+      }
+      filename="DirtyStats-cast-constellation.png"
+      image="Network of performers connected by matching scenes. Larger performers appear in more scenes; thicker lines represent more shared scenes."
+      imageClass="dirty-stats-constellation-chart"
+      empty={<StatsState title="No performers occur in the matching scenes." />}
+      about={
+        !page.loading && !page.error && stats.nodes.length
+          ? (stats.hiddenConnections
+              ? "The display keeps strongest connections and a spanning forest within 5,000 edges. Collaborator counts include hidden connections. "
+              : "") +
+            "Click a performer to show their scenes, or click a connection to show shared scenes. Click the same item again to clear it. Drag performers to rearrange the graph; scroll to zoom and drag the background to pan."
+          : null
+      }
+      scenes={matching}
+      title={
+        !selected
+          ? "Scenes"
+          : selected.type === "pair"
+            ? "Scenes shared by " + selected.label
+            : "Scenes with " + selected.label
+      }
+      clearLabel="Show all scenes"
+    />
   );
 }
