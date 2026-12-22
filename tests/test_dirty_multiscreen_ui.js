@@ -1413,11 +1413,7 @@ async function searchDuringMarkersAndPaging() {
   await h.flush();
   player = h.nodes(node => node.type === "native-player")[0];
   assert.equal(player.props.scene.id, "a");
-  assert.equal(
-    [...h.media.values()].find(value => value.video.isConnected).video.currentTime,
-    2,
-    "returning to the marker restores its range",
-  );
+  assert.equal(h.playersOf(0)[0].video.currentTime, 2, "returning to the marker restores its range");
   await h.unmount();
 
   const pending = deferred();
@@ -2367,8 +2363,8 @@ async function reshuffleMenu() {
   assert.equal(menu().ariaLabel, "Menu");
   assert.deepEqual(
     [...menu().items.map(item => item.key)],
-    ["edit", "grid", "fit", "add", "saved", "screenshot", "reshuffle", "playback"],
-    "the menu holds edit mode, Grid, Fit videos, +, saved grids, Screenshot, Reshuffle and Playback",
+    ["edit", "grid", "fit", "add", "saved", "screenshot", "present", "reshuffle", "playback"],
+    "the menu holds edit mode, Grid, Fit videos, +, saved grids, Screenshot, Presentation mode, Reshuffle and Playback",
   );
   assert.equal(menuItem(h, "reshuffle").onSelect, undefined, "Reshuffle only opens its submenu");
   assert.deepEqual(
@@ -4314,6 +4310,388 @@ async function fitVideos() {
   assert.match(failed.notices.at(-1).message, /Could not save the layout/);
   assert.equal(failed.calls.length, count);
   await failed.unmount();
+}
+/** The video on show stays until the next one can play from its start. */
+async function heldVideos() {
+  const scenes = ["a", "b", "c", "d"].map(id => ({
+    id,
+    title: id,
+    paths: { stream: "/" + id },
+    files: [{ duration: 100, width: 1600, height: 900 }],
+  }));
+  const settings = {
+    rows: 1,
+    columns: 1,
+    sceneOrder: "list",
+    randomStart: false,
+    loopScenes: false,
+    startMuted: false,
+  };
+  const open = async (options = {}) => {
+    const player = { scenes, settings, ...options };
+    const h = await start(player);
+    // From here on, new videos have nothing to show until ready() says so.
+    player.readyState = 0;
+    return h;
+  };
+  const sceneIds = h => h.nodes(node => node.type === "native-player").map(node => node.props.scene.id);
+  const press = async (h, name, index = 0) => {
+    h.nodes(node => node.type === "native-player")[index].props[name]();
+    await h.flush();
+  };
+  const ready = async (h, pair) => {
+    pair.video.readyState = 4;
+    pair.player.readyState = () => 4;
+    pair.player.emit("canplay");
+    await h.flush();
+  };
+  const spinner = h => h.nodes(node => node.props.className === "ms-next-loading").length;
+  const tiles = h => h.nodes(node => node.props.className?.startsWith("ms-native-tile"));
+
+  const h = await open();
+  const [first] = h.playersOf(0);
+  first.player.volume(0.4);
+  await press(h, "onNext");
+  assert.deepEqual(sceneIds(h), ["a", "b"], "the old video stays, first, while the next one loads behind it");
+  let [shown, waiting] = h.playersOf(0);
+  assert.equal(shown, first);
+  assert.equal(first.player.isDisposed(), false);
+  assert.equal(spinner(h), 1);
+  assert.deepEqual(
+    tiles(h).map(node => [node.props.className, node.props.inert]),
+    [
+      ["ms-native-tile", undefined],
+      ["ms-native-tile ms-next-video", ""],
+    ],
+    "the unseen video takes neither pointer nor keyboard",
+  );
+  assert.equal(waiting.player.muted(), true, "an unseen video is silent");
+  assert.equal(first.player.muted(), false);
+  // The saved session is already on the next video, so the old one no longer reports its time.
+  first.video.currentTime = 55;
+  first.player.emit("timeupdate");
+  first.player.volume(0.6);
+  // The old one's end does not skip the video that is loading.
+  await press(h, "onComplete");
+  assert.deepEqual(sceneIds(h), ["a", "b"]);
+  // A canplay before the seek has finished is too early.
+  waiting.player.readyState = () => 4;
+  const seekTo = waiting.player.currentTime;
+  waiting.player.currentTime = function (value) {
+    if (value !== undefined) waiting.video.seeking = true;
+    return seekTo.call(this, value);
+  };
+  waiting.player.emit("canplay");
+  await h.flush();
+  assert.deepEqual(sceneIds(h), ["a", "b"], "the video is not shown before it is at its start");
+  waiting.video.seeking = false;
+  waiting.player.emit("seeked");
+  await h.flush();
+  assert.deepEqual(sceneIds(h), ["b"]);
+  assert.equal(h.playersOf(0)[0], waiting, "the loaded player itself is shown");
+  assert.equal(first.player.isDisposed(), true);
+  assert.equal(waiting.player.muted(), false);
+  assert.equal(waiting.player.volume(), 0.6, "a volume change made while it loaded applies to it");
+  assert.equal(spinner(h), 0);
+  assert.equal(tiles(h)[0].props.className, "ms-native-tile");
+  h.window.emit("pagehide");
+  const session = [...h.localStorage.values()].join();
+  assert.ok(session.includes('"itemId":"b"'));
+  assert.ok(!session.includes('"time":55'), "the old video's time is not saved as the next one's");
+
+  // Next while one is loading goes on to the one after it, and the video on show still stays.
+  await press(h, "onNext");
+  const skipped = h.playersOf(0)[1];
+  await press(h, "onNext");
+  assert.deepEqual(sceneIds(h), ["b", "d"]);
+  assert.equal(skipped.player.isDisposed(), true);
+  // A late answer from the skipped one changes nothing.
+  await ready(h, skipped);
+  assert.deepEqual(sceneIds(h), ["b", "d"]);
+  // Previous starts its video again, as it does once the change is over.
+  await press(h, "onPrevious");
+  await press(h, "onPrevious");
+  assert.deepEqual(sceneIds(h), ["b", "b"]);
+  await ready(h, h.playersOf(0)[1]);
+  assert.deepEqual(sceneIds(h), ["b"]);
+  // A video that never starts shows itself, with the player's own message, after five seconds.
+  await press(h, "onNext");
+  await h.advanceTime(4999);
+  assert.deepEqual(sceneIds(h), ["b", "c"]);
+  await h.advanceTime(1);
+  assert.deepEqual(sceneIds(h), ["c"]);
+  await press(h, "onNext");
+  await h.unmount();
+  assert.equal(h.timers.size, 0, "leaving while a video loads clears its timer");
+  assert.ok([...h.media.values()].every(pair => pair.player.isDisposed()));
+  assert.deepEqual(h.errors, []);
+
+  // The wait is a setting, and 0 changes videos at once.
+  const patient = await open({ settings: { ...settings, nextVideoWait: 20 } });
+  await press(patient, "onNext");
+  await patient.advanceTime(19999);
+  assert.deepEqual(sceneIds(patient), ["a", "b"]);
+  await patient.advanceTime(1);
+  assert.deepEqual(sceneIds(patient), ["b"]);
+  await patient.unmount();
+  const hasty = await open({ settings: { ...settings, nextVideoWait: 0 } });
+  await press(hasty, "onNext");
+  assert.deepEqual(sceneIds(hasty), ["b"]);
+  await hasty.unmount();
+
+  // The picture options belong to the video on show until it leaves.
+  const turned = await open();
+  activate(turned, "Edit screens");
+  await turned.flush();
+  const rotate = () => turned.nodes(node => node.type === "IconButton" && /^Rotate/.test(node.props.ariaLabel))[0];
+  rotate().props.onClick({ currentTarget: {}, stopPropagation() {} });
+  await turned.flush();
+  const cell = () => turned.nodes(node => /^ms-cell\b/.test(node.props.className || ""))[0].props.className;
+  assert.match(cell(), /ms-rotate-90/);
+  await press(turned, "onNext");
+  assert.match(cell(), /ms-rotate-90/, "the old video keeps its rotation while it is on show");
+  await ready(turned, turned.playersOf(0)[1]);
+  assert.doesNotMatch(cell(), /ms-rotate-90/);
+  await turned.unmount();
+
+  // TV mode gives the next video its whole time once it is on show.
+  const tv = await open({ settings: { ...settings, tvMode: true, tvModeDuration: 10 } });
+  await tv.advanceTime(11000);
+  assert.deepEqual(sceneIds(tv), ["a", "b"]);
+  await tv.advanceTime(4000);
+  assert.deepEqual(sceneIds(tv), ["a", "b"], "neither video counts while the next one loads");
+  await ready(tv, tv.playersOf(0)[1]);
+  assert.deepEqual(sceneIds(tv), ["b"]);
+  await tv.advanceTime(8000);
+  assert.deepEqual(sceneIds(tv), ["b"]);
+  await tv.advanceTime(3001);
+  assert.deepEqual(sceneIds(tv), ["b", "c"]);
+  await tv.unmount();
+
+  // Over plain HTTP a second video could take the last connection, so there the next one replaces its video at once.
+  for (const [protocol, held] of [
+    ["http/1.1", false],
+    ["", false],
+    ["h2", true],
+    ["h3", true],
+  ]) {
+    const grid = await open({ protocol });
+    await press(grid, "onNext");
+    assert.equal(grid.playersOf(0).length, held ? 2 : 1, `over ${protocol || "an unknown protocol"}`);
+    await grid.unmount();
+  }
+}
+/** Presentation mode fills the display and hides the controls until full screen ends. */
+async function presentationMode() {
+  const open = async (options = {}) => {
+    const h = await start({ settings: { rows: 1, columns: 1, sceneOrder: "list" } });
+    const { document } = h;
+    const change = async element => {
+      document.fullscreenElement = element;
+      document.emit("fullscreenchange");
+      await h.flush();
+    };
+    document.fullscreenElement = null;
+    document.exits = 0;
+    document.exitFullscreen = async () => {
+      document.exits++;
+      document.fullscreenElement = null;
+    };
+    document.documentElement = {
+      requestFullscreen: async () => {
+        if (options.refuse) throw new Error("Permission denied");
+        document.fullscreenElement = document.documentElement;
+      },
+    };
+    const route = () => h.nodes(node => /^ms-route\b/.test(node.props.className || ""))[0].props.className;
+    const present = async () => {
+      menuItem(h, "present").onSelect();
+      await h.flush();
+    };
+    return { h, change, route, present };
+  };
+
+  const { h, change, route, present } = await open();
+  const players = h.playersOf(0);
+  activate(h, "Edit screens");
+  await h.flush();
+  await present();
+  assert.match(route(), /ms-presenting/);
+  assert.ok(!menuChecked(h, "edit"), "edit mode's controls leave too");
+  assert.deepEqual(h.playersOf(0), players, "the videos go on playing");
+  assert.doesNotMatch(route(), /ms-cursor-resting/);
+  await h.advanceTime(2000);
+  assert.match(route(), /ms-cursor-resting/);
+  h.document.emit("pointermove", { clientX: 5, clientY: 5 });
+  await h.flush();
+  assert.doesNotMatch(route(), /ms-cursor-resting/, "the pointer returns when it moves");
+  await h.advanceTime(2000);
+  h.document.emit("pointermove", { clientX: 5, clientY: 5 });
+  await h.flush();
+  assert.match(route(), /ms-cursor-resting/, "a repeated move of a still pointer does not show it");
+  // The player's own full screen, inside the page's, does not end it.
+  await change({});
+  assert.match(route(), /ms-presenting/);
+  // Escape ends full screen without a key event.
+  await change(null);
+  assert.doesNotMatch(route(), /ms-presenting|ms-cursor-resting/);
+  assert.equal(h.document.exits, 0);
+  await present();
+  await h.unmount();
+  assert.equal(h.document.exits, 1, "closing the player leaves full screen");
+  assert.equal(h.timers.size, 0);
+  assert.equal(h.document.handlers.get("fullscreenchange").size, 0);
+  assert.equal(h.document.handlers.get("pointermove").size, 0);
+
+  const refused = await open({ refuse: true });
+  await refused.present();
+  assert.doesNotMatch(refused.route(), /ms-presenting/, "the controls stay when the browser refuses");
+  assert.match(refused.h.notices.at(-1).message, /Could not go full screen: .*Permission denied/);
+  await refused.h.unmount();
+}
+/** A finger held still on a picture opens the same menu as a right-click. */
+async function longPressOptions() {
+  const settings = {
+    rows: 1,
+    columns: 2,
+    sceneOrder: "list",
+    randomStart: false,
+    fitVideos: false,
+    rightClickOptions: true,
+  };
+  const target = (index, ...selectors) => {
+    const matches = ["[data-ms-screen]", `[data-ms-screen="${index}"]`, ...selectors];
+    const element = {
+      closest: query => (query.split(",").some(part => matches.includes(part.trim())) ? element : null),
+    };
+    return element;
+  };
+  const cell = (h, index) => h.nodes(node => node.props["data-ms-screen"] === index)[0];
+  const shown = h => h.nodes(node => node.props.className === "ms-screen-menu").map(node => node.props["aria-label"]);
+  const touch = (index, props = {}) => ({
+    target: target(index),
+    button: 0,
+    buttons: 1,
+    pointerId: 7,
+    pointerType: "touch",
+    isPrimary: true,
+    clientX: 120,
+    clientY: 80,
+    currentTarget: {
+      contains: element => Boolean(element.closest(`[data-ms-screen="${index}"]`)),
+      closest: () => ({}),
+      getBoundingClientRect: () => ({ left: 100, top: 50, width: 400, height: 300 }),
+    },
+    ...props,
+  });
+  const down = async (h, index, props) => {
+    const press = touch(index, props);
+    h.document.emit("pointerdown", press);
+    cell(h, index).props.onPointerDown(press);
+    await h.flush();
+    return press;
+  };
+  const click = (h, props) => {
+    const event = {
+      detail: 1,
+      ...props,
+      prevented: false,
+      preventDefault() {
+        this.prevented = true;
+      },
+      stopPropagation() {},
+    };
+    h.document.emit("click", event);
+    return event.prevented;
+  };
+
+  const h = await start({ settings });
+  const press = await down(h, 0);
+  await h.advanceTime(499);
+  assert.deepEqual(shown(h), [], "a tap is not a long press");
+  await h.advanceTime(1);
+  assert.deepEqual(shown(h), ["Options for screen 1"]);
+  const { left, top } = h.nodes(node => node.props.className === "ms-screen-menu")[0].props.style;
+  assert.deepEqual([left, top], [20, 30], "the menu opens under the finger");
+  await h.advanceTime(1000);
+  h.document.emit("pointerup", press);
+  await h.advanceTime(100);
+  assert.equal(click(h, press), true, "lifting the finger chooses nothing");
+  assert.deepEqual(shown(h), ["Options for screen 1"]);
+  // Tapping elsewhere closes it, and the click a phone sends later never reaches the player.
+  const away = await down(h, 1, { pointerId: 8 });
+  assert.deepEqual(shown(h), []);
+  h.document.emit("pointerup", away);
+  await h.advanceTime(300);
+  assert.equal(click(h, away), true);
+  assert.equal(click(h, away), false, "only that click is dropped");
+
+  // A tap soon after the menu opens is a choice, even where the browser does not say which touch clicked.
+  h.document.emit("pointerup", await down(h, 0));
+  await h.flush();
+  const held = await down(h, 0);
+  await h.advanceTime(500);
+  h.document.emit("pointerup", held);
+  const inside = touch(0, {
+    pointerId: 9,
+    target: target(0, "button", ".ms-screen-menu", '[data-ms-screen="0"] .ms-screen-menu'),
+  });
+  h.document.emit("pointerdown", inside);
+  await h.flush();
+  assert.deepEqual(shown(h), ["Options for screen 1"]);
+  assert.equal(click(h, {}), false);
+  h.document.emit("keydown", { key: "Escape" });
+  await h.flush();
+
+  const stays = async (message, props, during = () => {}) => {
+    const started = await down(h, 0, props);
+    await h.advanceTime(200);
+    during(started);
+    await h.advanceTime(1000);
+    assert.deepEqual(shown(h), [], message);
+    h.document.emit("pointerup", started);
+    await h.advanceTime(500);
+  };
+  const emit = (name, props) => started => h.document.emit(name, { ...started, ...props });
+  await stays("a lifted finger", {}, emit("pointerup"));
+  await stays("a cancelled touch", {}, emit("pointercancel"));
+  await stays("a moved finger", {}, emit("pointermove", { clientX: 131 }));
+  await stays("a second finger", {}, emit("pointerdown", { pointerId: 10, isPrimary: false }));
+  await stays("Android's own right-click takes over", {}, emit("contextmenu"));
+  await stays("a held mouse button", { pointerType: "mouse" });
+  await stays("a held control", { target: target(0, "button") });
+  await stays("a touch in the search dialog", { target: { closest: () => null } });
+  activate(h, "Edit screens");
+  await h.flush();
+  await stays("edit mode", {});
+  activate(h, "Finish editing screens");
+  await h.flush();
+  const drifting = await down(h, 0);
+  h.document.emit("pointermove", { ...drifting, clientX: 126, clientY: 84 });
+  await h.advanceTime(500);
+  assert.deepEqual(shown(h), ["Options for screen 1"], "a resting finger may drift a little");
+  h.document.emit("keydown", { key: "Escape" });
+  await h.flush();
+  await down(h, 0);
+  await h.unmount();
+  for (const name of ["pointerdown", "pointermove", "pointerup", "pointercancel", "contextmenu", "click"])
+    assert.equal(h.document.handlers.get(name)?.size ?? 0, 0, `${name} listeners are removed`);
+
+  const off = await start({ settings: { ...settings, rightClickOptions: false } });
+  await down(off, 0);
+  await off.advanceTime(1000);
+  assert.deepEqual(shown(off), [], "the setting covers long presses too");
+  await off.unmount();
+
+  // Where a finger can also drag the picture, the opened menu ends that drag.
+  const moving = await start({ settings: { ...settings, moveWithoutEditing: true } });
+  const lifted = await down(moving, 0);
+  await moving.advanceTime(500);
+  assert.deepEqual(shown(moving), ["Options for screen 1"]);
+  cell(moving, 0).props.onPointerMove?.({ ...lifted, clientX: 300 });
+  await moving.flush();
+  assert.equal(moving.nodes(node => /ms-moving/.test(node.props.className || "")).length, 0);
+  await moving.unmount();
 }
 async function streamsWarning() {
   const { text } = require("./ui_harness");
@@ -7245,10 +7623,13 @@ async function undoDrops() {
   await reshuffleMenu();
   await playbackMenu();
   await tvModePlayback();
+  await heldVideos();
+  await presentationMode();
   await unscopedLibraryPaging();
   await sessionRestore();
   await editMode();
   await rightClickOptions();
+  await longPressOptions();
   await cropPan();
   await undoScreenChanges();
   await gridPickerAndSwap();

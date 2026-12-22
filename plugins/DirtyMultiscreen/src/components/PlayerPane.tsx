@@ -28,11 +28,13 @@ import { ScreenControls, useScreenDrag } from "./ScreenControls";
 import { ScreenMenu } from "./ScreenMenu";
 import type { MenuPoint } from "./ScreenMenu";
 import { PaneHeader } from "./SceneSearch";
+import { useHeldVideo } from "./useHeldVideo";
 
 interface PaneProps
   extends Pick<
     GridProps,
     | "nativePlayer"
+    | "holdVideos"
     | "playback"
     | "resets"
     | "useFindScene"
@@ -105,6 +107,7 @@ export function NativePlayerPane({
   fitVideos,
   findPage,
   findPerformer,
+  holdVideos,
   readDrop,
   moveWithoutEditing,
   rightClickOptions,
@@ -227,12 +230,18 @@ export function NativePlayerPane({
     return leave;
   }, [sharedPlaylist, sharedContinuation]);
   const item = state.items[state.cursor];
-  const rotation = item && view.rotation?.itemId === item.id ? view.rotation.turns : 0;
+  // The player reads its start time once, so an item that is already playing needs a new one to start elsewhere.
+  const [replay, setReplay] = React.useState(0);
+  const video = useHeldVideo(item, replay, holdVideos ? defaultPlayback.nextVideoWait : 0);
+  // The picture people see: its rotation, flip and crop stay until the next video takes its place.
+  const shown = video.held?.item ?? item;
+  const rotation = shown && view.rotation?.itemId === shown.id ? view.rotation.turns : 0;
   React.useEffect(() => {
     if (item && item.id !== resumeAt.current?.itemId) resumeAt.current = null;
     if (item) skipped.delete(item.id);
     onSceneChange(screenIndex, item || null, state.page, rotation, state.catalog);
-  }, [onSceneChange, screenIndex, item, state.page, rotation, state.catalog]);
+    // Also when the video on show changes, so the grid takes its shape then.
+  }, [onSceneChange, screenIndex, item, shown, state.page, rotation, state.catalog]);
   const navigate = async (direction: 1 | -1) => {
     const previous = current.current;
     if (previous.busy && "direction" in retry.current && direction === retry.current.direction) return;
@@ -503,8 +512,6 @@ export function NativePlayerPane({
   const reading = React.useRef<AbortController | null>(null);
   React.useEffect(() => () => reading.current?.abort(), []);
   const [dropping, setDropping] = React.useState(false);
-  // The player reads its start time once, so an item that is already playing needs a new one to start elsewhere.
-  const [replay, setReplay] = React.useState(0);
   const startAt = (item: Item, start: SavedPane | null) => {
     resumeAt.current = start;
     if (start && current.current.items[current.current.cursor]?.id === item.id) setReplay(count => count + 1);
@@ -590,7 +597,7 @@ export function NativePlayerPane({
     else if (sharedPlaylist && !current.current.items[current.current.cursor]) void navigate(1);
   }, [sharedPlaylist, sharedContinuation]);
   // A flip mirrors one video: it leaves with that item and returns with it.
-  const flip = item && view.flip?.itemId === item.id ? view.flip : undefined;
+  const flip = shown && view.flip?.itemId === shown.id ? view.flip : undefined;
   // Fit videos fills every screen that has no Fill choice of its own.
   const fill = view.fill ?? fitVideos;
   const cellClass =
@@ -615,14 +622,14 @@ export function NativePlayerPane({
   };
   const pan = useCropPan({
     view,
-    item,
+    item: shown,
     cropped: fill,
     flip: { x: !!flip?.x, y: !!flip?.y },
     rotation,
     onDraft: setView,
     onCommit: changeView,
   });
-  const picture: PictureControls | null = item
+  const picture: PictureControls | null = shown
     ? {
         fill,
         flipX: !!flip?.x,
@@ -632,11 +639,11 @@ export function NativePlayerPane({
         onRotate: () =>
           changeView({
             ...view,
-            rotation: rotation === 3 ? undefined : { itemId: item.id, turns: (rotation + 1) as 1 | 2 | 3 },
+            rotation: rotation === 3 ? undefined : { itemId: shown.id, turns: (rotation + 1) as 1 | 2 | 3 },
           }),
         // A choice that matches Fit videos is no choice of its own, so the screen follows Fit videos again.
         onFill: next => changeView({ ...view, fill: next === fitVideos ? undefined : next }),
-        onFlip: (x, y) => changeView({ ...view, flip: x || y ? { itemId: item.id, x, y } : undefined }),
+        onFlip: (x, y) => changeView({ ...view, flip: x || y ? { itemId: shown.id, x, y } : undefined }),
         onLoop: value => changeView({ ...view, loop: value }),
         onClose,
       }
@@ -658,7 +665,9 @@ export function NativePlayerPane({
         // Set for each press, so the seek bar and other controls keep their own drags.
         const byMouse = event.pointerType === "mouse";
         event.currentTarget.draggable = byMouse && picture && !!item;
-        if (dragsScreen && picture && !byMouse) drag.press(event);
+        if (!picture || byMouse) return;
+        if (dragsScreen) drag.press(event);
+        options.hold(event, () => drag.cancel(event));
       }}
       onPointerMove={event => pan.move(event) || (dragsScreen && drag.move(event))}
       onPointerUp={event => pan.release(event) || (dragsScreen && drag.release(event))}
@@ -687,12 +696,14 @@ export function NativePlayerPane({
             void nextFeaturing(performerId);
         }}
       />
-      {item && (
+      {item && video.next && (
         <NativePlayerTile
           {...player}
           playback={playback}
           audio={saved?.audio}
-          item={item}
+          held={video.held}
+          next={video.next}
+          onShow={video.show}
           nextItem={() => {
             // The time limit and a native end event can arrive together for the same video.
             if (current.current.items[current.current.cursor] === item) void navigate(1);
@@ -705,7 +716,6 @@ export function NativePlayerPane({
           previousItem={() => {
             void navigate(-1);
           }}
-          replay={replay}
           resumeAbLoop={resumeAt.current?.itemId === item.id ? resumeAt.current.abLoop : undefined}
           resumeTime={resumeAt.current?.itemId === item.id ? resumeAt.current.time : undefined}
         />
@@ -771,16 +781,27 @@ export function NativePlayerPane({
   );
 }
 
+/** How long a finger rests on a picture to open its menu, like the phone's own long press. */
+const HOLD_MS = 500;
+/** How far a resting finger may drift. */
+const HOLD_SLOP_PX = 10;
+/** How long after a touch ends its click can still arrive. */
+const TOUCH_CLICK_MS = 400;
+
 /**
  * With the setting on, a right-click opens the screen's picture options as a menu at the pointer outside edit mode:
  * a press anywhere else or Escape closes it. In edit mode the controls are already shown, so a right-click only
- * keeps the browser's menu away.
+ * keeps the browser's menu away. A finger held still opens it too, because iPhones and iPads send no right-click.
  */
 function useRightClickOptions(screenIndex: number, enabled: boolean, editing: boolean) {
   const [at, setAt] = React.useState<(MenuPoint & { side: Edge }) | null>(null);
   const cancelClick = React.useRef<() => void>();
+  const cancelHold = React.useRef<() => void>();
   React.useEffect(() => () => cancelClick.current?.(), []);
-  React.useEffect(() => setAt(null), [enabled, editing]);
+  React.useEffect(() => {
+    setAt(null);
+    return () => cancelHold.current?.();
+  }, [enabled, editing]);
   const shown = !!at;
   React.useEffect(() => {
     if (!shown) return undefined;
@@ -798,7 +819,7 @@ function useRightClickOptions(screenIndex: number, enabled: boolean, editing: bo
         !target.closest(PANE_CONTROLS)
       ) {
         cancelClick.current?.();
-        cancelClick.current = swallowDismissalClick(event.pointerId);
+        cancelClick.current = swallowClick(event);
       }
     };
     const key = (event: KeyboardEvent) => {
@@ -811,6 +832,12 @@ function useRightClickOptions(screenIndex: number, enabled: boolean, editing: bo
       document.removeEventListener("keydown", key);
     };
   }, [shown, screenIndex]);
+  const openAt = (cell: Element, clientX: number, clientY: number) => {
+    const screen = cell.getBoundingClientRect();
+    const x = clientX - screen.left;
+    const y = clientY - screen.top;
+    setAt({ x, y, side: nearestEdge(x, y, screen.width, screen.height) });
+  };
   return {
     at: enabled && !editing ? at : null,
     hide: () => setAt(null),
@@ -821,16 +848,54 @@ function useRightClickOptions(screenIndex: number, enabled: boolean, editing: bo
       event.preventDefault();
       // A right-click on the open menu leaves it where it is.
       if (editing || target.closest?.(".ms-screen-menu")) return;
-      const screen = event.currentTarget.getBoundingClientRect();
-      const x = event.clientX - screen.left;
-      const y = event.clientY - screen.top;
-      setAt({ x, y, side: nearestEdge(x, y, screen.width, screen.height) });
+      openAt(event.currentTarget, event.clientX, event.clientY);
+    },
+    /** Opens the menu once this press has rested on the picture, and reports that it did. */
+    hold(event: R.PointerEvent<HTMLDivElement>, onOpen: () => void) {
+      cancelHold.current?.();
+      const cell = event.currentTarget;
+      if (!enabled || editing || event.button !== 0 || !event.isPrimary || !cell.contains(event.target as Element))
+        return;
+      cancelHold.current = whenHeld(event, () => {
+        // Lifting the finger clicks neither the picture nor the option that opened beneath it.
+        cancelClick.current?.();
+        cancelClick.current = swallowClick(event);
+        onOpen();
+        openAt(cell, event.clientX, event.clientY);
+      });
     },
   };
 }
 
+/** Runs `open` once a finger has rested where it was pressed. Moving, lifting or adding a finger ends the wait. */
+function whenHeld({ pointerId, clientX, clientY }: R.PointerEvent, open: () => void) {
+  const move = (event: PointerEvent) => {
+    if (Math.hypot(event.clientX - clientX, event.clientY - clientY) >= HOLD_SLOP_PX) cleanup();
+  };
+  const press = (event: PointerEvent) => {
+    if (event.pointerId !== pointerId) cleanup();
+  };
+  const cleanup = () => {
+    window.clearTimeout(timer);
+    document.removeEventListener("pointermove", move, true);
+    document.removeEventListener("pointerdown", press, true);
+    // Android opens the menu with its own right-click during the hold.
+    for (const end of ["pointerup", "pointercancel", "contextmenu"]) document.removeEventListener(end, cleanup, true);
+    window.removeEventListener("blur", cleanup);
+  };
+  const timer = window.setTimeout(() => {
+    cleanup();
+    open();
+  }, HOLD_MS);
+  document.addEventListener("pointermove", move, true);
+  document.addEventListener("pointerdown", press, true);
+  for (const end of ["pointerup", "pointercancel", "contextmenu"]) document.addEventListener(end, cleanup, true);
+  window.addEventListener("blur", cleanup);
+  return cleanup;
+}
+
 /** Swallow the click from this pointer's release, preserving keyboard activation and other pointers. */
-function swallowDismissalClick(pointerId: number) {
+function swallowClick({ pointerId, pointerType }: { pointerId: number; pointerType: string }) {
   let timer = 0;
   const stop = (event: MouseEvent) => {
     if (event.detail === 0 || ("pointerId" in event && event.pointerId !== pointerId)) return;
@@ -842,8 +907,12 @@ function swallowDismissalClick(pointerId: number) {
     if (event.pointerId !== pointerId) return;
     document.removeEventListener("pointerup", release, true);
     document.addEventListener("click", stop, true);
-    // A drag may produce no click. Let the guard expire after the release.
-    timer = window.setTimeout(cleanup, 0);
+    // A drag may produce no click. Let the guard expire after the release, which a touch's click follows later.
+    timer = window.setTimeout(cleanup, pointerType === "touch" ? TOUCH_CLICK_MS : 0);
+  };
+  // Some browsers do not say which touch a click came from, so the next one ends the guard.
+  const press = (event: PointerEvent) => {
+    if (event.pointerId !== pointerId) cleanup();
   };
   const cancel = (event: PointerEvent) => {
     if (event.pointerId === pointerId) cleanup();
@@ -852,11 +921,13 @@ function swallowDismissalClick(pointerId: number) {
     window.clearTimeout(timer);
     document.removeEventListener("pointerup", release, true);
     document.removeEventListener("pointercancel", cancel, true);
+    document.removeEventListener("pointerdown", press, true);
     document.removeEventListener("click", stop, true);
     window.removeEventListener("blur", cleanup);
   };
   document.addEventListener("pointerup", release, true);
   document.addEventListener("pointercancel", cancel, true);
+  document.addEventListener("pointerdown", press, true);
   window.addEventListener("blur", cleanup);
   return cleanup;
 }

@@ -33,6 +33,8 @@ export interface PlaybackSettings {
   pauseWhenHidden: boolean;
   tvMode: boolean;
   tvModeDuration: number;
+  /** The most seconds a video stays on show while the next one loads; 0 replaces it at once. */
+  nextVideoWait: number;
 }
 /** Whether the open screens loop or fill: all of them, none, or "mixed" when some have a choice of their own. */
 export type ScreensState = boolean | "mixed";
@@ -413,25 +415,38 @@ export interface LoadedPlayerProps {
   onAudioStateChange(value: AudioState): void;
   onPositionChange(seconds: number): void;
   onAbLoopChange(value: AbLoop | undefined): void;
+  /** A waiting video can play from its start. */
+  onReady(): void;
+  /** Whether people see this video, or see the one before it (`held`) while this one is `waiting`. */
+  phase: "shown" | "held" | "waiting";
   playback: PlaybackSettings;
   /** Takes precedence over every other start of this item. */
   resumeTime?: number;
   resumeAbLoop?: AbLoop;
   scene: Scene;
 }
+/** One video of a screen. The same item can load again, so each load has its own ID. */
+export interface ScreenVideo {
+  id: number;
+  item: Item;
+  /** Changes when the item already playing must start again at another time. */
+  replay: number;
+}
 export interface TileProps {
   /** The audio this tile starts with instead of the start-muted setting. */
   audio?: AudioState;
-  item: Item;
+  /** The video still on show while `next` loads. */
+  held: ScreenVideo | null;
+  next: ScreenVideo;
   nativePlayer: NativePlayer;
   nextItem(): void;
   onAudioChange(value: AudioState): void;
   onPositionChange(seconds: number): void;
   onAbLoopChange(value: AbLoop | undefined): void;
+  /** The video with this ID can play, so it takes the held one's place. */
+  onShow(id: number): void;
   previousItem(): void;
   playback: PlaybackSettings;
-  /** Changes when the item already playing must start again at another time. */
-  replay: number;
   resumeTime?: number;
   resumeAbLoop?: AbLoop;
   useFindScene: UseFindScene;
@@ -474,6 +489,8 @@ export interface GridProps {
   rows: number;
   totalScreens: number;
   nativePlayer: NativePlayer;
+  /** Whether the connection to Stash has room to load a screen's next video while the current one plays. */
+  holdVideos: boolean;
   /** Closes a pane in edit mode; the grid never closes its last open one. */
   onCloseScreen(index: number): void;
   /** Another Multiscreen has taken the last open screen. */

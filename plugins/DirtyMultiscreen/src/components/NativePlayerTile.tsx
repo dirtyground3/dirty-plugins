@@ -1,24 +1,10 @@
 import { React } from "../runtime";
-import type { TileProps } from "../types";
+import type { LoadedPlayerProps, ScreenVideo, TileProps } from "../types";
 import { icon, PluginIconButton } from "./Controls";
 import { LoadedNativePlayer } from "./LoadedNativePlayer";
-export function NativePlayerTile({
-  audio,
-  item,
-  nativePlayer,
-  nextItem,
-  onAbLoopChange,
-  onAudioChange,
-  onPositionChange,
-  playback,
-  previousItem,
-  replay,
-  resumeAbLoop,
-  resumeTime,
-  useFindScene,
-}: TileProps) {
-  const sceneId = item.scene?.id ?? item.id;
-  const sceneQuery = useFindScene(sceneId);
+
+/** A screen's video, with the next one loading unseen behind it. Both share the screen's audio. */
+export function NativePlayerTile({ audio, held, next, onAudioChange, onShow, playback, ...player }: TileProps) {
   const [audioState, setAudioState] = React.useState(
     () =>
       audio ?? {
@@ -35,7 +21,44 @@ export function NativePlayerTile({
       volume: 1,
     });
   }, [playback.startMuted]);
+  // The video on show comes first, so whatever looks for the screen's video finds that one.
+  const videos: ScreenVideo[] = held ? [held, next] : [next];
+  return (
+    <>
+      {videos.map(video => (
+        <SceneVideo
+          {...player}
+          key={video.id}
+          audioState={audioState}
+          item={video.item}
+          playback={playback}
+          phase={video === held ? "held" : held ? "waiting" : "shown"}
+          onAudioStateChange={value => {
+            setAudioState(value);
+            onAudioChange(value);
+          }}
+          onReady={() => onShow(video.id)}
+        />
+      ))}
+      {held && <div key="loading" className="ms-next-loading" role="status" aria-label="Loading the next video" />}
+    </>
+  );
+}
+
+interface SceneVideoProps extends Omit<LoadedPlayerProps, "scene"> {
+  useFindScene: TileProps["useFindScene"];
+}
+function SceneVideo({ useFindScene, ...props }: SceneVideoProps) {
+  const { item, nextItem, onReady, phase, previousItem } = props;
+  const sceneQuery = useFindScene(item.scene?.id ?? item.id);
+  const waiting = phase === "waiting";
+  const failed = !sceneQuery.loading && (!!sceneQuery.error || !sceneQuery.data?.findScene);
+  React.useEffect(() => {
+    // Nothing better will come, so the message replaces the video on show.
+    if (failed && waiting) onReady();
+  }, [failed, waiting]);
   if (sceneQuery.loading) {
+    if (waiting) return null;
     return (
       <div className="ms-error">
         <div className="ms-error-content">Loading scene</div>
@@ -43,6 +66,7 @@ export function NativePlayerTile({
     );
   }
   if (sceneQuery.error || !sceneQuery.data?.findScene) {
+    if (waiting) return null;
     return (
       <div className="ms-native-tile ms-error-tile">
         <div className="ms-error">
@@ -58,24 +82,5 @@ export function NativePlayerTile({
       </div>
     );
   }
-  return (
-    <LoadedNativePlayer
-      key={`${item.id}-${replay}`}
-      audioState={audioState}
-      item={item}
-      nativePlayer={nativePlayer}
-      nextItem={nextItem}
-      onAudioStateChange={value => {
-        setAudioState(value);
-        onAudioChange(value);
-      }}
-      onPositionChange={onPositionChange}
-      onAbLoopChange={onAbLoopChange}
-      playback={playback}
-      previousItem={previousItem}
-      resumeAbLoop={resumeAbLoop}
-      resumeTime={resumeTime}
-      scene={sceneQuery.data.findScene}
-    />
-  );
+  return <LoadedNativePlayer {...props} scene={sceneQuery.data.findScene} />;
 }

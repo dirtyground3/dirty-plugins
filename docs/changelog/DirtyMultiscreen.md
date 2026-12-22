@@ -2,7 +2,8 @@
 
 Newest first. Each GitHub Release of DirtyMultiscreen uses the entry that names its version.
 
-- **DirtyMultiscreen 1.2.0:** drag scenes, performers and whole screens onto your screens, and no Python needed.
+- **DirtyMultiscreen 1.2.0:** drag scenes, performers and whole screens onto your screens, change videos without a black
+  gap, present in full screen, and no Python needed.
   - Drag a scene, performer, studio, tag, group or marker from another Stash tab onto a screen: hold it over the
     Multiscreen tab until the browser shows it, then drop it. An arrow opens it on a new screen, and the play icon plays
     it on the screen under the pointer.
@@ -14,6 +15,14 @@ Newest first. Each GitHub Release of DirtyMultiscreen uses the entry that names 
   - **Ctrl+Z** and **Ctrl+Y** cover drops, and **Ctrl+Z** cancels a card that is still loading.
   - Each tab keeps its own screens and grid size when you reload it. Before, two open Multiscreens overwrote each other's
     session. A new tab continues the session saved last, in that session's grid size.
+  - When you open Stash over HTTP/2 or HTTP/3, a screen keeps its video until the next one can play, with a small spinner
+    meanwhile. After five seconds it changes anyway: **Longest wait for the next video** in the Playback settings sets
+    that time, and 0 changes videos at once. Plain HTTP works as before, because its few connections are needed for the
+    videos on show.
+  - **Presentation mode** in the player's menu goes full screen and hides the buttons, the player controls and a resting
+    mouse pointer. **Esc** leaves it.
+  - Holding a finger on a screen for half a second opens its options on phones and tablets, with the setting now called
+    **Right-click or long-press a screen for its edit options**. A screen too small for the list shows only the icons.
   - Python is no longer needed. DirtyPlugins now includes the program that does the
     server work, for Windows, Linux and macOS.
   - For this update, install the new version of DirtyPlugins and of every other

@@ -20,6 +20,7 @@ const ICON_NAMES = {
   overwrite: ["faFloppyDisk", "faSave"],
   performer: ["faUser", "faUser"],
   playback: ["faCirclePlay", "faPlayCircle"],
+  present: ["faDesktop", "faDesktop"],
   previous: ["faBackwardStep", "faStepBackward"],
   reload: ["faRotateRight", "faRedo"],
   remove: ["faTrash", "faTrash"],

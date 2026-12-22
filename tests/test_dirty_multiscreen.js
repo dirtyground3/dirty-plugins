@@ -951,12 +951,15 @@ async function main() {
     pauseWhenHidden: true,
     tvMode: false,
     tvModeDuration: 30,
+    nextVideoWait: 5,
   });
   assert.equal(a.normalizePlayback({ loopScenes: "false" }).loop, false);
   assert.equal(a.normalizePlayback({ skipSeen: "false" }).skipSeen, false);
   assert.equal(a.normalizePlayback({ tvMode: "true" }).tvMode, true);
   assert.equal(a.normalizePlayback({ tvModeDuration: 1 }).tvModeDuration, 10);
   assert.equal(a.normalizePlayback({ tvModeDuration: 900 }).tvModeDuration, 600);
+  assert.equal(a.normalizePlayback({ nextVideoWait: 0 }).nextVideoWait, 0);
+  assert.equal(a.normalizePlayback({ nextVideoWait: 61 }).nextVideoWait, 60);
 
   assert.equal(a.isMultiscreenLaunchContext(null), false);
   assert.equal(a.isMultiscreenLaunchContext({}), false);

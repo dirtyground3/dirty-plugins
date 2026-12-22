@@ -36,8 +36,8 @@
     },
     "rightClickOptions": {
       "type": "BOOLEAN",
-      "displayName": "Right-click a screen for its edit options",
-      "description": "Right-click a screen to open a menu with its flip, rotate, loop, fill and close options, plus the TV mode toggle. When off, right-click opens the browser's menu.",
+      "displayName": "Right-click or long-press a screen for its edit options",
+      "description": "Right-click a screen, or hold a finger on it, to open a menu with its flip, rotate, loop, fill, add and close options. When off, right-click opens the browser's menu.",
       "default": false
     },
     "snapDividers": {
@@ -161,6 +161,16 @@
       "max": 600,
       "step": 1
     },
+    "nextVideoWait": {
+      "type": "NUMBER",
+      "displayName": "Longest wait for the next video (seconds)",
+      "description": "Over HTTP/2, a screen keeps its video until the next one can play, for at most this long. 0 changes videos at once, as plain HTTP always does. Defaults to 5.",
+      "default": 5,
+      "integer": true,
+      "min": 0,
+      "max": 60,
+      "step": 1
+    },
     "markerDuration": {
       "type": "NUMBER",
       "displayName": "Marker length without an end time (seconds)",
@@ -251,6 +261,7 @@
         "pauseWhenHidden",
         "tvMode",
         "tvModeDuration",
+        "nextVideoWait",
         "markerDuration"
       ]
     },

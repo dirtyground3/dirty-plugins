@@ -32,24 +32,37 @@ export function LoadedNativePlayer({
   onAbLoopChange,
   onAudioStateChange,
   onPositionChange,
+  onReady,
+  phase,
   playback,
   previousItem,
   resumeAbLoop,
   resumeTime,
   scene,
 }: LoadedPlayerProps) {
+  const waiting = phase === "waiting";
   const [playerId] = React.useState(() => `ms-player-${++nextPlayerId}`);
   const tileRef = React.useRef<HTMLDivElement | null>(null);
   const setTimestampRef = React.useRef<((seconds: number) => void) | null>(null);
   const rangeEndHandledRef = React.useRef(false);
-  const audioStateRef = React.useRef(audioState);
+  // A waiting video makes no sound until it is shown, and only the shown one changes the screen's audio.
+  const audio = waiting ? { ...audioState, muted: true } : audioState;
+  const audioStateRef = React.useRef(audio);
   const onAudioStateChangeRef = React.useRef(onAudioStateChange);
   const navigationRef = React.useRef({ nextItem, previousItem });
   navigationRef.current = { nextItem, previousItem };
-  const advance = React.useCallback(() => navigationRef.current.nextItem(), []);
+  const phaseRef = React.useRef(phase);
+  phaseRef.current = phase;
+  const onReadyRef = React.useRef(onReady);
+  onReadyRef.current = onReady;
+  const skip = React.useCallback(() => navigationRef.current.nextItem(), []);
+  /** Goes on by itself, at the video's end or time limit. A held video already has: only a press of Next skips more. */
+  const advance = React.useCallback(() => {
+    if (phaseRef.current === "shown") skip();
+  }, [skip]);
   const goBack = React.useCallback(() => navigationRef.current.previousItem(), []);
-  useTvMode(tileRef, playback.tvMode ? playback.tvModeDuration : null, advance);
-  audioStateRef.current = audioState;
+  useTvMode(tileRef, playback.tvMode && phase === "shown" ? playback.tvModeDuration : null, advance);
+  audioStateRef.current = audio;
   onAudioStateChangeRef.current = onAudioStateChange;
   const onPositionChangeRef = React.useRef(onPositionChange);
   onPositionChangeRef.current = onPositionChange;
@@ -92,7 +105,14 @@ export function LoadedNativePlayer({
     let initialSeekApplied = false;
     let initialSeekPending = false;
     let seeking = false;
+    let seekSent = false;
+    // A transcode loads again to seek, so the picture is there once the player can go on from the requested start.
+    const reportReady = () => {
+      if (phaseRef.current === "waiting" && seekSent && usable(player) && !player.seeking() && player.readyState() >= 3)
+        onReadyRef.current();
+    };
     const handleCanPlay = () => {
+      reportReady();
       if (!usable(player) || initialSeekApplied || initialSeekPending || player.readyState() < 3) return;
       initialSeekPending = true;
       const current = player;
@@ -113,6 +133,8 @@ export function LoadedNativePlayer({
         if (loop)
           current.abLoopPlugin?.setOptions({ start: loop.start, end: loop.end ?? false, enabled: loop.enabled });
         current.currentTime(target);
+        seekSent = true;
+        reportReady();
       });
     };
     const handleSeeking = () => {
@@ -120,14 +142,16 @@ export function LoadedNativePlayer({
     };
     const handleSeeked = () => {
       seeking = false;
+      reportReady();
       if (usable(player) && initialSeekApplied && rangeEnd !== undefined)
         rangeEndHandledRef.current = player.currentTime() >= rangeEnd;
     };
     const handleTimeUpdate = () => {
       if (!usable(player) || !initialSeekApplied) return;
+      reportReady();
       // The raw video clock starts at zero for each transcoded segment.
       const time = player.currentTime();
-      onPositionChangeRef.current(time);
+      if (phaseRef.current !== "held") onPositionChangeRef.current(time);
       if (!playbackRange || rangeEnd === undefined || !Number.isFinite(rangeEnd)) return;
       // The seek bar may emit timeupdate before seeking, or just before seeked. Respect the destination
       // throughout the seek, then leave an end behind it alone until playback returns before that end.
@@ -152,7 +176,7 @@ export function LoadedNativePlayer({
       const options = usable(player) ? player.abLoopPlugin?.getOptions() : undefined;
       if (!options) return;
       abLoopRef.current = savedAbLoop(options);
-      onAbLoopChangeRef.current(abLoopRef.current);
+      if (phaseRef.current !== "held") onAbLoopChangeRef.current(abLoopRef.current);
     };
     const detachPlayer = () => {
       player?.off?.("canplay", handleCanPlay);
@@ -170,6 +194,7 @@ export function LoadedNativePlayer({
       initialSeekApplied = false;
       initialSeekPending = false;
       seeking = false;
+      seekSent = false;
       rangeEndHandledRef.current = false;
       if (!usable(player)) return;
       isolateNativePlayer(player, playerId);
@@ -211,7 +236,7 @@ export function LoadedNativePlayer({
         volume: Number.isFinite(nextVolume) ? nextVolume : audioStateRef.current.volume,
       };
       audioStateRef.current = nextAudioState;
-      onAudioStateChangeRef.current(nextAudioState);
+      if (phaseRef.current !== "waiting") onAudioStateChangeRef.current(nextAudioState);
     };
     const detachPlayer = () => {
       player?.off?.("volumechange", handleVolumeChange);
@@ -241,16 +266,31 @@ export function LoadedNativePlayer({
   }, []);
   React.useEffect(() => {
     const player = tileRef.current?.querySelector<VideoPlayerElement>("video-js")?.player;
-    if (usable(player)) applyAudio(player, audioState);
-  }, [audioState.muted, audioState.volume]);
+    if (usable(player)) applyAudio(player, audio);
+  }, [audio.muted, audio.volume]);
+  const wasWaiting = React.useRef(waiting);
+  React.useLayoutEffect(() => {
+    if (wasWaiting.current && !waiting) {
+      // The player that had the keyboard is gone, so its shortcuts go on in this one.
+      const focused = document.activeElement;
+      if (!focused || focused === document.body)
+        tileRef.current?.querySelector<HTMLElement>("video-js")?.focus?.({ preventScroll: true });
+    }
+    wasWaiting.current = waiting;
+  }, [waiting]);
   return (
-    <div className="ms-native-tile" ref={tileRef}>
+    <div
+      className={waiting ? "ms-native-tile ms-next-video" : "ms-native-tile"}
+      ref={tileRef}
+      // Unseen, it takes neither the pointer nor the keyboard.
+      {...(waiting ? { inert: "" } : {})}
+    >
       <NativePlayer
         autoplay={true}
         hideScrubberOverride={true}
         initialTimestamp={0}
         onComplete={handleComplete}
-        onNext={advance}
+        onNext={skip}
         onPrevious={goBack}
         permitLoop={playback.loop}
         scene={playbackScene}

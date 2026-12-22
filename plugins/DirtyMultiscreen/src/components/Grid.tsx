@@ -127,6 +127,7 @@ export function NativeMultiscreenGrid({
   sessionQueue,
   snapshotRef,
   screenButtons,
+  holdVideos,
   rows,
   totalScreens,
   useFindScene,
@@ -156,7 +157,9 @@ export function NativeMultiscreenGrid({
       const video = event.target;
       if (!(video instanceof HTMLVideoElement) || !video.videoWidth || !video.videoHeight) return;
       const cell = video.closest<HTMLElement>("[data-ms-screen]");
-      if (cell) updateAspect(Number(cell.dataset.msScreen), videoAspect(video.videoWidth, video.videoHeight));
+      // The screen keeps its shape until the video loading behind the one on show takes its place.
+      if (cell && !video.closest(".ms-next-video"))
+        updateAspect(Number(cell.dataset.msScreen), videoAspect(video.videoWidth, video.videoHeight));
     };
     grid.addEventListener("loadedmetadata", readSize, true);
     grid.addEventListener("resize", readSize, true);
@@ -973,6 +976,7 @@ export function NativeMultiscreenGrid({
             readDrop={readDrop}
             findPerformer={findPerformer}
             nativePlayer={nativePlayer}
+            holdVideos={holdVideos}
             playback={playback}
             resets={resets}
             useFindScene={useFindScene}

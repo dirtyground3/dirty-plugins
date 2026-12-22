@@ -69,8 +69,8 @@ export type PlaybackOption = (typeof PLAYBACK_OPTIONS)[number]["key"];
 
 /**
  * The burger between the O counter and Close holds the other main actions: edit mode, the Grid submenu with the grid
- * sizes, Fit videos, +, saved grids, Screenshot, Reshuffle, whose submenu lists the scene orders, and the Playback
- * settings. A part whose action is unavailable leaves the menu.
+ * sizes, Fit videos, +, saved grids, Screenshot, Presentation mode, Reshuffle, whose submenu lists the scene orders, and
+ * the Playback settings. A part whose action is unavailable leaves the menu.
  */
 export function MainMenu({
   editing,
@@ -79,6 +79,7 @@ export function MainMenu({
   canAdd,
   onAdd,
   onScreenshot,
+  onPresent,
   order,
   onShuffle,
   savedGrids,
@@ -103,6 +104,8 @@ export function MainMenu({
   onAdd(): void;
   /** Saves a picture of every screen, or null while no screens play. */
   onScreenshot: (() => void) | null;
+  /** Fills the display and hides the controls, or null while no screens play. */
+  onPresent: (() => void) | null;
   /** The current scene order, or null while there is nothing to reshuffle. */
   order: SceneOrder | null;
   onShuffle(order: SceneOrder): void;
@@ -199,6 +202,11 @@ export function MainMenu({
       key: "screenshot",
       label: row({ label: "Screenshot", glyph: icon("camera"), fallback: "◉" }),
       onSelect: onScreenshot,
+    },
+    onPresent && {
+      key: "present",
+      label: row({ label: "Presentation mode", glyph: icon("present"), fallback: "▭" }),
+      onSelect: onPresent,
     },
     // The orders open beneath Reshuffle; choosing one reshuffles every screen with it.
     order && {

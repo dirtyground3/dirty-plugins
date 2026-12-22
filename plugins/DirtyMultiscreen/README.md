@@ -68,9 +68,9 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
     middle icon replaces the screen under the pointer. This also copies a screen inside its own grid.
   - Previous/Next go on through the same queue in the same order. Release between targets to cancel.
 - The menu button, between the O counter and Close in the top-right corner, holds **Edit screens**,
-  **Grid**, **Add a screen**, **Saved grids**, **Screenshot**, **Reshuffle** and **Playback**. Grid,
-  Reshuffle and Playback open submenus in a shaded panel beneath them, where a check in the icon column marks what is
-  on. Reshuffle's lists the scene orders, the current one checked. Choosing
+  **Grid**, **Add a screen**, **Saved grids**, **Screenshot**, **Presentation mode**,
+  **Reshuffle** and **Playback**. Grid, Reshuffle and Playback open submenus in a shaded panel beneath them, where a
+  check in the icon column marks what is on. Reshuffle's lists the scene orders, the current one checked. Choosing
   an order reshuffles every screen: the current order loads a new random sample, and another order
   reshuffles with that order and saves it as the **Scene order** setting. A list launched in its plugin's own order
   shows **List order** checked until you choose another.
@@ -78,6 +78,10 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   **Pause when hidden** and **TV mode**, checked while on. Each saves its setting and applies to the playing screens without reshuffling them. Loop
   scenes shows a dash while some screens loop on their own; choosing it when off or mixed makes every screen
   loop, and choosing it when on stops every screen looping.
+- When Stash is opened over HTTP/2 or HTTP/3, a screen keeps its current video until the next one can play, so it does not go
+  black in between. A small spinner shows while it loads, and after five seconds the next video shows anyway;
+  **Longest wait for the next video** in the settings changes that time. Over plain HTTP the next video replaces the
+  current one at once, because loading both could use up the browser's [connections to Stash](#plain-http-plays-five-screens).
 - **Skip seen videos** makes each screen skip what the other screens have already played in the session when it moves
   to its next video. It is on by default; see [Skipping seen videos](#skipping-seen-videos).
 - **TV mode** advances each screen through its own queue after 30 seconds of playback by default. Each video plays up
@@ -132,8 +136,9 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   guide; a plain click still reaches the player, and the player's controls and
   the screen's top buttons never start a drag. Dividers and corners show no line
   or grip: only the pointer changes over them.
-- With **Right-click a screen for its edit options** on, right-clicking a
-  screen opens a menu at the pointer with its flip, rotate, loop and fill
+- With **Right-click or long-press a screen for its edit options** on,
+  right-clicking a screen, or holding a finger on it for half a second on a
+  phone or tablet, opens a menu there with its flip, rotate, loop and fill
   options, **Add screen** and **Close screen**, without opening edit mode.
   Add screen opens the same screen as **Add a screen**, but on the side of the
   screen you clicked: left, right, above or below, whichever edge is nearest
@@ -142,7 +147,8 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   on, and Rotate shows the current angle. Choosing an option closes the menu,
   like the browser's own; click elsewhere or press Escape to close it without
   choosing, and that click never reaches the player. Move stays in edit mode.
-  Links and the search field keep the browser's menu, and with the setting off
+  A screen too small for the list shows only the icons. Links and the search
+  field keep the browser's menu, and with the setting off
   right-click works as before.
 - Close stops a screen and removes it from the grid, so a 2 x 2 grid can play
   three screens. The other screens keep playing and close up in place order,
@@ -234,6 +240,9 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   included, controls and captions left out. A screen still loading stays black.
   The picture keeps the sharpest screen's own detail, up to 7680 pixels on its
   longest side.
+- **Presentation mode** in the menu goes full screen and hides every button and
+  player control, and the mouse pointer once it rests for two seconds. Videos
+  keep playing and changing as before. Press **Esc** to leave.
 - Closing the tab keeps the session. Reloading, reopening the plugin page or
   clicking the header button on a page without a list returns every screen to
   its place, scene, position, A/B loop, audio and picture. The header button on a scene, marker, performer,
@@ -370,8 +379,8 @@ page. The DirtyMultiscreen tab of the Dirty Plugins settings has six groups:
 
 - **Grid:** **Fit screens to videos** (enabled by default), the same choice as
   **Fit videos** in the player's menu, **Move and resize screens without
-  edit mode** (disabled by default), **Right-click a screen for its edit
-  options** (disabled by default) and **Snap edges when resizing** (enabled
+  edit mode** (disabled by default), **Right-click or long-press a screen for its
+  edit options** (disabled by default) and **Snap edges when resizing** (enabled
   by default).
 - **Scenes:** scene order, described beneath it as you choose one, **Spread
   performers and studios**, **Split scenes between panes** and **Avoid the same
@@ -379,7 +388,8 @@ page. The DirtyMultiscreen tab of the Dirty Plugins settings has six groups:
 - **Playback:** **Start muted**, **Random start**, **Loop scenes**, **Skip videos
   already seen on another screen**, **Pause when hidden** and **TV mode** (also
   in the player's Playback menu). Set **TV mode duration** in seconds, from 10
-  to 600. This group also sets **Marker length without an end time (seconds)**.
+  to 600, and **Longest wait for the next video**, from 0 (change at once) to
+  60. This group also sets **Marker length without an end time (seconds)**.
 - **Navigation:** **Buttons on every screen** shows the scene page, performer,
   search and O buttons as they look on a screen; click one to hide or show it.
   All four show by default. **Show the O button for every screen** shows the

@@ -26,6 +26,13 @@
   background: #000;
 }
 
+/* A finger held on a picture can open the screen's options, so the phone's own popup and selection stay away. */
+.ms-cell .ms-native-tile {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .ms-grid.ms-fit,
 .ms-grid.ms-custom {
   display: block;
@@ -242,6 +249,47 @@
 .ms-screen-menu-hint {
   margin-left: 1rem;
   color: var(--dirty-ui-muted);
+}
+
+/* Fingers need taller options, where the screen has room for all of them. */
+@media (pointer: coarse) {
+  @container (min-height: 21rem) {
+    #root .ms-route .ms-screen-menu-item {
+      min-height: 2.6rem;
+    }
+  }
+}
+
+/* A screen too small for the list shows only its icons, the ones edit mode uses. */
+@container (max-width: 11rem) or (max-height: 15rem) {
+  .ms-screen-menu {
+    flex-flow: row wrap;
+    justify-content: center;
+    min-width: 0;
+  }
+
+  #root .ms-route .ms-screen-menu-item {
+    justify-content: center;
+    width: 2.6rem;
+    height: 2.6rem;
+    padding: 0;
+  }
+
+  #root .ms-route .ms-screen-menu-item[aria-checked="true"] {
+    color: var(--dirty-ui-accent);
+  }
+
+  .ms-screen-menu-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .ms-screen-menu-hint,
+  .ms-screen-menu-separator {
+    display: none;
+  }
 }
 
 .ms-screen-menu-separator {
@@ -1154,6 +1202,16 @@ body:has(.ms-scene-search-backdrop) > div > .popover {
   gap: 0.4rem;
 }
 
+/* Presentation mode shows the videos alone: every control leaves, for the keyboard too, until full screen ends. */
+#root .ms-presenting :is(.ms-floating, .ms-pane-header, .vjs-control-bar, .vjs-big-play-button, .vjs-big-button-group) {
+  display: none !important;
+}
+
+.ms-cursor-resting,
+.ms-cursor-resting * {
+  cursor: none !important;
+}
+
 /* They fade once nothing moves; a pointer over them, keyboard focus or the open menu keeps them.
    A clicked button keeps focus too, but not visible focus, so clicking one never pins them. */
 .ms-floating {
@@ -1351,6 +1409,43 @@ body:has(.ms-scene-search-backdrop) > div > .popover {
   position: relative;
   overflow: hidden;
   background: #000;
+}
+
+/* The next video loads over the one on show, unseen, and takes its place once it can play. Opacity keeps the browser
+   decoding it, so its first picture is ready. */
+.ms-native-tile.ms-next-video {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Shows at once that a press of Next was heard while the video on show stays. */
+.ms-next-loading {
+  position: absolute;
+  top: calc(50% - 1rem);
+  left: calc(50% - 1rem);
+  z-index: 1;
+  width: 2rem;
+  height: 2rem;
+  border: 0.2rem solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  pointer-events: none;
+  filter: drop-shadow(0 0 0.2rem rgba(0, 0, 0, 0.8));
+  animation: ms-next-loading-turn 1s linear infinite;
+}
+
+@keyframes ms-next-loading-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-next-loading {
+    animation: none;
+  }
 }
 
 .ms-native-tile .VideoPlayer {

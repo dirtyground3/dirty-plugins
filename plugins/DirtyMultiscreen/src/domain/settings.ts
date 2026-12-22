@@ -104,6 +104,12 @@ export function normalizePlayback(rawSettings: Record<string, unknown>): Playbac
       LIMITS.tvModeDuration.min,
       LIMITS.tvModeDuration.max,
     ),
+    nextVideoWait: clampInteger(
+      rawSettings.nextVideoWait,
+      DEFAULT_SETTINGS.nextVideoWait,
+      LIMITS.nextVideoWait.min,
+      LIMITS.nextVideoWait.max,
+    ),
   };
 }
 export function getSceneLimit(settings: Pick<Settings, "splitScenes" | "totalScreens">) {

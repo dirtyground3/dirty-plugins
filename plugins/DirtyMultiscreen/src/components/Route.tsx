@@ -1,4 +1,4 @@
-import { CONNECTION_HELP, streamLimit } from "../domain/connections";
+import { CONNECTION_HELP, sharesConnection, streamLimit } from "../domain/connections";
 import { isMarkerLaunchContext } from "../domain/context";
 import { getMarkerItem, getSceneItem } from "../domain/items";
 import { growPlaylists, pagePlaylists, pagesHolding } from "../domain/playlists";
@@ -37,6 +37,7 @@ import { NativeMultiscreenGrid } from "./Grid";
 import { GridChangeDialog } from "./GridPicker";
 import { MainMenu } from "./MainMenu";
 import type { PlaybackOption } from "./MainMenu";
+import { usePresentation } from "./usePresentation";
 import { fillShape, layoutShape, leaves, readingOrder } from "../domain/custom";
 import type { CustomLayout } from "../domain/custom";
 import type {
@@ -86,13 +87,13 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
   const floatingRef = React.useRef<HTMLDivElement | null>(null);
   const routeRef = React.useRef<HTMLDivElement | null>(null);
   const controlsIdle = useIdle(floatingRef, CONTROLS_IDLE_MS, editing);
+  const { presenting, resting, present } = usePresentation();
   const [pendingGrid, setPendingGrid] = React.useState<GridSize | null>(null);
   // Stash serves the page and its videos alike, so the protocol that brought the page is the videos' too.
-  const [streams] = React.useState(() =>
-    streamLimit(
-      (performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined)?.nextHopProtocol,
-    ),
+  const [protocol] = React.useState(
+    () => (performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined)?.nextHopProtocol,
   );
+  const streams = streamLimit(protocol);
   const [streamsSeen, setStreamsSeen] = React.useState(false);
   // A launch context means the header button just chose a scope; without one the saved session continues.
   const [launch] = React.useState(() => {
@@ -581,13 +582,26 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
         ),
     );
   };
+  const startPresenting = () => {
+    setEditing(false);
+    present().catch((error: unknown) =>
+      DirtyPlugins.ui.notify(
+        `Could not go full screen: ${error instanceof Error ? error.message : String(error)}.`,
+        "error",
+      ),
+    );
+  };
   const retryAll = () => {
     void reloadSettings();
     void activeQuery.refresh();
     nativePlayerQuery.refresh();
   };
   return (
-    <div className={`ms-route${docsCapture ? " ms-docs-capture" : ""}`} ref={routeRef} onDragOver={refuseLink}>
+    <div
+      className={`ms-route${docsCapture ? " ms-docs-capture" : ""}${presenting ? " ms-presenting" : ""}${resting ? " ms-cursor-resting" : ""}`}
+      ref={routeRef}
+      onDragOver={refuseLink}
+    >
       {reader}
       {loading && <StateView title={`Loading ${itemType}`} />}
       {!loading && error && (
@@ -630,6 +644,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
           continuation={continuation}
           playback={playbackSettings}
           nativePlayer={nativePlayerQuery.component}
+          holdVideos={sharesConnection(protocol)}
           onCloseScreen={index => setClosed(current => [...current, index])}
           onEmptied={closeRoute}
           onClosedChange={setClosed}
@@ -701,6 +716,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
           canAdd={addable.length > 0 || !!grownGrid}
           onAdd={() => addScreen()}
           onScreenshot={playing ? takeScreenshot : null}
+          onPresent={playing ? startPresenting : null}
           order={!error && items.length > 0 ? settings.sceneOrder : null}
           onShuffle={reshuffle}
           savedGrids={

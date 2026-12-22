@@ -156,7 +156,7 @@ export function ScreenMenu({
             role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
             aria-checked={item.checked}
             disabled={item.disabled}
-            title={item.disabled ? item.reason : undefined}
+            title={item.disabled ? item.reason : item.label}
             onClick={() => {
               // Closing first keeps the menu from updating a screen that its own option just closed.
               onDone();

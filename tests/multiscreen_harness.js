@@ -53,7 +53,12 @@ function createMultiscreenHarness(options = {}) {
       if (node.props.ref && node.props.className?.includes("ms-native-tile")) {
         if (!media.has(address) || !media.get(address).video.isConnected) media.set(address, newMedia());
         node.props.ref.current = media.get(address).tile;
-        media.get(address).video.closest = () => ({ dataset: { msScreen: address.match(/ms-native-(\d+)/)?.[1] } });
+        const pair = media.get(address);
+        // A video loading behind the one on show, which people neither see nor reach.
+        pair.waiting = node.props.className.includes("ms-next-video");
+        pair.screen = Number(address.match(/ms-native-(\d+)/)?.[1]);
+        pair.video.closest = selector =>
+          selector === ".ms-next-video" ? (pair.waiting ? {} : null) : { dataset: { msScreen: String(pair.screen) } };
       }
       if (node.props.ref && node.props.className?.includes("ms-native-grid")) node.props.ref.current = grid;
       // Each screen listens to the wheel itself, measures itself and finds its video; suites set both per screen.
@@ -613,6 +618,11 @@ function createMultiscreenHarness(options = {}) {
     observers,
     media,
     screens,
+    /** The players of a screen: the one on show, then any that loads behind it. */
+    playersOf: screen =>
+      [...media.values()]
+        .filter(pair => pair.screen === screen && pair.video.isConnected)
+        .sort((a, b) => a.waiting - b.waiting),
     nativeCalls,
     menuCloses,
     menuToggle,
