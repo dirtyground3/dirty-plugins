@@ -7,7 +7,6 @@ import {
   ROUTE_PATH,
   SETTINGS_PANELS_CHANGED_EVENT,
 } from "./constants";
-import legacySettings from "./legacy-settings.json";
 import { graphql, rememberPluginRevision, runSharedOperation } from "./transport";
 import type {
   Drafts,
@@ -101,55 +100,29 @@ export function fieldDefinition(pluginId: string, setting: Setting): FieldDefini
   };
 }
 
-interface SettingsMetadata {
-  settings: Record<string, SettingMetadata>;
-  sections: SettingsGroup[];
-}
-// Frozen metadata from before packages supplied their own definitions.
-const legacyDefinitions: Record<string, SettingsMetadata & { version: string }> = legacySettings;
-const releaseVersion = /^(\d+)\.(\d+)\.(\d+)(-rc)?$/;
-
-function legacyDefinition(plugin: Plugin) {
-  const definition = legacyDefinitions[plugin.id];
-  const installed = plugin.version?.match(releaseVersion);
-  if (!definition || !installed) return undefined;
-  const latest = definition.version.match(releaseVersion)!;
-  const comparison =
-    Number(installed[1]) - Number(latest[1]) ||
-    Number(installed[2]) - Number(latest[2]) ||
-    Number(installed[3]) - Number(latest[3]) ||
-    Number(!!latest[4]) - Number(!!installed[4]);
-  return comparison <= 0 ? definition : undefined;
-}
-
-/** Older manifests still use their previous form metadata. A matching package definition takes precedence. */
+/** A plugin's settings become a form only through the definition its own package ships. */
 function withSettingsDefinition(plugin: Plugin, value: unknown): Plugin {
   const reported = plugin.settings ?? [];
   if (!reported.length) return plugin;
   const definition = asObject(value);
   const settings = asObject(definition.settings) as Record<string, SettingMetadata>;
-  const installed =
+  const matches =
     definition.formatVersion === 1 &&
     definition.pluginId === plugin.id &&
     typeof definition.version === "string" &&
     definition.version === plugin.version &&
     reported.every(setting => settings[setting.name]?.type === setting.type) &&
-    Array.isArray(definition.sections)
-      ? { settings, sections: definition.sections as SettingsGroup[] }
-      : legacyDefinition(plugin);
-  if (!installed) return { ...plugin, settingsUnavailable: true };
-  const order = new Map(Object.keys(installed.settings).map((name, index) => [name, index]));
-  const position = (setting: Setting) => order.get(setting.name) ?? Number.MAX_SAFE_INTEGER;
+    Array.isArray(definition.sections);
+  if (!matches) return { ...plugin, settingsUnavailable: true };
+  const order = new Map(Object.keys(settings).map((name, index) => [name, index]));
+  const position = (setting: Setting) => order.get(setting.name)!;
   return {
     ...plugin,
     settings: reported
       .slice()
       .sort((left, right) => position(left) - position(right))
-      .map(setting => {
-        const metadata = installed.settings[setting.name];
-        return metadata?.type === setting.type ? { ...setting, metadata } : setting;
-      }),
-    settingsSections: installed.sections,
+      .map(setting => ({ ...setting, metadata: settings[setting.name] })),
+    settingsSections: definition.sections as SettingsGroup[],
   };
 }
 

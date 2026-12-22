@@ -1,6 +1,6 @@
 import { defaults } from "@generated/dirtyPlugins.settings";
-import { CONFIGURATION_CHANGED_EVENT } from "./constants";
 import { React } from "./runtime";
+import { onSettingsChanged } from "./shared/settingsChanged";
 import { coerceBoolean } from "./shared/values";
 import { getPluginSettings } from "./transport";
 
@@ -10,6 +10,7 @@ interface NavHubEntry {
   selector: string;
 }
 
+/** Nav Hub's global, typed in types/stash-globals.d.ts. */
 export interface NavHubApi {
   register(entry: NavHubEntry): () => void;
 }
@@ -55,9 +56,7 @@ export function installNavHubIntegration() {
 
     let generation = 0;
     const unregister: (() => void)[] = [];
-    const refresh = (event?: Event) => {
-      const pluginId = (event as CustomEvent<{ pluginId?: string }> | undefined)?.detail?.pluginId;
-      if (pluginId && pluginId !== "dirtyPlugins") return;
+    const refresh = () => {
       const request = ++generation;
       getPluginSettings("dirtyPlugins")
         .then(stored => {
@@ -75,7 +74,7 @@ export function installNavHubIntegration() {
         })
         .catch(error => console.error("DirtyPlugins could not refresh the Nav Hub integration", error));
     };
-    window.addEventListener(CONFIGURATION_CHANGED_EVENT, refresh);
+    onSettingsChanged("dirtyPlugins", refresh);
     refresh();
   }
   window.addEventListener(READY_EVENT, start);

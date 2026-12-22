@@ -2,7 +2,6 @@
 from contextlib import closing, ExitStack
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
@@ -60,9 +59,8 @@ class Backend:
         binary.parent.mkdir(exist_ok=True)
         shutil.copy(hub_program(), binary)
         self.command = [str(binary)]
-        package = self.hub.parent / "nested" / "rank"
+        package = self.hub.parent / "dirtyRank"
         package.mkdir(parents=True)
-        (package / "dirtyRank.yml").touch()
         (package / "settings-definition.json").write_text(json.dumps(DEFINITION), encoding="utf-8")
 
     def request(self, args, connection=None):
@@ -210,43 +208,6 @@ class HubContract(unittest.TestCase):
             with self.subTest(args=args):
                 self.call(args, full)
         self.call({"definitions": False}, empty)
-
-    def test_authenticated_discovery_and_explicit_opt_out(self):
-        requests = []
-        with tempfile.TemporaryDirectory() as root:
-            package = Path(root) / "manual" / "stats"
-            package.mkdir(parents=True)
-            (package / "dirtyStats.yml").touch()
-            definition = {"pluginId": "dirtyStats"}
-            (package / "settings-definition.json").write_text(json.dumps(definition), encoding="utf-8")
-
-            class Stash(BaseHTTPRequestHandler):
-                def do_POST(self):
-                    query = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["query"]
-                    requests.append((self.path, self.headers.get("ApiKey"), self.headers.get("Cookie"), query))
-                    self.send_response_only(200)
-                    self.end_headers()
-                    data = {"configuration": {"general": {"pluginsPath": root}}}
-                    self.wfile.write(json.dumps({"data": data}).encode())
-
-            with HTTPServer(("127.0.0.1", 0), Stash) as server:
-                thread = threading.Thread(target=server.serve_forever, daemon=True)
-                thread.start()
-                try:
-                    connection = {"Host": "0.0.0.0", "Port": server.server_port, "ApiKey": "private-api-key",
-                                  "SessionCookie": {"Name": "session", "Value": "private-cookie"}}
-                    empty = {"revision": 0, "pluginRevisions": {}, "settings": {}}
-                    for enabled in (False, True):
-                        self.call({"definitions": enabled},
-                                  dict(empty, settingsDefinitions={"dirtyStats": definition}) if enabled else empty,
-                                  connection=connection)
-                        self.assertEqual(len(requests), int(enabled))
-                    for path, key, cookie, query in requests:
-                        self.assertEqual((path, key, cookie), ("/graphql", "private-api-key", "session=private-cookie"))
-                        self.assertIn("pluginsPath", query)
-                finally:
-                    server.shutdown()
-                    thread.join()
 
     def test_replacement_conflicts(self):
         backend = self.backend

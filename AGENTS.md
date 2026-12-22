@@ -148,9 +148,8 @@ ui:
   `schemas/<pluginId>.settings.json`. The build generates `@generated/<id>.settings`
   TS modules in `.build/generated/`, the staged manifest's `settings:` section,
   each package's form definition, and the Go constants (`internal/*/*_gen.go`),
-  which are committed: commit them with the schema change. The hub reads installed form definitions on settings load.
-  Its frozen legacy settings file serves older packages during independent
-  updates. Edit the authored schema for changes to a current package.
+  which are committed: commit them with the schema change. The hub reads
+  installed form definitions from the package folders beside its own on settings load.
   A bundle may import only the modules in its registry `generatedImports`.
   Never put `settings:`
   back into a source manifest that has a schema. Keep normalization, coercion,

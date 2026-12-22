@@ -1,5 +1,6 @@
 import * as hubSettings from "@generated/dirtyPlugins.settings";
-import { CONFIGURATION_CHANGED_EVENT, MANAGED_PLUGIN_IDS, ROUTE_PATH } from "../constants";
+import { onSettingsChanged } from "../shared/settingsChanged";
+import { MANAGED_PLUGIN_IDS, ROUTE_PATH } from "../constants";
 import { PluginApi, React } from "../runtime";
 import { settingsRoute } from "../settings";
 import { coerceBoolean } from "../shared/values";
@@ -18,15 +19,11 @@ export function SettingsNavLink() {
         })
         .catch(error => console.error("DirtyPlugins could not refresh navigation settings", error));
     }
-    function configurationChanged(event: Event) {
-      const pluginId = (event as CustomEvent<{ pluginId?: string }>).detail?.pluginId;
-      if (!pluginId || pluginId === "dirtyPlugins") refresh();
-    }
     refresh();
-    window.addEventListener(CONFIGURATION_CHANGED_EVENT, configurationChanged);
+    const stop = onSettingsChanged("dirtyPlugins", refresh);
     return () => {
       active = false;
-      window.removeEventListener(CONFIGURATION_CHANGED_EVENT, configurationChanged);
+      stop();
     };
   }, []);
   if (!visible) return null;

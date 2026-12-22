@@ -1,6 +1,6 @@
 import * as hubSettings from "@generated/dirtyPlugins.settings";
 export const ROUTE_PATH = "/plugins/dirty-plugins";
-export const CONFIGURATION_CHANGED_EVENT = "dirty-plugins:configuration-changed";
+export { CONFIGURATION_CHANGED_EVENT } from "./shared/settingsChanged";
 export const FIELD_ACTIONS_CHANGED_EVENT = "dirty-plugins:field-actions-changed";
 export const SETTINGS_PANELS_CHANGED_EVENT = "dirty-plugins:settings-panels-changed";
 export const UNSAVED_SETTINGS_MESSAGE = "You have unsaved Dirty Plugins settings. Leave without saving them?";

@@ -3,6 +3,7 @@ package stash
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 )
 
@@ -35,4 +36,19 @@ func TestRequest(t *testing.T) {
 	if Client(0).Transport.(*http.Transport).Proxy != nil {
 		t.Error("proxy enabled")
 	}
+}
+
+// A redirect or a proxy would hand the Stash session or API key to another server.
+func TestClientDoesNotFollowRedirects(t *testing.T) {
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("the request reached another server")
+	}))
+	defer elsewhere.Close()
+	server := httptest.NewServer(http.RedirectHandler(elsewhere.URL, http.StatusTemporaryRedirect))
+	defer server.Close()
+	response, err := Client(0).Get(server.URL)
+	if err != nil || response.StatusCode != http.StatusTemporaryRedirect {
+		t.Fatalf("redirect answered %v, %v", response, err)
+	}
+	response.Body.Close()
 }

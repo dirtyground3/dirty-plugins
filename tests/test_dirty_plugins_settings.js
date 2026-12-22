@@ -290,35 +290,23 @@ test("the installed package controls validation and defaults even when the plugi
   h.unmount();
 });
 
-test("an older package can be edited and upgraded without touching other saved values", async () => {
+test("a package without its own form definition keeps its saved values and is edited after an upgrade", async () => {
   const h = createHubHarness();
   const multiscreen = h.plugins.find(plugin => plugin.id === "multiscreen");
-  // The released 1.1.1 package ships no definition of its own; the hub's frozen copy describes it.
-  multiscreen.version = "1.1.1";
-  multiscreen.settings.push({ name: "listSizeLimit", type: "NUMBER" }, { name: "oldMode", type: "STRING" });
   const definition = h.settingsDefinitions.multiscreen;
   delete h.settingsDefinitions.multiscreen;
-  h.settings.multiscreen.markerDuration = 34;
-  h.settings.multiscreen.listSizeLimit = 20000;
+  multiscreen.settings.push({ name: "oldMode", type: "STRING" });
+  h.settings.multiscreen.markerDuration = 35;
   h.settings.multiscreen.tvModeDuration = 65;
-  h.settings.multiscreen.rows = 4;
   h.settings.multiscreen.oldMode = "saved by the older plugin";
   h.load();
   await h.settle();
-  assert.equal(field(h).props.value, 34);
-  assert.equal(field(h, "listSizeLimit").props.value, 20000);
-  assert.equal(field(h, "listSizeLimit").props.max, 100000, "the older package keeps its own limits");
-  assert.equal(field(h, "tvModeDuration"), undefined, "a newer setting waits for the newer package");
-  assert.equal(writes(h).length, 0, "loading legacy metadata never writes settings");
-  edit(h, "35");
-  await h.tick();
-  assert.equal(h.settings.multiscreen.markerDuration, 35);
-  assert.equal(h.settings.multiscreen.rows, 4, "hidden settings survive a write");
-  assert.equal(h.settings.multiscreen.tvModeDuration, 65);
+  assert.equal(field(h), undefined);
+  assert.match(h.text(), /Install the current .* package and reload plugins to edit these settings/);
 
   multiscreen.version = "1.1.3-rc";
   multiscreen.settings = multiscreen.settings
-    .filter(setting => setting.name !== "oldMode" && setting.name !== "listSizeLimit")
+    .filter(setting => setting.name !== "oldMode")
     .concat({ name: "tvModeDuration", type: "NUMBER" });
   definition.version = multiscreen.version;
   definition.settings.tvModeDuration.max = 420;
@@ -329,7 +317,7 @@ test("an older package can be edited and upgraded without touching other saved v
   assert.equal(field(h, "tvModeDuration").props.value, 65);
   assert.equal(field(h, "tvModeDuration").props.max, 420);
   assert.equal(h.settings.multiscreen.oldMode, "saved by the older plugin");
-  assert.equal(writes(h).length, 1, "loading upgraded metadata never rewrites settings");
+  assert.equal(writes(h).length, 0, "loading a definition never writes settings");
   h.unmount();
 });
 
@@ -617,35 +605,25 @@ test("settings explain launch failures without exposing server paths", async () 
   }
 });
 
-test("sibling calls check the required native version and sanitize launch errors", async () => {
-  const calls = [];
+test("a launch error never shows the server path", async () => {
   const h = createHubHarness({
-    fetch: request => {
-      if (request.variables?.args?.mode === "getAllSettings")
-        return response({ settings: {}, pluginRevisions: {}, backendVersions: { dirtyStats: 1 } });
-      if (request.variables?.pluginId === "dirtyStats") {
-        calls.push(request.variables);
-        return {
-          ok: true,
-          json: async () => ({
-            errors: [{ message: "fork/exec /private/dirtyPlugins/dirty-plugins-hub: permission denied" }],
-          }),
-        };
-      }
-    },
+    fetch: request =>
+      request.variables?.pluginId === "dirtyStats"
+        ? {
+            ok: true,
+            json: async () => ({
+              errors: [{ message: "fork/exec /private/dirtyPlugins/dirty-plugins-hub: permission denied" }],
+            }),
+          }
+        : undefined,
   });
   h.load();
   await h.settle();
-  const run = h.window.DirtyPlugins.runPluginOperation;
-  await assert.rejects(run("dirtyStats", { mode: "capacity", backendVersion: 2 }), /Update DirtyPlugins/);
-  await assert.rejects(run("dirtyRank", { mode: "save", backendVersion: 1 }), /Update DirtyPlugins/);
-  assert.equal(calls.length, 0);
-  await assert.rejects(run("dirtyStats", { mode: "capacity", backendVersion: 1 }), error => {
+  await assert.rejects(h.window.DirtyPlugins.runPluginOperation("dirtyStats", { mode: "capacity" }), error => {
     assert.match(error.message, /reinstall DirtyPlugins/);
     assert.doesNotMatch(error.message, /private/);
     return true;
   });
-  assert.equal(calls.length, 1);
   h.unmount();
 });
 

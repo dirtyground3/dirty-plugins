@@ -65,9 +65,8 @@ before a manifest that depends on it: with no program there is no check at all.
 Disabling the hub hides its UI, but Stash still lets an enabled sibling use the
 installed program.
 
-Two things are deliberate: the `pluginsPath` request follows no redirects and
-uses no proxy, and without a port from Stash the program searches sibling
-folders instead of guessing 9999.
+The hub reads each plugin's settings form from the folder beside its own that
+carries the plugin's ID, which is where Stash installs it.
 
 ## Stored data
 

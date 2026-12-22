@@ -63,9 +63,8 @@ func Run(mode string, request protocol.Request, root string) (any, error) {
 			return storage.Snapshot(conn, "")
 		}
 	})
-	// Do not keep a read transaction open during the Stash request.
 	if err == nil && mode == "getAllSettings" && (args.Definitions == nil || *args.Definitions) {
-		result.(map[string]any)["settingsDefinitions"] = definitions(root, request.ServerConnection)
+		result.(map[string]any)["settingsDefinitions"] = definitions(root)
 	}
 	return result, err
 }

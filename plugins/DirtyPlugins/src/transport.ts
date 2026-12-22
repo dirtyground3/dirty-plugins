@@ -5,10 +5,7 @@ import { showMissingHub } from "./shared/missingHub";
 import { asObject, pluginResult } from "./shared/values";
 
 type GraphqlOptions = { signal?: AbortSignal };
-type SettingsCopy = {
-  settings: Record<string, { settings: Record<string, unknown>; revision: number }>;
-  versions: Record<string, unknown>;
-};
+type SettingsCopy = Record<string, { settings: Record<string, unknown>; revision: number }>;
 const pluginRevisionCache: Record<string, number> = Object.create(null);
 /**
  * Every plugin's saved settings, loaded in one backend call and shared by all getPluginSettings
@@ -85,14 +82,6 @@ export async function runPluginOperation<T = Record<string, unknown>>(
   pluginId: string,
   args: Record<string, unknown>,
 ): Promise<T> {
-  // The hub checks its own operations' versions, so a call such as the autosave sent while a tab
-  // hides needs no settings read first; a hub without the operation reports an unsupported mode.
-  if (typeof args.backendVersion === "number" && pluginId !== "dirtyPlugins") {
-    const { versions } = await loadSettingsCopy();
-    if (!(Number(versions[pluginId]) >= args.backendVersion)) {
-      throw new Error("Update DirtyPlugins and refresh this page to run the " + pluginId + " backend.");
-    }
-  }
   try {
     const data = await graphql<{ runPluginOperation: unknown }>(
       "mutation DirtyPluginsOperation($pluginId:ID!,$args:Map!){" +
@@ -154,9 +143,9 @@ function loadSettingsCopy(): Promise<SettingsCopy> {
     snapshot => {
       const settings = asObject(snapshot.settings),
         revisions = asObject(snapshot.pluginRevisions);
-      const copy: SettingsCopy = { settings: Object.create(null), versions: asObject(snapshot.backendVersions) };
+      const copy: SettingsCopy = Object.create(null);
       for (const pluginId of new Set([...Object.keys(settings), ...Object.keys(revisions)]))
-        copy.settings[pluginId] = {
+        copy[pluginId] = {
           settings: asObject(settings[pluginId]),
           revision: Number(revisions[pluginId]) || 0,
         };
@@ -174,7 +163,7 @@ function loadSettingsCopy(): Promise<SettingsCopy> {
 
 export function getPluginSettings(pluginId: string) {
   return loadSettingsCopy().then(copy => {
-    const stored = copy.settings[pluginId];
+    const stored = copy[pluginId];
     rememberPluginRevision(pluginId, stored ? stored.revision : 0);
     // Each caller gets its own object, so one caller's changes never reach another.
     return JSON.parse(JSON.stringify(stored ? stored.settings : {})) as Record<string, unknown>;
