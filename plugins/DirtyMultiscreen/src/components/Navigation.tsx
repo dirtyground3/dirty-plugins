@@ -1,3 +1,4 @@
+import { onSettingsChanged } from "../../../DirtyPlugins/src/shared/settingsChanged";
 import { coerceBoolean } from "../../../DirtyPlugins/src/shared/values";
 import { isMarkerLaunchContext } from "../domain/context";
 import { DEFAULT_SETTINGS } from "../domain/settings";
@@ -17,15 +18,11 @@ export function MultiscreenNavLink() {
         })
         .catch(error => console.error("DirtyMultiscreen could not refresh navigation settings", error));
     }
-    function configurationChanged(event: Event) {
-      const pluginId = (event as CustomEvent<{ pluginId?: string }>).detail?.pluginId;
-      if (!pluginId || pluginId === PLUGIN_ID) refresh();
-    }
     refresh();
-    window.addEventListener("dirty-plugins:configuration-changed", configurationChanged);
+    const stop = onSettingsChanged(PLUGIN_ID, refresh);
     return () => {
       active = false;
-      window.removeEventListener("dirty-plugins:configuration-changed", configurationChanged);
+      stop();
     };
   }, []);
   return shown ? <ContextualMultiscreenNavLink /> : null;

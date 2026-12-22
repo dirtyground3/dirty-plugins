@@ -10,7 +10,12 @@ function host(failure) {
   const routes = [],
     patches = [],
     panels = new Map(),
-    errors = [];
+    errors = [],
+    requests = [];
+  const answer = (name, value) => async () => {
+    requests.push(name);
+    return value;
+  };
   const React = {
     Fragment: "fragment",
     createElement: element,
@@ -44,9 +49,9 @@ function host(failure) {
     },
     DirtyPlugins: {
       react: { useSettingsDraft: noop },
-      graphql: async () => ({ findPerformers: { performers: [] } }),
-      getPluginSettings: async () => ({}),
-      runPluginOperation: async () => ({ revision: 0, states: {} }),
+      graphql: answer("graphql", { findPerformers: { performers: [] } }),
+      getPluginSettings: answer("settings", {}),
+      runPluginOperation: answer("operation", { revision: 0, states: {} }),
       registerSettingsPanel(id, component) {
         panels.set(id, component);
         if (failure === "panel") throw Error("panel failure");
@@ -57,7 +62,7 @@ function host(failure) {
   const console = { error: (...args) => errors.push(args) };
   installRegistration(window, console);
   const context = vm.createContext({ window, URLSearchParams, console });
-  return { window, routes, patches, panels, errors, load: () => vm.runInContext(source, context) };
+  return { window, routes, patches, panels, errors, requests, load: () => vm.runInContext(source, context) };
 }
 // A failed registration is logged once and never retried by a reloaded bundle.
 for (const failure of ["route", "panel", "before", "after", "instead"]) {
@@ -74,6 +79,7 @@ h.load();
 assert.equal(h.routes.length, 5);
 assert.equal(h.patches.length, 5);
 assert.equal(h.panels.size, 1);
+assert.deepEqual(h.requests, [], "pages that show no rating load none");
 assert(
   !Object.keys(h.window).some(key => /^__dirtyRank(?:Settings|Rating|Matchmaking|BattleSession)/.test(key)),
   "feature modules never publish private globals",

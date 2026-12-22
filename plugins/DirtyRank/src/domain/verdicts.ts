@@ -2,8 +2,6 @@ import { constants } from "@generated/dirtyRank.settings";
 import { DEFAULT_THRESHOLDS } from "./rating";
 import type { SavedVerdict, Thresholds } from "./rating";
 import type { PairLevels, RankOperationResult } from "../types";
-/** [low ID, high ID, score from the low ID's side or null, confirmations], as the backend sends it. */
-export type VerdictEntry = [string, string, number | null, number];
 /** One pool's verdicts, keyed by pair, each scored from the pair's first ID in text order. */
 export interface PoolVerdicts {
   categoryId: string;

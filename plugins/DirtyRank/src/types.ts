@@ -1,7 +1,4 @@
-import type * as R from "react";
-import type { HubApi, SharedProps } from "../../DirtyPlugins/src/types";
 import type { SavedVerdict, VerdictInformation } from "./domain/rating";
-import type { PoolVerdicts } from "./domain/verdicts";
 import type { BattleEstimate } from "./domain/matchmaking";
 export interface RankCategory {
   id: string;
@@ -188,31 +185,6 @@ export interface RankConfidence {
   goalTotal: number;
   goalUnit: string;
 }
-export interface RankSelectionApi {
-  categoryConfidence(
-    performers: RankPerformer[],
-    category: RankCategory,
-    cohort: string,
-    settings: RankSettings,
-  ): RankConfidence;
-  selectPair(
-    performers: RankPerformer[],
-    category: RankCategory,
-    cohort: string,
-    settings: RankSettings,
-    verdicts: PoolVerdicts | null,
-    excluded?: Set<string>,
-  ): RankPairResult;
-  selectGauntletPair(
-    performers: RankPerformer[],
-    target: RankPerformer,
-    category: RankCategory,
-    cohort: string,
-    settings: RankSettings,
-    verdicts: PoolVerdicts | null,
-    excluded?: Set<string>,
-  ): RankPairResult;
-}
 export interface RankOperationResult {
   revision?: number;
   settings?: Record<string, unknown>;
@@ -291,7 +263,6 @@ export interface BattleProps {
   routeDetails: { categoryId?: string };
   routeTargetId?: string;
 }
-export type ConfigurationEvent = Event & { detail?: { pluginId?: string } };
 export interface PerformerCardProps {
   performer: RankPerformer;
   pool: DisplayPool;

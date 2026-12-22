@@ -38,7 +38,7 @@ function categorySummary(performers: RankPerformer[], category: RankCategory, co
   }
   return summary;
 }
-export function representativeOpponent(pool: RankPool, opponentDeviation: number, settings: RankSettings) {
+export function representativeOpponent(pool: RankPool, opponentDeviation: number) {
   return { rating: pool.rating, deviation: opponentDeviation, matches: 1 };
 }
 /**
@@ -54,7 +54,7 @@ export function estimatedMatchesToConfidence(
 ) {
   if (pool.matches > 0 && pool.deviation <= targetDeviation) return 0;
   let subject = Object.assign({}, pool);
-  let counterpart = Object.assign({}, opponent || representativeOpponent(pool, settings.initialDeviation, settings));
+  let counterpart = Object.assign({}, opponent || representativeOpponent(pool, settings.initialDeviation));
   for (let matches = 1; matches <= 1000; matches += 1) {
     const nextSubjectDeviation = expectedDeviationAfterBattle(
       subject,
@@ -283,7 +283,7 @@ function buildCategoryConfidence(entries: RankEntry[], settings: RankSettings): 
       estimatedMatchesToConfidence(
         pool,
         settledDeviation(finalRatings[index], pool.deviation, finalCutoffs, settings),
-        representativeOpponent(pool, opponentDeviation, settings),
+        representativeOpponent(pool, opponentDeviation),
         settings,
         false,
       ),

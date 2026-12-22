@@ -18,11 +18,10 @@ import {
   PLUGIN_ID,
   ROUTE_PATH,
 } from "./constants";
-import { loadRatingIndex, queryPerformers, refreshOverallSortSettings } from "./domain/rank";
-import { CONFIGURATION_CHANGED_EVENT } from "./domain/settings";
+import { refreshUsedSortSettings } from "./domain/rank";
+import { onSettingsChanged } from "../../DirtyPlugins/src/shared/settingsChanged";
 import { DirtyPlugins, PluginApi, React } from "./runtime";
 import { DirtyRankSettings } from "./settingsPanel";
-import type { ConfigurationEvent } from "./types";
 
 if (!DirtyPlugins) showMissingHub();
 DirtyPlugins?.registerPlugin(PLUGIN_ID, () => {
@@ -32,14 +31,7 @@ DirtyPlugins?.registerPlugin(PLUGIN_ID, () => {
   PluginApi.register.route(GAUNTLET_ROUTE_PATH + "/:categoryId", DirtyRankRoute);
   PluginApi.register.route(LEADERBOARDS_ROUTE_PATH + "/:statistic?", DirtyRankLeaderboardsRoute);
   DirtyPlugins.registerSettingsPanel(PLUGIN_ID, DirtyRankSettings);
-  void refreshOverallSortSettings();
-  void Promise.all([loadRatingIndex(), queryPerformers(false, { refresh: false })]).catch(error =>
-    console.error("DirtyRank could not load its reference population", error),
-  );
-  window.addEventListener(CONFIGURATION_CHANGED_EVENT, event => {
-    const detail = (event as ConfigurationEvent).detail;
-    if (!detail || detail.pluginId === PLUGIN_ID) void refreshOverallSortSettings();
-  });
+  onSettingsChanged(PLUGIN_ID, refreshUsedSortSettings);
   PluginApi.patch.before("FilteredPerformerList", props =>
     isPerformerListRoute() && props
       ? [{ ...props, filterHook: overallPerformerFilterHook(props.filterHook) }]

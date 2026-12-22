@@ -1,3 +1,4 @@
+import { onSettingsChanged } from "../../../DirtyPlugins/src/shared/settingsChanged";
 import { hub, PLUGIN_ID, PluginApi, React } from "../runtime";
 
 const useCompletedJob = hub?.createJobHook(React);
@@ -20,16 +21,12 @@ export function IndexMonitor() {
           pending = false;
         });
     }
-    // Only this plugin's settings can start or pause the index; other plugins save often.
-    function configurationChanged(event: Event) {
-      const pluginId = (event as CustomEvent<{ pluginId?: string }>).detail?.pluginId;
-      if (!pluginId || pluginId === PLUGIN_ID) bootstrap();
-    }
     bootstrap();
-    window.addEventListener("dirty-plugins:configuration-changed", configurationChanged);
+    // Only this plugin's settings can start or pause the index; other plugins save often.
+    const stop = onSettingsChanged(PLUGIN_ID, bootstrap);
     return () => {
       alive.current = false;
-      window.removeEventListener("dirty-plugins:configuration-changed", configurationChanged);
+      stop();
     };
   }, []);
   useCompletedJob(

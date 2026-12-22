@@ -20,7 +20,6 @@ type FlagKey =
   | "includePerformersWithoutImages";
 type BoundedKey = Exclude<keyof typeof limits, "leaderboardPerformerCount">;
 export const CATEGORY_PREFERENCE_STORAGE_KEY = "dirtyRank:selectedCategoryByCohort";
-export const CONFIGURATION_CHANGED_EVENT = "dirty-plugins:configuration-changed";
 // Defaults, bounds and presets are generated from schemas/dirtyRank.settings.json.
 export const DEFAULT_CATEGORY_DEFINITIONS = constants.defaultCategories.map(category => Object.assign({}, category));
 function defaultCategoriesByCohort() {

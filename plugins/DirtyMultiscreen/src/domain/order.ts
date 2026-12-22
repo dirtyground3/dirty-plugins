@@ -135,7 +135,7 @@ export function repeatPenalty<T extends Ordered>(items: T[], now: number) {
 }
 
 /** Spotify's 2025 "Fewer Repeats": draw several shuffles and keep the one that plays recent scenes last. */
-export function freshShuffle<T extends Ordered>(items: T[], shuffle: () => T[], now: number) {
+export function freshShuffle<T extends Ordered>(shuffle: () => T[], now: number) {
   let best = shuffle();
   let bestPenalty = repeatPenalty(best, now);
   for (let candidate = 1; candidate < FRESH_CANDIDATES && bestPenalty > 0; candidate++) {
@@ -184,7 +184,7 @@ export function orderMultiscreenItems<T extends Ordered>(
   };
   const shuffle = () => (spread ? spreadShuffle(items, item => performerAndStudio(item)[0], random) : null);
   if (order === "random") return shuffle() ?? shuffleMultiscreenItems(items, random);
-  if (order === "fresh") return freshShuffle(items, () => shuffle() ?? shuffleMultiscreenItems(items, random), now);
+  if (order === "fresh") return freshShuffle(() => shuffle() ?? shuffleMultiscreenItems(items, random), now);
   const ordered = order === "mix" ? mixOrders(weighted("favorites"), weighted("unwatched")) : weighted(order);
   return spread ? separateGroups(ordered, performerAndStudio, window) : ordered;
 }

@@ -1437,7 +1437,7 @@ function performer(id, rating, deviation, matches) {
   assert.match(algorithms.overallCategoryScoresTitle(people[0], "__overall__", "FEMALE", settings), /Appearance: #1/);
   assert.match(algorithms.overallCategoryScoresTitle(people[1], "__overall__", "FEMALE", settings), /Appearance: #2/);
   assert.strictEqual(algorithms.updatePerformerStates(updates), false, "an identical revision is not republished");
-  algorithms.updatePerformerState(people[0], state(3000, 800, 1000));
+  algorithms.updatePerformerStates([{ id: people[0].id, state: state(3000, 800, 1000) }]);
   assert.strictEqual(
     algorithms.poolFor(people[0], "appearance", "FEMALE", settings).rating,
     1300,
@@ -1445,15 +1445,17 @@ function performer(id, rating, deviation, matches) {
   );
   assert.strictEqual(publications.length, 1, "stale and repeated updates publish nothing");
 
-  algorithms.updatePerformerState(people[2], state(3003, 1250, undefined, "MALE"));
-  algorithms.updatePerformerState(people[1], state(3002, 1000, 1200));
+  algorithms.updatePerformerStates([{ id: people[2].id, state: state(3003, 1250, undefined, "MALE") }]);
+  algorithms.updatePerformerStates([{ id: people[1].id, state: state(3002, 1000, 1200) }]);
   assert.strictEqual(
     algorithms.poolFor(people[1], "appearance", "FEMALE", settings).rating,
     1000,
     "another performer's global maximum cannot reject this performer's newer state",
   );
 
-  algorithms.updatePerformerState(people[0], { revision: 3002, pools: { "performance|FEMALE": pool(1000, 70, 10) } });
+  algorithms.updatePerformerStates([
+    { id: people[0].id, state: { revision: 3002, pools: { "performance|FEMALE": pool(1000, 70, 10) } } },
+  ]);
   assert.strictEqual(
     score(people[1], "appearance", "FEMALE").rating,
     50,

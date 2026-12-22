@@ -1,7 +1,10 @@
+import { onSettingsChanged } from "../../../DirtyPlugins/src/shared/settingsChanged";
 import {
   getOverallSortRevision,
   getOverallSortSettings,
+  loadOverallSortData,
   loadRatingIndex,
+  overallSortDataLoaded,
   performerCategoryRanks,
   queryPerformers,
   refreshOverallSortSettings,
@@ -10,7 +13,7 @@ import {
 } from "../domain/rank";
 import { leaderboardStatPath } from "../domain/navigation";
 import { useOverallScores } from "./useOverallScores";
-import { boxFor, CONFIGURATION_CHANGED_EVENT, settingsFromConfiguration } from "../domain/settings";
+import { boxFor, settingsFromConfiguration } from "../domain/settings";
 import { DirtyPlugins, PluginApi, React, Router, ui } from "../runtime";
 import type * as R from "react";
 import type { NativeProps } from "../../../DirtyPlugins/src/types";
@@ -28,7 +31,7 @@ import {
   PLUGIN_ID,
   ROUTE_PATH,
 } from "../constants";
-import type { ConfigurationEvent, RankPerformer, RankSettings } from "../types";
+import type { RankPerformer, RankSettings } from "../types";
 const overallFilterHookCache = new WeakMap();
 export function isPerformerListRoute() {
   return window.location.pathname === PERFORMERS_ROUTE_PATH;
@@ -84,9 +87,35 @@ export function DirtyRankPerformerListShell(props: { children?: R.ReactNode }): 
   return <React.Fragment>{props.children}</React.Fragment>;
 }
 
+/** Load what sorting needs when the sorted list opens; later lists on the page reuse it. */
+function useOverallSortData() {
+  const [loaded, setLoaded] = React.useState(overallSortDataLoaded);
+  const [error, setError] = React.useState("");
+  const [attempt, setAttempt] = React.useState(0);
+  React.useEffect(() => {
+    if (loaded) return;
+    let active = true;
+    setError("");
+    loadOverallSortData().then(
+      () => {
+        if (active) setLoaded(true);
+      },
+      failure => {
+        if (active) setError(failure instanceof Error ? failure.message : String(failure));
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [loaded, attempt]);
+  return { loaded, error, retry: () => setAttempt(value => value + 1) };
+}
+
 export function DirtyRankSortedPerformerList(props: NativeProps): R.JSX.Element | null {
+  const data = useOverallSortData();
   const settings = getOverallSortSettings();
-  const scores = useOverallScores(settings, settings.enabledCohorts);
+  const prepared = useOverallScores(settings, settings.enabledCohorts, data.loaded);
+  const scores = data.loaded ? prepared : { ...data, ready: false, revision: prepared.revision };
 
   const listProps = props.listProps;
   const filter = listProps.filter;
@@ -202,14 +231,11 @@ export function DirtyRankNavLinks(): R.JSX.Element | null {
           console.error("DirtyRank could not refresh navigation settings", error);
         });
     }
-    function configurationChanged(event: ConfigurationEvent) {
-      if (!event.detail || event.detail.pluginId === PLUGIN_ID) refreshNavigation();
-    }
     refreshNavigation();
-    window.addEventListener(CONFIGURATION_CHANGED_EVENT, configurationChanged);
+    const stop = onSettingsChanged(PLUGIN_ID, refreshNavigation);
     return () => {
       active = false;
-      window.removeEventListener(CONFIGURATION_CHANGED_EVENT, configurationChanged);
+      stop();
     };
   }, []);
 

@@ -1,3 +1,4 @@
+import { onSettingsChanged } from "../../../DirtyPlugins/src/shared/settingsChanged";
 import {
   ConfidenceIndicator,
   Field,
@@ -35,13 +36,12 @@ import {
   queryPerformers,
   serializeLeaderboardPerformerFilter,
 } from "../domain/rank";
-import { CONFIGURATION_CHANGED_EVENT, boxOptions, categoriesFor, settingsFromConfiguration } from "../domain/settings";
+import { boxOptions, categoriesFor, settingsFromConfiguration } from "../domain/settings";
 import { DirtyPlugins, PluginApi, React, Router, documentationCapture, ui } from "../runtime";
 import type * as R from "react";
 import { LEADERBOARD_TOP_OPTIONS, OVERALL_LEADERBOARD_ID, PLUGIN_ID, ROUTE_PATH } from "../constants";
 import { linkedBox } from "../domain/navigation";
 import type {
-  ConfigurationEvent,
   LeaderboardProps,
   PerformerFilter,
   PerformerFilterModel,
@@ -508,14 +508,11 @@ export function DirtyRankLeaderboardsRoute(): R.JSX.Element | null {
   React.useEffect(() => {
     mounted.current = true;
     void load();
-    function changed(event: ConfigurationEvent) {
-      if (!event.detail || event.detail.pluginId === PLUGIN_ID) void load(true);
-    }
-    window.addEventListener(CONFIGURATION_CHANGED_EVENT, changed);
+    const stop = onSettingsChanged(PLUGIN_ID, () => void load(true));
     return () => {
       mounted.current = false;
       loadRequest.current += 1;
-      window.removeEventListener(CONFIGURATION_CHANGED_EVENT, changed);
+      stop();
     };
   }, [load]);
 

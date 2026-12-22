@@ -76,7 +76,6 @@ function createSession(options = {}) {
   });
   // The session's domain and host modules are replaced by these fakes; its queue logic is real.
   const fakes = {
-    CONFIGURATION_CHANGED_EVENT: "configuration",
     DirtyPlugins: {
       react: { usePageTitle() {} },
       captureUrl: value => value,
@@ -290,7 +289,7 @@ const result = (rating, verdict) => ({
   assert.equal(host.window.handlers.get("beforeunload").size, 0, "saving removes the exit guard");
   host.unmount();
   assert.equal(host.document.handlers.get("keydown").size, 0, "unmount removes shortcuts");
-  assert.equal(host.window.handlers.get("configuration").size, 0);
+  assert.equal(host.window.handlers.get("dirty-plugins:configuration-changed").size, 0);
 
   // U undoes like ↓, by the letter it types, with or without Shift.
   const lettered = createSession();
@@ -428,7 +427,7 @@ const result = (rating, verdict) => ({
   const loads = [];
   const late = createSession({ getPluginSettings: () => new Promise(resolve => loads.push(resolve)) });
   late.render();
-  late.window.emit("configuration", { detail: { pluginId: "dirtyRank" } });
+  late.window.emit("dirty-plugins:configuration-changed", { detail: { pluginId: "dirtyRank" } });
   assert.equal(loads.length, 2);
   loads[1]({ defaultCohort: "FEMALE", groupTopCount: 11 });
   await flush();
@@ -437,7 +436,7 @@ const result = (rating, verdict) => ({
   loads[0]({ defaultCohort: "FEMALE", groupTopCount: 99 });
   await flush();
   assert.equal(late.render().settings.groupTopCount, 11, "older settings load cannot replace a newer refresh");
-  late.window.emit("configuration", { detail: { pluginId: "dirtyRank" } });
+  late.window.emit("dirty-plugins:configuration-changed", { detail: { pluginId: "dirtyRank" } });
   late.unmount();
   const before = JSON.stringify(late.owner.slots);
   loads[2]({ defaultCohort: "FEMALE", groupTopCount: 55 });

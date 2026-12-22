@@ -1,3 +1,4 @@
+import { onSettingsChanged } from "../../../DirtyPlugins/src/shared/settingsChanged";
 import { sceneKey, settings as captionSettings } from "../domain/captions";
 import { hub, PLUGIN_ID, React, ui } from "../runtime";
 import { createTracksService } from "../tracks";
@@ -19,14 +20,7 @@ export function CaptionsController({ scene }: { scene: Scene; capture: boolean }
     [status, setStatus] = React.useState({ message: "", retry: false });
   const [revision, refresh] = React.useState(0),
     key = sceneKey(scene);
-  React.useEffect(() => {
-    function changed(event: Event) {
-      const detail = (event as CustomEvent<{ pluginId?: string }>).detail;
-      if (!detail || detail.pluginId === PLUGIN_ID) refresh(value => value + 1);
-    }
-    window.addEventListener("dirty-plugins:configuration-changed", changed);
-    return () => window.removeEventListener("dirty-plugins:configuration-changed", changed);
-  }, []);
+  React.useEffect(() => onSettingsChanged(PLUGIN_ID, () => refresh(value => value + 1)), []);
   React.useEffect(() => {
     const root = node.current?.parentElement;
     if (!root) return;

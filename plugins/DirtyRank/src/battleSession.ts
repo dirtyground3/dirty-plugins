@@ -1,3 +1,4 @@
+import { onSettingsChanged } from "../../DirtyPlugins/src/shared/settingsChanged";
 import { PLUGIN_ID, UNDO_HISTORY_LIMIT } from "./constants";
 import { categoryConfidence, keepSides, selectGauntletPair, selectPair } from "./domain/matchmaking";
 import { battleCategoryPath, newId, ratingDelta } from "./domain/navigation";
@@ -14,7 +15,6 @@ import {
 } from "./domain/rank";
 import { VERDICT_LIMIT } from "./domain/rating";
 import {
-  CONFIGURATION_CHANGED_EVENT,
   battleCohortFor,
   categoriesForPerformer,
   preferredCategoryId,
@@ -36,7 +36,6 @@ import type { PoolVerdicts } from "./domain/verdicts";
 import { DirtyPlugins, React, Router, documentationCapture } from "./runtime";
 import { linkedBox } from "./domain/navigation";
 import type {
-  ConfigurationEvent,
   Decision,
   Feedback,
   PairLevels,
@@ -236,15 +235,12 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
   React.useEffect(() => {
     mountedRef.current = true;
     void load();
-    function changed(event: ConfigurationEvent) {
-      if (!event.detail || event.detail.pluginId === PLUGIN_ID) void load(true);
-    }
-    window.addEventListener(CONFIGURATION_CHANGED_EVENT, changed);
+    const stop = onSettingsChanged(PLUGIN_ID, () => void load(true));
     return () => {
       mountedRef.current = false;
       loadRequestRef.current += 1;
       cancelFlash();
-      window.removeEventListener(CONFIGURATION_CHANGED_EVENT, changed);
+      stop();
     };
   }, [load]);
 

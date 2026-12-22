@@ -20,12 +20,7 @@ import type {
   RankSettingsDraft,
   StandingEntry,
 } from "../types";
-import {
-  cohortLabel,
-  leaderboardPerformerCount,
-  leaderboardPerformerCountError,
-  leaderboardTopCount,
-} from "./navigation";
+import { leaderboardPerformerCount, leaderboardTopCount } from "./navigation";
 import { integer, number } from "./numbers";
 import { boxFilterKey, markBoxMembersStale, storeBoxMembers, unresolvedBoxFilters } from "./boxes";
 import {
@@ -72,21 +67,27 @@ let performerRequest: { promise: Promise<RankPerformer[]>; cardData: boolean; st
 let ratingIndexRevision = 0;
 let ratingSnapshotRevision = 0;
 let ratingIndexPromise: Promise<RankOperationResult> | null = null;
-export function refreshOverallSortSettings() {
+let sortSettingsLoad: Promise<void> = Promise.resolve();
+/** A newer load replaces an older one, which then waits for the newer result. */
+function loadOverallSortSettings() {
   const request = ++sortRequest;
-  return DirtyPlugins.getPluginSettings(PLUGIN_ID)
-    .then(configuration => {
-      if (request !== sortRequest) return;
-      const settings = settingsFromConfiguration(configuration);
-      return loadBoxMembers(settings).then(() => {
-        if (request !== sortRequest) return;
-        overallSortSettings = settings;
-        notifyRatingListeners();
-      });
-    })
-    .catch(error => {
-      console.error("DirtyRank could not refresh overall score sort settings", error);
-    });
+  sortSettingsLoad = (async () => {
+    const settings = settingsFromConfiguration(await DirtyPlugins.getPluginSettings(PLUGIN_ID));
+    if (request === sortRequest) await loadBoxMembers(settings);
+    if (request !== sortRequest) return sortSettingsLoad;
+    overallSortSettings = settings;
+    notifyRatingListeners();
+  })();
+  return sortSettingsLoad;
+}
+export function refreshOverallSortSettings() {
+  return loadOverallSortSettings().catch(error => {
+    console.error("DirtyRank could not refresh overall score sort settings", error);
+  });
+}
+/** Follow a settings change once a page has read them; until then the first reader loads the new ones. */
+export function refreshUsedSortSettings() {
+  if (sortRequest) void refreshOverallSortSettings();
 }
 export function subscribeToOverallSortSettings(listener: (revision: number) => void) {
   overallSortListeners.add(listener);
@@ -239,6 +240,28 @@ export function setOverallReferencePerformers(performers: RankPerformer[]) {
   });
   notifyRatingListeners();
 }
+let sortDataRequest: Promise<unknown> | null = null;
+let sortDataLoaded = false;
+export function overallSortDataLoaded() {
+  return sortDataLoaded;
+}
+/** Settings, ratings and performers for Stash's performer list: loaded when first sorted, once per page. */
+export function loadOverallSortData() {
+  sortDataRequest ||= Promise.all([
+    loadOverallSortSettings(),
+    loadRatingIndex(),
+    queryPerformers(false, { refresh: false }),
+  ]).then(
+    () => {
+      sortDataLoaded = true;
+    },
+    error => {
+      sortDataRequest = null;
+      throw error;
+    },
+  );
+  return sortDataRequest;
+}
 export function loadNativePreviewPlayer() {
   return DirtyPlugins.native.loadComponent("ScenePlayer").catch(() => null);
 }
@@ -296,10 +319,6 @@ function scoredCategories(performer: RankPerformer, cohort: string, settings: Ra
       category.enabled && Number(category.weight) > 0 && categoryIncludes(performer, category, cohort, settings),
   );
 }
-export function updatePerformerState(performer: RankPerformer, state: RankPerformerState) {
-  updatePerformerStates([{ id: performer.id, state }]);
-  return performer;
-}
 /** Publish the complete response after accepting each performer's latest state. */
 export function updatePerformerStates(updates: Array<{ id: string; state: RankPerformerState }>) {
   const changedPools = new Set<string>();
@@ -339,11 +358,6 @@ export function categoryEligible(
 }
 export function pairToken(left: RankPerformer, right: RankPerformer) {
   return [String(left.id), String(right.id)].sort().join(":");
-}
-export function recentPairWindow(recentTokens: string[], windowSize: number) {
-  // slice(-0) returns the whole history, so zero must disable the penalty.
-  if (!(windowSize > 0)) return [];
-  return recentTokens.slice(-windowSize);
 }
 export function rankPerformers(
   performers: RankPerformer[],

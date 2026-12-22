@@ -186,4 +186,3 @@ export function createTracksService(
 
   return { requestCaptions, attachTracks };
 }
-export type TracksService = ReturnType<typeof createTracksService>;

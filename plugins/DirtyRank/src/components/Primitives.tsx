@@ -153,7 +153,7 @@ export function GauntletConfidenceIndicator(
       estimatedMatchesToConfidence(
         pool,
         props.settings.provisionalDeviation,
-        representativeOpponent(pool, opponentDeviation, props.settings),
+        representativeOpponent(pool, opponentDeviation),
         props.settings,
       ),
     [pool.rating, pool.deviation, pool.matches, opponentDeviation, props.settings],

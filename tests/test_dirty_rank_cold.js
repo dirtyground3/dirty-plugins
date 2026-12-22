@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { runSource } = require("./plugin_paths");
 const { runRankDomain } = require("./rank_modules");
-const { createRenderer, element, text } = require("./ui_harness");
+const { createRenderer, element, findAll, text } = require("./ui_harness");
 
 function scheduler() {
   const tasks = [];
@@ -225,6 +225,12 @@ test("native overall sorting waits for complete scores, ignores unmounted comple
       'export * from "./src/domain/rank"; export * from "./src/domain/settings"; export * from "./src/components/Native";',
   });
   const { people, states } = seed(api);
+  Object.assign(globals.window.DirtyPlugins, {
+    getPluginSettings: async () => ({}),
+    runPluginOperation: async () => ({ revision: 1, states }),
+    graphql: async () => ({ findPerformers: { count: people.length, performers: people } }),
+  });
+  await api.loadOverallSortData();
   let nativeCalls = 0;
   const listProps = { performers: people, filter: {} };
   const root = () =>
@@ -260,6 +266,82 @@ test("native overall sorting waits for complete scores, ignores unmounted comple
   renderer.render(root());
   assert.equal(nativeCalls, before + 1);
   assert.equal(clock.tasks.length, 0, "warm accepted votes do not suspend rendering");
+  renderer.unmount();
+});
+
+test("the sorted performer list loads ratings itself, reports a failure and reuses a finished load", async () => {
+  const renderer = createRenderer();
+  const React = { ...renderer.hooks, createElement: element, Fragment: "fragment" };
+  const { globals } = rank(scheduler(), React);
+  const people = ["1", "2", "3"].map(id => ({ id, name: id, gender: "FEMALE", image_path: "/synthetic.svg" }));
+  const pools = rating => ({ "appearance|FEMALE": { rating, matches: 1, deviation: 300, volatility: 0.06 } });
+  const calls = { settings: 0, ratings: 0, performers: 0 };
+  let offline = "settings",
+    settingsAnswer = Promise.resolve();
+  Object.assign(globals.window.DirtyPlugins, {
+    react: {
+      Button: "button",
+      StateView: props => element("state", {}, props.title, props.detail, props.actions),
+    },
+    getPluginSettings: async () => {
+      calls.settings++;
+      const answer = settingsAnswer;
+      if (offline === "settings") throw new Error("Settings are unavailable");
+      await answer;
+      return {};
+    },
+    runPluginOperation: async () => {
+      calls.ratings++;
+      if (offline === "ratings") throw new Error("Stash is offline");
+      return { revision: 1, states: { 1: { pools: pools(1200) }, 3: { pools: pools(1900) } } };
+    },
+    graphql: async () => {
+      calls.performers++;
+      return { findPerformers: { count: people.length, performers: people } };
+    },
+  });
+  const api = runSource("DirtyRank", "sorted-list.ts", globals, {
+    contents: 'export * from "./src/domain/rank"; export * from "./src/components/Native";',
+  });
+  api.refreshUsedSortSettings();
+  assert.deepEqual(calls, { settings: 0, ratings: 0, performers: 0 }, "a save loads nothing before a page needs it");
+  const listProps = { performers: people, filter: {} };
+  const list = () =>
+    renderer.render(
+      element(api.DirtyRankSortedPerformerList, {
+        listProps,
+        next: props => element("rows", {}, props.performers.map(person => person.id).join(",")),
+      }),
+    );
+  list();
+  assert.match(text(renderer.tree), /Calculating DirtyRank scores/, "unrated rows are never shown as a finished sort");
+  await renderer.flush(list);
+  assert.match(text(renderer.tree), /Settings are unavailable/, "default settings never replace the saved ones");
+  const retry = () => {
+    findAll(renderer.tree, node => node.type === "button")[0].props.onClick();
+    return renderer.flush(list);
+  };
+  offline = "ratings";
+  await retry();
+  assert.match(text(renderer.tree), /Could not calculate DirtyRank scores.*Stash is offline/);
+  offline = "";
+  let answerNewer;
+  const older = retry();
+  settingsAnswer = new Promise(resolve => (answerNewer = resolve));
+  api.refreshUsedSortSettings();
+  await older;
+  assert.match(text(renderer.tree), /Calculating DirtyRank scores/, "a replaced settings load waits for the newer one");
+  answerNewer();
+  await renderer.flush(list);
+  assert.equal(text(renderer.tree), "1,3,2", "rated performers come first");
+  renderer.unmount();
+  const before = { ...calls };
+  list();
+  assert.equal(text(renderer.tree), "1,3,2", "a later list on the page is ready at once");
+  await renderer.flush(list);
+  assert.deepEqual(calls, before);
+  api.refreshUsedSortSettings();
+  assert.equal(calls.settings, before.settings + 1, "a save refreshes settings a page has used");
   renderer.unmount();
 });
 

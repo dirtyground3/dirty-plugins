@@ -2009,12 +2009,6 @@
   padding-top: 0.6rem;
 }
 
-.dirty-rank-advanced-copy {
-  color: var(--dirty-ui-muted);
-  font-size: 0.8rem;
-  margin: 0.75rem 0 0;
-}
-
 .dirty-rank-settings-actions {
   justify-content: flex-end;
 }
