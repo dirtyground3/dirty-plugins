@@ -9,6 +9,7 @@ const SOURCES = {
   history: "src/domain/history.ts",
   items: "src/domain/items.ts",
   layout: "src/domain/layout.ts",
+  links: "src/domain/links.ts",
   order: "src/domain/order.ts",
   playlists: "src/domain/playlists.ts",
   queries: "src/queries.ts",
@@ -288,6 +289,10 @@ function customRows() {
   assert.equal(shape(openBeside(hidden, 4, 1, "top")), "C(R(0 C(4 1) 2) 3)");
   assert.equal(shape(openBeside(hidden, 4, 1, "bottom")), "C(R(0 C(1 4) 2) 3)");
   assert.equal(shape(openBeside(pane(0), 1, 0, "top")), "C(1 0)", "a single screen splits too");
+  assert.equal(shape(openBeside(hidden, 4, "grid", "top")), "C(4 R(0 1 2) 3)", "or along the grid's edge");
+  assert.equal(shape(openBeside(hidden, 4, "grid", "left")), "R(4 C*2(R(0 1 2) 3))");
+  assert.equal(shape(openBeside(hidden, 2, "grid", "bottom", [2])), "C(R(0 1) 3 2)", "a closed one leaves its place");
+  assert.equal(shape(openBeside(pane(0), 1, "grid", "right")), "R(0*2 1)");
   assert.equal(openBeside(hidden, 2, 2, "right"), hidden);
   assert.equal(openBeside(hidden, 2, 9, "right"), hidden);
   for (const [x, y, side] of [
@@ -1638,8 +1643,107 @@ async function main() {
   assert.equal(sameSavedName("Evening\ufeffmix", "Evening mix"), false, "BOM is not");
   // SQLite NOCASE folds only ASCII letters.
   assert.equal(sameSavedName("Été", "été"), false);
+  droppedLinks();
+  await carriedQueue();
   delete global.window;
   console.log("DirtyMultiscreen settings, playlists, items, queries, contexts and cache modules passed");
+}
+/** What a link dragged from another tab brings to a screen. */
+/** A queue taken from another session is searched and stepped through with that session's own query. */
+async function carriedQueue() {
+  const { runSource } = require("./plugin_paths");
+  const { createQueries } = requireSource("DirtyMultiscreen", "src/queries.ts");
+  const calls = [];
+  const row = id => ({
+    id: `9${id}`,
+    title: `Marker ${id}`,
+    seconds: 5,
+    end_seconds: 9,
+    primary_tag: { name: "tag" },
+    scene: { id, title: id, paths: { stream: `/${id}` }, files: [] },
+  });
+  const rows = Array.from({ length: 6 }, (_, index) => row(String(index + 1)));
+  const graphql = async (query, variables) => {
+    calls.push(variables);
+    const narrowed = JSON.stringify(variables).includes('"performers"');
+    const found = narrowed ? [rows[4]] : rows;
+    const { page = 1, per_page: size } = variables.filter;
+    return {
+      findSceneMarkers: {
+        count: found.length,
+        scene_markers: size > 0 ? found.slice((page - 1) * size, page * size) : found,
+      },
+    };
+  };
+  const catalog = runSource(
+    "DirtyMultiscreen",
+    "src/catalog.ts",
+    {},
+    { external: ["./runtime"], modules: { "./runtime": { queries: createQueries({ graphql }) } } },
+  );
+  const scope = { filter: { page: 1, per_page: 2, sort: "random_7" }, scene_marker_filter: { tags: { value: ["3"] } } };
+  const deal = {
+    ordering: { order: "list", spread: false, now: 0, distinct: false },
+    split: false,
+    seed: 1,
+    screens: 1,
+    screen: 0,
+  };
+  const queue = { session: { scope, marker: true, markerDuration: 20, deal } };
+  const { signal } = new AbortController();
+  const ids = items => Array.from(items, item => item.id);
+  const page = await catalog.loadOwnPage(queue, 2, signal);
+  assert.deepEqual(ids(page.lanes[0]), ["marker-93", "marker-94"]);
+  assert.equal(page.pageCount, 3);
+  assert.equal(await catalog.findOwnPage(queue, "marker-95", signal), 3, "an item's page, by its own ID");
+  assert.deepEqual(Array.from((await catalog.findOwnPerformer(queue, "8", signal)).pages), [3]);
+  const found = await catalog.searchOwnQueue(queue, { find: { q: "x" }, scene: {} }, 1, signal);
+  assert.equal(found.count, 6);
+  assert.equal(found.items[0].playbackRange.end, 9);
+  assert.ok(
+    calls.every(call => call.scene_marker_filter.tags.value[0] === "3"),
+    "always inside the session's own filter",
+  );
+}
+
+function droppedLinks() {
+  const { parseLink, holdsQuery } = feature("links");
+  const origin = "http://localhost:9999";
+  const parse = path => plain(parseLink(origin + path, origin));
+  for (const [page, source, key] of [
+    ["performers", "performer-detail", "performerId"],
+    ["studios", "studio-detail", "studioId"],
+    ["tags", "tag-detail", "tagId"],
+    ["groups", "group-detail", "groupId"],
+  ]) {
+    const expected = { kind: "context", context: { source, [key]: "7" } };
+    assert.deepEqual(parse(`/${page}/7`), expected);
+    assert.deepEqual(parse(`/${page}/7/scenes?sortby=date`), expected);
+  }
+  assert.deepEqual(parse("/scenes/12"), { kind: "scene", id: "12" });
+  assert.deepEqual(parse("/scenes/12?t=93.5"), { kind: "scene", id: "12", time: 93.5 });
+  const criterion = '("type":"title","value":"a&b+c","modifier":"INCLUDES")';
+  const listed = parse(`/scenes/12?qsort=random_5&qsortd=desc&qfq=x%20y&qfc=${encodeURIComponent(criterion)}&qfp=3`);
+  const query = new URLSearchParams(listed.query);
+  assert.deepEqual(
+    [query.get("sortby"), query.get("sortdir"), query.get("q"), query.getAll("c")],
+    ["random_5", "desc", "x y", [criterion]],
+    "a scene keeps the search, filters and sort of the list it came from",
+  );
+  const filtered = parse(`/scenes?c=${encodeURIComponent(criterion)}&sortby=date&p=4&perPage=80`);
+  assert.equal(filtered.kind, "filter");
+  assert.deepEqual([...new URLSearchParams(filtered.query).keys()].sort(), ["c", "sortby"], "the page stays behind");
+  for (const path of ["/images/3", "/galleries/3", "/scenes/markers?c=x", "/scenes/new", "/constructor/3", "/"])
+    assert.equal(parse(path), null, path);
+  assert.equal(parseLink("https://example.com/performers/7", origin), null, "another site's IDs mean nothing here");
+  assert.equal(parseLink("", origin), null);
+  assert.equal(parseLink(`# comment\r\n${origin}/tags/4\r\n`, origin).context.tagId, "4");
+  // Stash's filter controls report their default filter before the link's.
+  assert.equal(holdsQuery("sortby=date", "sortby=title&c=x"), false);
+  assert.equal(holdsQuery("sortby=title", "sortby=title&c=x"), false);
+  assert.equal(holdsQuery("sortby=title&c=rewritten", "sortby=title&c=x"), true);
+  assert.equal(holdsQuery("sortby=title&q=other", "sortby=title"), false);
+  assert.equal(holdsQuery("sortby=date&sortdir=asc&c=x", "c=x"), true, "a link without a sort takes any");
 }
 main().catch(error => {
   console.error(error);

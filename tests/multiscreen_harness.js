@@ -3,6 +3,22 @@ const vm = require("node:vm"),
   { sourceFor } = require("./load_plugin_scripts");
 const { createRenderer, findAll, text, events } = require("./ui_harness"),
   { installRegistration } = require("./shared_runtime");
+/** Like the browser's, it reaches every other open channel of its name, in any window, once the sender is done. */
+class FakeBroadcastChannel {
+  static open = new Set();
+  constructor(name) {
+    this.name = name;
+    FakeBroadcastChannel.open.add(this);
+  }
+  postMessage(data) {
+    for (const other of [...FakeBroadcastChannel.open])
+      if (other !== this && other.name === this.name)
+        void Promise.resolve().then(() => FakeBroadcastChannel.open.has(other) && other.onmessage?.({ data }));
+  }
+  close() {
+    FakeBroadcastChannel.open.delete(this);
+  }
+}
 function createMultiscreenHarness(options = {}) {
   let mounted = true,
     mode = options.mode || "route",
@@ -448,6 +464,7 @@ function createMultiscreenHarness(options = {}) {
   const localStorage = options.localStorage || new Map();
   const document = events({ hidden: false }),
     grid = events({
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }),
       querySelector: selector => {
         const index = selector.match(/data-ms-screen="(\d+)"/)?.[1];
         return (
@@ -549,6 +566,8 @@ function createMultiscreenHarness(options = {}) {
     },
     MutationObserver: Observer,
     console: { error: (...args) => errors.push(args) },
+    URL,
+    BroadcastChannel: FakeBroadcastChannel,
     URLSearchParams,
     AbortController,
     Set,
@@ -658,4 +677,4 @@ function createMultiscreenHarness(options = {}) {
     },
   };
 }
-module.exports = { createMultiscreenHarness };
+module.exports = { createMultiscreenHarness, FakeBroadcastChannel };

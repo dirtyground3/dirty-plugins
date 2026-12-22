@@ -1,6 +1,6 @@
 import type * as R from "react";
-import { catalogPageCount, findCatalogPage, findCatalogPerformer, searchCatalog } from "../catalog";
-import { React } from "../runtime";
+import { catalogPageCount, findOwnPage, findOwnPerformer, loadOwnPage, searchOwnQueue } from "../catalog";
+import { DirtyPlugins, React } from "../runtime";
 import { nearestEdge } from "../domain/custom";
 import type { Edge } from "../domain/custom";
 import { panCrop, zoomCrop } from "../domain/layout";
@@ -16,10 +16,13 @@ import type {
   Item,
   PaneView,
   PictureControls,
+  QueueHandle,
+  QueuePlace,
   SavedPane,
   SessionSearch,
   SwapControls,
 } from "../types";
+import { showDraggedVideo, useLinkDrop, useScreenCarry } from "./Drops";
 import { NativePlayerTile } from "./NativePlayerTile";
 import { ScreenControls, useScreenDrag } from "./ScreenControls";
 import { ScreenMenu } from "./ScreenMenu";
@@ -41,6 +44,7 @@ interface PaneProps
     | "fitVideos"
     | "searchSession"
     | "findPage"
+    | "readDrop"
     | "findPerformer"
     | "screenButtons"
   > {
@@ -63,6 +67,16 @@ interface PaneProps
   onAbLoopChange(index: number, abLoop: AbLoop | undefined): void;
   onSceneChange(index: number, item: Item | null, page: number, rotation: number, catalog?: CatalogQueue): void;
   onViewChange(index: number, view: PaneView): void;
+  /** A drop is about to replace what plays here. */
+  onQueueChange(index: number, before: QueuePlace): void;
+  /** This screen whole, with its queue, to drag to another Multiscreen; null while it plays nothing. */
+  carryScreen(index: number): SavedPane | null;
+  /** The screen of this grid that the browser is dragging. */
+  dragged: R.MutableRefObject<number | null>;
+  /** Another Multiscreen has taken this screen, perhaps in exchange for one of its own. */
+  onScreenTaken(index: number, swapped: SavedPane | null): void;
+  /** Lets the grid read and give back this screen's queue; returns how to stop. */
+  registerQueue(index: number, handle: QueueHandle): () => void;
   /** A view Ctrl+Z gives back; a new object each time. */
   restoredView?: PaneView;
   /** The items Next skips: those the other screens are playing or have played, as the settings ask. */
@@ -75,13 +89,15 @@ interface PaneProps
 type QueueStep = { direction: 1 | -1 } | { performerId: string } | { pane: SavedPane };
 /** Presses that belong to the player's controls or the pane's own buttons never move the screen. */
 const PANE_CONTROLS =
-  "button, a, input, select, textarea, [role='slider'], .vjs-control-bar, .vjs-menu, .vjs-modal-dialog, .ms-pane-header, .ms-queue-status, .ms-screen-menu";
+  "button, a, input, select, textarea, [role='slider'], .vjs-control-bar, .vjs-menu, .vjs-modal-dialog, .ms-pane-header, .ms-queue-status, .ms-screen-controls, .ms-screen-menu";
 /** Links and text fields keep the browser's own menu, for opening a scene or pasting a search. */
 const BROWSER_MENU = "a, input, select, textarea";
 const NOTICE_MS = 1000;
 /** A wheel notch of 100 px magnifies a cropped picture by about 16%. */
 const ZOOM_PER_PIXEL = 0.0015;
 export function NativePlayerPane({
+  carryScreen,
+  dragged,
   playlist,
   screenIndex,
   continuation,
@@ -89,6 +105,7 @@ export function NativePlayerPane({
   fitVideos,
   findPage,
   findPerformer,
+  readDrop,
   moveWithoutEditing,
   rightClickOptions,
   onAbLoopChange,
@@ -98,6 +115,8 @@ export function NativePlayerPane({
   onFinishEditing,
   onPositionChange,
   onSceneChange,
+  onScreenTaken,
+  onQueueChange,
   onStartOver,
   onViewChange,
   playback: defaultPlayback,
@@ -108,6 +127,7 @@ export function NativePlayerPane({
   restoredView,
   saved,
   searchSession,
+  registerQueue,
   screenButtons,
   swap,
   swapSource,
@@ -166,13 +186,10 @@ export function NativePlayerPane({
   // Changes to the grid's shared deal only reset screens that use it.
   const sharedPlaylist = state.catalog ? undefined : playlist;
   const sharedContinuation = state.catalog ? undefined : continuation;
-  const catalogCondition = state.catalog?.condition;
+  const ownQueue = state.catalog;
   const searchScreen = React.useMemo<SessionSearch>(
-    () =>
-      catalogCondition
-        ? (condition, page, signal) => searchCatalog(condition, page, signal, catalogCondition)
-        : searchSession,
-    [catalogCondition, searchSession],
+    () => (ownQueue ? (condition, page, signal) => searchOwnQueue(ownQueue, condition, page, signal) : searchSession),
+    [ownQueue, searchSession],
   );
   current.current = state;
   React.useEffect(() => {
@@ -180,7 +197,17 @@ export function NativePlayerPane({
     const timer = window.setTimeout(() => setNotice(""), NOTICE_MS);
     return () => window.clearTimeout(timer);
   }, [notice]);
+  const leave = () => {
+    request.current++;
+    lookup.current?.abort();
+  };
+  // Set when Ctrl+Z takes the screen to or from the grid's own queue, whose list must not then replace its place.
+  const returning = React.useRef(false);
   React.useEffect(() => {
+    if (returning.current) {
+      returning.current = false;
+      return leave;
+    }
     request.current++;
     inserted.current = null;
     setNotice("");
@@ -197,10 +224,7 @@ export function NativePlayerPane({
       current.current = next;
       setState(next);
     }
-    return () => {
-      request.current++;
-      lookup.current?.abort();
-    };
+    return leave;
   }, [sharedPlaylist, sharedContinuation]);
   const item = state.items[state.cursor];
   const rotation = item && view.rotation?.itemId === item.id ? view.rotation.turns : 0;
@@ -254,20 +278,14 @@ export function NativePlayerPane({
     }
     publish({ ...previous, busy: true, error: "" });
     try {
-      const controller = catalog ? (lookup.current = new AbortController()) : undefined;
+      const { signal } = (lookup.current = new AbortController());
       let page = previous.page;
       for (let attempt = 1; attempt <= pageCount; attempt++) {
         page = ((page - 1 + direction + pageCount) % pageCount) + 1;
-        let items: Item[];
-        if (catalog && controller) items = (await searchCatalog(catalog.condition, page, controller.signal)).items;
-        else {
-          const playlists = (await continuation?.loadPage(page)) ?? [];
-          const anchor = inserted.current;
-          items =
-            (anchor?.page === page ? locatePlaylistItem(playlists, screenIndex, anchor.item)?.items : null) ||
-            playlists[screenIndex] ||
-            [];
-        }
+        const { lanes, screen } = await loadLanes(page, catalog, signal);
+        const anchor = inserted.current;
+        const items =
+          (anchor?.page === page ? locatePlaylistItem(lanes, screen, anchor.item)?.items : null) || lanes[screen] || [];
         if (revision !== request.current) return;
         if (direction === 1 && page === 1) onStartOver(screenIndex);
         const cursor = seek(items);
@@ -285,7 +303,7 @@ export function NativePlayerPane({
   /** A queue page as the lists of the screens, and which of them is this screen's. */
   const loadLanes = async (page: number, catalog: CatalogQueue | undefined, signal: AbortSignal) =>
     catalog
-      ? { lanes: [(await searchCatalog(catalog.condition, page, signal)).items], screen: 0 }
+      ? loadOwnPage(catalog, page, signal)
       : { lanes: (await continuation?.loadPage(page)) ?? [], screen: screenIndex };
   /**
    * Moves to the performer's next item in this screen's queue, wherever that is, so Next and Previous go on from there.
@@ -307,7 +325,7 @@ export function NativePlayerPane({
     const features = (item: Item) =>
       item.scene.id !== playing?.scene.id && !!item.scene.performers?.some(performer => performer.id === performerId);
     // Unless the screens split each page, this screen's list holds all of it and needs no lookup.
-    const whole = !!catalog || !continuation?.split;
+    const whole = !(catalog ? catalog.session?.deal.split : continuation?.split);
     const ahead = whole ? items.findIndex((item, index) => index > previous.cursor && features(item)) : -1;
     if (ahead >= 0) {
       publish({ ...previous, cursor: ahead, busy: false, error: "" });
@@ -317,7 +335,7 @@ export function NativePlayerPane({
     publish({ ...previous, busy: true, error: "" });
     try {
       const { pages, outside } = catalog
-        ? await findCatalogPerformer(catalog.condition, performerId, signal)
+        ? await findOwnPerformer(catalog, performerId, signal)
         : await findPerformer(performerId, signal);
       if (revision !== request.current) return;
       // On to the queue's end, then the scenes it does not hold, then around from its start.
@@ -369,21 +387,25 @@ export function NativePlayerPane({
       if (!next.items.length && !next.error) void navigate(1);
     };
     if (pane.catalog) {
-      const { condition } = pane.catalog;
+      const { catalog } = pane;
       lookup.current?.abort();
       const controller = (lookup.current = new AbortController());
       retry.current = { pane };
       restoring.current = pane;
       setState(value => ({ ...value, busy: true, error: "" }));
       try {
-        let result = await searchCatalog(condition, pane.page, controller.signal);
-        const pageCount = catalogPageCount(result.count);
+        let loaded = await loadOwnPage(catalog, pane.page, controller.signal);
+        const { pageCount } = loaded;
         const page = Math.min(pane.page, pageCount);
-        if (page !== pane.page) result = await searchCatalog(condition, page, controller.signal);
+        if (page !== pane.page) loaded = await loadOwnPage(catalog, page, controller.signal);
         if (revision !== request.current) return;
-        const found = result.items.findIndex(item => item.id === pane.itemId);
-        const items = found < 0 && pane.item ? [pane.item, ...result.items] : result.items;
-        finish({ items, cursor: Math.max(0, found), page, catalog: { condition, pageCount }, busy: false, error: "" });
+        const { lanes, screen } = loaded;
+        const own = lanes[screen] ?? [];
+        const found = lanes.flat().find(item => item.id === pane.itemId);
+        const place = found && locatePlaylistItem(lanes, screen, found);
+        if (found && place) inserted.current = { page, item: found };
+        const { items, cursor } = place || { items: pane.item ? [pane.item, ...own] : own, cursor: 0 };
+        finish({ items, cursor, page, catalog: { ...catalog, pageCount }, busy: false, error: "" });
       } catch (error) {
         if (revision !== request.current) return;
         finish({
@@ -426,9 +448,7 @@ export function NativePlayerPane({
     const revision = request.current;
     const { signal } = (lookup.current = new AbortController());
     try {
-      const page = await (catalog
-        ? findCatalogPage(catalog.condition, selected.id, signal)
-        : findPage(selected, signal));
+      const page = await (catalog ? findOwnPage(catalog, selected.id, signal) : findPage(selected, signal));
       if (page === undefined || revision !== request.current) return;
       const { lanes, screen } = await loadLanes(page, catalog, signal);
       const place = locatePlaylistItem(lanes, screen, selected);
@@ -480,6 +500,90 @@ export function NativePlayerPane({
     setState(next);
     if (found < 0) void moveToPlace(selected);
   };
+  const reading = React.useRef<AbortController | null>(null);
+  React.useEffect(() => () => reading.current?.abort(), []);
+  const [dropping, setDropping] = React.useState(false);
+  // The player reads its start time once, so an item that is already playing needs a new one to start elsewhere.
+  const [replay, setReplay] = React.useState(0);
+  const startAt = (item: Item, start: SavedPane | null) => {
+    resumeAt.current = start;
+    if (start && current.current.items[current.current.cursor]?.id === item.id) setReplay(count => count + 1);
+  };
+  const readQueue = (): QueuePlace | null => {
+    const { items, cursor, page, catalog } = current.current;
+    return items[cursor] ? { items, cursor, page, catalog, inserted: inserted.current, playlist } : null;
+  };
+  const queue: QueueHandle = {
+    read: readQueue,
+    restore(place, saved) {
+      reading.current?.abort();
+      setDropping(false);
+      setNotice("");
+      leave();
+      restoring.current = null;
+      const { catalog } = place;
+      const item = place.items[place.cursor];
+      // Compared with what is on screen, which several quick steps have not reached yet.
+      returning.current = !!catalog === !!sharedPlaylist;
+      startAt(item, saved?.itemId === item.id ? saved : null);
+      // A queue dealt again since is gone: its scene returns, then the screen goes on in the new one.
+      const lost = !catalog && place.playlist !== playlist;
+      inserted.current = lost ? null : place.inserted;
+      const next = {
+        items: lost ? [{ ...item, outsidePage: true }, ...playlist.filter(({ id }) => id !== item.id)] : place.items,
+        cursor: lost ? 0 : place.cursor,
+        page: lost ? continuation?.initialPage || 1 : place.page,
+        catalog,
+        busy: false,
+        error: "",
+      };
+      current.current = next;
+      setState(next);
+    },
+  };
+  const queueRef = React.useRef(queue);
+  queueRef.current = queue;
+  React.useEffect(
+    () =>
+      registerQueue(screenIndex, {
+        read: () => queueRef.current.read(),
+        restore: (place, saved) => queueRef.current.restore(place, saved),
+      }),
+    [registerQueue, screenIndex],
+  );
+  /** A dropped link plays here once it is read; until then the screen goes on. The last drop wins. */
+  const takeDrop = async (uriList: string) => {
+    reading.current?.abort();
+    const { signal } = (reading.current = new AbortController());
+    setDropping(true);
+    let problem = "";
+    try {
+      const drop = await readDrop(uriList, takenElsewhere(screenIndex), signal);
+      if (signal.aborted) return;
+      if (drop) {
+        const before = readQueue();
+        if (before) onQueueChange(screenIndex, before);
+        startAt(drop.item, drop.time === undefined ? null : { itemId: drop.item.id, page: 1, time: drop.time });
+        select(drop.item, drop.choice);
+      } else problem = "That holds no scenes this screen can play.";
+    } catch (error) {
+      if (signal.aborted) return;
+      problem = `Could not play what you dropped: ${error instanceof Error ? error.message : String(error)}`;
+    }
+    setDropping(false);
+    if (problem) DirtyPlugins.ui.notify(problem, "error");
+  };
+  const carry = useScreenCarry(
+    screenIndex,
+    dragged,
+    () => {
+      const item = current.current.items[current.current.cursor];
+      const pane = item && carryScreen(screenIndex);
+      return pane ? { sceneId: item.scene.id, pane } : null;
+    },
+    swapped => onScreenTaken(screenIndex, swapped),
+  );
+  const linkDrop = useLinkDrop(uriList => void takeDrop(uriList));
   React.useEffect(() => {
     if (restoring.current) void restore(restoring.current);
     else if (sharedPlaylist && !current.current.items[current.current.cursor]) void navigate(1);
@@ -494,11 +598,23 @@ export function NativePlayerPane({
     (flip?.x ? " ms-flip-x" : "") +
     (flip?.y ? " ms-flip-y" : "") +
     (rotation ? ` ms-rotate-${rotation * 90}` : "") +
-    (swapSource === screenIndex ? " ms-swap-source" : "");
+    (swapSource === screenIndex ? " ms-swap-source" : "") +
+    (linkDrop.over ? " ms-link-over" : "");
   const drag = useScreenDrag(screenIndex, swap);
   const options = useRightClickOptions(screenIndex, rightClickOptions && !!item, editing);
   // Outside edit mode the picture itself drags its screen.
   const dragsScreen = moveWithoutEditing && !editing;
+  // The browser runs a mouse's drag of the picture, so it can go to another tab; touch and pen only move the screen.
+  const pictureDrag = {
+    onDragStart(event: R.DragEvent<HTMLElement>) {
+      if (event.target !== event.currentTarget) return;
+      carry.onDragStart(event);
+      showDraggedVideo(event);
+    },
+    onDragEnd(event: R.DragEvent<HTMLElement>) {
+      if (event.target === event.currentTarget) carry.onDragEnd(event);
+    },
+  };
   const pan = useCropPan({
     view,
     item,
@@ -538,8 +654,13 @@ export function NativePlayerPane({
       style={pan.style ? { ...box, ...pan.style } : box}
       data-ms-screen={screenIndex}
       onPointerDown={event => {
-        if (pan.press(event) || !dragsScreen) return;
-        if (!(event.target as Element).closest(PANE_CONTROLS)) drag.press(event);
+        event.currentTarget.draggable = false;
+        if (pan.press(event)) return;
+        const picture = !(event.target as Element).closest(PANE_CONTROLS);
+        // Set for each press, so the seek bar and other controls keep their own drags.
+        const byMouse = event.pointerType === "mouse";
+        event.currentTarget.draggable = byMouse && picture && !!item;
+        if (dragsScreen && picture && !byMouse) drag.press(event);
       }}
       onPointerMove={event => pan.move(event) || (dragsScreen && drag.move(event))}
       onPointerUp={event => pan.release(event) || (dragsScreen && drag.release(event))}
@@ -547,6 +668,8 @@ export function NativePlayerPane({
       onLostPointerCapture={event => pan.cancel(event) || (dragsScreen && drag.cancel(event))}
       onClickCapture={dragsScreen ? drag.click : undefined}
       onMouseDown={pan.mouseDown}
+      {...linkDrop.handlers}
+      {...pictureDrag}
       onContextMenu={options.contextMenu}
     >
       <PaneHeader
@@ -555,6 +678,7 @@ export function NativePlayerPane({
         screenIndex={position}
         searchSession={searchScreen}
         onSelect={select}
+        sceneMove={carry}
         busy={state.busy}
         buttons={screenButtons}
         onNavigatePerformer={performerId => {
@@ -577,11 +701,14 @@ export function NativePlayerPane({
             if (current.current.items[current.current.cursor] === item) void navigate(1);
           }}
           onAudioChange={audio => onAudioChange(screenIndex, audio)}
-          onPositionChange={seconds => onPositionChange(screenIndex, seconds)}
+          onPositionChange={seconds => {
+            onPositionChange(screenIndex, seconds);
+          }}
           onAbLoopChange={abLoop => onAbLoopChange(screenIndex, abLoop)}
           previousItem={() => {
             void navigate(-1);
           }}
+          replay={replay}
           resumeAbLoop={resumeAt.current?.itemId === item.id ? resumeAt.current.abLoop : undefined}
           resumeTime={resumeAt.current?.itemId === item.id ? resumeAt.current.time : undefined}
         />
@@ -615,6 +742,11 @@ export function NativePlayerPane({
             : "performerId" in retry.current
               ? "Finding next scene featuring this performer…"
               : "Loading next page…"}
+        </div>
+      )}
+      {dropping && !state.busy && (
+        <div className="ms-queue-status" role="status">
+          Loading what you dropped…
         </div>
       )}
       {notice && (

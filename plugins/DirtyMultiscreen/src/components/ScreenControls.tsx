@@ -3,13 +3,14 @@ import type { DropPointer } from "../domain/dropGuide";
 import { React } from "../runtime";
 import type { PictureControls, SwapControls } from "../types";
 import { icon, PluginIconButton } from "./Controls";
+import { carriesScreen, droppedScreen } from "./Drops";
 
 /** How far a press travels before it lifts its screen, so a click never moves one. */
 const LIFT_AFTER_PX = 6;
 const movedFarEnough = (start: { x: number; y: number }, event: R.PointerEvent) =>
   Math.hypot(event.clientX - start.x, event.clientY - start.y) >= LIFT_AFTER_PX;
 
-function dropPointer(x: number, y: number, grid: HTMLElement, source: number): DropPointer {
+function dropPointer(x: number, y: number, grid: HTMLElement, source: number | null): DropPointer {
   const bounds = grid.getBoundingClientRect();
   const pointer: DropPointer = {
     x: x - bounds.left,
@@ -104,6 +105,65 @@ export function useScreenDrag(paneIndex: number, swap: SwapControls) {
       },
     };
   }, [paneIndex, swap]);
+}
+
+/**
+ * Takes screens dragged by the browser, which unlike a pointer can come from another window. All of them get the grid's
+ * own targets: one of this grid only `mayMove` without edit mode when the setting allows it. Holding Ctrl, or Option
+ * on a Mac, copies the screen. Returns how to stop.
+ */
+export function trackScreenDrags(
+  grid: HTMLElement,
+  swap: SwapControls,
+  dragged: R.RefObject<number | null>,
+  mayMove: () => boolean,
+) {
+  let over = false;
+  let copy = false;
+  // A copy can go beside the very screen it is of.
+  const at = (event: DragEvent) => dropPointer(event.clientX, event.clientY, grid, copy ? null : dragged.current);
+  const stop = () => {
+    if (over) swap.cancel();
+    over = false;
+  };
+  // Taken before any screen sees it, so none plays it as a link.
+  const take = (event: DragEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const move = (event: DragEvent) => {
+    if (!carriesScreen(event)) return;
+    take(event);
+    copy = event.ctrlKey || event.altKey;
+    const refused = dragged.current !== null && !copy && !mayMove();
+    event.dataTransfer!.dropEffect = refused ? "none" : copy ? "copy" : "move";
+    if (refused) return stop();
+    if (!over) swap.dragStart(dragged.current);
+    over = true;
+    swap.dragOver(at(event), copy);
+  };
+  const leave = (event: DragEvent) => {
+    // Only leaving the window has nowhere next.
+    if (!event.relatedTarget) stop();
+  };
+  const drop = (event: DragEvent) => {
+    if (!carriesScreen(event)) return;
+    take(event);
+    // Ctrl may be let go along with the mouse, so the guide on show decides.
+    if (over) swap.dragEnd(at(event), droppedScreen(event));
+    over = false;
+  };
+  document.addEventListener("dragover", move, true);
+  document.addEventListener("dragleave", leave, true);
+  document.addEventListener("drop", drop, true);
+  document.addEventListener("dragend", stop, true);
+  return () => {
+    document.removeEventListener("dragover", move, true);
+    document.removeEventListener("dragleave", leave, true);
+    document.removeEventListener("drop", drop, true);
+    document.removeEventListener("dragend", stop, true);
+    stop();
+  };
 }
 
 /** One screen's picture and move controls, shown in edit mode while the video keeps playing. */

@@ -156,6 +156,12 @@
   outline: none;
 }
 
+.ms-dragged-video {
+  position: fixed;
+  top: -1000px;
+  left: 0;
+}
+
 #root .ms-route .ms-screen-menu-item {
   display: flex;
   align-items: center;
@@ -224,7 +230,8 @@
 }
 
 /* Mark the picked screen while leaving it in place until the drop. */
-.ms-swap-source::after {
+.ms-swap-source::after,
+.ms-link-over::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -269,13 +276,13 @@
 }
 
 .ms-drop-status {
-  top: 54px;
-  left: 50%;
-  max-width: calc(100% - 1rem);
+  width: max-content;
   padding: 0.35rem 0.65rem;
   border: 1px solid rgba(255, 255, 255, 0.28);
   background: var(--dirty-ui-surface-raised, #202b33);
   color: var(--dirty-ui-text, #fff);
+  text-align: center;
+  white-space: normal;
   transform: translateX(-50%);
 }
 

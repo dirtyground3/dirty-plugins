@@ -12,6 +12,7 @@ export function NativePlayerTile({
   onPositionChange,
   playback,
   previousItem,
+  replay,
   resumeAbLoop,
   resumeTime,
   useFindScene,
@@ -59,7 +60,7 @@ export function NativePlayerTile({
   }
   return (
     <LoadedNativePlayer
-      key={item.id}
+      key={`${item.id}-${replay}`}
       audioState={audioState}
       item={item}
       nativePlayer={nativePlayer}

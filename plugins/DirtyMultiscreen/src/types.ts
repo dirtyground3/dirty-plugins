@@ -3,6 +3,7 @@ import type { HubApi, SceneCondition } from "../../DirtyPlugins/src/types";
 import type { CustomLayout, Edge } from "./domain/custom";
 import type { DropPointer } from "./domain/dropGuide";
 import type { Crop } from "./domain/layout";
+import type { Ordering } from "./domain/order";
 export type SceneOrder = "random" | "fresh" | "unwatched" | "favorites" | "newest" | "mix" | "list";
 export type Hub = Pick<HubApi, "graphql" | "react" | "native" | "getPluginSettings" | "captureEnabled" | "debugLog">;
 export interface Settings {
@@ -79,16 +80,32 @@ export interface SessionSearchResult {
 }
 /** Native search and filters, with an optional shuffle of their results. */
 export type SearchCondition = Pick<SceneCondition, "find" | "scene"> & { shuffleSeed?: number };
-/** A screen's own scene queue uses the search's filters, sort and page size. */
-export interface CatalogQueue {
-  condition: SearchCondition;
-  pageCount: number;
+/** A session's queue as one of its screens plays it, so that screen plays on the same way in another session. */
+export interface SessionQueue {
+  scope: QueryVariables;
+  marker: boolean;
+  markerDuration: number;
+  /** How each page was dealt to the session's screens, and which of them this is. */
+  deal: { ordering: Ordering; split: boolean; seed: number; screens: number; screen: number };
 }
+/** What a screen's own queue plays: a search's filters, sort and page size, or the session its screen came from. */
+export type OwnQueue =
+  | { condition: SearchCondition; session?: undefined }
+  | { session: SessionQueue; condition?: undefined };
+export type CatalogQueue = OwnQueue & { pageCount: number };
 export interface CatalogChoice {
   condition: SearchCondition;
   page: number;
   result: SessionSearchResult;
 }
+/** What a dropped link plays: one item, its new queue when it brings one, and the second it starts at. */
+export interface Drop {
+  item: Item;
+  choice?: CatalogChoice;
+  time?: number;
+}
+/** Reads a dropped link; null when it holds nothing to play. A new queue starts past the `taken` items. */
+export type ReadDrop = (uriList: string, taken: ReadonlySet<string>, signal: AbortSignal) => Promise<Drop | null>;
 export type SessionSearch = (
   condition: SearchCondition,
   page: number,
@@ -228,6 +245,23 @@ export interface SavedPane {
   audio?: AudioState;
   view?: PaneView;
 }
+/** Where a screen is in its queue, whole, so Ctrl+Z gives it back at once. It lives only as long as the grid. */
+export interface QueuePlace {
+  items: Item[];
+  cursor: number;
+  page: number;
+  catalog?: CatalogQueue;
+  /** The item an unsplit or searched page was placed around. */
+  inserted: { page: number; item: Item } | null;
+  /** The grid's own list for the screen at that time: another one since means the session was dealt again. */
+  playlist: Item[];
+}
+/** A screen's queue as the grid's Ctrl+Z sees it. */
+export interface QueueHandle {
+  /** Null while the screen plays nothing. */
+  read(): QueuePlace | null;
+  restore(place: QueuePlace, saved: SavedPane | null): void;
+}
 /** Every item played in a session with the screen that played it last, in that order. */
 export type SeenItems = Array<[itemId: string, screen: number]>;
 /** What the screens of a session have played, and where each of them last started its list over. */
@@ -319,14 +353,25 @@ export interface GridSize {
 }
 export type DropZone = { target: number; side: "center" } | { target: number | "grid"; side: Edge };
 
+/** A screen on its way to another Multiscreen: its queue, and what it plays there and how. */
+export interface ScreenOffer {
+  /** The drag's ID, by which the screen it came from knows it was taken. */
+  id: string;
+  pane: SavedPane;
+}
 /** Moves screens in the grid. A screen keeps its index, queue and player; only its place changes. */
 export interface SwapControls {
   /** A click picks the screen up, or swaps it with the one picked up before. */
   toggle(index: number): void;
-  dragStart(index: number): void;
-  /** Called once a drag has lifted its screen. The grid resolves the visible target under the pointer. */
-  dragOver(pointer: DropPointer): void;
-  dragEnd(pointer: DropPointer | null): void;
+  /** null for a screen of another Multiscreen. */
+  dragStart(index: number | null): void;
+  /**
+   * Called once a drag has lifted its screen. The grid resolves the visible target under the pointer. With `copy` the
+   * screen it came from stays as it is.
+   */
+  dragOver(pointer: DropPointer, copy?: boolean): void;
+  /** `offer` is the whole screen, which a copy or a screen of another Multiscreen needs. */
+  dragEnd(pointer: DropPointer | null, offer?: ScreenOffer | null): void;
   cancel(): void;
 }
 /** One screen's picture choices, shown by edit mode's controls and by the right-click menu. */
@@ -384,12 +429,14 @@ export interface TileProps {
   onAbLoopChange(value: AbLoop | undefined): void;
   previousItem(): void;
   playback: PlaybackSettings;
+  /** Changes when the item already playing must start again at another time. */
+  replay: number;
   resumeTime?: number;
   resumeAbLoop?: AbLoop;
   useFindScene: UseFindScene;
 }
 /** The custom layout with `pane` moved to where an added screen goes. */
-export type PlaceScreen = (pane: number) => CustomLayout;
+export type PlaceScreen = (pane: number) => CustomLayout | null;
 export interface GridProps {
   avoidDuplicates: boolean;
   /** Panes closed in edit mode. They keep their place, queue and saved state while closed. */
@@ -419,12 +466,17 @@ export interface GridProps {
   fitVideos: boolean;
   findPerformer: FindPerformer;
   findPage: FindPage;
+  readDrop: ReadDrop;
+  /** The session's queue as this screen plays it, to go on with elsewhere. */
+  sessionQueue(screen: number): CatalogQueue | null;
   columns: number;
   rows: number;
   totalScreens: number;
   nativePlayer: NativePlayer;
   /** Closes a pane in edit mode; the grid never closes its last open one. */
   onCloseScreen(index: number): void;
+  /** Another Multiscreen has taken the last open screen. */
+  onEmptied(): void;
   /** Opens the screen + would open, in the layout `place` gives it; absent while the grid is full. */
   onAddScreen?(place: PlaceScreen): void;
   /** Ctrl+Z and Ctrl+Y move between a grid that + or a layout grew and its size before, without dealing the queue again. */

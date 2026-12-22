@@ -44,6 +44,24 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   the results only; it does not change what the screen plays next.
   Turn on **Start a new queue** to search the whole catalog and use those
   results as the queue for that screen alone.
+- Drag cards onto a screen from any other Stash tab: hold the card over the Multiscreen
+  tab until the browser shows it, then drop it on a screen. The other screens keep playing.
+  - A **performer, studio, tag or group** gives that screen a queue of all its scenes, in the **Scene order**
+    setting's order. A link to a filtered scene list does the same.
+  - A **scene** plays at once and brings the list it was shown in as the screen's queue, so
+    Previous/Next follow that list. A scene without a list plays in the screen's current queue,
+    and a **marker** starts its scene at the marker.
+  - Any link to these works, not only cards. Both tabs must open Stash at the same address.
+- Drag a screen's picture with the mouse, or its scene button (the first at its top left), to a Multiscreen open in
+  another tab or window to take the whole screen there: its queue, the video and time it is at, and its crop, rotation
+  and other picture options. The same docking guide appears as when you move a screen inside its grid:
+  - An **arrow** opens the screen on that side of the one under the pointer, or along the window's edge, and closes it
+    where it came from. Taking the last open screen closes the Multiscreen it was in, like its Close button.
+  - The **swap icon** trades the two screens between the Multiscreens, each with its queue. A full 6 x 6 grid offers
+    only this.
+  - Hold **Ctrl** (**Option** on a Mac) while dropping to copy instead: the first Multiscreen stays as it is, and the
+    middle icon replaces the screen under the pointer. This also copies a screen inside its own grid.
+  - Previous/Next go on through the same queue in the same order. Release between targets to cancel.
 - The menu button, between the O counter and Close in the top-right corner, holds **Edit screens**,
   **Grid**, **Add a screen**, **Saved grids**, **Screenshot**, **Reshuffle** and **Playback**. Grid,
   Reshuffle and Playback open submenus in a shaded panel beneath them, where a check in the icon column marks what is
@@ -86,7 +104,8 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   Drop on the swap icon to trade places, or on an arrow to dock beside that
   screen; an arrow that would only trade places is left out. Drop on an arrow
   at the window's edge to create a row or column along it.
-  The preview names the action and shows where the screen will land. Release
+  The preview shows where the screen will land, and a label at the top of the
+  screen you are dropping on names the action. Release
   between targets to cancel. Clicking two move buttons still swaps their screens.
 - Drag a divider between screens to resize the two parts it separates.
   A divider spanning several screens moves them together, and shorter
@@ -143,9 +162,12 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   drag of a divider, corner or picture is a change of its own; the notches of one
   turn of the wheel are one zoom. A flip, rotation or crop of a video the screen
   no longer plays is passed over. Text fields keep their own undo.
+  A drop is a change too: **Ctrl+Z** gives a screen back the video, time and queue that a card or another screen
+  replaced, and takes away a screen that was dropped in. After a move or swap between two Multiscreens, each takes
+  back its own side.
   Growing the grid with **Add a screen** or a layout is a change too: **Ctrl+Z**
   shrinks the grid back while the other screens play on, and **Ctrl+Y** grows it
-  again. Choosing another grid in the menu starts over, and so does reloading or
+  again. Choosing another grid in the menu starts over, and so does reshuffling, reloading or
   opening a saved grid.
 - **Grid** in the menu shows the current size, or reads **Custom grid** after
   resizing or docking, and opens a square for every grid size.

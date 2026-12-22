@@ -1,6 +1,7 @@
 import { isMultiscreenLaunchContext, isRecord } from "./context";
 import { isCustomLayout } from "./custom";
 import { MAX_ZOOM } from "./layout";
+import { GRID_LIMITS } from "./settings";
 import type {
   AbLoop,
   AbLoopOptions,
@@ -81,7 +82,32 @@ export const isGridSize = (value: unknown): value is GridSize =>
   Number.isInteger(value.columns) &&
   (value.rows as number) > 0 &&
   (value.columns as number) > 0;
-const isPane = (value: unknown): value is SavedPane =>
+const isSearchQueue = (value: Record<string, unknown>) =>
+  isRecord(value.condition) &&
+  isRecord(value.condition.find) &&
+  isRecord(value.condition.scene) &&
+  (value.condition.shuffleSeed === undefined || Number.isSafeInteger(value.condition.shuffleSeed));
+const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 1;
+/** A queue taken over from another session. */
+const isSessionQueue = ({ session }: Record<string, unknown>) =>
+  isRecord(session) &&
+  typeof session.marker === "boolean" &&
+  isFiniteNumber(session.markerDuration) &&
+  isRecord(session.scope) &&
+  isRecord(session.scope.filter) &&
+  isCount(session.scope.filter.per_page) &&
+  (session.scope.list === undefined ||
+    (Array.isArray(session.scope.list) && session.scope.list.every(id => typeof id === "string"))) &&
+  isRecord(session.deal) &&
+  isRecord(session.deal.ordering) &&
+  typeof session.deal.split === "boolean" &&
+  isFiniteNumber(session.deal.seed) &&
+  isCount(session.deal.screens) &&
+  session.deal.screens <= GRID_LIMITS.rows * GRID_LIMITS.columns &&
+  Number.isInteger(session.deal.screen) &&
+  (session.deal.screen as number) >= 0 &&
+  (session.deal.screen as number) < session.deal.screens;
+export const isPane = (value: unknown): value is SavedPane =>
   isRecord(value) &&
   typeof value.itemId === "string" &&
   (value.item === undefined ||
@@ -90,13 +116,8 @@ const isPane = (value: unknown): value is SavedPane =>
   value.page >= 1 &&
   (value.catalog === undefined ||
     (isRecord(value.catalog) &&
-      isRecord(value.catalog.condition) &&
-      isRecord(value.catalog.condition.find) &&
-      isRecord(value.catalog.condition.scene) &&
-      (value.catalog.condition.shuffleSeed === undefined ||
-        Number.isSafeInteger(value.catalog.condition.shuffleSeed)) &&
-      Number.isSafeInteger(value.catalog.pageCount) &&
-      (value.catalog.pageCount as number) >= 1)) &&
+      (isSearchQueue(value.catalog) || isSessionQueue(value.catalog)) &&
+      isCount(value.catalog.pageCount))) &&
   (value.time === undefined || (isFiniteNumber(value.time) && value.time >= 0)) &&
   (value.abLoop === undefined || isAbLoop(value.abLoop)) &&
   (value.audio === undefined || isAudio(value.audio)) &&

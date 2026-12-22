@@ -1,6 +1,6 @@
 "use strict";
 const assert = require("node:assert/strict"),
-  { createMultiscreenHarness } = require("./multiscreen_harness"),
+  { createMultiscreenHarness, FakeBroadcastChannel } = require("./multiscreen_harness"),
   { findAll, text } = require("./ui_harness");
 const deferred = () => {
   let resolve, reject;
@@ -4539,6 +4539,76 @@ function movePointer(h, index, point) {
   };
 }
 
+/** A drag as the browser reports it, to any window. What it carries can only be read once it is dropped. */
+function browserDrag() {
+  const data = new Map();
+  let dropping = false;
+  const dataTransfer = {
+    dropEffect: "none",
+    setDragImage() {},
+    get types() {
+      return [...data.keys()];
+    },
+    setData: (type, value) => data.set(type, value),
+    getData: type => (dropping ? (data.get(type) ?? "") : ""),
+  };
+  /** Where a screen's box is said to be, since presets are placed by CSS. */
+  const box = { left: 400, top: 200, width: 800, height: 500 };
+  const send = async (h, type, point, ctrlKey) => {
+    const event = { clientX: point.x, clientY: point.y, ctrlKey, altKey: false, relatedTarget: null, dataTransfer };
+    event.preventDefault = () => (event.defaultPrevented = true);
+    event.stopPropagation = () => (event.stopped = true);
+    h.document.emit(type, event);
+    await h.flush();
+    return event;
+  };
+  return {
+    data,
+    dataTransfer,
+    /** Holds the drag over a screen of `h`; returns the sides it offers there. */
+    async over(h, pane, ctrlKey = false) {
+      h.document.elementsFromPoint = () => [
+        {
+          closest: () => ({
+            parentElement: h.grid,
+            dataset: { msScreen: String(pane) },
+            getBoundingClientRect: () => box,
+          }),
+        },
+      ];
+      const event = await send(h, "dragover", { x: box.left + 5, y: box.top + 5 }, ctrlKey);
+      assert.ok(event.defaultPrevented && event.stopped, "no screen sees it as a link to play");
+      return ["top", "right", "bottom", "left", "center"].filter(side => dropTarget(h, pane, side));
+    },
+    /** Drops on one side of a screen, or of the grid; returns what the guide said it would do. */
+    async drop(h, pane, side, { ctrlKey = false, beside = pane, letGo = false } = {}) {
+      await this.over(h, beside, ctrlKey);
+      const target = dropTarget(h, pane, side);
+      assert.ok(target, `${side} of ${pane} is offered`);
+      const point = targetCenter(target);
+      await send(h, "dragover", point, ctrlKey);
+      const status = dropStatus(h);
+      // The label sits on the screen under the pointer, or on the new row or column.
+      const label = h.nodes(node => node.props.className === "ms-drop-status")[0].props.style;
+      const preview = h.nodes(node => node.props.className === "ms-drop-preview")[0].props.style;
+      const on = pane === "grid" ? preview : box;
+      assert.equal(label.left, on.left + on.width / 2);
+      // The arrow at the middle of the window's top edge stays clear.
+      const meetsArrow = !on.top && on.left < 844 && on.left + on.width > 756;
+      assert.equal(label.top, meetsArrow ? 54 : on.top + 8);
+      const previews = h.nodes(node => node.props.className === "ms-drop-preview");
+      assert.equal(previews.length, 1);
+      this.preview = { ...previews[0].props.style };
+      dropping = true;
+      await send(h, "drop", point, ctrlKey && !letGo);
+      dropping = false;
+      assert.equal(h.nodes(node => node.props.className === "ms-docking-guide").length, 0);
+      return status;
+    },
+    leave: h => send(h, "dragleave", { x: 0, y: 0 }),
+  };
+}
+
 function dividerPointer(handle, x, y) {
   const event = (clientX, clientY, shiftKey = false) => ({
     pointerId: 3,
@@ -4975,6 +5045,38 @@ async function moveWithoutEditing() {
   await h.flush();
   assert.deepEqual({ ...cells(h)[0].props.style }, boxes[3], "the dragged screen took the other's place");
   assert.equal(h.nodes(node => / ms-moving\b/.test(node.props.className ?? "")).length, 0);
+
+  // A mouse's drag belongs to the browser, so it can leave the window; inside it, it still moves the screen.
+  const video = { querySelector: () => null, closest: () => grid };
+  const { dataTransfer } = browserDrag();
+  const own = (type, x, y, relatedTarget = null) => {
+    const event = { clientX: x, clientY: y, relatedTarget, dataTransfer, taken: 0 };
+    event.preventDefault = event.stopPropagation = () => event.taken++;
+    h.document.emit(type, event);
+    return event;
+  };
+  const start1 = cells(h).map(node => ({ ...node.props.style }));
+  h.document.elementsFromPoint = () => [
+    { closest: () => ({ parentElement: h.grid, dataset: { msScreen: "3" }, getBoundingClientRect: () => start1[3] }) },
+  ];
+  const over = { x: start1[3].left + start1[3].width / 2, y: start1[3].top + start1[3].height / 2 };
+  picture().onDragStart({ dataTransfer, target: video, currentTarget: video });
+  assert.equal(own("dragover", over.x, over.y).taken, 2, "no screen sees the drag as a scene to take");
+  await h.flush();
+  assert.equal(dropStatus(h), "Swap screens 4 and 1");
+  own("dragleave", 0, 0);
+  await h.flush();
+  assert.equal(dropTarget(h, 3, "center"), undefined, "leaving the window puts the targets away");
+  own("dragover", over.x, over.y);
+  await h.flush();
+  own("drop", over.x, over.y);
+  picture().onDragEnd({ dataTransfer, target: video, currentTarget: video });
+  await h.flush();
+  assert.deepEqual({ ...cells(h)[0].props.style }, start1[3], "the screens changed places");
+  const { dataTransfer: link } = browserDrag();
+  link.setData("text/uri-list", "http://localhost:9999/scenes/a");
+  const other = { clientX: over.x, clientY: over.y, dataTransfer: link, preventDefault: () => assert.fail() };
+  h.document.emit("dragover", other);
   await h.unmount();
 }
 
@@ -6177,6 +6279,683 @@ async function addressGridSaves() {
   assert.match(unsaved.notices.at(-1)?.message ?? "", /Could not save the grid/);
   await unsaved.unmount();
 }
+/** Cards dragged from other Stash tabs play on the screen they are dropped on. */
+async function droppedLinks() {
+  const origin = "http://localhost:9999";
+  const scene = (id, performer) => ({
+    id,
+    title: `Scene ${id}`,
+    paths: { stream: `/${id}` },
+    performers: performer ? [{ id: performer, name: performer }] : [],
+  });
+  const session = [scene("1"), scene("2")];
+  const ofPerformer = Array.from({ length: 12 }, (_, index) => scene(String(100 + index), "7"));
+  const listed = Array.from({ length: 14 }, (_, index) => scene(String(200 + index)));
+  const all = [...session, ...ofPerformer, ...listed, { ...scene("300"), files: [{ duration: 60 }] }];
+  const h = await start({
+    scenes: all,
+    settings: { rows: 1, columns: 2, sceneOrder: "list", avoidDuplicates: true, randomStart: false, skipSeen: false },
+    launch: { source: "selection", selectedIds: ["1", "2"] },
+    graphql: (query, variables) => {
+      if (variables.ids) {
+        const scenes = all.filter(item => variables.ids.includes(item.id));
+        return { findScenes: { count: scenes.length, scenes } };
+      }
+      const { page, per_page: size } = variables.filter;
+      const criteria = variables.scene_filter ?? {};
+      const matches = criteria.performers
+        ? ofPerformer.filter(item => criteria.performers.value.includes(item.performers[0].id))
+        : criteria.organized
+          ? listed
+          : [];
+      const scenes = size < 0 ? matches : matches.slice((page - 1) * size, page * size);
+      return { findScenes: { count: matches.length, scenes } };
+    },
+  });
+  const players = () => h.nodes(node => node.type === "native-player");
+  const ids = () => players().map(node => node.props.scene.id);
+  const cell = index => h.nodes(node => node.props?.["data-ms-screen"] === index)[0];
+  const drag = (path, types = ["text/uri-list"]) => {
+    const event = {
+      target: {},
+      currentTarget: { contains: target => !!target },
+      relatedTarget: null,
+      defaultPrevented: false,
+      dataTransfer: { types, dropEffect: "move", getData: type => (type === "text/uri-list" ? origin + path : "") },
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+    };
+    return event;
+  };
+  const drop = async (index, path) => {
+    const event = drag(path);
+    cell(index).props.onDrop(event);
+    assert.equal(event.defaultPrevented, true, "the browser never opens the link in this tab");
+    await h.flush();
+  };
+  const reader = () => h.nodes(node => node.type === "NativeSceneFilter")[0];
+  const report = async (query, find, criteria) => {
+    reader().props.onChange({ query, find, scene: criteria });
+    await h.flush();
+  };
+  const next = async index => {
+    players()[index].props.onNext();
+    await h.flush();
+  };
+  assert.deepEqual(ids(), ["1", "2"]);
+
+  // Only links light a screen up, and only while they are over it.
+  const text = drag("", ["text/plain"]);
+  cell(0).props.onDragOver(text);
+  await h.flush();
+  assert.equal(text.defaultPrevented, false);
+  assert.doesNotMatch(cell(0).props.className, /ms-link-over/);
+  const over = drag("/performers/7");
+  cell(0).props.onDragOver(over);
+  await h.flush();
+  assert.equal(over.dataTransfer.dropEffect, "copy");
+  assert.match(cell(0).props.className, /ms-link-over/);
+  cell(0).props.onDragLeave(over);
+  await h.flush();
+  assert.doesNotMatch(cell(0).props.className, /ms-link-over/);
+  // Between the screens a link is refused rather than opened.
+  const gap = drag("/performers/7");
+  h.nodes(node => /^ms-route/.test(node.props?.className || ""))[0].props.onDragOver(gap);
+  assert.deepEqual([gap.defaultPrevented, gap.dataTransfer.dropEffect], [true, "none"]);
+
+  // A performer brings all their scenes, past the end of the first page.
+  await drop(0, "/performers/7");
+  assert.deepEqual(ids(), ["100", "2"], "the other screen goes on");
+  for (let step = 0; step < 10; step++) await next(0);
+  assert.deepEqual(ids(), ["110", "2"]);
+  await drop(0, "/performers/7");
+  await drop(1, "/performers/7");
+  assert.deepEqual(ids(), ["100", "101"], "a second screen starts on a scene that is not already playing");
+
+  // A scene from a list plays at once and goes on through that list, from its own place in it.
+  await drop(1, "/scenes/211?qsort=title&qfc=organized&qfp=1");
+  assert.deepEqual(ids(), ["100", "101"], "the screen goes on until the list is read");
+  await report("sortby=date", { sort: "date", direction: "DESC" }, {});
+  assert.deepEqual(ids(), ["100", "101"], "Stash's default filter is not the list's");
+  await report("sortby=title&c=organized", { sort: "title", direction: "ASC" }, { organized: true });
+  assert.deepEqual(ids(), ["100", "211"]);
+  assert.equal(reader(), undefined, "the reader leaves once it is done");
+  await next(1);
+  assert.deepEqual(ids(), ["100", "212"]);
+  players()[1].props.onPrevious();
+  await h.flush();
+  players()[1].props.onPrevious();
+  await h.flush();
+  assert.deepEqual(ids(), ["100", "210"]);
+
+  // A drop that replaces one still being read does not wait for it.
+  await drop(1, "/scenes?c=slow&sortby=title");
+  await drop(1, "/scenes?c=organized&sortby=title");
+  await report("sortby=title&c=organized", { sort: "title", direction: "ASC" }, { organized: true });
+  assert.deepEqual(ids(), ["100", "200"]);
+  assert.equal(reader(), undefined);
+  await pressKeys(h, "z");
+  assert.deepEqual(ids(), ["100", "210"]);
+
+  // Links read together do not take each other's filter.
+  await drop(0, "/scenes?c=organized&sortby=title");
+  await drop(1, "/scenes/213?qsort=title&qfc=organized&qfp=1");
+  assert.equal(h.nodes(node => node.type === "NativeSceneFilter").length, 1);
+  await report("sortby=title&c=organized", { sort: "title", direction: "ASC" }, { organized: true });
+  await report("sortby=title&c=organized", { sort: "title", direction: "ASC" }, { organized: true });
+  assert.deepEqual(ids(), ["200", "213"]);
+
+  // A marker's link starts its scene there, and Next returns to the queue the screen had.
+  await drop(0, "/scenes/300?t=42");
+  assert.equal(ids()[0], "300");
+  assert.ok(
+    [...h.media.values()].some(pair => pair.video.isConnected && pair.video.currentTime === 42),
+    "the marker's time is where its scene starts",
+  );
+  await next(0);
+  assert.equal(ids()[0], "201");
+
+  // A list Stash never reads still leaves the scene.
+  await drop(0, "/scenes/205?qsort=title&qfc=organized&qfp=1");
+  await h.tick(10000);
+  assert.equal(ids()[0], "205");
+
+  h.notices.length = 0;
+  await drop(0, "/images/5");
+  await drop(0, "/performers/8");
+  assert.equal(ids()[0], "205", "nothing to play changes nothing");
+  assert.deepEqual(
+    h.notices.map(notice => notice.tone),
+    ["error", "error"],
+  );
+  assert.deepEqual(h.errors, []);
+  await h.unmount();
+}
+
+/** A screen dragged to another Multiscreen, or inside one, adds a screen there that plays on through its whole queue. */
+async function screenMoves() {
+  const scene = id => ({ id, title: `Scene ${id}`, paths: { stream: `/${id}` }, files: [{ duration: 60 }] });
+  const scenes = Array.from({ length: 40 }, (_, index) => scene(String(index + 1)));
+  const open = (launch, settings = {}) =>
+    start({
+      scenes,
+      settings: {
+        rows: 1,
+        columns: 2,
+        sceneOrder: "list",
+        splitScenes: true,
+        avoidDuplicates: false,
+        randomStart: false,
+        skipSeen: false,
+        fitVideos: false,
+        ...settings,
+      },
+      launch,
+      graphql: (query, variables) => {
+        const { page = 1, per_page: size = -1 } = variables.filter ?? {};
+        const matches = variables.ids ? scenes.filter(item => variables.ids.includes(item.id)) : scenes;
+        const rows = size < 0 ? matches : matches.slice((page - 1) * size, page * size);
+        return { findScenes: { count: matches.length, scenes: rows } };
+      },
+    });
+  // The whole library in its own order, 16 scenes a page, so the first screen has every other scene.
+  const first = await open({ source: "filter", filter: { sort: "title", direction: "ASC" }, sceneFilter: {} });
+  const second = await open({ source: "selection", selectedIds: ["5", "6"] });
+  const settle = async () => {
+    for (let round = 0; round < 3; round++) {
+      await first.flush();
+      await second.flush();
+    }
+  };
+  const ids = h => h.nodes(node => node.type === "native-player").map(node => node.props.scene.id);
+  const cell = (h, index) => h.nodes(node => node.props?.["data-ms-screen"] === index)[0].props;
+  const buttons = h => h.nodes(node => node.type === "NavLink" && /^Open scene page/.test(node.props["aria-label"]));
+  const next = async (h, index) => {
+    h.nodes(node => node.type === "native-player")[index].props.onNext();
+    await settle();
+  };
+  const COPY = { ctrlKey: true };
+  const lift = (from, index, by = "button") => {
+    const drag = browserDrag();
+    const dragged = by === "picture" ? cell(from, index) : buttons(from)[index].props;
+    const source = { querySelector: () => null, closest: () => null };
+    const event = { dataTransfer: drag.dataTransfer, target: source, currentTarget: source };
+    dragged.onDragStart(event);
+    return { ...drag, end: () => dragged.onDragEnd(event) };
+  };
+  /** The window the drag began in only hears how it ended. */
+  const drag = async (from, index, to, pane, side, options, by) => {
+    const lifted = lift(from, index, by);
+    const status = await lifted.drop(to, pane, side, options);
+    lifted.end();
+    await settle();
+    return status;
+  };
+  /** The open screens' scenes, from left to right and from top to bottom. */
+  const shown = h =>
+    h
+      .nodes(node => node.props?.["data-ms-screen"] !== undefined)
+      .map(node => ({ index: node.props["data-ms-screen"], ...node.props.style }))
+      .sort((one, two) => one.top - two.top || one.left - two.left)
+      .map(({ index, width, height }) => [
+        ids(h)[
+          h
+            .nodes(node => node.props?.["data-ms-screen"] !== undefined)
+            .findIndex(node => node.props["data-ms-screen"] === index)
+        ],
+        width,
+        height,
+      ]);
+  const playingAt = (h, seconds) =>
+    [...h.media.values()].filter(pair => pair.video.isConnected && pair.video.currentTime === seconds).length;
+  assert.deepEqual(ids(first), ["1", "2"]);
+  assert.deepEqual(ids(second), ["5", "6"]);
+  await next(first, 0);
+  assert.deepEqual(ids(first), ["3", "2"]);
+  const pair = [...first.media.values()].filter(value => value.video.isConnected).pop();
+  pair.video.currentTime = 33.5;
+  pair.player.emit("timeupdate");
+
+  // Another Multiscreen's screen gets the same guide as one of this grid.
+  const lifted = lift(first, 0);
+  assert.equal(
+    lifted.data.get("text/uri-list"),
+    "http://localhost:9999/scenes/3?t=33.50",
+    "elsewhere it is an ordinary link",
+  );
+  assert.deepEqual(await lifted.over(second, 1), ["top", "right", "bottom", "left", "center"]);
+  assert.ok(["top", "right", "bottom", "left"].every(side => dropTarget(second, "grid", side)));
+  await lifted.leave(second);
+  assert.equal(dropTarget(second, 1, "center"), undefined, "leaving the window puts the targets away");
+  lifted.end();
+  assert.deepEqual([...ids(first), ...ids(second)], ["3", "2", "5", "6"], "everything plays on until the drop");
+
+  // With Ctrl it adds a screen and leaves both Multiscreens' other screens alone.
+  assert.equal(await drag(first, 0, second, 1, "left", COPY), "Copy left of screen 2");
+  assert.deepEqual(ids(first), ["3", "2"]);
+  assert.deepEqual(ids(second), ["5", "6", "3"]);
+  assert.deepEqual(
+    shown(second),
+    [
+      ["5", 800, 900],
+      ["3", 400, 900],
+      ["6", 400, 900],
+    ],
+    "it takes half the room of the screen it was dropped beside",
+  );
+  assert.equal(playingAt(second, 33.5), 1, "it goes on from the same time");
+  second.window.emit("pagehide");
+  assert.equal(
+    JSON.parse(second.localStorage.get("multiscreen.session")).panes[2].audio.muted,
+    true,
+    "a copy is not heard along with the first",
+  );
+  // It plays what the first screen would, past the end of the page: the other screen's scenes stay out of it.
+  const queued = async (h, index) => {
+    const played = [];
+    for (let step = 0; step < 12; step++) {
+      await next(h, index);
+      played.push(ids(h)[index]);
+    }
+    return played;
+  };
+  const ahead = await queued(second, 2);
+  assert.deepEqual(ahead, ["5", "7", "9", "11", "13", "15", "17", "19", "21", "23", "25", "27"]);
+  // Ctrl+Z takes the screen away again, and Ctrl+Y brings it back where it was.
+  await pressKeys(second, "z");
+  assert.deepEqual(ids(second), ["5", "6"]);
+  await pressKeys(second, "y");
+  await settle();
+  assert.deepEqual(ids(second), ["5", "6", "27"]);
+  // A screen added after undoing the copy is the session's own, not the one taken away.
+  await pressKeys(second, "z");
+  activate(second, "Add a screen");
+  await settle();
+  assert.equal(ids(second).length, 3);
+  assert.ok(["5", "6"].includes(ids(second)[2]));
+  await pressKeys(second, "z");
+  assert.equal(await drag(first, 0, second, "grid", "top", { ...COPY, beside: 1 }), "Copy to the top of the grid");
+  assert.deepEqual(ids(second), ["5", "6", "3"]);
+  assert.deepEqual(
+    shown(second).map(([id, width]) => [id, width]),
+    [
+      ["3", 1600],
+      ["5", 800],
+      ["6", 800],
+    ],
+  );
+  await queued(second, 2);
+  assert.deepEqual(ids(second), ["5", "6", "27"]);
+  // The session keeps the queue it was given.
+  second.window.emit("pagehide");
+  const { panes } = JSON.parse(second.localStorage.get("multiscreen.session"));
+  assert.equal(panes[2].catalog.session.deal.screen, 0);
+  const { isSession } = require("./plugin_paths").requireSource("DirtyMultiscreen", "src/domain/session.ts");
+  assert.ok(isSession(JSON.parse(second.localStorage.get("multiscreen.session"))));
+
+  // A copy can be carried on, by the picture too.
+  await drag(second, 2, first, 1, "right", COPY, "picture");
+  assert.deepEqual(ids(first), ["3", "2", "27"]);
+  await next(first, 2);
+  assert.deepEqual(ids(first), ["3", "2", "29"]);
+  await pressKeys(first, "z");
+  assert.deepEqual(ids(first), ["3", "2"]);
+
+  // Without Ctrl the screen it came from closes, which each window takes back for itself.
+  assert.equal(await drag(first, 0, second, 0, "bottom"), "Dock below screen 2 · Ctrl to copy");
+  assert.deepEqual(ids(first), ["2"]);
+  assert.deepEqual(ids(second), ["5", "6", "27", "3"]);
+  await pressKeys(first, "z");
+  await settle();
+  assert.deepEqual(ids(first), ["3", "2"]);
+  assert.deepEqual(ids(second), ["5", "6", "27", "3"]);
+  await next(first, 0);
+  assert.deepEqual(ids(first), ["5", "2"], "in the queue it had");
+
+  // On the middle of a screen the two trade places, each with its queue.
+  assert.match(await drag(first, 0, second, 2, "center"), /^Swap with screen \d · Ctrl to copy$/);
+  assert.deepEqual(ids(first), ["27", "2"]);
+  assert.deepEqual(ids(second), ["5", "6", "5", "3"]);
+  await next(first, 0);
+  await next(second, 2);
+  assert.deepEqual([ids(first)[0], ids(second)[2]], ["29", "7"]);
+  await pressKeys(first, "z");
+  await pressKeys(second, "z");
+  await settle();
+  assert.deepEqual(ids(first), ["5", "2"]);
+  assert.deepEqual(ids(second), ["5", "6", "27", "3"]);
+  await next(first, 0);
+  assert.deepEqual(ids(first), ["7", "2"], "the session's own queue again");
+  await pressKeys(first, "y");
+  await settle();
+  assert.deepEqual(ids(first), ["29", "2"]);
+  await pressKeys(first, "z");
+  await settle();
+  assert.deepEqual(ids(first), ["7", "2"]);
+  // With Ctrl it only replaces that screen.
+  assert.match(await drag(first, 0, second, 2, "center", COPY), /^Copy over screen \d$/);
+  assert.deepEqual(ids(first), ["7", "2"]);
+  assert.deepEqual(ids(second), ["5", "6", "7", "3"]);
+  await pressKeys(second, "z");
+  await settle();
+  assert.deepEqual(ids(first), ["7", "2"]);
+  assert.deepEqual(ids(second), ["5", "6", "27", "3"]);
+
+  // A closed screen whose place a copy took keeps what it held.
+  activate(first, "Edit screens");
+  await settle();
+  activate(first, "Close screen 2");
+  await settle();
+  activate(first, "Edit screens");
+  await settle();
+  assert.deepEqual(ids(first), ["7"]);
+  // Moving the last open screen leaves nothing to show, so its Multiscreen closes. A copy or swap does not.
+  let exits = 0;
+  first.window.history = { length: 2, back: () => exits++ };
+  await drag(first, 0, second, 0, "right", COPY);
+  await drag(first, 0, second, 0, "center");
+  await pressKeys(first, "z");
+  await pressKeys(second, "z");
+  await pressKeys(second, "z");
+  await settle();
+  assert.deepEqual([ids(first), exits], [["7"], 0]);
+  await drag(first, 0, second, 0, "right");
+  assert.equal(exits, 1);
+  // The guide shows the very box it gets, though a closed screen waits in the same row.
+  const beside = lift(second, 0);
+  await beside.drop(first, "grid", "right", { ...COPY, beside: 0 });
+  beside.end();
+  await settle();
+  assert.deepEqual(ids(first), ["7", "5"]);
+  const { left, top, width, height } = cell(first, 1).style;
+  assert.deepEqual({ left, top, width, height }, beside.preview);
+  await pressKeys(first, "z");
+  await pressKeys(first, "z");
+  await settle();
+  assert.deepEqual(ids(first), ["7", "2"], "not the screen dropped there since");
+
+  // Inside its own window a screen only moves with the setting or in edit mode, but Ctrl copies it, even beside itself.
+  const inside = lift(first, 0);
+  assert.deepEqual(await inside.over(first, 1), []);
+  assert.equal(inside.dataTransfer.dropEffect, "none");
+  assert.deepEqual(await inside.over(first, 0, true), ["top", "right", "bottom", "left"]);
+  inside.end();
+  await inside.leave(first);
+  // Ctrl let go together with the mouse still copies, as the guide said.
+  await drag(first, 0, first, 0, "right", { ...COPY, letGo: true });
+  assert.deepEqual(ids(first), ["7", "2", "7"]);
+  assert.deepEqual(
+    shown(first).map(([id]) => id),
+    ["7", "7", "2"],
+  );
+  await pressKeys(first, "z");
+  assert.deepEqual(ids(first), ["7", "2"]);
+
+  // A screen that closes while it is dragged reports no end; the next one from elsewhere is still taken as such.
+  await drag(second, 0, first, 0, "right", COPY);
+  lift(first, 2);
+  await pressKeys(first, "z");
+  await settle();
+  const outside = lift(second, 1);
+  assert.deepEqual(await outside.over(first, 0), ["top", "right", "bottom", "left", "center"]);
+  await outside.leave(first);
+  outside.end();
+  assert.deepEqual(ids(first), ["7", "2"]);
+
+  // A full grid can only exchange its screens.
+  const full = await open({ source: "selection", selectedIds: ["8", "9"] }, { rows: 6, columns: 6 });
+  const toFull = lift(first, 0);
+  assert.deepEqual(await toFull.over(full, 0), ["center"]);
+  assert.equal(dropTarget(full, "grid", "top"), undefined);
+  await toFull.leave(full);
+  toFull.end();
+  await full.unmount();
+
+  // The picture drags its screen like the button, but only for a mouse and not from the player's controls.
+  const press = (pointerType, onControls = false) => {
+    const currentTarget = {};
+    cell(first, 0).onPointerDown({
+      button: 0,
+      pointerType,
+      currentTarget,
+      target: { closest: () => (onControls ? {} : null) },
+    });
+    return currentTarget.draggable;
+  };
+  assert.deepEqual([press("mouse"), press("mouse", true), press("touch")], [true, false, false]);
+
+  // A drag dropped nowhere leaves nothing waiting.
+  await settle();
+  const before = FakeBroadcastChannel.open.size;
+  const nowhere = lift(first, 0);
+  nowhere.dataTransfer.dropEffect = "none";
+  nowhere.end();
+  assert.ok(FakeBroadcastChannel.open.size <= before);
+  const count = FakeBroadcastChannel.open.size;
+  lift(first, 0);
+  assert.equal(FakeBroadcastChannel.open.size, count + 1);
+  assert.deepEqual([...first.errors, ...second.errors], []);
+  await first.unmount();
+  await second.unmount();
+  assert.equal(FakeBroadcastChannel.open.size, 0, "a closed player listens no more");
+}
+
+/** A carried queue keeps the order its session was dealt, for shuffled lists, screens added since and markers. */
+async function carriedOrders() {
+  const { requireSource } = require("./plugin_paths");
+  const { isPane } = requireSource("DirtyMultiscreen", "src/domain/session.ts");
+  const scene = id => ({ id, title: `Scene ${id}`, paths: { stream: `/${id}` }, files: [{ duration: 60 }] });
+  const scenes = Array.from({ length: 60 }, (_, index) => scene(String(index + 1)));
+  const markers = scenes.map(({ id }) => ({
+    id: `9${id}`,
+    title: `Marker ${id}`,
+    seconds: 5,
+    end_seconds: 9,
+    primary_tag: { name: "tag" },
+    scene: scene(id),
+  }));
+  const settings = {
+    rows: 1,
+    columns: 2,
+    avoidDuplicates: false,
+    randomStart: false,
+    skipSeen: false,
+    fitVideos: false,
+  };
+  const open = (launch, change) =>
+    start({
+      scenes,
+      settings: { ...settings, ...change },
+      launch,
+      graphql: (query, variables) => {
+        const { page = 1, per_page: size = -1 } = variables.filter ?? {};
+        const all = /findSceneMarkers/.test(query) ? markers : scenes;
+        const matches = variables.ids ? all.filter(item => variables.ids.includes(item.id)) : all;
+        const rows = size < 0 ? matches : matches.slice((page - 1) * size, page * size);
+        return {
+          findScenes: { count: matches.length, scenes: rows },
+          findSceneMarkers: { count: matches.length, scene_markers: rows },
+        };
+      },
+    });
+  const library = { source: "filter", filter: { sort: "title", direction: "ASC" }, sceneFilter: {} };
+  const cases = [
+    [library, { sceneOrder: "random", splitScenes: false }, 0],
+    [library, { sceneOrder: "random", splitScenes: true }, 1],
+    [library, { sceneOrder: "list", splitScenes: true }, 2],
+    [{ source: "selection", selectedIds: scenes.slice(0, 40).map(({ id }) => id) }, { sceneOrder: "random" }, 1],
+    [{ source: "marker-selection", selectedIds: markers.map(({ id }) => id) }, { sceneOrder: "random" }, 0],
+    [{ source: "marker-filter", filter: {}, markerFilter: {} }, { sceneOrder: "random" }, 1],
+  ];
+  for (const [launch, change, screen] of cases) {
+    const from = await open(launch, change);
+    const to = await open({ source: "selection", selectedIds: ["1", "2"] }, {});
+    const players = h => h.nodes(node => node.type === "native-player");
+    const cell = (h, index) => h.nodes(node => node.props?.["data-ms-screen"] === index)[0].props;
+    if (screen === 2) {
+      activate(from, "Add a screen");
+      await from.flush();
+    }
+    const walk = async (h, index) => {
+      const played = [];
+      for (let step = 0; step < 40; step++) {
+        const { scene: shown, initialTimestamp } = players(h)[index].props;
+        played.push(`${shown.id}@${initialTimestamp ?? 0}`);
+        players(h)[index].props.onNext();
+        await h.flush();
+        await h.flush();
+      }
+      return played;
+    };
+    const drag = browserDrag();
+    const element = { querySelector: () => null, closest: () => null };
+    cell(from, screen).onDragStart({ dataTransfer: drag.dataTransfer, target: element, currentTarget: element });
+    const { pane } = JSON.parse(drag.data.get("application/x-dirty-multiscreen-screen"));
+    assert.ok(isPane(pane));
+    assert.ok(!isPane({ ...pane, catalog: { ...pane.catalog, session: { ...pane.catalog.session, deal: {} } } }));
+    await drag.drop(to, 0, "right", { ctrlKey: true });
+    await to.flush();
+    await to.flush();
+    assert.deepEqual(await walk(to, 2), await walk(from, screen), JSON.stringify([launch.source, change, screen]));
+    assert.deepEqual([...from.errors, ...to.errors], []);
+    await from.unmount();
+    await to.unmount();
+  }
+}
+
+/** Ctrl+Z gives back the video, time and queue a drop replaced, and Ctrl+Y the drop. */
+async function undoDrops() {
+  const origin = "http://localhost:9999";
+  const scene = (id, performer) => ({
+    id,
+    title: `Scene ${id}`,
+    paths: { stream: `/${id}` },
+    files: [{ duration: 60 }],
+    performers: performer ? [{ id: performer, name: performer }] : [],
+  });
+  const session = ["1", "2", "3", "4", "5", "6"].map(id => scene(id));
+  const cast = ["101", "102", "103"].map(id => scene(id, "7"));
+  const all = [...session, ...cast, scene("300")];
+  const h = await start({
+    scenes: all,
+    settings: {
+      rows: 1,
+      columns: 2,
+      sceneOrder: "list",
+      splitScenes: true,
+      avoidDuplicates: false,
+      randomStart: false,
+      skipSeen: false,
+    },
+    launch: { source: "selection", selectedIds: session.map(({ id }) => id) },
+    graphql: (query, variables) => {
+      const { page = 1, per_page: size = -1 } = variables.filter ?? {};
+      const matches = variables.ids
+        ? all.filter(item => variables.ids.includes(item.id))
+        : variables.scene_filter?.performers
+          ? cast
+          : [];
+      const scenes = size < 0 ? matches : matches.slice((page - 1) * size, page * size);
+      return { findScenes: { count: matches.length, scenes } };
+    },
+  });
+  const players = () => h.nodes(node => node.type === "native-player");
+  const ids = () => players().map(node => node.props.scene.id);
+  const cell = index => h.nodes(node => node.props?.["data-ms-screen"] === index)[0].props;
+  const next = async index => {
+    players()[index].props.onNext();
+    await h.flush();
+  };
+  const land = async (index, data) => {
+    cell(index).onDrop({
+      target: {},
+      currentTarget: { contains: () => true },
+      dataTransfer: { types: [...data.keys()], getData: type => data.get(type) ?? "" },
+      preventDefault() {},
+    });
+    await h.flush();
+  };
+  const drop = (index, path) => land(index, new Map([["text/uri-list", origin + path]]));
+  const undo = () => pressKeys(h, "z");
+  const redo = () => pressKeys(h, "y");
+  const playAt = (screen, seconds) => {
+    const [, pair] = [...h.media].find(
+      ([address, value]) => address.match(/ms-native-(\d+)/)?.[1] === String(screen) && value.video.isConnected,
+    );
+    pair.video.currentTime = seconds;
+    pair.player.emit("timeupdate");
+  };
+  const times = () => [...h.media.values()].filter(pair => pair.video.isConnected).map(pair => pair.video.currentTime);
+
+  assert.deepEqual(ids(), ["1", "2"]);
+  await next(0);
+  assert.deepEqual(ids(), ["3", "2"]);
+  playAt(0, 21.5);
+  await drop(0, "/performers/7");
+  assert.deepEqual(ids(), ["101", "2"]);
+  await next(0);
+  assert.deepEqual(ids(), ["102", "2"]);
+  playAt(0, 7.25);
+  await undo();
+  assert.deepEqual(ids(), ["3", "2"], "the screen returns to the video it had");
+  assert.ok(times().includes(21.5), "at the time it had reached");
+  await next(0);
+  assert.deepEqual(ids(), ["5", "2"], "in the queue it had");
+  await redo();
+  assert.deepEqual(ids(), ["102", "2"], "Ctrl+Y returns to where the dropped queue was");
+  assert.ok(times().includes(7.25));
+  await next(0);
+  assert.deepEqual(ids(), ["103", "2"], "with that queue");
+  await undo();
+  assert.deepEqual(ids(), ["5", "2"]);
+
+  // Steps taken before the video reports its time keep the time it is on its way to.
+  playAt(0, 33.5);
+  await drop(0, "/performers/7");
+  await undo();
+  await redo();
+  await undo();
+  assert.deepEqual(ids(), ["5", "2"]);
+  assert.ok(times().includes(33.5));
+
+  // The same scene dropped at another time starts again there, and goes back.
+  await drop(0, "/scenes/5?t=42");
+  assert.deepEqual(ids(), ["5", "2"]);
+  assert.ok(times().includes(42));
+  await undo();
+  assert.ok(times().includes(33.5) && !times().includes(42));
+
+  // Each drop is its own step, back through a queue another drop brought.
+  await drop(0, "/performers/7");
+  await drop(0, "/scenes/300");
+  assert.equal(ids()[0], "300");
+  await undo();
+  assert.equal(ids()[0], "101");
+  await next(0);
+  assert.equal(ids()[0], "102");
+  await undo();
+  assert.equal(ids()[0], "5");
+
+  // A drop that plays nothing is no change.
+  await drop(0, "/images/3");
+  await redo();
+  assert.equal(ids()[0], "102", "so what could be redone still can");
+  await undo();
+
+  // Reshuffling loads the grid again, so there is nothing left to take back.
+  await drop(0, "/performers/7");
+  assert.equal(ids()[0], "101");
+  shuffleWith(h, "random");
+  await h.flush();
+  await h.flush();
+  const dealt = ids();
+  assert.notEqual(dealt[0], "101");
+  await undo();
+  assert.deepEqual(ids(), dealt);
+  assert.deepEqual(h.errors, []);
+  await h.unmount();
+}
 (async () => {
   await registration();
   await contextsAndCounts();
@@ -6237,6 +7016,10 @@ async function addressGridSaves() {
   await twoTabsSaveInTurn();
   await addressGridSaves();
   await recentGrids();
+  await droppedLinks();
+  await screenMoves();
+  await carriedOrders();
+  await undoDrops();
   console.log("DirtyMultiscreen compiled registration, navigation, players, grid, counters and cleanup passed");
 })().catch(error => {
   console.error(error);

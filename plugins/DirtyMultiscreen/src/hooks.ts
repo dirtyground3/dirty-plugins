@@ -3,7 +3,6 @@ import { isMarkerLaunchContext } from "./domain/context";
 import { getSceneStreamUrl, orderSelected } from "./domain/items";
 import { DirtyPlugins, PluginApi, queries, React } from "./runtime";
 import type {
-  Item,
   LaunchContext,
   Marker,
   NativePlayer,
@@ -63,21 +62,11 @@ function useItems<T>(
       if (existing) return existing.promise;
       const controller = new AbortController();
       const entry = { controller, promise: null as unknown as Promise<T> };
-      const { list } = current.variables,
-        size = Number(current.variables.filter.per_page);
-      const batch = list?.slice((page - 1) * size, page * size);
-      entry.promise = (
-        batch
-          ? queries.findListed(marker, batch, controller.signal)
-          : DirtyPlugins.graphql<QueryResult>(
-              marker ? queries.findSceneMarkersQuery : queries.findScenesQuery,
-              { ...current.variables, filter: { ...current.variables.filter, page } },
-              { signal: controller.signal },
-            )
-      )
-        .then(data => {
+      entry.promise = queries
+        .loadQueuePage(current.variables, marker, page, controller.signal)
+        .then(({ data, ids, count }) => {
           if (current.revision !== request.current) throw new Error("Playback queue was replaced.");
-          return rows(data, batch ?? current.variables.ids, list?.length);
+          return rows(data, ids, count);
         })
         .finally(() => {
           if (pending.current.get(page) === entry) pending.current.delete(page);
@@ -109,6 +98,8 @@ function useItems<T>(
     (id: string, signal: AbortSignal) => inQueue(variables => queries.findPage(variables, marker, id, signal)),
     [key],
   );
+  /** The playing queue's query, for a screen that takes the queue elsewhere. */
+  const scope = React.useCallback(() => pager.current?.variables ?? null, []);
   const refresh = React.useCallback(async () => {
     if (!enabled || (marker && !isMarkerLaunchContext(context))) return;
     for (const entry of pending.current.values()) entry.controller.abort();
@@ -168,7 +159,7 @@ function useItems<T>(
       pending.current.clear();
     };
   }, [refresh]);
-  return { loading, error, result, refresh, page, sort, loadPage, search, findPerformer, findPage };
+  return { loading, error, result, refresh, page, sort, loadPage, search, findPerformer, findPage, scope };
 }
 export function useSceneQuery(settings: Settings, context: LaunchContext | null, enabled: boolean, resume: ResumeRef) {
   return useItems(settings, context, enabled, false, { count: 0, scenes: [] as Scene[] }, resume);

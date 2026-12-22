@@ -309,7 +309,21 @@ export function createQueries(DirtyPlugins: Pick<Hub, "graphql">) {
       ),
       marker,
     );
+  /** One page of a queue. An ID list also gives the page's IDs, whose order the rows must take, and its own count. */
+  async function loadQueuePage(scope: QueryVariables, marker: boolean, page: number, signal: AbortSignal) {
+    const size = Number(scope.filter.per_page);
+    const ids = scope.list?.slice((page - 1) * size, page * size);
+    const data = ids
+      ? await findListed(marker, ids, signal)
+      : await graphqlRequest<QueryResult>(
+          marker ? MARKERS : SCENES,
+          { ...scope, filter: { ...scope.filter, page } },
+          { signal },
+        );
+    return { data, ids: ids ?? scope.ids, count: scope.list?.length };
+  }
   return {
+    loadQueuePage,
     getSceneQueryVariables,
     getMarkerQueryVariables,
     getLiveSceneCount,

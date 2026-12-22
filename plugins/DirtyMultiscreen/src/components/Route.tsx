@@ -32,6 +32,7 @@ import { saveScreenshot } from "../screenshot";
 import { contexts, DirtyPlugins, PluginApi, React } from "../runtime";
 import { icon, PluginIconButton, StateView } from "./Controls";
 import { VisibleOCounterButton } from "./Counter";
+import { refuseLink, useDrops } from "./Drops";
 import { NativeMultiscreenGrid } from "./Grid";
 import { GridChangeDialog } from "./GridPicker";
 import { MainMenu } from "./MainMenu";
@@ -41,6 +42,7 @@ import type { CustomLayout } from "../domain/custom";
 import type {
   FindPage,
   FindPerformer,
+  GridProps,
   GridSize,
   GridSnapshot,
   Item,
@@ -282,6 +284,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
     },
     [explicitSelection, items, pageSize, findQueued],
   );
+  const { readDrop, reader } = useDrops(settings);
   const findQueuedPage = activeQuery.findPage;
   const findPage = React.useCallback<FindPage>(
     async (item, signal) =>
@@ -361,6 +364,38 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
       settings.splitScenes,
       settings.markerDuration,
       seed,
+    ],
+  );
+  const queueScope = activeQuery.scope;
+  const sessionQueue = React.useCallback<GridProps["sessionQueue"]>(
+    screen => {
+      const scope = explicitSelection
+        ? { filter: { page: 1, per_page: pageSize }, list: items.map(({ id }) => id.replace(/^marker-/, "")) }
+        : queueScope();
+      if (!scope || pageCount < 1) return null;
+      // A screen added since the deal has a list of its own from a wider one.
+      const added = screen >= queue.totalScreens;
+      const deal = {
+        ordering,
+        seed,
+        screen,
+        split: settings.splitScenes && !added,
+        screens: added ? screen + 1 : queue.totalScreens,
+      };
+      return { pageCount, session: { scope, marker: markerMode, markerDuration: settings.markerDuration, deal } };
+    },
+    [
+      explicitSelection,
+      pageSize,
+      items,
+      queueScope,
+      pageCount,
+      queue.totalScreens,
+      ordering,
+      seed,
+      settings.splitScenes,
+      markerMode,
+      settings.markerDuration,
     ],
   );
   const loading = settingsQuery.loading || activeQuery.loading || nativePlayerQuery.loading;
@@ -554,7 +589,8 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
     nativePlayerQuery.refresh();
   };
   return (
-    <div className={`ms-route${docsCapture ? " ms-docs-capture" : ""}`} ref={routeRef}>
+    <div className={`ms-route${docsCapture ? " ms-docs-capture" : ""}`} ref={routeRef} onDragOver={refuseLink}>
+      {reader}
       {loading && <StateView title={`Loading ${itemType}`} />}
       {!loading && error && (
         <StateView title="Could not load DirtyMultiscreen" detail={error.message} onRetry={retryAll} />
@@ -589,12 +625,15 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
           playlists={playlists}
           searchSession={searchSession}
           findPage={findPage}
+          readDrop={readDrop}
+          sessionQueue={sessionQueue}
           findPerformer={findPerformer}
           screenButtons={screenButtons}
           continuation={continuation}
           playback={playbackSettings}
           nativePlayer={nativePlayerQuery.component}
           onCloseScreen={index => setClosed(current => [...current, index])}
+          onEmptied={closeRoute}
           onClosedChange={setClosed}
           onAddScreen={addable.length || grownGrid ? addScreen : undefined}
           onResize={resizeGrid}

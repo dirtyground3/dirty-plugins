@@ -485,9 +485,20 @@ export function dockScreen(
   }
 
   // Remove only the moving screen. Closed screens stay anchored in their old branches.
-  const root = copy(without(layout, [pane])!);
-  const leaf = { size: 1, pane };
+  return placeScreen(copy(without(layout, [pane])!), { size: 1, pane }, target, side, closed) ?? layout;
+}
+
+/** Puts a screen beside another one or at an outer edge of the grid; null when the other is not in the tree. */
+function placeScreen(
+  root: CustomNode,
+  leaf: CustomLeaf,
+  target: number | "grid",
+  side: Edge,
+  closed: readonly number[],
+): CustomNode | null {
   if (target === "grid") {
+    const axis: Axis = side === "left" || side === "right" ? "row" : "column";
+    const leading = side === "left" || side === "top";
     const openRoot = without(root, closed)!;
     if (isSplit(openRoot) && openRoot.axis === axis) {
       // Hidden lanes can leave the visible root nested inside the saved root.
@@ -507,13 +518,22 @@ export function dockScreen(
     return tidy({ size: root.size, axis, children: leading ? [leaf, rest] : [rest, leaf] })!;
   }
 
-  return placeBeside(root, leaf, target, side) ?? layout;
+  return placeBeside(root, leaf, target, side);
 }
 
-/** Opens a screen on one side of another, wherever it was before, and gives it half of that one's room. */
-export function openBeside(layout: CustomLayout, pane: number, target: number, side: Edge): CustomLayout {
+/**
+ * Opens a screen on one side of another, which gives it half its room, or at an outer edge of the grid, wherever it
+ * was before.
+ */
+export function openBeside(
+  layout: CustomLayout,
+  pane: number,
+  target: number | "grid",
+  side: Edge,
+  closed: readonly number[] = [],
+): CustomLayout {
   const root = without(layout, [pane]);
-  return (pane !== target && root && placeBeside(copy(root), { size: 1, pane }, target, side)) || layout;
+  return (pane !== target && root && placeScreen(copy(root), { size: 1, pane }, target, side, closed)) || layout;
 }
 
 /** The edge nearest a point in a box. Its diagonals part the edges, so each has a quarter of any shape. */

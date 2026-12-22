@@ -258,6 +258,7 @@ export function PaneHeader({
   item,
   screenIndex,
   onSelect,
+  sceneMove,
   searchSession,
   onNavigatePerformer,
 }: {
@@ -268,6 +269,8 @@ export function PaneHeader({
   item?: Item;
   screenIndex: number;
   onSelect(item: Item, catalog?: CatalogChoice): void;
+  /** Lets the scene button drag the screen to another Multiscreen. */
+  sceneMove: Pick<R.HTMLAttributes<HTMLElement>, "onDragStart" | "onDragEnd">;
   searchSession: SessionSearch;
   onNavigatePerformer(performerId: string): void;
 }) {
@@ -295,7 +298,8 @@ export function PaneHeader({
               className="dirty-ui-icon-button ms-button ms-scene-link"
               rel="noopener noreferrer"
               target="_blank"
-              title={`Open scene page: ${item.title}`}
+              title={`Open scene page: ${item.title}. Drag to another Multiscreen to move this screen there, or hold Ctrl to copy it.`}
+              {...sceneMove}
               to={`/scenes/${item.scene.id}`}
             >
               <DirtyPlugins.react.Glyph icon={icon("scene")} fallback="↗" />
