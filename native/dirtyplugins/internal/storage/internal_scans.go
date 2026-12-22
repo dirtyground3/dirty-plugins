@@ -4,11 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"strconv"
 	"time"
 )
 
 const InternalScansNamespace = "dirtyPlugins.internalScans"
+
+// A Scan is registered right after Stash answers with its job ID.
+const registrationDelay = 10 * time.Second
 
 // RegisterInternalScan stores the time as Unix seconds with a fraction.
 func RegisterInternalScan(conn *sql.Conn, jobID string, now time.Time) error {
@@ -18,8 +22,9 @@ func RegisterInternalScan(conn *sql.Conn, jobID string, now time.Time) error {
 	return err
 }
 
-// IsInternalScan checks the timestamp because Stash can reuse job IDs after restarting.
-func IsInternalScan(conn *sql.Conn, jobID, startTime string) (bool, error) {
+// IsInternalScan also compares when the job was added: Stash numbers jobs from 1
+// again after a restart, so a user's Scan can have the ID of an earlier internal one.
+func IsInternalScan(conn *sql.Conn, jobID, addTime string) (bool, error) {
 	var registered string
 	err := conn.QueryRowContext(context.Background(), "SELECT value FROM dirty_metadata WHERE namespace=? AND key=?", InternalScansNamespace, jobID).Scan(&registered)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -29,10 +34,9 @@ func IsInternalScan(conn *sql.Conn, jobID, startTime string) (bool, error) {
 		return false, err
 	}
 	at, err1 := strconv.ParseFloat(registered, 64)
-	started, err2 := time.Parse(time.RFC3339Nano, startTime)
+	added, err2 := time.Parse(time.RFC3339Nano, addTime)
 	if err1 != nil || err2 != nil {
 		return false, nil
 	}
-	delta := float64(started.UnixNano())/1e9 - at
-	return delta >= -2 && delta < 86400, nil
+	return math.Abs(float64(added.UnixNano())/1e9-at) <= registrationDelay.Seconds(), nil
 }

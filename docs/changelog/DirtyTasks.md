@@ -35,8 +35,9 @@ Newest first. Each GitHub Release of DirtyTasks uses the entry that names its ve
     keeps the video unchanged for files with browser-compatible video.
   - Stash loads the DirtyTasks settings panel only when you open it.
   - Automatic triggers run on the Stash server with no open tab and no
-    background process. The Settings tab, the Python listener and the Docker
-    startup helper are removed.
+    background process.
+  - A Scan you start after restarting Stash no longer goes unnoticed when it gets the
+    same job number as an earlier Scan that DirtyTasks started itself.
   - **Run after Identify** replaces **Run after Generate**, which Stash does not
     report to plugins. Saved after-Generate triggers become **Manual only**.
   - Schedules run during any Dirty plugin activity on the server. A time

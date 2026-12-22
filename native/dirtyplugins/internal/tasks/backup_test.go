@@ -124,7 +124,7 @@ func TestBackupTaskCopiesLiveDatabasesAndSavedFiles(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	source := job{"identify", "19", at.Format(time.RFC3339)}
+	source := job{trigger: "identify", id: "19", startTime: at.Format(time.RFC3339)}
 	if _, err := storage.WithDatabase(hubRoot, func(conn *sql.Conn, _ string) (any, error) {
 		return record(conn, "identify-fixture", source, 5)
 	}); err != nil {

@@ -1,6 +1,7 @@
 package captions
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/json"
 	"slices"
@@ -126,7 +127,11 @@ func (s service) afterScan(jobID, start string) (indexStatus, error) {
 	if !digits(jobID) || start == "" {
 		return indexStatus{}, captionError("The completed Scan's job ID and start time are required.")
 	}
-	internal, err := storage.IsInternalScan(s.conn, jobID, start)
+	added, err := s.addTime(jobID)
+	if err != nil {
+		return indexStatus{}, err
+	}
+	internal, err := storage.IsInternalScan(s.conn, jobID, cmp.Or(added, start))
 	if err != nil {
 		return indexStatus{}, err
 	}

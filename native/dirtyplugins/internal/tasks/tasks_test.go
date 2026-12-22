@@ -201,7 +201,7 @@ func TestHookQueuesOneJobPerScan(t *testing.T) {
 }
 
 func TestHookSkipsInternalScans(t *testing.T) {
-	fake := &fakeStash{jobs: []map[string]string{{"id": "3", "status": "RUNNING", "description": "Scanning...", "startTime": "2026-12-19T10:00:01Z"}}}
+	fake := &fakeStash{jobs: []map[string]string{{"id": "3", "status": "RUNNING", "description": "Scanning...", "startTime": "2026-12-19T12:00:00Z", "addTime": "2026-12-19T09:59:59Z"}}}
 	fake.install(t)
 	database(t, func(conn *sql.Conn) {
 		save(t, conn, map[string]any{"execution": map[string]any{"backup": "scan"}})
@@ -211,8 +211,8 @@ func TestHookSkipsInternalScans(t *testing.T) {
 		if result, err := hook(conn, nil, sceneHook(1, nil)); err != nil || len(fake.queued) != 0 || !strings.Contains(result.(map[string]any)["ignored"].(string), "Dirty plugin") {
 			t.Fatal(result, err)
 		}
-		// Job IDs restart with Stash: a registration from another day is someone else's job.
-		fake.jobs[0]["startTime"] = "2026-12-21T10:00:00Z"
+		// Job IDs restart with Stash: a Scan added later the same day is the user's.
+		fake.jobs[0]["addTime"] = "2026-12-19T10:05:00Z"
 		if _, err := hook(conn, nil, sceneHook(1, nil)); err != nil || len(fake.queued) != 1 {
 			t.Fatal(err, fake.queued)
 		}

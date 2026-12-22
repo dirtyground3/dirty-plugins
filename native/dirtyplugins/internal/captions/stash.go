@@ -91,3 +91,12 @@ func (c client) tools() (stash.MediaConfiguration, error) {
 	err := c.call(stash.MediaToolsQuery, nil, &data)
 	return data, err
 }
+
+// addTime is when a job was queued. Stash forgets finished jobs after a while; the answer is then empty.
+func (c client) addTime(jobID string) (string, error) {
+	var data struct{ FindJob *struct{ AddTime string } }
+	if err := c.call("query($id:ID!){findJob(input:{id:$id}){addTime}}", map[string]any{"id": jobID}, &data); err != nil || data.FindJob == nil {
+		return "", err
+	}
+	return data.FindJob.AddTime, nil
+}

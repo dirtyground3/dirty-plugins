@@ -118,7 +118,7 @@ func record(conn *sql.Conn, key string, source job, scene int64) (bool, error) {
 }
 
 func internalScan(conn *sql.Conn, source job) (bool, error) {
-	return storage.IsInternalScan(conn, source.id, source.startTime)
+	return storage.IsInternalScan(conn, source.id, source.addTime)
 }
 
 // take removes the recorded source and returns its job and scenes, so only one run processes them.

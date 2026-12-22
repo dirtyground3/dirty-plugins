@@ -12,13 +12,12 @@ candidate is installed there.
 
 1. Run the final packages on macOS and Linux with the `Go hub install check`
    workflow.
-2. Rehearse the upgrade on a disposable Stash: install the packages published
-   on `main`, save settings, grids, Rank verdicts, caption results and Tasks
-   schedules, then use Update all. Also do it on Windows with a DirtyTasks tab
-   open and the old listener running, and with a batch interrupted halfway.
-   Settings and records must survive, the listener must exit, and stale tabs
-   must not duplicate work. An organization preview approved before the update,
-   with one destination changed by hand, must still execute after it.
+2. Repeat the upgrade rehearsal if stored data or packaging changes. It passed on
+   Windows on 2026-12-22: Update all from the packages published on `main`, the
+   same with an unreleased DirtyTasks build whose listener was running, and an
+   update interrupted after two packages. Settings, grids, Rank verdicts, caption
+   results, encoding history, schedules and approved previews survived, the
+   listener exited, and requests from an old tab started nothing.
 3. The user tries the plugins together and decides the two open cases below.
 4. Follow [the release process](../README.md#releases). A changed workflow file
    means releasing by hand. The first upgrade must cover DirtyPlugins and every

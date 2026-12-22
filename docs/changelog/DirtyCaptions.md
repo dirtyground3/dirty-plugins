@@ -8,6 +8,8 @@ Newest first. Each GitHub Release of DirtyCaptions uses the entry that names its
   - For this update, install the new version of DirtyPlugins and of every other
     Dirty plugin you use, then hard-refresh Stash (Ctrl+F5).
   - If DirtyPlugins is missing or disabled, one notice explains how to restore it.
+  - A Scan you start after restarting Stash refreshes the caption index even when it gets
+    the same job number as an earlier Scan that DirtyTasks started itself.
 
 - **DirtyCaptions 1.0.13:** the caption index no longer rechecks its state when another Dirty plugin saves its
   settings.

@@ -78,11 +78,11 @@ func eachScenePage[T any](connection *stash.Connection, only []int64, fields str
 	return nil
 }
 
-type stashJob struct{ ID, Status, Description, StartTime string }
+type stashJob struct{ ID, Status, Description, StartTime, AddTime string }
 
 func jobQueue(connection *stash.Connection) ([]stashJob, error) {
 	var data struct{ JobQueue json.RawMessage }
-	if err := call(connection, "{jobQueue{id status description startTime}}", nil, &data); err != nil {
+	if err := call(connection, "{jobQueue{id status description startTime addTime}}", nil, &data); err != nil {
 		return nil, err
 	}
 	// Stash returns null for an empty queue. A missing field is not an answer.
@@ -105,7 +105,7 @@ func taskActive(connection *stash.Connection, texts ...string) (bool, error) {
 
 // job is a running Scan or Identify that DirtyTasks follows.
 type job struct {
-	trigger, id, startTime string
+	trigger, id, startTime, addTime string
 }
 
 // sourceJob finds the running Scan or Identify. Stash runs one job at a time,
@@ -121,9 +121,9 @@ func sourceJob(connection *stash.Connection) (job, error) {
 		}
 		switch j.Description {
 		case "Scanning...":
-			return job{"scan", j.ID, j.StartTime}, nil
+			return job{"scan", j.ID, j.StartTime, j.AddTime}, nil
 		case "Identifying...":
-			return job{"identify", j.ID, j.StartTime}, nil
+			return job{"identify", j.ID, j.StartTime, j.AddTime}, nil
 		}
 	}
 	return job{}, nil
