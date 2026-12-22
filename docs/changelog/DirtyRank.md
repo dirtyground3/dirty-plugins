@@ -2,11 +2,13 @@
 
 Newest first. Each GitHub Release of DirtyRank uses the entry that names its version.
 
-- **DirtyRank 1.2.0:** no Python needed.
+- **DirtyRank 1.2.0:** less work on other Stash pages, and no Python needed.
   - Python is no longer needed. DirtyPlugins now includes the program that does the
     server work, for Windows, Linux and macOS.
   - For this update, install the new version of DirtyPlugins and of every other
     Dirty plugin you use, then hard-refresh Stash (Ctrl+F5).
+  - Stash pages that show no ratings no longer load DirtyRank's settings, ratings and performers. The performer list
+    loads them when you first sort it by overall score, and offers **Retry** if that fails.
   - If DirtyPlugins is missing or disabled, one notice explains how to restore it.
 
 - **DirtyRank 1.1.7:** boxes chosen by Stash performer filters and optional levels for new performers.

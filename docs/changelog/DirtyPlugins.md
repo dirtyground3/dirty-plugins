@@ -18,6 +18,8 @@ Newest first. Each GitHub Release of DirtyPlugins uses the entry that names its 
   - If Stash cannot start the shared executable, plugin calls report the
     filename and recovery steps without showing private server paths.
   - An open tab can detect a missing hub after an interrupted update.
+  - A plugin's settings page comes from that plugin's own package. A package too old to include one keeps its saved
+    values and asks you to update it.
   - The first start after a new installation no longer reports "database is locked".
 
 - **DirtyPlugins 1.0.27:** Dirty plugins read their settings with one shared request.

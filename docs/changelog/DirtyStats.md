@@ -2,12 +2,14 @@
 
 Newest first. Each GitHub Release of DirtyStats uses the entry that names its version.
 
-- **DirtyStats 1.2.0:** no Python needed.
+- **DirtyStats 1.2.0:** other Stash pages load far less, and no Python needed.
   - Python is no longer needed. DirtyPlugins now includes the program that does the
     server work, for Windows, Linux and macOS.
   - For this update, install the new version of DirtyPlugins and of every other
     Dirty plugin you use, then hard-refresh Stash (Ctrl+F5).
   - Source capacity uses DirtyPlugins directly.
+  - The Stats pages load only when you open one. The part that runs on every Stash page shrinks from 177 KB to 5 KB. If a
+    page cannot load, **Retry** tries again without reloading Stash.
   - If DirtyPlugins is missing or disabled, one notice explains how to restore it.
 
 - **DirtyStats 1.0.16:**
