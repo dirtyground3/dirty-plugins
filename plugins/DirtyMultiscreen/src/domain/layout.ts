@@ -109,7 +109,7 @@ export function snapEdges(edges: readonly Edges[], pixelRatio = 1): Rectangle[] 
 }
 
 /** The block stretches over the whole window; each screen then crops its picture to cover it, never leaving margins. */
-export function placeFitPlan({ block }: ReturnType<typeof fitPlan>, width: number, height: number, pixelRatio = 1) {
+export function placeFitPlan({ block }: FitPlan, width: number, height: number, pixelRatio = 1) {
   if (!usable(width, height)) return block.rectangles.map(() => ({ left: 0, top: 0, width: 0, height: 0 }));
   const scaleX = width / block.width;
   const scaleY = height / block.height;
@@ -124,17 +124,42 @@ export function placeFitPlan({ block }: ReturnType<typeof fitPlan>, width: numbe
   );
 }
 
-/** The rows (or, transposed, columns) that fit these videos best: where each one ends, in place order. */
-export function fitPlan(aspects: readonly number[], width: number, height: number) {
+/** How much more of the window another arrangement must cover before a new video's shape may move the screens. */
+const CLEAR_GAIN = 0.2;
+/** Or how many times more even its screens' sizes must be. */
+const CLEAR_BALANCE = 2;
+export interface FitPlan {
+  ends: number[];
+  transposed: boolean;
+  block: Block;
+}
+
+/** The largest screen's area over the smallest one's. */
+function unevenness({ rectangles }: Block) {
+  const areas = rectangles.map(rectangle => rectangle.width * rectangle.height);
+  return Math.max(...areas) / Math.min(...areas);
+}
+
+/**
+ * The rows (or, transposed, columns) that fit these videos best: where each one ends, in place order. With `kept`,
+ * the arrangement on show, the screens only resize inside it unless another one fits clearly better.
+ */
+export function fitPlan(aspects: readonly number[], width: number, height: number, kept?: FitPlan | null): FitPlan {
   const ratios = ratiosOf(aspects);
-  let best: { ends: number[]; transposed: boolean; block: Block } | undefined;
+  const lanes = (transposed: boolean) => (transposed ? ratios.map(value => 1 / value) : ratios);
+  let best: FitPlan | undefined;
   for (const transposed of [false, true]) {
-    const values = transposed ? ratios.map(value => 1 / value) : ratios;
+    const values = lanes(transposed);
     for (const ends of partitions(values)) {
       const block = justify(values, ends, transposed, width, height);
       // Rows win ties, including tiny floating-point differences in equivalent layouts.
       if (!best || block.coverage > best.block.coverage + 1e-12) best = { ends, transposed, block };
     }
+  }
+  if (kept && kept.ends[kept.ends.length - 1] === ratios.length) {
+    const block = justify(lanes(kept.transposed), kept.ends, kept.transposed, width, height);
+    const fits = best!.block.coverage <= block.coverage + CLEAR_GAIN;
+    if (fits && unevenness(block) <= unevenness(best!.block) * CLEAR_BALANCE) return { ...kept, block };
   }
   return best!;
 }

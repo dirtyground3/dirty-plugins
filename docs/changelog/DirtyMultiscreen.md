@@ -2,6 +2,12 @@
 
 Newest first. Each GitHub Release of DirtyMultiscreen uses the entry that names its version.
 
+- **DirtyMultiscreen 1.2.1:** screens keep their places when a scene changes.
+  - With **Fit videos** on, a screen that plays a video of another shape changes size but stays where it is. Before,
+    a small difference in shape could move several screens.
+  - The grid still rearranges when another arrangement fits clearly better or gives much more even screens.
+  - Opening, closing or moving a screen, and resizing the window, pick the best arrangement as before.
+
 - **DirtyMultiscreen 1.2.0:** drag scenes, performers and whole screens onto your screens, change videos without a black
   gap, present in full screen, and no Python needed.
   - Drag a scene, performer, studio, tag, group or marker from another Stash tab onto a screen: hold it over the

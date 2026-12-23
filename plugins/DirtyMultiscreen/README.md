@@ -106,7 +106,7 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
 - Rotate turns the picture 90° clockwise each time: 90°, 180°, 270°, then back
   to normal. It belongs to the video like a flip, keeps playback running, and
   leaves controls and captions upright. At 90° and 270° its width and height
-  swap, so **Fit videos** repacks a preset using the turned picture's shape.
+  swap, so **Fit videos** resizes a preset's screens for the turned picture's shape.
   In a custom layout it fills the same pane with the turned picture. Flips
   work along the displayed horizontal and vertical axes.
 - Drag a screen's move button over another screen to show its docking guide.
@@ -190,7 +190,10 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   based on the videos' shapes. It uses 16:9 until a video's size is known.
   The screens always fill the window without margins: it picks the rows or
   columns whose shapes match the window best, and each picture is cropped to
-  cover its screen. In a custom
+  cover its screen. When a screen plays another video, the screens keep their
+  places and only change size, unless another arrangement fits clearly better.
+  Opening, closing or moving a screen, or resizing the window, picks the best
+  arrangement again. In a custom
   grid, Fit videos keeps your pane positions and sizes and fills each pane,
   cropping when needed without stretching. A screen whose Fill you turned off
   keeps its whole picture. Like **Loop scenes**, Fit videos shows a check

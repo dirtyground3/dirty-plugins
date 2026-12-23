@@ -4241,8 +4241,7 @@ async function fitVideos() {
   const beforeNext = rectangles(h);
   players(h)[0].props.onNext();
   await h.flush();
-  assert.notDeepEqual(rectangles(h), beforeNext, "another shape reflows");
-  verify();
+  assert.notDeepEqual(rectangles(h), beforeNext, "another shape resizes the screens");
   const beforeSwap = alive();
   const beforeSwapRects = rectangles(h);
   await press(h, "Move screen 1");
@@ -4310,6 +4309,66 @@ async function fitVideos() {
   assert.match(failed.notices.at(-1).message, /Could not save the layout/);
   assert.equal(failed.calls.length, count);
   await failed.unmount();
+}
+/** Another scene's shape resizes fitted screens in their places; only a clearly better fit moves them. */
+async function fittedPlaces() {
+  const { requireSource } = require("./plugin_paths");
+  const { fitLayout } = requireSource("DirtyMultiscreen", "src/domain/layout.ts");
+  const scenes = Array.from({ length: 12 }, (_, index) => ({
+    id: String(index),
+    title: "Place " + index,
+    paths: { stream: "/" + index },
+    files: [{ duration: 100, width: index < 6 ? 1600 : 1200, height: 900 }],
+  }));
+  const h = await start({
+    scenes,
+    settings: { rows: 2, columns: 3, sceneOrder: "list", randomStart: false, loopScenes: false, fitVideos: true },
+    width: 1920,
+    height: 1080,
+  });
+  const players = () => h.nodes(node => node.type === "native-player");
+  const boxes = () =>
+    JSON.parse(
+      JSON.stringify(h.nodes(node => /^ms-cell\b/.test(node.props.className ?? "")).map(node => node.props.style)),
+    );
+  const shapes = () =>
+    players()
+      .map(node => node.props.scene.files[0])
+      .map(file => file.width / file.height);
+  const rowOf = box => Math.round(box.top / 540);
+  // Screens A to F fill two rows of three.
+  const before = boxes();
+  assert.deepEqual(before, fitLayout(shapes(), 1920, 1080));
+  assert.deepEqual(before.map(rowOf), [0, 0, 0, 1, 1, 1]);
+
+  const wide = shapes();
+  for (let tries = 0; tries < 12 && shapes()[4] === wide[4]; tries++) {
+    players()[4].props.onNext();
+    await h.flush();
+  }
+  assert.deepEqual(shapes(), [...wide.slice(0, 4), 4 / 3, wide[5]], "only screen E changed its shape");
+  assert.notDeepEqual(fitLayout(shapes(), 1920, 1080).map(rowOf), before.map(rowOf), "the best fit would move screens");
+  const after = boxes();
+  const columns = list => list.slice(0, 3).map(box => [box.left, box.width]);
+  assert.deepEqual(columns(after), columns(before), "the other row keeps its columns");
+  assert.deepEqual(after.map(rowOf), before.map(rowOf), "every screen keeps its row");
+  assert.ok(after[3].left < after[4].left && after[4].left < after[5].left, "and its place in the row");
+  assert.ok(after[4].width < before[4].width, "E narrows to its picture");
+
+  // Another window size arranges the screens afresh.
+  await h.resize(1920, 1081);
+  assert.deepEqual(boxes(), fitLayout(shapes(), 1920, 1081));
+
+  // So does a clearly better fit: very wide pictures suit fewer screens in a row.
+  const videos = [...h.media.values()].filter(pair => pair.video.isConnected).map(pair => pair.video);
+  for (const video of videos) {
+    video.videoWidth = 3600;
+    video.videoHeight = 900;
+    h.grid.emit("loadedmetadata", { target: video });
+  }
+  await h.flush();
+  assert.deepEqual(boxes(), fitLayout(Array(6).fill(4), 1920, 1081));
+  await h.unmount();
 }
 /** The video on show stays until the next one can play from its start. */
 async function heldVideos() {
@@ -7635,6 +7694,7 @@ async function undoDrops() {
   await gridPickerAndSwap();
   await editingClickAway();
   await fitVideos();
+  await fittedPlaces();
   await closeScreens();
   await streamsWarning();
   await customRows();

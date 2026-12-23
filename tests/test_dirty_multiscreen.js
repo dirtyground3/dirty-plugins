@@ -495,7 +495,7 @@ async function main() {
   assert.equal(streamLimit("http/1.1"), 5);
   assert.equal(streamLimit("HTTP/1.0"), 5);
   for (const shared of ["h2", "h3", "", undefined, "http/2"]) assert.equal(streamLimit(shared), null, String(shared));
-  const { fitLayout, videoAspect, panCrop, zoomCrop, MAX_ZOOM, DEFAULT_ASPECT } = feature("layout");
+  const { fitLayout, fitPlan, videoAspect, panCrop, zoomCrop, MAX_ZOOM, DEFAULT_ASPECT } = feature("layout");
   assert.deepEqual(fitLayout(Array(4).fill(16 / 9), 1600, 900), [
     { left: 0, top: 0, width: 800, height: 450 },
     { left: 800, top: 0, width: 800, height: 450 },
@@ -559,6 +559,35 @@ async function main() {
   );
   assert.deepEqual(panCrop({ x: 50, y: 50, zoom: 2 }, 50, 0, square, square, still, 0), { x: 0, y: 50, zoom: 2 });
   assert.deepEqual(fitLayout([0, NaN, -2, Infinity], 1600, 900), fitLayout(Array(4).fill(DEFAULT_ASPECT), 1600, 900));
+  // The arrangement on show stays unless another one covers clearly more of the window.
+  const arrangement = ({ ends, transposed }) => ({ ends, transposed });
+  const rows = fitPlan(Array(6).fill(16 / 9), 1920, 1080);
+  assert.deepEqual(arrangement(rows), { ends: [3, 6], transposed: false });
+  const oneNarrower = [16 / 9, 16 / 9, 16 / 9, 16 / 9, 4 / 3, 16 / 9];
+  assert.deepEqual(arrangement(fitPlan(oneNarrower, 1920, 1080)), { ends: [2, 4, 6], transposed: true });
+  const kept = fitPlan(oneNarrower, 1920, 1080, rows);
+  assert.deepEqual(arrangement(kept), arrangement(rows));
+  assert.notDeepEqual(kept.block, rows.block, "the kept arrangement takes the new shapes");
+  assert.deepEqual(
+    fitPlan(Array(6).fill(4), 1920, 1080, rows),
+    fitPlan(Array(6).fill(4), 1920, 1080),
+    "a clearly better fit still rearranges",
+  );
+  const lopsided = { ...rows, ends: [1, 3, 6] };
+  const panoramas = Array(6).fill(4);
+  assert.ok(
+    fitPlan(panoramas, 1920, 1080).block.coverage < fitPlan(panoramas, 1920, 1080, lopsided).block.coverage + 0.2,
+  );
+  assert.deepEqual(
+    fitPlan(panoramas, 1920, 1080, lopsided),
+    fitPlan(panoramas, 1920, 1080),
+    "an arrangement that leaves screens of very different sizes is not kept",
+  );
+  assert.deepEqual(
+    fitPlan(Array(5).fill(16 / 9), 1920, 1080, rows),
+    fitPlan(Array(5).fill(16 / 9), 1920, 1080),
+    "an arrangement for another number of screens is ignored",
+  );
   const verifyTiling = (aspects, width, height) => {
     const rectangles = fitLayout(aspects, width, height);
     assert.equal(rectangles.length, aspects.length);

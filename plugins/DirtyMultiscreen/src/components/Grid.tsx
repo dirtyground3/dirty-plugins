@@ -1,6 +1,6 @@
 import { catalogPageCount, findOwnPage } from "../catalog";
 import { clearChoices, closedScreens, screenOrder } from "../domain/session";
-import { DEFAULT_ASPECT, fitLayout, fitPlan, placeFitPlan, videoAspect } from "../domain/layout";
+import { DEFAULT_ASPECT, type FitPlan, fitLayout, fitPlan, placeFitPlan, videoAspect } from "../domain/layout";
 import {
   customRectangles,
   dockScreen,
@@ -135,6 +135,7 @@ export function NativeMultiscreenGrid({
   const gridRef = React.useRef<HTMLDivElement | null>(null);
   const videosToResumeRef = React.useRef(new Set<HTMLVideoElement>());
   const [visibleByPane, setVisibleByPane] = React.useState<Array<string | null>>([]);
+  // A screen has no entry until its first video.
   const [aspects, setAspects] = React.useState<number[]>([]);
   const [rotations, setRotations] = React.useState<number[]>([]);
   // Each screen's own loop and fill, which override Loop scenes and Fit videos; undefined follows the setting.
@@ -220,10 +221,17 @@ export function NativeMultiscreenGrid({
   );
   // The layout a drag starts from: the saved tree, else the fitted lanes, else the grid's rows.
   const custom = React.useMemo(() => (layout ? normalizeLayout(layout, totalScreens) : null), [layout, totalScreens]);
-  const fittedPlan = React.useMemo(
-    () => (fitVideos && !custom && open.length ? fitPlan(open.map(aspectOf), size.width, size.height) : null),
-    [fitVideos, custom, aspectOf, size, order, closed, totalScreens],
-  );
+  // Another scene's shape keeps every screen in its place unless that fits clearly worse. Other screens, places or
+  // window sizes, and a screen's first video, arrange them afresh.
+  const keptPlan = React.useRef<{ key: string; plan: FitPlan } | null>(null);
+  const fittedPlan = React.useMemo(() => {
+    if (!fitVideos || custom || !open.length) return (keptPlan.current = null);
+    const key = JSON.stringify([open, open.map(index => aspects[index] !== undefined), size.width, size.height]);
+    const kept = keptPlan.current?.key === key ? keptPlan.current.plan : null;
+    const plan = fitPlan(open.map(aspectOf), size.width, size.height, kept);
+    keptPlan.current = { key, plan };
+    return plan;
+  }, [fitVideos, custom, aspects, aspectOf, size, order, closed, totalScreens]);
   const fitted = React.useMemo(
     () => fittedPlan && placeFitPlan(fittedPlan, size.width, size.height, size.ratio),
     [fittedPlan, size],
@@ -501,13 +509,13 @@ export function NativeMultiscreenGrid({
       const file = item?.scene.files?.[0];
       // A cached/native source may already have metadata before this scene's effect runs.
       const video = gridRef.current?.querySelector<HTMLVideoElement>(`[data-ms-screen="${index}"] video`);
-      updateAspect(
-        index,
-        video?.videoWidth && video.videoHeight
-          ? videoAspect(video.videoWidth, video.videoHeight)
-          : videoAspect(file?.width, file?.height),
-      );
       if (item) {
+        updateAspect(
+          index,
+          video?.videoWidth && video.videoHeight
+            ? videoAspect(video.videoWidth, video.videoHeight)
+            : videoAspect(file?.width, file?.height),
+        );
         const previous = panes.current[index];
         panes.current[index] = {
           ...previous,
