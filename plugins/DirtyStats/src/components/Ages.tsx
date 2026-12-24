@@ -5,6 +5,7 @@ import { aggregateAges, scenesAtAge } from "../domain/ages";
 import { filterAgeScenes, performerVariables } from "../domain/analytics";
 import { ageOption } from "../domain/chartOptions";
 import { usePageLoad } from "../domain/data";
+import { formatCount } from "../domain/totals";
 import { React } from "../runtime";
 import { themeColor } from "../settings";
 import type * as R from "react";
@@ -84,7 +85,10 @@ export function AgePage(props: PageProps): R.ReactElement | null {
       summary={
         page.loading
           ? "Loading scene ages..."
-          : stats.countedScenes + " of " + stats.scenes + " matching scenes have a performer age"
+          : formatCount(stats.countedScenes) +
+            " of " +
+            formatCount(stats.scenes) +
+            " matching scenes have a performer age"
       }
       notice={
         matchingError ? (
@@ -101,9 +105,9 @@ export function AgePage(props: PageProps): R.ReactElement | null {
       about="Click an age bar to show its scenes below. Each bar counts the matching scenes with a performer of that age on the scene date. A scene with performers of different ages appears in each of their bars."
       omitted={
         stats.missingSceneDates || stats.missingBirthdates
-          ? stats.missingSceneDates +
+          ? formatCount(stats.missingSceneDates) +
             " scenes without valid full dates and " +
-            stats.missingBirthdates +
+            formatCount(stats.missingBirthdates) +
             " performer appearances without usable birthdates were excluded."
           : null
       }

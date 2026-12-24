@@ -14,7 +14,6 @@ import type {
   StatsPerformerSceneRatingPoint,
   StatsPerformerWithSceneRatings,
   StatsQualityPoint,
-  StatsRepeatRow,
   StatsScatterPoint,
   StatsScene,
   StatsStudioNode,
@@ -501,6 +500,28 @@ export function aggregateRatings(scenes: Array<Pick<StatsScene, "id" | "rating10
       a.name === "Unrated" ? 1 : b.name === "Unrated" ? -1 : Number(a.name) - Number(b.name),
     ),
   };
+}
+
+/** The rated rows as evenly spaced bars, with the empty ratings between them, and optionally the unrated last. */
+export function ratingBars(rows: Array<{ name: string; value: number }>, step: number, showUnrated: boolean) {
+  const tenths = (name: string) => Math.round(Number(name) * 10);
+  const counts = new Map(rows.filter(row => row.name !== "Unrated").map(row => [tenths(row.name), row.value]));
+  const bars = [];
+  if (counts.size) {
+    const last = Math.max(...counts.keys());
+    for (let rating = Math.min(...counts.keys()); rating <= last; rating += Math.round((step || 0.1) * 10))
+      bars.push({ name: String(rating / 10), value: counts.get(rating) || 0 });
+  }
+  return showUnrated ? bars.concat(rows.filter(row => row.name === "Unrated")) : bars;
+}
+
+export function ratingSeriesData(bars: ReturnType<typeof ratingBars>, selected: string | null) {
+  return bars.map(bar => ({
+    ...bar,
+    itemStyle: {
+      color: themeColor(bar.name === selected ? "accent" : bar.name === "Unrated" ? "muted" : "primary"),
+    },
+  }));
 }
 
 function scatterBound(value: unknown) {
@@ -1025,11 +1046,11 @@ export function tagDnaMetricLabel(metric: string) {
   return metric === "play_count" ? "Views per scene" : "Average rating";
 }
 
-function tagDnaColor(row: TagRow, metric: string, maximum: number) {
+function tagDnaColor(row: TagRow, metric: string, [minimum, maximum]: [number, number]) {
   const value = tagDnaMetricValue(row, metric);
   if (value == null || !Number.isFinite(value)) return themeColor("grid");
-  let ratio = metric === "play_count" ? (maximum > 0 ? Math.log(1 + value) / Math.log(1 + maximum) : 0) : value / 10;
-  return tagRampColor(ratio);
+  if (metric === "play_count") return tagRampColor(maximum > 0 ? Math.log(1 + value) / Math.log(1 + maximum) : 0);
+  return tagRampColor(maximum > minimum ? (value - minimum) / (maximum - minimum) : 1);
 }
 
 function tagRampColor(ratio: number) {
@@ -1059,9 +1080,11 @@ function chartLabelColor(background: string) {
 export function tagDnaSeriesData(stats: { rows: TagRow[] }, metric: string, maxTags: number, selected: string | null) {
   const limit = Number(maxTags);
   const rows = Number.isFinite(limit) && limit > 0 ? stats.rows.slice(0, limit) : stats.rows.slice();
-  const maximum = metric === "play_count" ? Math.max.apply(null, [0].concat(rows.map(row => row.playsPerScene))) : 10;
+  const values = rows.map(row => tagDnaMetricValue(row, metric)).filter((value): value is number => value != null);
+  // Views start at zero. Ratings of common tags lie close together, so their colors span only the ones shown.
+  const range: [number, number] = [metric === "play_count" ? 0 : Math.min(...values), Math.max(0, ...values)];
   return rows.map(row => {
-    const fill = tagDnaColor(row, metric, maximum);
+    const fill = tagDnaColor(row, metric, range);
     const labelColor = chartLabelColor(fill);
     return {
       id: row.id,
@@ -1226,73 +1249,6 @@ export function aggregateCountRating(scenes: StatsScene[], metric: string) {
     });
   });
   return { points, total: unique.size, missingRating };
-}
-
-export function aggregateRepeatOffenders(scenes: StatsScene[]) {
-  const rows: StatsRepeatRow[] = [];
-  let totalViews = 0;
-  uniqueById(scenes).forEach((scene, id) => {
-    const views = countValue(scene.play_count);
-    rows.push({
-      id,
-      title: String(scene.title || "Scene #" + id),
-      views,
-      rank: 0,
-      cumulativeViews: 0,
-      sceneShare: 0,
-      viewShare: 0,
-    });
-    totalViews += views;
-  });
-  rows.sort(
-    (left, right) =>
-      right.views - left.views || left.title.localeCompare(right.title) || left.id.localeCompare(right.id),
-  );
-  let cumulativeViews = 0,
-    totalScenes = rows.length;
-  rows.forEach((row, index) => {
-    cumulativeViews += row.views;
-    row.rank = index + 1;
-    row.sceneShare = totalScenes ? (row.rank * 100) / totalScenes : 0;
-    row.cumulativeViews = cumulativeViews;
-    row.viewShare = totalViews ? (cumulativeViews * 100) / totalViews : 0;
-  });
-  const topCount = totalScenes ? Math.max(1, Math.ceil(totalScenes * 0.05)) : 0;
-  const topViews = rows.slice(0, topCount).reduce((sum, row) => sum + row.views, 0);
-  return {
-    rows,
-    totalScenes,
-    viewedScenes: rows.filter(row => row.views > 0).length,
-    totalViews,
-    topCount,
-    topViews,
-    topShare: totalViews ? (topViews * 100) / totalViews : 0,
-  };
-}
-
-export function repeatOffenderSeriesData(stats: { rows: StatsRepeatRow[] }, selected: string | null) {
-  return [{ value: [0, 0], rank: 0, views: 0, cumulativeViews: 0 }].concat(
-    stats.rows.map(row => ({
-      id: row.id,
-      title: row.title,
-      rank: row.rank,
-      views: row.views,
-      cumulativeViews: row.cumulativeViews,
-      value: [row.sceneShare, row.viewShare],
-      symbolSize: row.id === selected ? 10 : 5,
-      itemStyle: {
-        color: row.id === selected ? themeColor("accent") : themeColor("primary"),
-        borderColor: row.id === selected ? "#fff" : "transparent",
-        borderWidth: row.id === selected ? 2 : 0,
-      },
-    })),
-  );
-}
-
-export function repeatOffenderRowAtShare(stats: { rows: StatsRepeatRow[] }, share: number) {
-  if (!stats || !stats.rows || !stats.rows.length || !Number.isFinite(Number(share))) return null;
-  const index = Math.round((Math.max(0, Math.min(100, Number(share))) * stats.rows.length) / 100) - 1;
-  return stats.rows[Math.max(0, Math.min(stats.rows.length - 1, index))];
 }
 
 export function aggregateQualityEfficiency(scenes: StatsScene[]) {

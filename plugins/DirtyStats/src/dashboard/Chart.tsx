@@ -1,8 +1,9 @@
 import { mapLayout } from "../domain/analytics";
+import { formatCount } from "../domain/totals";
 import { React, charts, ui, world } from "../runtime";
 import { themeColor } from "../settings";
 import type * as R from "react";
-import { useChart } from "../domain/charts";
+import { onPlotClick, useChart } from "../domain/charts";
 import type { ChartProps, StateProps } from "../props";
 import type { ChartInstance, ChartOption, DashboardWidgetModel } from "../types";
 let dashboardMapRegistered = false;
@@ -32,7 +33,13 @@ export function Chart(props: ChartProps): R.ReactElement | null {
     return {
       node: node.current,
       chartRef,
-      configure: () => {},
+      configure: chart => {
+        if (current.current.onSelect)
+          chart.on("click", event => {
+            if (event.componentType === "series") current.current.onSelect?.(event);
+          });
+        if (current.current.onPlot) onPlotClick(chart, value => current.current.onPlot?.(value));
+      },
       resize: chart => {
         const latest = current.current;
         if (latest.map) chart.setOption({ series: [mapLayout(node.current, latest.option.visualMap.show)] });
@@ -126,7 +133,8 @@ export function axes(size: string, xName: string, yName: string): ChartOption {
 }
 
 export function metric(label: string, value: string | number, detail?: string) {
-  return <ui.Metric className="dirty-stats-dashboard-metric" label={label} value={value} detail={detail} />;
+  const text = typeof value === "number" ? formatCount(value) : value;
+  return <ui.Metric className="dirty-stats-dashboard-metric" label={label} value={text} detail={detail} />;
 }
 
 export function widgetHeader(widget: DashboardWidgetModel, ...items: R.ReactNode[]) {

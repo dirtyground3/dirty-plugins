@@ -6,12 +6,66 @@ const FREE_COUNT = "freeCount";
 const statistics: Record<string, Required<StatsDefinition>> = {
   libraryTotals: {
     label: "Default stats",
-    route,
+    route: route + "/totals",
     entity: "scenes",
     group: "libraryTotals",
     size: "large",
     options: {},
     choices: {},
+  },
+  playActivity: {
+    label: "Play activity",
+    route: route + "/plays",
+    entity: "scenes",
+    group: "plays",
+    size: "large",
+    options: {},
+    choices: {},
+  },
+  highlights: {
+    label: "Highlights",
+    route: route + "/highlights",
+    entity: "scenes",
+    group: "plays",
+    size: "large",
+    options: { period: "month" },
+    choices: { period: ["week", "month", "year"] },
+  },
+  skim: {
+    label: "Skim or stay",
+    route: route + "/skim",
+    entity: "scenes",
+    group: "skim",
+    size: "medium",
+    options: {},
+    choices: {},
+  },
+  missing: {
+    label: "What you’re missing",
+    route: route + "/missing",
+    entity: "scenes",
+    group: "missing",
+    size: "large",
+    options: { cast: "all" },
+    choices: { cast: ["all", "women", "men"] },
+  },
+  careers: {
+    label: "Career timeline",
+    route: route + "/careers",
+    entity: "scenes",
+    group: "missing",
+    size: "large",
+    options: { cast: "all" },
+    choices: { cast: ["all", "women", "men"] },
+  },
+  discover: {
+    label: "Discover performers",
+    route: route + "/discover",
+    entity: "scenes",
+    group: "missing",
+    size: "large",
+    options: { cast: "all" },
+    choices: { cast: ["all", "women", "men"] },
   },
   origin: {
     label: "Performer origin",
@@ -88,7 +142,7 @@ const statistics: Record<string, Required<StatsDefinition>> = {
   },
   performerCards: {
     label: "Performer cards",
-    route,
+    route: route + "/performer-cards",
     entity: "performers",
     group: "performerCards",
     size: "large",
@@ -103,15 +157,6 @@ const statistics: Record<string, Required<StatsDefinition>> = {
     size: "medium",
     options: { metric: "play_count" },
     choices: { metric: ["play_count", "o_counter"] },
-  },
-  repeatOffenders: {
-    label: "Repeat-offender curve",
-    route: route + "/repeat-offenders",
-    entity: "scenes",
-    group: "scenes",
-    size: "medium",
-    options: {},
-    choices: {},
   },
   qualityEfficiency: {
     label: "Quality efficiency",
@@ -174,6 +219,10 @@ const statistics: Record<string, Required<StatsDefinition>> = {
 };
 
 export const widgetOrder = Object.keys(statistics);
+/** Widgets without a summary above their content, so it cannot be hidden. */
+export const headerless = ["libraryTotals", "highlights", "missing", "discover"];
+/** Widgets that always cover the whole library. */
+export const unfiltered = ["libraryTotals", "missing", "careers", "discover"];
 
 widgetOrder.forEach(name => {
   statistics[name].options.showHeader = true;
@@ -186,6 +235,4 @@ export const entries: Record<string, StatsDefinition> = Object.assign({}, statis
   dashboard: { label: "Dashboard", route: dashboardRoute },
 });
 
-export const statisticOrder = ["dashboard"].concat(
-  widgetOrder.filter(key => key !== "performerCards" && key !== "libraryTotals"),
-);
+export const statisticOrder = ["dashboard"].concat(widgetOrder);

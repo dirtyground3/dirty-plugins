@@ -9,26 +9,33 @@ import type {
   StatsScene,
   WidgetOptions,
 } from "../types";
-import { entityRows, fetchAllPages, PERFORMER_SCENE_RATINGS_QUERY, STUDIO_TREE_QUERY } from "./data";
-import { widgetOrder, widgets } from "./registry";
-export const SIZES = ["small", "medium", "large"];
-export const SIZE_LABELS = { small: "Small", medium: "Medium", large: "Large" };
-export const DASHBOARD_VERSION = 2;
+import { entityRows, fetchAllPages, PERFORMER_SCENE_RATINGS_QUERY, PLAYS_QUERY, STUDIO_TREE_QUERY } from "./data";
+import { LIBRARY_LINKS_QUERY } from "./missing";
+import { unfiltered, widgetOrder, widgets } from "./registry";
+import { SKIM_QUERY } from "./skim";
+export const SIZES = ["small", "medium", "wide", "large"];
+export const SIZE_LABELS = { small: "Small", medium: "Medium", wide: "Wide", large: "Large" };
+/** Wide widgets show what large ones do, on nine columns instead of twelve and always two rows high. */
+export const contentSize = (size: string) => (size === "wide" ? "large" : size);
+export const DASHBOARD_VERSION = 3;
 export const MAX_WIDGETS = 24;
 export const MAX_CARD_COUNT = 500;
 export const FREE_COUNT = "freeCount";
 const EMPTY_FILTER = { find: {}, object: {}, count: 0 };
+/** Wide widgets leave a column for two small ones, on alternating sides. */
 export const DEFAULT_WIDGETS = [
-  { id: "dashboard-ratings", statistic: "ratings", size: "medium", options: { rounding: 0.5 } },
-  { id: "dashboard-performer-ratings", statistic: "performerRatings", size: "medium", options: { rounding: 0.5 } },
-  {
-    id: "dashboard-growth",
-    statistic: "growth",
-    size: "large",
-    options: { dateBasis: "created_at", grouping: "month", showCapacity: true, showForecast: false },
-  },
-  { id: "dashboard-origin", statistic: "origin", size: "medium", options: { showNumbers: false } },
-  { id: "dashboard-birthdays", statistic: "birthdays", size: "medium", options: { upcomingCount: 6 } },
+  { id: "dashboard-highlights", statistic: "highlights", size: "wide" },
+  { id: "dashboard-ratings", statistic: "ratings", size: "small", options: { showHeader: false } },
+  { id: "dashboard-birthdays", statistic: "birthdays", size: "small", options: { showHeader: false } },
+  { id: "dashboard-playActivity", statistic: "playActivity", size: "large" },
+  { id: "dashboard-studioTree", statistic: "studioTree", size: "small", options: { showHeader: false } },
+  { id: "dashboard-constellation", statistic: "constellation", size: "wide", options: { showHeader: false } },
+  { id: "dashboard-growth", statistic: "growth", size: "small", options: { showHeader: false } },
+  { id: "dashboard-libraryTotals", statistic: "libraryTotals", size: "large" },
+  { id: "dashboard-tags", statistic: "tags", size: "wide", options: { showHeader: false, view: "clusters" } },
+  { id: "dashboard-performer-ratings", statistic: "performerRatings", size: "small", options: { showHeader: false } },
+  { id: "dashboard-ages", statistic: "ages", size: "small", options: { showHeader: false } },
+  { id: "dashboard-origin", statistic: "origin", size: "large" },
 ];
 export const WIDGETS = widgets,
   WIDGET_ORDER = widgetOrder;
@@ -85,7 +92,9 @@ export function widgetTitle(widget: Pick<DashboardWidgetModel, "title" | "statis
 }
 
 export function widgetHeightUnits(widget: Pick<DashboardWidgetModel, "size" | "statistic" | "options">) {
+  if (widget.size === "wide") return 2;
   if (widget.statistic === "libraryTotals") return widget.size === "medium" ? 2 : 1;
+  if (["playActivity", "highlights", "missing", "discover"].includes(widget.statistic)) return 1;
   if (widget.size === "small") return 1;
   if (widget.size === "medium") return widget.statistic === "birthdays" ? 2 : 1;
   return widget.statistic === "birthdays" ||
@@ -118,10 +127,21 @@ export function normalizeWidgets(value: unknown, useDefaults: boolean = true) {
       title: normalizeTitle(candidate.title),
       size: SIZES.indexOf(candidate.size || "") >= 0 ? candidate.size! : WIDGETS[statistic].size,
       options: normalizeOptions(WIDGETS[statistic], candidate.options),
-      filter: normalizeFilter(candidate.filter),
+      filter: normalizeFilter(unfiltered.includes(statistic) ? null : candidate.filter),
     });
   });
   return result;
+}
+
+/** Shows the widgets that came with version 3 once on a dashboard from before, below its leading default stats. */
+export function addNewWidgets(stored: unknown, version: number): unknown {
+  if (!Array.isArray(stored) || !stored.length || version >= 3) return stored;
+  const added = ["playActivity", "highlights"]
+    .filter(statistic => !stored.some(widget => widget?.statistic === statistic))
+    .map(statistic => ({ statistic, size: "large" }))
+    .slice(0, Math.max(0, MAX_WIDGETS - stored.length));
+  const position = stored[0]?.statistic === "libraryTotals" ? 1 : 0;
+  return [...stored.slice(0, position), ...added, ...stored.slice(position)];
 }
 
 export function dashboardNeedsInitialSave(version: unknown, widgets: unknown) {
@@ -176,7 +196,7 @@ export function reorderWidgets(widgets: DashboardWidgetModel[], from: number, to
 }
 
 /** Each widget group's request: its query, the entity it lists and, when not 500, its page size. */
-const GROUP_REQUESTS: Record<string, { query: string; entity: "performers" | "scenes"; perPage?: number }> = {
+export const GROUP_REQUESTS: Record<string, { query: string; entity: "performers" | "scenes"; perPage?: number }> = {
   performerCards: {
     query:
       "query DirtyStatsDashboardPerformerCards($filter:FindFilterType!,$performerFilter:PerformerFilterType){findPerformers(filter:$filter,performer_filter:$performerFilter){count performers{id death_date}}}",
@@ -193,6 +213,9 @@ const GROUP_REQUESTS: Record<string, { query: string; entity: "performers" | "sc
       "query DirtyStatsDashboardScenes($filter:FindFilterType!,$sceneFilter:SceneFilterType){findScenes(filter:$filter,scene_filter:$sceneFilter){count scenes{id title rating100 play_count o_counter studio{id name image_path} files{id size duration}}}}",
     entity: "scenes",
   },
+  plays: { query: PLAYS_QUERY, entity: "scenes" },
+  skim: { query: SKIM_QUERY, entity: "scenes" },
+  missing: { query: LIBRARY_LINKS_QUERY, entity: "scenes" },
   studioTree: { query: STUDIO_TREE_QUERY, entity: "scenes" },
   tags: {
     query:

@@ -9,19 +9,19 @@ All plugins share the **DirtyPlugins** runtime and settings hub. The hub
 keeps their interfaces consistent, stores settings and high-frequency data in
 a shared SQLite database, and is installed automatically as a dependency.
 
-![DirtyStats dashboard with content growth, rating and origin widgets](docs/images/dirty-stats-dashboard.png)
+![DirtyStats dashboard with the cast constellation, ratings, studios and ages](docs/images/dirty-stats-dashboard.png)
 
 ## Included plugins
 
 | Plugin | What it does | Version |
 | --- | --- | ---: |
-| [DirtyStats](plugins/DirtyStats/) | A customizable dashboard plus full views for origins, growth, ages, ratings, viewing concentration, efficiency, studios, tags, birthdays and cast connections, with native filters and PNG export. | 1.2.0 |
+| [DirtyStats](plugins/DirtyStats/) | A customizable dashboard and a page for every statistic: highlights, a yearly rewind, play activity, growth, ages, ratings, studios, tags and cast connections, plus comparisons with StashDB. | 1.3.0 |
 | [DirtyRank](plugins/DirtyRank/) | Ranks performers in boxes chosen by Stash filters through category battles: one editable verdict from -3 to 3 per pair, ratings fitted to every verdict, battles ordered by the information they add, Gauntlet mode and leaderboards. | 1.2.0 |
 | [DirtyMultiscreen](plugins/DirtyMultiscreen/) | Plays scenes or markers in a configurable, immersive multi-pane grid. | 1.2.1 |
 | [DirtyFileExtractor](plugins/DirtyFileExtractor/) | Copies selected scene or image files and extracts selected markers as precisely bounded MP4 clips without changing the originals. | 1.2.0 |
 | [DirtyTasks](plugins/DirtyTasks/) | Organizes files, creates additional encoded versions on the same scene, updates scene tags and performer details with independent action triggers, and backs up library data. | 1.2.0 |
 | [DirtyCaptions](plugins/DirtyCaptions/) | Displays embedded text subtitles and filters scenes by embedded caption tracks without separate subtitle files or video re-encoding. | 1.2.0 |
-| [DirtyPlugins](plugins/DirtyPlugins/) | Required shared runtime, settings hub, suite theme, and database owner. Installed automatically. | 1.2.0 |
+| [DirtyPlugins](plugins/DirtyPlugins/) | Required shared runtime, settings hub, suite theme, and database owner. Installed automatically. | 1.2.1 |
 
 ## Shared look and settings
 
@@ -53,32 +53,42 @@ review pages for the shared controls are in [`tests/fixtures/`](tests/fixtures/)
 - Opens from the bubble chart icon (red, blue, and white circles) in Stash's
   utility navigation.
 - A customizable **Dashboard**: add any statistic (more than once if you like),
-  drag to reorder, rename, choose Small, Medium, or Large, and give each widget
-  its own native scene or performer filters. Layout and options save
-  automatically.
-- Full views for **Performer origin**, **Content growth**, **Age at scene**,
-  **Scene ratings**, **Performer ratings**, **Performer cards**, **Rating vs
-  scenes**, **Count vs rating**, **Repeat-offender curve**, **Quality
-  efficiency**, **Studio value map**, **Tag DNA**, **Cast constellation**, and
-  **Performer birthdays**.
+  drag to reorder, rename, choose Small, Medium, Wide, or Large, and give each
+  widget its own native scene or performer filters. Layout and options save
+  automatically, and **Use default dashboard** starts over.
+- **Highlights** shows your top scenes and performers, forgotten favorites and the
+  best new arrivals, by plays and O count. **Rewind** looks back at your year,
+  once, from December 15.
+- **Play activity** shows the days and hours you watch, and **Skim or stay** which
+  scenes, tags and performers hold you.
+- **What you’re missing**, **Career timeline** and **Discover performers** compare
+  your library with StashDB: scenes you don't have, the years of your favorites'
+  careers you own, and people they worked with who are new to you.
+- Also **Default stats**, **Performer origin**, **Content growth**, **Age at
+  scene**, **Scene ratings**, **Performer ratings**, **Performer cards**, **Rating
+  vs scenes**, **Performer vs scene rating**, **Count vs rating**, **Quality
+  efficiency**, **Studio value map**, **Scenes per studio**, **Tag DNA**, **Cast
+  constellation**, and **Performer birthdays**. Each has its own page.
 - Reuses Stash's native filter blocks, saved filters, and scene/performer cards.
   Filters run on the server; clicking a chart element narrows the cards below.
 - Content growth adds source-volume capacity, a forecast, and period selection.
-- Every chart exports as PNG. ECharts and the world map are bundled locally, so
-  no metadata leaves the machine.
+- Charts export as PNG on their pages. ECharts and the world map are bundled. Only
+  the three StashDB statistics contact another service: they send StashDB the IDs
+  of your 25 most played performers and 25 largest studios. The default dashboard
+  has none of them.
 
 #### DirtyStats dashboard widgets
 
-![DirtyStats birthday, quality-efficiency and age-at-scene widgets](docs/images/dirty-stats-widgets.png)
+![DirtyStats performer origin, content growth and quality efficiency widgets](docs/images/dirty-stats-widgets.png)
 
-Small and large widgets side by side: upcoming birthdays, quality efficiency,
-and the age-at-scene histogram with its summary metrics.
+The performer origin map at Large, above Medium growth and quality efficiency widgets.
 
 #### DirtyStats full views
 
 ![DirtyStats content growth view with capacity line and forecast](docs/images/dirty-stats-growth.png)
 
-Content growth with the native scene filter bar, capacity line, and forecast.
+Content growth with its date basis, capacity line, and forecast; Stash's native
+scene filter bar sits above it.
 Scene cards below the chart are replaced by a placeholder in capture mode.
 
 ![DirtyStats cast constellation performer network](docs/images/dirty-stats-constellation.png)
@@ -90,7 +100,8 @@ scene count and colour follows gender.
 
 ![DirtyStats settings tab with the Stash header button toggle](docs/images/dirty-stats-settings.png)
 
-The only setting hides or restores the bubble chart button in the Stash header.
+Show or hide the bubble chart button, open the dashboard instead of Stash's
+statistics page, and hide the titles above the widgets.
 
 ### DirtyRank
 

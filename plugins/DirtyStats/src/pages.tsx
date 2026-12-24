@@ -3,10 +3,11 @@ import { onSettingsChanged } from "../../DirtyPlugins/src/shared/settingsChanged
 import { AgePage } from "./components/Ages";
 import { BirthdayPage } from "./components/Birthdays";
 import { ConstellationPage } from "./components/Constellation";
-import { CountRatingPage, RepeatOffenderPage } from "./components/Counters";
+import { CountRatingPage } from "./components/Counters";
 import { DashboardFilterCapture, PerformerFilterCapture } from "./components/Filters";
 import { GrowthPage } from "./components/Growth";
 import { StatsPage } from "./components/Origin";
+import { PerformerCardsPage } from "./components/PerformerCards";
 import { PerformerSceneRatingsPage } from "./components/PerformerSceneRatings";
 import { QualityEfficiencyPage } from "./components/Quality";
 import { RatingPage } from "./components/Ratings";
@@ -27,6 +28,7 @@ const PerformerRatingPage = (props: PageProps) => <RatingPage {...props} perform
 
 // Each statistic renders inside Stash's native list of its entity, on its own route.
 const PAGES: Record<string, ComponentType<PageProps>> = {
+  performerCards: PerformerCardsPage,
   origin: StatsPage,
   performerRatings: PerformerRatingPage,
   performerScatter: PerformerScatterPage,
@@ -40,7 +42,6 @@ const PAGES: Record<string, ComponentType<PageProps>> = {
   studioTree: StudioTreePage,
   tags: TagDnaPage,
   countRating: CountRatingPage,
-  repeatOffenders: RepeatOffenderPage,
   qualityEfficiency: QualityEfficiencyPage,
 };
 

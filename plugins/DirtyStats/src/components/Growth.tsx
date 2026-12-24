@@ -1,17 +1,21 @@
 import { ChartPage, SettingCheck, SettingSelect, useChartPage, usePageChart } from "./ChartPage";
 import { StatsState } from "./Primitives";
 import { growthOption } from "../domain/chartOptions";
+import { onPlotClick } from "../domain/charts";
 import { fetchCapacity } from "../domain/data";
 import {
   aggregateGrowth,
   forecastGrowth,
   formatBytes,
+  growthAxis,
   growthBucket,
   growthBucketEnd,
   growthDataZoomRange,
+  growthDayAt,
   periodGrowth,
   scenesInPeriod,
 } from "../domain/growth";
+import { formatCount } from "../domain/totals";
 import { React } from "../runtime";
 import { themeColor, useStatsSetting } from "../settings";
 import type * as R from "react";
@@ -41,7 +45,8 @@ export function GrowthPage(props: PageProps): R.ReactElement | null {
   });
   const { rows: scenes, loading, error, chartRef, chartTheme, selected: period, setSelected: setPeriod } = page;
   const [anchor, setAnchor] = React.useState<number | null>(null);
-  const periodZoomRef = React.useRef<number[] | null>(null);
+  // Another date basis has its own time span, so a zoom only returns to a chart of the same one.
+  const periodZoomRef = React.useRef<{ dateBasis: string; range: number[] } | null>(null);
   const [capacity, setCapacity] = React.useState<Capacity | null>(null);
   const [capacityError, setCapacityError] = React.useState("");
   React.useEffect(() => {
@@ -62,7 +67,8 @@ export function GrowthPage(props: PageProps): R.ReactElement | null {
   const selectionRef = React.useRef<((day: number) => void) | null>(null);
   function rememberPeriodZoom() {
     const chart = chartRef.current;
-    periodZoomRef.current = chart && chart.getOption ? growthDataZoomRange(chart.getOption()) : null;
+    const range = chart && chart.getOption ? growthDataZoomRange(chart.getOption()) : null;
+    periodZoomRef.current = range && { dateBasis, range };
   }
   selectionRef.current = (day: number) => {
     rememberPeriodZoom();
@@ -90,28 +96,14 @@ export function GrowthPage(props: PageProps): R.ReactElement | null {
     {
       shown: true,
       option: () => growthOption(stats, grouping),
-      clicks: chart => {
-        let pointerDown: number[] | null = null;
-        const zr = chart.getZr();
-        zr.on("mousedown", event => {
-          pointerDown = [event.offsetX, event.offsetY];
-        });
-        zr.on("click", event => {
-          const pixel = [event.offsetX, event.offsetY];
-          if (pointerDown && Math.hypot(pixel[0] - pointerDown[0], pixel[1] - pointerDown[1]) > 5) return;
-          if (!stats.points.length || !chart.containPixel({ gridIndex: 0 }, pixel)) return;
-          const value = chart.convertFromPixel({ gridIndex: 0 }, pixel);
-          if (!value || !Number.isFinite(value[0])) return;
-          const day =
-            Math.floor(
-              Math.max(stats.points[0][0], Math.min(stats.points[stats.points.length - 1][0], value[0])) / 86400000,
-            ) * 86400000;
-          selectionRef.current?.(day);
-        });
-      },
+      clicks: chart =>
+        onPlotClick(chart, ([time]) => {
+          const day = growthDayAt(stats.points, time);
+          if (day != null) selectionRef.current?.(day);
+        }),
       beforeDispose: chart => {
         const zoom = chart.getOption ? growthDataZoomRange(chart.getOption()) : null;
-        if (zoom) periodZoomRef.current = zoom;
+        if (zoom) periodZoomRef.current = { dateBasis, range: zoom };
       },
     },
     [stats],
@@ -119,7 +111,7 @@ export function GrowthPage(props: PageProps): R.ReactElement | null {
   React.useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
-    const preservedZoom = periodZoomRef.current;
+    const preservedZoom = periodZoomRef.current?.dateBasis === dateBasis ? periodZoomRef.current.range : null;
     const capacityLine: ChartOption[] =
       showCapacity && capacity && capacity.total > 0
         ? [
@@ -137,12 +129,9 @@ export function GrowthPage(props: PageProps): R.ReactElement | null {
           ]
         : [];
     chart.setOption({
-      yAxis: {
-        max:
-          capacityLine.length || (showForecast && forecast.points)
-            ? Math.max(stats.bytes, capacity!.total) * 1.05
-            : null,
-      },
+      yAxis: growthAxis(
+        capacityLine.length || (showForecast && forecast.points) ? Math.max(stats.bytes, capacity!.total) : stats.bytes,
+      ),
       series: [
         {
           markLine: {
@@ -187,10 +176,10 @@ export function GrowthPage(props: PageProps): R.ReactElement | null {
       summary={
         loading
           ? "Loading scenes..."
-          : stats.included +
+          : formatCount(stats.included) +
             " scenes · " +
             formatBytes(stats.bytes) +
-            (stats.excluded ? " · " + stats.excluded + " excluded" : "")
+            (stats.excluded ? " · " + formatCount(stats.excluded) + " excluded" : "")
       }
       notice={
         capacityError && (showCapacity || showForecast) ? (
@@ -226,7 +215,7 @@ export function GrowthPage(props: PageProps): R.ReactElement | null {
                   " (UTC) · " +
                   formatBytes(periodGrowth(stats.points, period)) +
                   " added · " +
-                  selectedScenes.length +
+                  formatCount(selectedScenes.length) +
                   " scenes"
                 : "Start: " + isoDay(anchor!) + " (UTC). Click the end date to complete the period."}
             </span>

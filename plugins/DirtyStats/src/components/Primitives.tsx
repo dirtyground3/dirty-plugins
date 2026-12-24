@@ -3,8 +3,14 @@ import { getSaveStatus, getSaveStatusRevision, scheduleStatsSettingsSave, subscr
 import type * as R from "react";
 import type { StateProps } from "../props";
 import type { ChartInstance } from "../types";
+const SAVED_MESSAGE_MS = 2500;
+
 export function StatsSaveStatus(): R.ReactElement | null {
-  const [, setRevision] = React.useState(getSaveStatusRevision());
+  const [revision, setRevision] = React.useState(getSaveStatusRevision());
+  const status = getSaveStatus(),
+    saved = status.state === "saved";
+  // "Saved" is news for a moment; pending, invalid and failed saves stay until they change.
+  const [seen, setSeen] = React.useState(saved ? revision : -1);
   React.useEffect(() => {
     const listener = () => {
       setRevision(getSaveStatusRevision());
@@ -14,7 +20,12 @@ export function StatsSaveStatus(): R.ReactElement | null {
       unsubscribe();
     };
   }, [setRevision]);
-  if (!getSaveStatus().message) return null;
+  React.useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => setSeen(revision), SAVED_MESSAGE_MS);
+    return () => window.clearTimeout(timer);
+  }, [saved, revision]);
+  if (!status.message || (saved && seen === revision)) return null;
   return (
     <div className="dirty-stats-save-feedback">
       <hub.react.SaveStatus {...getSaveStatus()} />
@@ -54,6 +65,19 @@ export function refreshButton(loading: boolean, refresh: () => void) {
     <button className="btn btn-secondary dirty-ui-button" disabled={loading} onClick={refresh}>
       Refresh
     </button>
+  );
+}
+
+/** The top of a page without filters: the page menu, any actions of its own and Refresh. */
+export function pageHeading(selector: R.ReactNode, loading: boolean, refresh: () => void, actions?: R.ReactNode) {
+  return (
+    <div className="dirty-stats-dashboard-heading">
+      {selector}
+      <div className="dirty-stats-actions dirty-ui-control-row">
+        {actions}
+        {refreshButton(loading, refresh)}
+      </div>
+    </div>
   );
 }
 

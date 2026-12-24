@@ -2,6 +2,7 @@ import { ChartPage, SettingSelect, useChartPage, usePageChart } from "./ChartPag
 import { StatsState } from "./Primitives";
 import { aggregateConstellation, constellationScenes } from "../domain/analytics";
 import { constellationOption } from "../domain/chartOptions";
+import { formatCount } from "../domain/totals";
 import { React } from "../runtime";
 import { useStatsSetting } from "../settings";
 import type * as R from "react";
@@ -69,17 +70,17 @@ export function ConstellationPage(props: PageProps): R.ReactElement | null {
       summary={
         page.loading
           ? "Building constellation..."
-          : stats.totalScenes +
+          : formatCount(stats.totalScenes) +
             " matching scenes · " +
-            stats.totalPerformers +
+            formatCount(stats.totalPerformers) +
             " performers · " +
-            stats.nodes.length +
+            formatCount(stats.nodes.length) +
             " shown · " +
-            stats.totalConnections +
+            formatCount(stats.totalConnections) +
             " connections · " +
-            stats.links.length +
+            formatCount(stats.links.length) +
             " shown" +
-            (stats.hiddenConnections ? " · " + stats.hiddenConnections + " hidden" : "")
+            (stats.hiddenConnections ? " · " + formatCount(stats.hiddenConnections) + " hidden" : "")
       }
       failure="scenes"
       label="Cast constellation"

@@ -59,6 +59,9 @@ export function serializeDashboardFilter(filter: Partial<StatsFilter> | null) {
   return serialized;
 }
 
+/** For cards chosen by ID and pages that cover the whole library. */
+export const NO_FILTER: StatsFilter = { makeFindFilter: () => ({}), makeFilter: () => ({}), count: () => 0 };
+
 export function docsCaptureEnabled(search?: string) {
   return hub.captureEnabled(search);
 }

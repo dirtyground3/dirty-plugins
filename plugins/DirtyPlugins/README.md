@@ -21,6 +21,8 @@ organization or encoding run. The package also holds the server program every Di
 `dirty-plugins-hub`, built from the Go module in `native/dirtyplugins/`. Keep this
 folder named `dirtyPlugins`, beside the other plugins, so they can find it.
 `THIRD-PARTY-LICENSES.txt` lists the licenses of the code it contains.
+For DirtyStats it also asks StashDB, with the API key set in Stash; the
+[DirtyStats README](../DirtyStats/README.md#compared-with-stashdb) lists what is sent.
 
 The shared runtime includes the GraphQL client, plugin-configuration helpers,
 value coercion, stacked notifications, reusable React settings-card, section,

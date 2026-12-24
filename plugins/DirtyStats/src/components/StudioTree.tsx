@@ -3,6 +3,7 @@ import { StatsState } from "./Primitives";
 import { STUDIO_TREE_LEVELS, aggregateStudioTree, studioPath } from "../domain/analytics";
 import { studioTreeOption } from "../domain/chartOptions";
 import { STUDIO_TREE_QUERY } from "../domain/data";
+import { formatCount } from "../domain/totals";
 import { React } from "../runtime";
 import type * as R from "react";
 import type { PageProps } from "../props";
@@ -36,7 +37,11 @@ export function StudioTreePage(props: PageProps): R.ReactElement | null {
   return (
     <ChartPage
       page={page}
-      summary={page.loading ? "Loading scenes..." : stats.studios + " studios · " + stats.total + " matching scenes"}
+      summary={
+        page.loading
+          ? "Loading scenes..."
+          : formatCount(stats.studios) + " studios · " + formatCount(stats.total) + " matching scenes"
+      }
       failure="scenes"
       label="Scenes per studio"
       shown={stats.nodes.length}
@@ -49,9 +54,9 @@ export function StudioTreePage(props: PageProps): R.ReactElement | null {
         " levels. A gap in a ring is the share of scenes directly in the parent studio. Click a segment to zoom into that studio and show its scenes below; click the center to go back up."
       }
       omitted={
-        (stats.missingStudio ? stats.missingStudio + " scenes without a studio were omitted. " : "") +
+        (stats.missingStudio ? formatCount(stats.missingStudio) + " scenes without a studio were omitted. " : "") +
         (stats.merged
-          ? stats.merged +
+          ? formatCount(stats.merged) +
             " scenes from studios below level " +
             STUDIO_TREE_LEVELS +
             " count toward their level " +

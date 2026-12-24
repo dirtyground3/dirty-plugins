@@ -549,41 +549,6 @@ assert.deepEqual(
   "count vs rating series uses [rating, count]",
 );
 assert.equal(countSeries[0].id, "1");
-const repeatOffenders = a.aggregateRepeatOffenders([
-  { id: "a", title: "Favorite", play_count: 10 },
-  { id: "b", title: "Second", play_count: 5 },
-  { id: "c", title: "Unwatched", play_count: null },
-  { id: "d", title: "Third", play_count: 5 },
-  { id: "a", title: "Duplicate", play_count: 99 },
-]);
-assert.equal(repeatOffenders.totalScenes, 4, "repeat-offender curve counts distinct scenes");
-assert.equal(repeatOffenders.viewedScenes, 3);
-assert.equal(repeatOffenders.totalViews, 20);
-assert.equal(repeatOffenders.topCount, 1);
-assert.equal(repeatOffenders.topShare, 50);
-assert.deepEqual(
-  JSON.parse(
-    JSON.stringify(repeatOffenders.rows.map(row => [row.id, row.rank, row.views, row.sceneShare, row.viewShare])),
-  ),
-  [
-    ["a", 1, 10, 25, 50],
-    ["b", 2, 5, 50, 75],
-    ["d", 3, 5, 75, 100],
-    ["c", 4, 0, 100, 100],
-  ],
-);
-const repeatSeries = a.repeatOffenderSeriesData(repeatOffenders, "b");
-assert.deepEqual(
-  JSON.parse(JSON.stringify(repeatSeries[0].value)),
-  [0, 0],
-  "the concentration curve starts at the origin",
-);
-assert.equal(repeatSeries[2].itemStyle.borderColor, "#fff", "the selected scene is highlighted");
-assert.equal(a.repeatOffenderRowAtShare(repeatOffenders, 26).id, "a");
-assert.equal(a.repeatOffenderRowAtShare(repeatOffenders, 49).id, "b");
-assert.equal(a.repeatOffenderRowAtShare(repeatOffenders, 100).id, "c");
-assert.equal(a.repeatOffenderRowAtShare(repeatOffenders, NaN), null);
-assert.equal(a.aggregateRepeatOffenders([]).topShare, 0);
 const gib = 1024 ** 3;
 const efficiency = a.aggregateQualityEfficiency([
   { id: "a", title: "Balanced", rating100: 90, files: [{ id: "fa", size: gib, duration: 600 }] },
@@ -723,6 +688,17 @@ for (const theme of ["classic", "candy", "tropical", "arcade", "paper", "destijl
   }
 }
 a.statsSettings.visualTheme = savedTagTheme;
+{
+  const rows = [7, 8, 9].map(rating => ({ id: String(rating), name: String(rating), rating, scenes: 1 }));
+  const colors = Array.from(a.tagDnaSeriesData({ rows }, "rating", 0, null), item => item.itemStyle.color);
+  const ends = [0, 10].map(rating => ({ id: String(rating), name: String(rating), rating, scenes: 1 }));
+  const [lowest, highest] = Array.from(
+    a.tagDnaSeriesData({ rows: ends }, "rating", 0, null),
+    item => item.itemStyle.color,
+  );
+  assert.equal(new Set(colors).size, 3);
+  assert.deepEqual([colors[0], colors[2]], [lowest, highest], "close ratings still use the whole color range");
+}
 assert.deepEqual(
   JSON.parse(
     JSON.stringify(
@@ -1110,6 +1086,18 @@ assert.equal(a.aggregateGrowth([], 0).points.length, 0);
 assert.equal(a.aggregateGrowth([{ id: "0", created_at: "2026-01-02", files: [{ size: 0 }] }], 0).included, 1);
 assert.equal(a.formatBytes(1024 ** 4), "1 TiB");
 assert.equal(a.formatBytes(0), "0 B");
+{
+  const GIB = 1024 ** 3;
+  const axis = (top, unit) => {
+    const { max, interval } = a.growthAxis(top);
+    return [interval / unit, max / unit];
+  };
+  assert.deepEqual(axis(7.28 * 1024 * GIB, 1024 * GIB), [2, 8]);
+  assert.deepEqual(axis(300 * GIB, GIB), [100, 400]);
+  assert.deepEqual(axis(1100 * GIB, GIB), [256, 1280], "steps near a TiB still read as round sizes");
+  assert.deepEqual(axis(0.5, 1), [1, 1]);
+  assert.equal(a.growthAxis(0).max, null, "an empty chart keeps ECharts' own axis");
+}
 const datedScenes = [
   {
     id: "1",
@@ -1149,6 +1137,25 @@ assert.ok(
     .reason.includes("No growth"),
 );
 assert.ok(a.forecastGrowth(a.aggregateGrowth([], forecastNow), 200, forecastNow).reason.includes("No matching"));
+assert.ok(a.forecastGrowth(forecastStats, 200, forecastNow).reason.includes("No growth"), "one import is not a trend");
+{
+  // 1000 bytes imported at once, then 2 a day by creation date; 2 every 4 days by scene date.
+  const DAY = 86400000,
+    now = Date.parse("2026-06-30T15:00:00Z"),
+    day = offset => new Date(Date.parse("2026-06-30") - offset * DAY).toISOString().slice(0, 10);
+  const scenes = [{ id: "import", created_at: day(100), date: "2010-01-01", files: [{ size: 1000 }] }];
+  for (let offset = 99; offset >= 0; offset--)
+    scenes.push({ id: String(offset), created_at: day(offset), date: day(offset * 4), files: [{ size: 2 }] });
+  const forecastFor = basis => a.forecastGrowth(a.aggregateGrowth(scenes, now, basis), 1400, now);
+  assert.ok(Math.abs(forecastFor("created_at").rate - 2) < 0.1, "the first import does not count as daily growth");
+  assert.ok(Math.abs(forecastFor("scene_date").rate - 0.5) < 0.05, "the forecast follows the chosen date");
+  for (const grouping of ["day", "month", "year"])
+    assert.deepEqual(
+      Array.from(a.aggregateGrowth(scenes, now, "created_at", grouping).points.at(-1)),
+      Array.from(forecastFor("created_at").points[0]),
+      "a curve by " + grouping + " ends where its forecast starts",
+    );
+}
 assert.deepEqual(
   JSON.parse(
     JSON.stringify(
@@ -1375,6 +1382,12 @@ async function testNativeRouteLoading() {
   const commit = () => effects.splice(0).map(effect => effect());
   const flush = () => new Promise(resolve => setImmediate(resolve));
 
+  for (const page of ["totals", "plays", "highlights", "skim", "missing", "careers", "discover", "dashboard"]) {
+    pathname = "/plugins/dirty-stats/" + page;
+    const view = render();
+    assert.ok(!view.children.some(child => child?.props.page), page + " has no filter bar");
+    assert.ok(view.children[1].props.selector, page + " shows the page menu itself");
+  }
   render();
   assert.equal(pageTitles.at(-1), "Dashboard - DirtyStats");
   const dashboardCleanup = commit();
@@ -1461,7 +1474,6 @@ async function testNativeRouteLoading() {
     "performerScatter",
     "performerSceneRatings",
     "countRating",
-    "repeatOffenders",
     "qualityEfficiency",
     "studios",
     "studioTree",

@@ -4,18 +4,18 @@ export const LIBRARY_STATS_QUERY =
   "query DirtyStatsLibraryTotals{stats{scene_count scenes_size scenes_duration image_count images_size gallery_count performer_count studio_count group_count tag_count total_o_count total_play_duration total_play_count scenes_played}}";
 
 const SIZE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
-// Stash's own duration units: a month is 30 days and a year 365.
-const DURATION_UNITS: Array<[string, number]> = [
-  ["Y", 31536000],
-  ["M", 2592000],
-  ["W", 604800],
-  ["D", 86400],
-  ["h", 3600],
-  ["m", 60],
-  ["s", 1],
-];
 
-const count = (value: number) => Number(value || 0).toLocaleString("en");
+/** Every count Stats prints: thousands are separated. */
+export const formatCount = (value: number) => Number(value || 0).toLocaleString("en");
+
+/** A share of a whole. It says 0% or 100% only when that is exact. */
+export function formatShare(part: number, total: number) {
+  if (!part || !total) return "0%";
+  if (part >= total) return "100%";
+  const share = (part / total) * 100;
+  if (share < 1) return "<1%";
+  return (share < 99 ? Math.round(share) : Math.floor(share * 10) / 10) + "%";
+}
 
 /** Sizes as the native statistics page shows them: one decimal from GiB up, whole numbers below. */
 export function formatLibrarySize(bytes: number) {
@@ -28,35 +28,35 @@ export function formatLibrarySize(bytes: number) {
   return size.toLocaleString("en", { maximumFractionDigits: unit >= 3 ? 1 : 0 }) + " " + SIZE_UNITS[unit];
 }
 
-/** Durations as the native statistics page shows them: the three largest non-zero units, or a dash. */
+/** Durations in days, with hours below ten days; shorter ones in hours, minutes or seconds. */
 export function formatLibraryDuration(seconds: number) {
-  let remaining = Number(seconds) || 0;
-  const parts: string[] = [];
-  for (const [unit, length] of DURATION_UNITS) {
-    const amount = Math.floor(remaining / length);
-    if (!amount) continue;
-    remaining %= length;
-    parts.push(amount + unit);
-  }
-  return parts.slice(0, 3).join(" ") || "-";
+  const total = Math.floor(Number(seconds) || 0),
+    days = Math.floor(total / 86400),
+    hours = Math.floor((total % 86400) / 3600),
+    minutes = Math.floor((total % 3600) / 60);
+  if (days >= 10) return formatCount(days) + " days";
+  if (days) return days + (days === 1 ? " day" : " days") + (hours ? " " + hours + "h" : "");
+  if (hours) return hours + "h" + (minutes ? " " + minutes + "m" : "");
+  if (minutes) return minutes + "m";
+  return total ? total + "s" : "-";
 }
 
 /** The figures of Stash's statistics page, in its order. */
 export function libraryTotals(stats: LibraryStats) {
   return [
     { label: "Scenes size", value: formatLibrarySize(stats.scenes_size) },
-    { label: "Scenes", value: count(stats.scene_count) },
-    { label: "Groups", value: count(stats.group_count) },
+    { label: "Scenes", value: formatCount(stats.scene_count) },
+    { label: "Groups", value: formatCount(stats.group_count) },
     { label: "Scenes duration", value: formatLibraryDuration(stats.scenes_duration) },
-    { label: "Performers", value: count(stats.performer_count) },
+    { label: "Performers", value: formatCount(stats.performer_count) },
     { label: "Images size", value: formatLibrarySize(stats.images_size) },
-    { label: "Galleries", value: count(stats.gallery_count) },
-    { label: "Images", value: count(stats.image_count) },
-    { label: "Studios", value: count(stats.studio_count) },
-    { label: "Tags", value: count(stats.tag_count) },
-    { label: "Total O-count", value: count(stats.total_o_count) },
-    { label: "Total play count", value: count(stats.total_play_count) },
-    { label: "Scenes played", value: count(stats.scenes_played) },
+    { label: "Galleries", value: formatCount(stats.gallery_count) },
+    { label: "Images", value: formatCount(stats.image_count) },
+    { label: "Studios", value: formatCount(stats.studio_count) },
+    { label: "Tags", value: formatCount(stats.tag_count) },
+    { label: "Total O-count", value: formatCount(stats.total_o_count) },
+    { label: "Total play count", value: formatCount(stats.total_play_count) },
+    { label: "Scenes played", value: formatCount(stats.scenes_played) },
     { label: "Total play duration", value: formatLibraryDuration(stats.total_play_duration) },
   ];
 }

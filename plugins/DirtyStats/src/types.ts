@@ -79,15 +79,6 @@ export interface StatsPerformerSceneRatingPoint {
   ratedScenes: number;
   unratedScenes: number;
 }
-export interface StatsRepeatRow {
-  id: string;
-  title: string;
-  rank: number;
-  views: number;
-  cumulativeViews: number;
-  sceneShare: number;
-  viewShare: number;
-}
 export interface StatsQualityPoint {
   id: string;
   title: string;
@@ -107,6 +98,7 @@ export interface StatsStudioPoint {
   bytes: number;
 }
 export interface StatsStudioRef {
+  stash_ids?: StashId[];
   id: string;
   name?: string;
   image_path?: string;
@@ -176,8 +168,13 @@ export interface StatsFile {
   mod_time?: string | null;
   duration?: number | null;
 }
+export interface StashId {
+  endpoint: string;
+  stash_id: string;
+}
 export interface StatsPerformer {
   id: string;
+  stash_ids?: StashId[];
   name?: string;
   birthdate?: string | null;
   death_date?: string | null;
@@ -192,6 +189,9 @@ export interface StatsPerformerWithSceneRatings extends StatsPerformer {
 }
 export interface StatsScene {
   id: string;
+  stash_ids?: StashId[];
+  play_duration?: number | null;
+  resume_time?: number | null;
   title?: string;
   date?: string | null;
   created_at?: string | null;
@@ -202,6 +202,9 @@ export interface StatsScene {
   o_counter?: number | null;
   studio?: StatsStudioRef | null;
   tags?: Array<{ id: string; name: string }>;
+  play_history?: string[] | null;
+  o_history?: string[] | null;
+  paths?: { screenshot?: string | null } | null;
 }
 export interface BirthdayEntry {
   id: string;
@@ -240,6 +243,7 @@ export interface GrowthZoomOption {
 }
 export interface ChartInstance {
   getModel(): {
+    getSeriesByIndex(index: number): { getData(): { getItemLayout(index: number): ArrayLike<number> | undefined } };
     getComponent(
       name: string,
     ): { coordinateSystem?: { getRect(): { x: number; y: number; width: number; height: number } } } | null;
@@ -324,6 +328,12 @@ export interface DashboardWidgetModel {
   options: WidgetOptions;
   filter: SavedFilter;
 }
+/** What a click on a widget's chart shows: the scenes or performers behind it. */
+export interface DashboardSelection {
+  title: string;
+  entity: "scenes" | "performers";
+  ids: string[];
+}
 export interface DashboardResource {
   key: string;
   group: string;
@@ -385,4 +395,6 @@ export interface WidgetOptions extends Record<string, SettingValue> {
   maxPerformers: number;
   minShared: number;
   upcomingCount: number;
+  period: string;
+  cast: string;
 }

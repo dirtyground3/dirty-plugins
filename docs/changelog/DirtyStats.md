@@ -2,6 +2,28 @@
 
 Newest first. Each GitHub Release of DirtyStats uses the entry that names its version.
 
+- **DirtyStats 1.3.0:** new statistics, a yearly rewind and a new default dashboard.
+  - **Highlights** shows your top scenes and performers, forgotten favorites, the best new arrivals and your all-time top
+    ten. Rankings use plays and the O count. Its widget covers the last week, month or year.
+  - **Rewind** looks back at your year in a few full-screen cards. It opens once, on your first visit between December 15
+    and the end of January, and **Highlights** has a button to see it again.
+  - **Play activity** is a calendar of the days you watch, with your usual hours and days of the week.
+  - **Skim or stay** shows how long you watch compared with how long scenes last, and which tags and performers hold you.
+  - **What you’re missing**, **Career timeline** and **Discover performers** compare your library with StashDB: scenes you
+    don't have, the years of your favorites' careers you own, and people they worked with who are new to you. They need the
+    StashDB box set up in Stash and DirtyPlugins 1.2.1. When you open one, StashDB receives the IDs of your 25 most played
+    performers and 25 largest studios, but not the list of what you have.
+  - The default dashboard is new. A dashboard you already have stays as it is, except that one from before this version gets
+    **Play activity** and **Highlights** once. **Use default dashboard** in **Edit dashboard** switches to the new one.
+  - Widgets have a new **Wide** size. Clicking a chart in a widget shows the scenes or performers behind it without leaving
+    the dashboard.
+  - Every widget has its own page in the menu, including **Default stats**. The filter bar shows only on pages where
+    filtering helps.
+  - Ratings are bars instead of pies, and all pages and widgets have a cleaner look.
+  - The **Content growth** forecast starts today, follows the chosen date basis and is no longer thrown off by one big
+    import. Select a period to use the growth of exactly those dates.
+  - The **Repeat-offender curve** is gone.
+
 - **DirtyStats 1.2.0:** other Stash pages load far less, and no Python needed.
   - Python is no longer needed. DirtyPlugins now includes the program that does the
     server work, for Windows, Linux and macOS.

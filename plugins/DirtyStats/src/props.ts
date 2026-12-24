@@ -4,7 +4,9 @@ import type { SavedFilter, StatsFilter } from "./runtime";
 import type {
   BirthdayEntry,
   BirthdaySelection,
+  ChartEvent,
   ChartOption,
+  DashboardSelection,
   DashboardWidgetModel,
   ResourceState,
   SettingValue,
@@ -14,6 +16,10 @@ import type {
 export interface PageProps {
   filter: StatsFilter;
   performerMode?: boolean;
+}
+/** A page without Stash's filter bar shows the page menu itself. */
+export interface UnfilteredPageProps {
+  selector: R.ReactNode;
 }
 export interface PerformerCardsProps {
   performers: Array<StatsPerformer & { deceased?: boolean }>;
@@ -54,6 +60,10 @@ export interface ChartProps {
   option: ChartOption;
   label: string;
   map?: boolean;
+  /** Called with the clicked bar, dot, country or line of the series. */
+  onSelect?(event: ChartEvent): void;
+  /** Called with the axis values of a click anywhere inside the axes, so thin bars are easy to hit. */
+  onPlot?(value: number[]): void;
 }
 export interface CardWidgetProps {
   widget: DashboardWidgetModel;
@@ -99,6 +109,8 @@ export interface FilterChooserProps {
 export interface FilterDialogProps {
   labelId: string;
   title: string;
+  /** Names the close button. */
+  closeLabel?: string;
   onClose(): void;
   children?: R.ReactNode;
 }
@@ -115,6 +127,8 @@ export interface DashboardWidgetProps {
   onSize(size: string): void;
   onFilter(): void;
   onOptions(options: DashboardWidgetModel["options"]): void;
+  /** Opens the scenes or performers behind a chart. Must be stable: the widget's body is memoized. */
+  onSelect?(selection: DashboardSelection): void;
 }
 export interface DashboardPageProps {
   selector?: R.ReactNode;

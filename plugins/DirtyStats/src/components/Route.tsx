@@ -1,17 +1,40 @@
 import { DashboardPage } from "../dashboard/Page";
 import { FilterStatisticSelector, StatisticSelector } from "./Filters";
+import { HighlightsPage } from "./Highlights";
+import { CareersPage } from "./Careers";
+import { DiscoverPage } from "./Discover";
+import { MissingPage } from "./Missing";
+import { PlayActivityPage } from "./Plays";
 import { StatsSaveStatus, StatsState } from "./Primitives";
+import { RewindInvite } from "./Rewind";
+import { SkimPage } from "./Skim";
+import { LibraryTotalsPage } from "./Totals";
 import { nativeFilterQuery, statisticFilterSearch } from "../domain/filters";
 import { entries, statisticOrder } from "../domain/registry";
 import { React, api, hub } from "../runtime";
 import { setStatsSettingExtra, statsSettingsReady } from "../settings";
 import type * as R from "react";
+import type { UnfilteredPageProps } from "../props";
+
+/** Pages about the whole library or your own viewing. The others analyze a group chosen with Stash's filters. */
+const UNFILTERED: Record<string, R.ComponentType<UnfilteredPageProps>> = {
+  dashboard: DashboardPage,
+  libraryTotals: LibraryTotalsPage,
+  playActivity: PlayActivityPage,
+  highlights: HighlightsPage,
+  skim: SkimPage,
+  missing: MissingPage,
+  careers: CareersPage,
+  discover: DiscoverPage,
+};
+
 export function DirtyStatsRoute(): R.ReactElement | null {
   const page = React.useRef<HTMLElement>(null);
   const location = api.libraries.ReactRouterDOM.useLocation();
   const history = api.libraries.ReactRouterDOM.useHistory();
   const statistic = statisticOrder.find(key => entries[key].route === location.pathname) || "origin";
   hub.react.usePageTitle("DirtyStats", entries[statistic].label);
+  const Unfiltered = UNFILTERED[statistic];
   const sceneView = entries[statistic].entity === "scenes";
   // Readiness belongs to the view that loaded its native components. A route
   // change renders before its effect runs, so a shared boolean can mount the
@@ -24,7 +47,7 @@ export function DirtyStatsRoute(): R.ReactElement | null {
     let active = true;
     setReadyStatistic(null);
     setError("");
-    if (statistic === "dashboard")
+    if (Unfiltered)
       return () => {
         active = false;
       };
@@ -48,15 +71,16 @@ export function DirtyStatsRoute(): R.ReactElement | null {
     };
   }, [sceneView, statistic]);
   React.useEffect(() => {
-    if (!ready || statistic === "dashboard") return;
+    if (!ready || Unfiltered) return;
     const query = nativeFilterQuery(location.search);
     if (query) setStatsSettingExtra("statisticFilter_" + statistic, query);
   }, [ready, statistic, location.search]);
-  if (statistic === "dashboard") {
+  if (Unfiltered) {
     return (
       <main ref={page} className="dirty-stats-page dirty-stats-dashboard-page">
         <StatsSaveStatus />
-        <DashboardPage selector={<StatisticSelector value={statistic} />} />
+        <Unfiltered selector={<StatisticSelector value={statistic} />} />
+        <RewindInvite />
       </main>
     );
   }
@@ -78,6 +102,7 @@ export function DirtyStatsRoute(): R.ReactElement | null {
       ) : (
         <StatsState detail="Loading filters…" title="Loading" />
       )}
+      <RewindInvite />
     </main>
   );
 }

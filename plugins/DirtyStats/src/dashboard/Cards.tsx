@@ -3,7 +3,8 @@ import { PerformerCard, deceasedIds } from "../components/Cards";
 import { orderedCards } from "../domain/analytics";
 import { useDeletedCard } from "../domain/data";
 import { docsCaptureEnabled } from "../domain/filters";
-import { React, api, hub } from "../runtime";
+import { React, api } from "../runtime";
+import { useNativeCard } from "./useNativeCard";
 import type * as R from "react";
 import type { CardWidgetProps } from "../props";
 import type { EntityResponse, StatsPerformer } from "../types";
@@ -12,27 +13,7 @@ export function PerformerCardWidget(props: CardWidgetProps): R.ReactElement | nu
   const rows = props.rows,
     ids = rows.map(performer => String(performer.id)).filter(id => !deletedIds.includes(id));
   const docsCapture = docsCaptureEnabled(window.location.search);
-  const [ready, setReady] = React.useState(Boolean(api.components.PerformerCard));
-  const [error, setError] = React.useState("");
-  React.useEffect(() => {
-    if (docsCapture || !ids.length) return;
-    if (api.components.PerformerCard) {
-      setReady(true);
-      return;
-    }
-    let active = true;
-    hub.native
-      .ensureComponents("Performers", ["PerformerCard"])
-      .then(() => {
-        if (active) setReady(true);
-      })
-      .catch(loadError => {
-        if (active) setError(loadError.message || String(loadError));
-      });
-    return () => {
-      active = false;
-    };
-  }, [docsCapture, ids.length]);
+  const { ready, error } = useNativeCard("Performers", "PerformerCard", !docsCapture && ids.length > 0);
   const query = api.GQL.useFindPerformersQuery<EntityResponse<StatsPerformer>>({
     variables: {
       performer_ids: ids,

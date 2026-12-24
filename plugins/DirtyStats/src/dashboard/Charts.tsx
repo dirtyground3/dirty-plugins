@@ -1,7 +1,15 @@
 import { PerformerCardWidget } from "./Cards";
 import { Chart, State, axes, metric, widgetHeader } from "./Chart";
-import { aggregateAges, aggregateBirthdays } from "../domain/ages";
-import { libraryTotals } from "../domain/totals";
+import { highlightsWidget } from "./Highlights";
+import { careersWidget } from "./Careers";
+import { discoverWidget } from "./Discover";
+import { missingWidget } from "./Missing";
+import { skimWidget } from "./Skim";
+import { playActivityWidget } from "./Plays";
+import { LibraryTotals } from "./Totals";
+import { docsCaptureEnabled } from "../domain/filters";
+import { aggregateAges, aggregateBirthdays, scenesAtAge } from "../domain/ages";
+import { formatCount, formatShare } from "../domain/totals";
 import {
   aggregate,
   aggregateConstellation,
@@ -9,44 +17,65 @@ import {
   aggregatePerformerSceneRatings,
   aggregateQualityEfficiency,
   aggregateRatings,
-  aggregateRepeatOffenders,
   aggregateScatter,
   aggregateStudioTree,
   aggregateStudios,
   aggregateTagClusters,
   aggregateTagDna,
   birthdayDayLabel,
+  constellationLayout,
+  constellationScenes,
   countRatingLabel,
   countryIndex,
+  countryPerformers,
   originMapOption,
   qualityEfficiencySeriesData,
-  repeatOffenderSeriesData,
+  ratingBars,
+  sceneRating,
+  studioPath,
   tagBarSeriesData,
   tagDnaMetricLabel,
+  tagDnaScenes,
   tagDnaSeriesData,
 } from "../domain/analytics";
-import { WIDGETS, resourceKey } from "../domain/dashboard";
+import { WIDGETS, contentSize, resourceKey } from "../domain/dashboard";
 import {
   performerSceneRatingSeriesData,
+  ratingOption,
   studioTreeOption,
   tagBarOption,
   tagClusterOption,
 } from "../domain/chartOptions";
-import { aggregateGrowth, forecastGrowth, formatBytes } from "../domain/growth";
+import {
+  aggregateGrowth,
+  forecastGrowth,
+  formatBytes,
+  growthAxis,
+  growthBucket,
+  growthBucketEnd,
+  scenesInPeriod,
+} from "../domain/growth";
 import { React, world } from "../runtime";
-import { themeColor, chartColors } from "../settings";
+import { themeColor } from "../settings";
 import type * as R from "react";
 import type {
   BirthdayEntry,
   Capacity,
   ChartEvent,
   ChartOption,
+  DashboardSelection,
   DashboardWidgetModel,
   ResourceState,
   StatsPerformer,
   StatsScene,
 } from "../types";
 type StatsEntity = StatsScene & StatsPerformer;
+type Select = ((selection: DashboardSelection) => void) | undefined;
+/** Opens what a click on a chart points at, if it points at anything. */
+function show(select: Select, entity: DashboardSelection["entity"], title: string, rows: Array<{ id: string }>) {
+  const ids = Array.from(new Set(rows.map(row => String(row.id))));
+  if (ids.length) select?.({ entity, title, ids });
+}
 const MONTHS = [
   "January",
   "February",
@@ -65,54 +94,46 @@ export function ratingWidget(
   items: StatsEntity[],
   widget: DashboardWidgetModel,
   entity: string,
+  select?: Select,
 ): R.ReactElement | null {
   const stats = aggregateRatings(items, widget.options.rounding);
   const rated = stats.rows.filter(row => row.name !== "Unrated").reduce((sum, row) => sum + row.value, 0);
-  const data = stats.rows.map(row => ({
-    name: row.name === "Unrated" ? "Unrated" : row.name + "/10",
-    value: row.value,
-  }));
+  const plural = entity + "s";
+  const bars = ratingBars(stats.rows, widget.options.rounding, false);
+  const base = ratingOption(bars, stats.total, plural);
   const option: ChartOption = {
+    ...base,
     backgroundColor: "transparent",
-    color: chartColors().palette,
-    tooltip: { trigger: "item", renderMode: "richText" },
-    legend: {
-      show: widget.size === "large",
-      type: "scroll",
-      bottom: 0,
-      textStyle: { color: themeColor("text") },
-    },
-    series: [
-      {
-        type: "pie",
-        radius: widget.size === "small" ? ["58%", "82%"] : ["34%", "70%"],
-        center: ["50%", widget.size === "large" ? "43%" : "50%"],
-        label: {
-          show: widget.size !== "small",
-          color: themeColor("text"),
-          formatter: widget.size === "large" ? "{b}: {c}" : "{b}",
-        },
-        data,
-      },
-    ],
+    grid: { ...base.grid, left: 2, right: 2, top: 20, bottom: 2 },
   };
   return (
     <React.Fragment>
-      {widgetHeader(
-        widget,
-        metric(entity + "s", stats.total),
-        metric("rated", stats.total ? Math.round((rated * 100) / stats.total) + "%" : "0%"),
-      )}
-      {stats.total ? (
-        <Chart option={option} label={entity + " rating distribution"} />
+      {widgetHeader(widget, metric(plural, stats.total), metric("rated", formatShare(rated, stats.total)))}
+      {bars.length ? (
+        <Chart
+          option={option}
+          label={entity + " rating distribution"}
+          onPlot={([index]) =>
+            show(
+              select,
+              entity === "scene" ? "scenes" : "performers",
+              (entity === "scene" ? "Scenes" : "Performers") + " rated " + bars[index]?.name + "/10",
+              items.filter(item => sceneRating(item, widget.options.rounding) === bars[index]?.name),
+            )
+          }
+        />
       ) : (
-        <State title={"No " + entity + "s"} detail="The library has no data for this statistic." />
+        <State title={"No rated " + plural} detail="Ratings you give in Stash will show here." />
       )}
     </React.Fragment>
   );
 }
 
-export function originWidget(performers: StatsPerformer[], widget: DashboardWidgetModel): R.ReactElement | null {
+export function originWidget(
+  performers: StatsPerformer[],
+  widget: DashboardWidgetModel,
+  select?: Select,
+): R.ReactElement | null {
   const countries = countryIndex(world ? world.features : []);
   const stats = aggregate(performers, countries);
   if (!world)
@@ -139,20 +160,36 @@ export function originWidget(performers: StatsPerformer[], widget: DashboardWidg
             metric("top country", stats.rows.length ? stats.rows[0].name : "—"),
           )
         : null}
-      <Chart option={option} map={true} label="Performer origin world map. Hover a country for its exact count." />
+      <Chart
+        option={option}
+        map={true}
+        label="Performer origin world map. Hover a country for its exact count."
+        onSelect={event =>
+          event.name &&
+          show(select, "performers", "Performers from " + event.name, countryPerformers(performers, event.name))
+        }
+      />
     </React.Fragment>
   );
 }
 
+const GROWTH_TITLES: Record<string, string> = {
+  created_at: "Scenes added in ",
+  mod_time: "Files modified in ",
+  scene_date: "Scenes from ",
+};
 export function growthWidget(
   scenes: StatsScene[],
   capacity: Capacity | null,
   widget: DashboardWidgetModel,
   capacityError?: string,
+  select?: Select,
 ): R.ReactElement | null {
   const stats = aggregateGrowth(scenes, null, widget.options.dateBasis, widget.options.grouping);
   const daily = aggregateGrowth(scenes, null, widget.options.dateBasis, "day");
   const forecast = forecastGrowth(daily, capacity && capacity.total);
+  const showCapacity = widget.options.showCapacity && capacity && capacity.total > 0,
+    showForecast = widget.options.showForecast && forecast.points;
   const option: ChartOption = {
     backgroundColor: "transparent",
     useUTC: true,
@@ -163,7 +200,7 @@ export function growthWidget(
       bottom: widget.size === "large" ? 45 : 20,
       containLabel: widget.size !== "small",
     },
-    tooltip: { trigger: "axis", renderMode: "richText" },
+    tooltip: { trigger: "axis", renderMode: "richText", valueFormatter: formatBytes },
     xAxis: {
       type: "time",
       axisLabel: { show: widget.size !== "small", color: themeColor("muted"), hideOverlap: true },
@@ -172,6 +209,7 @@ export function growthWidget(
     yAxis: {
       type: "value",
       min: 0,
+      ...growthAxis(showCapacity || showForecast ? Math.max(stats.bytes, capacity!.total) : stats.bytes),
       axisLabel: {
         show: widget.size !== "small",
         color: themeColor("muted"),
@@ -191,24 +229,25 @@ export function growthWidget(
         markLine: {
           silent: true,
           symbol: "none",
-          data:
-            widget.options.showCapacity && capacity && capacity.total > 0
-              ? [
-                  {
-                    yAxis: capacity.total,
-                    label: {
-                      color: themeColor("text"),
-                      formatter: "Capacity " + formatBytes(capacity.total),
-                    },
-                    lineStyle: { color: themeColor("muted"), type: "dashed" },
+          data: showCapacity
+            ? [
+                {
+                  yAxis: capacity.total,
+                  label: {
+                    position: "insideStartTop",
+                    color: themeColor("text"),
+                    fontSize: 10,
+                    formatter: "Capacity " + formatBytes(capacity.total),
                   },
-                ]
-              : [],
+                  lineStyle: { color: themeColor("muted"), type: "dashed" },
+                },
+              ]
+            : [],
         },
       },
     ],
   };
-  if (widget.options.showForecast && forecast.points)
+  if (showForecast)
     option.series.push({
       name: "Forecast",
       type: "line",
@@ -232,7 +271,24 @@ export function growthWidget(
         <State title="Source capacity unavailable" detail={capacityError} />
       ) : null}
       {stats.points.length ? (
-        <Chart option={option} label="Cumulative content growth" />
+        <Chart
+          option={option}
+          label="Cumulative content growth"
+          onPlot={([time]) => {
+            const { dateBasis, grouping } = widget.options;
+            // A month can be a pixel wide, so a click means the nearest one with content. The forecast has none.
+            const nearest = stats.points.reduce((best, point) =>
+              Math.abs(point[0] - time) < Math.abs(best[0] - time) ? point : best,
+            )[0];
+            if (time > stats.points[stats.points.length - 1][0]) return;
+            const start = growthBucket(nearest, grouping);
+            const name = new Date(start)
+              .toISOString()
+              .slice(0, grouping === "year" ? 4 : grouping === "month" ? 7 : 10);
+            const period = [start, growthBucketEnd(start, grouping)];
+            show(select, "scenes", GROWTH_TITLES[dateBasis] + name, scenesInPeriod(scenes, dateBasis, period));
+          }}
+        />
       ) : (
         <State title="No dated content" detail="No files have usable dates and sizes." />
       )}
@@ -240,7 +296,7 @@ export function growthWidget(
   );
 }
 
-export function ageWidget(scenes: StatsScene[], widget: DashboardWidgetModel): R.ReactElement | null {
+export function ageWidget(scenes: StatsScene[], widget: DashboardWidgetModel, select?: Select): R.ReactElement | null {
   const stats = aggregateAges(scenes);
   const summary = [];
   if (widget.options.showSceneCount) summary.push(metric("scenes", stats.countedScenes));
@@ -249,7 +305,7 @@ export function ageWidget(scenes: StatsScene[], widget: DashboardWidgetModel): R
       metric(
         "mode age",
         stats.modeAge == null ? "—" : stats.modeAge,
-        stats.modeCount ? stats.modeCount + " scenes" : "",
+        stats.modeCount ? formatCount(stats.modeCount) + " scenes" : "",
       ),
     );
   if (widget.options.showMedianAge)
@@ -287,7 +343,14 @@ export function ageWidget(scenes: StatsScene[], widget: DashboardWidgetModel): R
     <React.Fragment>
       {summary.length ? widgetHeader(widget, ...summary) : null}
       {stats.rows.length ? (
-        <Chart option={option} label="Scenes by performer age at scene date" />
+        <Chart
+          option={option}
+          label="Scenes by performer age at scene date"
+          onPlot={([index]) => {
+            const row = stats.rows[index];
+            if (row) show(select, "scenes", "Scenes with a performer aged " + row.age, scenesAtAge(scenes, row.age));
+          }}
+        />
       ) : (
         <State title="No age data" detail="Scene dates and full performer birthdates are required." />
       )}
@@ -300,6 +363,8 @@ export function scatterWidget(
   widget: DashboardWidgetModel,
   names: string[],
   highlighted: number | null,
+  entity: DashboardSelection["entity"],
+  select?: Select,
 ): R.ReactElement | null {
   const chartAxes = axes(widget.size, names[0], names[1]);
   const option: ChartOption = {
@@ -326,7 +391,11 @@ export function scatterWidget(
         highlighted != null ? metric("highlighted", highlighted) : null,
       )}
       {points.length ? (
-        <Chart option={option} label={names[0] + " versus " + names[1]} />
+        <Chart
+          option={option}
+          label={names[0] + " versus " + names[1]}
+          onSelect={event => show(select, entity, event.data.name, [event.data])}
+        />
       ) : (
         <State title="No rated data" detail="No matching records contain the required values." />
       )}
@@ -337,19 +406,22 @@ export function scatterWidget(
 export function performerScatterWidget(
   performers: StatsPerformer[],
   widget: DashboardWidgetModel,
+  select?: Select,
 ): R.ReactElement | null {
   const stats = aggregateScatter(performers, widget.options.minRating, widget.options.maxScenes);
   const points = stats.points.map(point => ({
+    id: point.id,
     name: point.name,
     value: [point.rating, point.scenes],
     itemStyle: { color: point.highlight ? themeColor("accent") : themeColor("primary") },
   }));
-  return scatterWidget(points, widget, ["Rating", "Scenes"], stats.highlights);
+  return scatterWidget(points, widget, ["Rating", "Scenes"], stats.highlights, "performers", select);
 }
 
 export function performerSceneRatingsWidget(
   performers: StatsPerformer[],
   widget: DashboardWidgetModel,
+  select?: Select,
 ): R.ReactElement | null {
   const stats = aggregatePerformerSceneRatings(performers);
   const chartAxes = axes(widget.size, "Performer rating (out of 10)", "Average scene rating (out of 10)");
@@ -391,7 +463,11 @@ export function performerSceneRatingsWidget(
     <React.Fragment>
       {widgetHeader(widget, metric("performers", stats.points.length))}
       {stats.points.length ? (
-        <Chart option={option} label="Performer rating versus average scene rating" />
+        <Chart
+          option={option}
+          label="Performer rating versus average scene rating"
+          onSelect={event => show(select, "performers", event.data.name, [event.data])}
+        />
       ) : (
         <State title="No rated data" detail="Performers need both a rating and at least one rated scene." />
       )}
@@ -399,111 +475,28 @@ export function performerSceneRatingsWidget(
   );
 }
 
-export function countRatingWidget(scenes: StatsScene[], widget: DashboardWidgetModel): R.ReactElement | null {
+export function countRatingWidget(
+  scenes: StatsScene[],
+  widget: DashboardWidgetModel,
+  select?: Select,
+): R.ReactElement | null {
   const stats = aggregateCountRating(scenes, widget.options.metric);
-  const points = stats.points.map(point => ({ name: point.title, value: [point.rating, point.count] }));
-  return scatterWidget(points, widget, ["Scene rating", countRatingLabel(widget.options.metric)], null);
-}
-
-export function repeatOffenderWidget(scenes: StatsScene[], widget: DashboardWidgetModel): R.ReactElement | null {
-  const stats = aggregateRepeatOffenders(scenes);
-  const data = repeatOffenderSeriesData(stats, null);
-  const option: ChartOption = {
-    backgroundColor: "transparent",
-    grid: {
-      left: 8,
-      right: 12,
-      top: 10,
-      bottom: widget.size === "large" ? 42 : 18,
-      containLabel: widget.size !== "small",
-    },
-    tooltip: {
-      trigger: "item",
-      renderMode: "richText",
-      formatter: (p: ChartEvent) => {
-        if (!p.data || !p.data.id) return p.seriesName;
-        return (
-          p.data.title +
-          "\n" +
-          p.data.views +
-          " views\nTop " +
-          p.value[0].toFixed(1) +
-          "% account for " +
-          p.value[1].toFixed(1) +
-          "% of views"
-        );
-      },
-    },
-    xAxis: {
-      type: "value",
-      name: widget.size === "large" ? "Scenes ranked by views (%)" : "",
-      min: 0,
-      max: 100,
-      axisLabel: { show: widget.size !== "small", color: themeColor("muted"), formatter: "{value}%" },
-      axisLine: { lineStyle: { color: themeColor("border") } },
-      splitLine: { show: widget.size !== "small", lineStyle: { color: themeColor("grid") } },
-    },
-    yAxis: {
-      type: "value",
-      name: widget.size === "large" ? "Cumulative views (%)" : "",
-      min: 0,
-      max: 100,
-      axisLabel: { show: widget.size !== "small", color: themeColor("muted"), formatter: "{value}%" },
-      splitLine: { show: widget.size !== "small", lineStyle: { color: themeColor("grid") } },
-    },
-    series: [
-      {
-        name: "Cumulative views",
-        type: "line",
-        showSymbol: false,
-        sampling: "lttb",
-        lineStyle: { color: themeColor("primary"), width: 3 },
-        areaStyle: { color: themeColor("primary"), opacity: 0.16 },
-        data,
-        markArea: {
-          silent: true,
-          label: { show: widget.size === "large", color: themeColor("text"), formatter: "Top 5%" },
-          itemStyle: { color: themeColor("accent"), opacity: 0.1 },
-          data: [[{ xAxis: 0 }, { xAxis: 5 }]],
-        },
-      },
-      {
-        name: "Equal distribution",
-        type: "line",
-        showSymbol: false,
-        silent: true,
-        lineStyle: { color: themeColor("border"), type: "dashed", width: 1 },
-        data: [
-          [0, 0],
-          [100, 100],
-        ],
-      },
-    ],
-  };
-  const share = Math.round(stats.topShare * 10) / 10;
-  return (
-    <React.Fragment>
-      {widgetHeader(
-        widget,
-        metric("top 5% view share", stats.totalViews ? share.toFixed(1) + "%" : "—"),
-        metric("recorded views", stats.totalViews),
-        widget.size === "large" ? metric("viewed scenes", stats.viewedScenes + " / " + stats.totalScenes) : null,
-      )}
-      {stats.totalViews ? (
-        <Chart option={option} label="Cumulative share of views by scene rank" />
-      ) : (
-        <State
-          title="No recorded views"
-          detail={
-            stats.totalScenes ? "Play some scenes to reveal viewing concentration." : "No scenes match these filters."
-          }
-        />
-      )}
-    </React.Fragment>
+  const points = stats.points.map(point => ({ id: point.id, name: point.title, value: [point.rating, point.count] }));
+  return scatterWidget(
+    points,
+    widget,
+    ["Scene rating", countRatingLabel(widget.options.metric)],
+    null,
+    "scenes",
+    select,
   );
 }
 
-export function qualityEfficiencyWidget(scenes: StatsScene[], widget: DashboardWidgetModel): R.ReactElement | null {
+export function qualityEfficiencyWidget(
+  scenes: StatsScene[],
+  widget: DashboardWidgetModel,
+  select?: Select,
+): R.ReactElement | null {
   const stats = aggregateQualityEfficiency(scenes);
   const chartAxes = axes(widget.size, "Minutes per GiB", "Scene rating");
   chartAxes.yAxis.max = 10;
@@ -535,7 +528,11 @@ export function qualityEfficiencyWidget(scenes: StatsScene[], widget: DashboardW
         metric("best efficiency", bestEfficiency ? bestEfficiency.toFixed(1) + " min/GiB" : "—"),
       )}
       {stats.points.length ? (
-        <Chart option={option} label="Scene quality versus storage efficiency; bubble area represents file size" />
+        <Chart
+          option={option}
+          label="Scene quality versus storage efficiency; bubble area represents file size"
+          onSelect={event => show(select, "scenes", event.data.title, [event.data])}
+        />
       ) : (
         <State title="No comparable scenes" detail="A rating plus file size and duration are required." />
       )}
@@ -543,7 +540,11 @@ export function qualityEfficiencyWidget(scenes: StatsScene[], widget: DashboardW
   );
 }
 
-export function studioTreeWidget(scenes: StatsScene[], widget: DashboardWidgetModel): R.ReactElement | null {
+export function studioTreeWidget(
+  scenes: StatsScene[],
+  widget: DashboardWidgetModel,
+  select?: Select,
+): R.ReactElement | null {
   const stats = aggregateStudioTree(scenes);
   const option = studioTreeOption(stats.nodes, stats.total);
   const [series] = option.series;
@@ -555,9 +556,18 @@ export function studioTreeWidget(scenes: StatsScene[], widget: DashboardWidgetMo
           option={{
             ...option,
             backgroundColor: "transparent",
-            series: [{ ...series, label: { ...series.label, show: widget.size === "large" } }],
+            // The full view zooms into a studio; here a click opens its scenes.
+            series: [{ ...series, nodeClick: false, label: { ...series.label, show: widget.size === "large" } }],
           }}
           label="Multi-level pie chart of scenes per studio"
+          onSelect={event =>
+            show(
+              select,
+              "scenes",
+              "Scenes from " + event.name,
+              scenes.filter(scene => studioPath(scene.studio).some(studio => studio.id === event.data?.id)),
+            )
+          }
         />
       ) : (
         <State title="No studios" detail="None of the matching scenes has a studio." />
@@ -566,11 +576,16 @@ export function studioTreeWidget(scenes: StatsScene[], widget: DashboardWidgetMo
   );
 }
 
-export function studioWidget(scenes: StatsScene[], widget: DashboardWidgetModel): R.ReactElement | null {
+export function studioWidget(
+  scenes: StatsScene[],
+  widget: DashboardWidgetModel,
+  select?: Select,
+): R.ReactElement | null {
   const stats = aggregateStudios(scenes);
   const points = stats.points.filter(point => point.rating != null && point.scenes >= widget.options.minScenes);
   const maxBytes = Math.max.apply(null, [1].concat(points.map(point => point.bytes)));
   const data = points.map(point => ({
+    id: point.id,
     name: point.name,
     bytes: point.bytes,
     value: [point.scenes, Math.round(point.rating! * 10) / 10],
@@ -587,7 +602,7 @@ export function studioWidget(scenes: StatsScene[], widget: DashboardWidgetModel)
       trigger: "item",
       renderMode: "richText",
       formatter: (p: ChartEvent) =>
-        p.name + "\n" + p.value[0] + " scenes\nRating " + p.value[1] + "/10\n" + formatBytes(p.data.bytes),
+        p.name + "\n" + formatCount(p.value[0]) + " scenes\nRating " + p.value[1] + "/10\n" + formatBytes(p.data.bytes),
     },
     series: [
       {
@@ -607,7 +622,18 @@ export function studioWidget(scenes: StatsScene[], widget: DashboardWidgetModel)
     <React.Fragment>
       {widgetHeader(widget, metric("studios", points.length), metric("scene storage", formatBytes(stats.totalBytes)))}
       {data.length ? (
-        <Chart option={option} label="Studio scene count versus average rating" />
+        <Chart
+          option={option}
+          label="Studio scene count versus average rating"
+          onSelect={event =>
+            show(
+              select,
+              "scenes",
+              "Scenes from " + event.name,
+              scenes.filter(scene => String(scene.studio?.id) === event.data.id),
+            )
+          }
+        />
       ) : (
         <State title="No rated studios" detail="No studios meet this widget's minimum scene count." />
       )}
@@ -615,7 +641,11 @@ export function studioWidget(scenes: StatsScene[], widget: DashboardWidgetModel)
   );
 }
 
-export function tagDnaWidget(scenes: StatsScene[], widget: DashboardWidgetModel): R.ReactElement | null {
+export function tagDnaWidget(
+  scenes: StatsScene[],
+  widget: DashboardWidgetModel,
+  select?: Select,
+): R.ReactElement | null {
   const stats = aggregateTagDna(scenes);
   const data = tagDnaSeriesData(stats, widget.options.metric, widget.options.maxTags, null);
   const view = widget.options.view;
@@ -632,7 +662,7 @@ export function tagDnaWidget(scenes: StatsScene[], widget: DashboardWidgetModel)
             : p.data.rating == null
               ? "No rated scenes"
               : "Average rating " + p.data.rating.toFixed(1) + "/10";
-        return p.name + "\n" + p.value + " scene" + (p.value === 1 ? "" : "s") + "\n" + metric;
+        return p.name + "\n" + formatCount(p.value) + " scene" + (p.value === 1 ? "" : "s") + "\n" + metric;
       },
     },
     series: [
@@ -694,6 +724,10 @@ export function tagDnaWidget(scenes: StatsScene[], widget: DashboardWidgetModel)
                 : "Tag DNA treemap sized by scene count and colored by " +
                   tagDnaMetricLabel(widget.options.metric).toLowerCase()
           }
+          onSelect={event => {
+            if (event.data?.id)
+              show(select, "scenes", "Scenes tagged " + event.name, tagDnaScenes(scenes, event.data.id));
+          }}
         />
       ) : (
         <State
@@ -705,7 +739,11 @@ export function tagDnaWidget(scenes: StatsScene[], widget: DashboardWidgetModel)
   );
 }
 
-export function constellationWidget(scenes: StatsScene[], widget: DashboardWidgetModel): R.ReactElement | null {
+export function constellationWidget(
+  scenes: StatsScene[],
+  widget: DashboardWidgetModel,
+  select?: Select,
+): R.ReactElement | null {
   const configuredLimit = Number(widget.options.maxPerformers);
   const limit =
     configuredLimit === 0
@@ -717,6 +755,8 @@ export function constellationWidget(scenes: StatsScene[], widget: DashboardWidge
           : configuredLimit;
   const stats = aggregateConstellation(scenes, limit, widget.options.minShared);
   const largest = Math.max.apply(null, [1].concat(stats.nodes.map(node => node.value)));
+  const layout = constellationLayout(stats.nodes.length);
+  const scale = widget.size === "small" ? 0.4 : widget.size === "medium" ? 0.55 : 0.75;
   const option: ChartOption = {
     backgroundColor: "transparent",
     tooltip: { trigger: "item", renderMode: "richText" },
@@ -726,14 +766,17 @@ export function constellationWidget(scenes: StatsScene[], widget: DashboardWidge
         layout: "force",
         roam: widget.size === "large",
         draggable: widget.size === "large",
+        // No margins: they would stretch the network when the window changes shape.
+        zoom: layout.zoom * scale * 1.15,
+        labelLayout: { hideOverlap: true },
         data: stats.nodes.map((node, index) => ({
           id: node.id,
           name: node.name,
           value: node.value,
-          symbolSize: 7 + 24 * Math.sqrt(node.value / largest),
-          itemStyle: { color: node.genderColor },
+          symbolSize: scale * (layout.symbolMin + layout.symbolRange * Math.sqrt(node.value / largest)),
+          itemStyle: { color: node.genderColor, shadowBlur: 18 * scale, shadowColor: node.genderColor },
           label: {
-            show: widget.size === "large" && index < 15,
+            show: widget.size === "large" && index < layout.labelLimit,
             color: themeColor("text"),
             position: "right",
           },
@@ -743,16 +786,18 @@ export function constellationWidget(scenes: StatsScene[], widget: DashboardWidge
           target: link.target,
           value: link.value,
           lineStyle: {
-            color: themeColor("secondary"),
-            opacity: 0.25,
+            color: "source",
+            curveness: 0.18,
+            opacity: Math.min(1, layout.edgeOpacity * 2),
             width: 1 + Math.log(link.value) / Math.log(2),
           },
         })),
         force: {
           initLayout: "circular",
-          repulsion: widget.size === "small" ? 70 : 150,
-          edgeLength: widget.size === "small" ? 35 : 70,
-          gravity: 0.05,
+          repulsion: layout.repulsion,
+          edgeLength: layout.edgeLength,
+          // Closer than on the page, where there is room for the outliers to drift.
+          gravity: layout.gravity * 4,
           layoutAnimation: true,
         },
         emphasis: { focus: "adjacency" },
@@ -768,7 +813,20 @@ export function constellationWidget(scenes: StatsScene[], widget: DashboardWidge
         metric("scenes", stats.totalScenes),
       )}
       {stats.nodes.length ? (
-        <Chart option={option} label="Cast constellation network" />
+        <Chart
+          option={option}
+          label="Cast constellation network"
+          onSelect={({ data, dataType }) => {
+            const ids: string[] = dataType === "edge" ? [data.source, data.target] : [data.id];
+            const names = ids.map(id => stats.nodes.find(node => node.id === id)?.name);
+            show(
+              select,
+              "scenes",
+              "Scenes with " + names.join(" and "),
+              constellationScenes(scenes, { ids, label: "", type: "", key: "" }),
+            );
+          }}
+        />
       ) : (
         <State title="No cast connections" detail="No performer connections meet this widget's threshold." />
       )}
@@ -806,11 +864,13 @@ export function monthCalendar(entries: BirthdayEntry[], year: number, month: num
 }
 
 function birthdayList(entries: BirthdayEntry[]) {
+  const pictures = !docsCaptureEnabled(window.location.search);
   return (
     <ol className="dirty-stats-dashboard-upcoming">
       {entries.map(entry => {
         return (
           <li key={entry.id} className={entry.deceased ? "is-deceased" : ""}>
+            {pictures && entry.image ? <img src={entry.image} alt="" loading="lazy" /> : null}
             <strong>{entry.name}</strong>
             <span>
               {birthdayDayLabel(entry.month, entry.day) +
@@ -838,7 +898,7 @@ export function birthdayWidget(performers: StatsPerformer[], widget: DashboardWi
     return (
       <React.Fragment>
         {widgetHeader(widget, metric("birthdays", stats.valid), metric("next 30 days", stats.upcoming))}
-        {birthdayList(upcoming.slice(0, 3))}
+        {birthdayList(upcoming.slice(0, widget.options.showHeader ? 3 : 4))}
       </React.Fragment>
     );
   const months = widget.size === "medium" ? [now.getUTCMonth() + 1] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
@@ -860,18 +920,24 @@ export function birthdayWidget(performers: StatsPerformer[], widget: DashboardWi
 
 const RENDERERS: Record<
   string,
-  (rows: StatsEntity[], widget: DashboardWidgetModel, resource: ResourceState) => R.ReactElement | null
+  (rows: StatsEntity[], widget: DashboardWidgetModel, select: Select, resource: ResourceState) => R.ReactElement | null
 > = {
   performerCards: (rows, widget) => <PerformerCardWidget widget={widget} rows={rows} />,
+  playActivity: playActivityWidget,
+  highlights: highlightsWidget,
+  skim: skimWidget,
+  missing: missingWidget,
+  careers: careersWidget,
+  discover: discoverWidget,
   origin: originWidget,
-  growth: (rows, widget, resource) => growthWidget(rows, resource.capacity, widget, resource.capacityError),
+  growth: (rows, widget, select, resource) =>
+    growthWidget(rows, resource.capacity, widget, resource.capacityError, select),
   ages: ageWidget,
-  ratings: (rows, widget) => ratingWidget(rows, widget, "scene"),
-  performerRatings: (rows, widget) => ratingWidget(rows, widget, "performer"),
+  ratings: (rows, widget, select) => ratingWidget(rows, widget, "scene", select),
+  performerRatings: (rows, widget, select) => ratingWidget(rows, widget, "performer", select),
   performerScatter: performerScatterWidget,
   performerSceneRatings: performerSceneRatingsWidget,
   countRating: countRatingWidget,
-  repeatOffenders: repeatOffenderWidget,
   qualityEfficiency: qualityEfficiencyWidget,
   studios: studioWidget,
   studioTree: studioTreeWidget,
@@ -883,6 +949,7 @@ const RENDERERS: Record<
 export function renderWidget(
   widget: DashboardWidgetModel,
   resources: Record<string, ResourceState>,
+  select?: Select,
 ): R.ReactElement | null {
   const resource = resources[resourceKey(widget)];
   if (!resource || resource.loading)
@@ -891,13 +958,9 @@ export function renderWidget(
   const rows = resource.rows || [];
   if (widget.statistic === "libraryTotals")
     return resource.totals ? (
-      <div className="dirty-stats-dashboard-totals">
-        {libraryTotals(resource.totals).map(total => (
-          <React.Fragment key={total.label}>{metric(total.label, total.value)}</React.Fragment>
-        ))}
-      </div>
+      <LibraryTotals stats={resource.totals} />
     ) : (
       <State title="Could not load this widget" role="alert" />
     );
-  return RENDERERS[widget.statistic](rows, widget, resource);
+  return RENDERERS[widget.statistic](rows, { ...widget, size: contentSize(widget.size) }, select, resource);
 }

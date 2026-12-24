@@ -8,6 +8,7 @@ import {
   scatterSeriesData,
 } from "../domain/analytics";
 import { scatterOption } from "../domain/chartOptions";
+import { formatCount } from "../domain/totals";
 import { React } from "../runtime";
 import { STATS_SETTING_SPECS, useStatsSetting } from "../settings";
 import type * as R from "react";
@@ -73,7 +74,10 @@ export function PerformerScatterPage(props: PageProps): R.ReactElement | null {
       summary={
         page.loading
           ? "Loading performers..."
-          : stats.points.length + " rated performers · " + stats.highlights + " high rating, few scenes"
+          : formatCount(stats.points.length) +
+            " rated performers · " +
+            formatCount(stats.highlights) +
+            " high rating, few scenes"
       }
       failure="performers"
       label="Performer rating versus scene count"
@@ -94,9 +98,9 @@ export function PerformerScatterPage(props: PageProps): R.ReactElement | null {
       about="Each dot shows a performer's rating out of ten and their scene count. The cards below show performers who meet the selected limits. Click any dot to show that performer. Click empty space near the bottom to set the minimum rating or near the left to set the maximum scenes."
       omitted={
         stats.missingRating || stats.missingScenes
-          ? stats.missingRating +
+          ? formatCount(stats.missingRating) +
             " performers without a rating and " +
-            stats.missingScenes +
+            formatCount(stats.missingScenes) +
             " with an unavailable scene count were omitted."
           : null
       }

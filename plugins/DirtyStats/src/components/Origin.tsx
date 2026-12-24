@@ -8,6 +8,7 @@ import {
   originMapOption,
   performerVariables,
 } from "../domain/analytics";
+import { formatCount } from "../domain/totals";
 import { React, charts, world } from "../runtime";
 import { themeColor, useChartTheme, useStatsSetting } from "../settings";
 import * as chartLifecycle from "../domain/charts";
@@ -99,11 +100,11 @@ export function StatsPage(props: PageProps): R.ReactElement | null {
         <span className="dirty-stats-summary" role="status">
           {loading
             ? "Loading performers..."
-            : stats.total +
+            : formatCount(stats.total) +
               " performers \u00b7 " +
-              stats.rows.length +
+              formatCount(stats.rows.length) +
               " countries \u00b7 " +
-              stats.missing +
+              formatCount(stats.missing) +
               " missing or unrecognized country"}
         </span>
         <div className="dirty-stats-actions">

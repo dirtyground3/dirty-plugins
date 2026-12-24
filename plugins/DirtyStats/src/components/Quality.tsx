@@ -3,6 +3,7 @@ import { StatsState } from "./Primitives";
 import { aggregateQualityEfficiency } from "../domain/analytics";
 import { qualityEfficiencyOption } from "../domain/chartOptions";
 import { formatBytes } from "../domain/growth";
+import { formatCount } from "../domain/totals";
 import { React } from "../runtime";
 import type * as R from "react";
 import type { PageProps } from "../props";
@@ -41,7 +42,7 @@ export function QualityEfficiencyPage(props: PageProps): R.ReactElement | null {
   return (
     <ChartPage
       page={page}
-      summary={page.loading ? "Calculating efficiency..." : stats.points.length + " comparable scenes"}
+      summary={page.loading ? "Calculating efficiency..." : formatCount(stats.points.length) + " comparable scenes"}
       failure="scenes"
       label="Scene quality and storage efficiency"
       shown={stats.points.length}
@@ -56,9 +57,9 @@ export function QualityEfficiencyPage(props: PageProps): R.ReactElement | null {
       about="Each bubble is a scene. Farther right means more playable minutes per GiB; higher means a better rating; bubble area represents its total file size. Click a bubble to show that scene below."
       omitted={
         stats.missingRating || stats.missingFileData
-          ? stats.missingRating +
+          ? formatCount(stats.missingRating) +
             " scenes without a rating and " +
-            stats.missingFileData +
+            formatCount(stats.missingFileData) +
             " without usable file size and duration were omitted."
           : null
       }

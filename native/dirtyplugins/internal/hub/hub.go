@@ -29,6 +29,9 @@ func Run(mode string, request protocol.Request, root string) (any, error) {
 	if isGridMode(mode) {
 		return runGridMode(root, mode, request)
 	}
+	if _, ok := stashDBModes[mode]; ok {
+		return runStashDB(mode, request, root, stashDBEndpoint)
+	}
 	var args hubRequest
 	if err := request.Decode(&args); err != nil {
 		return nil, err

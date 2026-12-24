@@ -10,6 +10,7 @@ import {
   tagDnaSeriesData,
 } from "../domain/analytics";
 import { tagBarOption, tagClusterOption, tagDnaOption } from "../domain/chartOptions";
+import { formatCount } from "../domain/totals";
 import { React } from "../runtime";
 import { useStatsSetting } from "../settings";
 import type * as R from "react";
@@ -73,7 +74,12 @@ export function TagDnaPage(props: PageProps): R.ReactElement | null {
       summary={
         page.loading
           ? "Loading scene tags..."
-          : stats.tags + " tags · " + stats.taggedScenes + " tagged scenes · " + stats.untaggedScenes + " untagged"
+          : formatCount(stats.tags) +
+            " tags · " +
+            formatCount(stats.taggedScenes) +
+            " tagged scenes · " +
+            formatCount(stats.untaggedScenes) +
+            " untagged"
       }
       failure="scene tags"
       label={"Tag DNA " + TAG_DNA_VIEW_LABELS[view].toLowerCase()}
@@ -121,9 +127,9 @@ export function TagDnaPage(props: PageProps): R.ReactElement | null {
             : "Rectangle area represents distinct scene count. Color represents " +
               metricLabel +
               "; gray tags have no rated scenes. Showing ") +
-        shownTags.length +
+        formatCount(shownTags.length) +
         " of " +
-        stats.tags +
+        formatCount(stats.tags) +
         " tags. Click a tag to show its scenes below."
       }
       scenes={matching}

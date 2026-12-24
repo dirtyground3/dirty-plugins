@@ -1,6 +1,7 @@
 import { State } from "./Chart";
 import { SelectControl, WidgetOptions } from "./Controls";
 import { DashboardFilterChooser, DashboardFilterDialog } from "./Filter";
+import { SelectionDialog } from "./Selection";
 import { DashboardWidget } from "./Widget";
 import { useDashboardResources } from "./resources";
 import {
@@ -10,6 +11,7 @@ import {
   SIZE_LABELS,
   WIDGETS,
   WIDGET_ORDER,
+  addNewWidgets,
   dashboardNeedsInitialSave,
   filterSummary,
   nextWidgetId,
@@ -21,12 +23,13 @@ import {
   requiredResources,
   widgetTitle,
 } from "../domain/dashboard";
+import { unfiltered } from "../domain/registry";
 import { React, api, hub, ui } from "../runtime";
 import { getStatsSettingExtra, setStatsSettingExtra, statsSettingsReady } from "../settings";
 import type * as R from "react";
 import type { DashboardPageProps } from "../props";
 import type { SavedFilter } from "../runtime";
-import type { DashboardWidgetModel } from "../types";
+import type { DashboardSelection, DashboardWidgetModel } from "../types";
 export function DashboardPage(props: DashboardPageProps): R.ReactElement | null {
   const [widgets, setWidgets] = React.useState<DashboardWidgetModel[]>([]);
   const [ready, setReady] = React.useState(false);
@@ -37,6 +40,7 @@ export function DashboardPage(props: DashboardPageProps): R.ReactElement | null 
   >(null);
   const [filterEdit, setFilterEdit] = React.useState<number | null>(null);
   const [pendingFilter, setPendingFilter] = React.useState<SavedFilter | null>(null);
+  const [selection, setSelection] = React.useState<DashboardSelection | null>(null);
   const [draggingId, setDraggingId] = React.useState<string | null>(null);
   const [dragAnnouncement, setDragAnnouncement] = React.useState("");
   const dragCleanup = React.useRef<((announce: boolean) => void) | null>(null);
@@ -49,7 +53,7 @@ export function DashboardPage(props: DashboardPageProps): R.ReactElement | null 
       const storedVersion = getStatsSettingExtra<number>("dashboardSchemaVersion", 0);
       const storedWidgets = getStatsSettingExtra("dashboardWidgets", null);
       initialSave.current = dashboardNeedsInitialSave(storedVersion, storedWidgets);
-      setWidgets(normalizeWidgets(storedWidgets, storedVersion !== DASHBOARD_VERSION));
+      setWidgets(normalizeWidgets(addNewWidgets(storedWidgets, storedVersion), storedVersion !== DASHBOARD_VERSION));
       setReady(true);
     });
     return () => {
@@ -140,8 +144,7 @@ export function DashboardPage(props: DashboardPageProps): R.ReactElement | null 
       title: "",
       size: definition.size,
       options: normalizeOptions(definition, definition.options),
-      // Stash's stats query takes no filter, so this widget always covers the whole library.
-      filter: statistic === "libraryTotals" ? normalizeFilter(null) : null,
+      filter: unfiltered.includes(statistic) ? normalizeFilter(null) : null,
     });
   }
   function updateDraft(patch: Partial<Omit<DashboardWidgetModel, "filter"> & { filter: SavedFilter | null }>) {
@@ -179,6 +182,13 @@ export function DashboardPage(props: DashboardPageProps): R.ReactElement | null 
     }
     setEditing(!editing);
   }
+  function reset() {
+    if (!window.confirm("Replace this dashboard with the default one? Your widgets and their filters will be lost."))
+      return;
+    if (dragCleanup.current) dragCleanup.current(false);
+    setWidgets(normalizeWidgets(null));
+    toggleEditing();
+  }
   function toggleAdding() {
     setAdding(!adding);
     setDraft(null);
@@ -193,14 +203,19 @@ export function DashboardPage(props: DashboardPageProps): R.ReactElement | null 
         {props.selector}
         <div className="dirty-stats-actions dirty-ui-control-row">
           {editing ? (
-            <button
-              type="button"
-              className="btn btn-secondary dirty-ui-button dirty-ui-control"
-              disabled={!adding && widgets.length >= MAX_WIDGETS}
-              onClick={toggleAdding}
-            >
-              {adding ? "Close widget picker" : "Add widget"}
-            </button>
+            <React.Fragment>
+              <button
+                type="button"
+                className="btn btn-secondary dirty-ui-button dirty-ui-control"
+                disabled={!adding && widgets.length >= MAX_WIDGETS}
+                onClick={toggleAdding}
+              >
+                {adding ? "Close widget picker" : "Add widget"}
+              </button>
+              <button type="button" className="btn btn-secondary dirty-ui-button dirty-ui-control" onClick={reset}>
+                Use default dashboard
+              </button>
+            </React.Fragment>
           ) : null}
           <button type="button" className="btn btn-primary dirty-ui-button dirty-ui-control" onClick={toggleEditing}>
             {editing ? "Done editing" : "Edit dashboard"}
@@ -282,7 +297,7 @@ export function DashboardPage(props: DashboardPageProps): R.ReactElement | null 
               />
             </div>
           </div>
-          {draft.statistic === "libraryTotals" ? null : (
+          {unfiltered.includes(draft.statistic) ? null : (
             <React.Fragment>
               <div className="dirty-stats-dashboard-filter-heading">
                 <div>
@@ -364,6 +379,7 @@ export function DashboardPage(props: DashboardPageProps): R.ReactElement | null 
           </div>
         </DashboardFilterDialog>
       ) : null}
+      {selection ? <SelectionDialog selection={selection} onClose={() => setSelection(null)} /> : null}
       {!widgets.length ? (
         <State
           title="Your dashboard is empty"
@@ -403,6 +419,7 @@ export function DashboardPage(props: DashboardPageProps): R.ReactElement | null 
                 editing={editing}
                 dragging={draggingId === widget.id}
                 resources={resources}
+                onSelect={setSelection}
                 onDragStart={event => {
                   startDrag(index, event);
                 }}

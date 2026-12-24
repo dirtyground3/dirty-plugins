@@ -8,6 +8,22 @@ export function formatBytes(bytes: number) {
   return (bytes / Math.pow(1024, unit)).toLocaleString("en", { maximumFractionDigits: 2 }) + " " + units[unit];
 }
 
+const AXIS_STEPS = [1, 2, 5, 10, 20, 50, 100, 256, 512];
+
+/** A size axis from zero past `top`, stepped in round binary units rather than ECharts' decimal bytes. */
+export function growthAxis(top: number): { max: number | null; interval: number | null } {
+  if (!(top > 0)) return { max: null, interval: null };
+  const target = top * 1.05;
+  let unit = 1;
+  for (;;) {
+    for (const step of AXIS_STEPS) {
+      const interval = step * unit;
+      if (target / interval <= 6) return { max: Math.ceil(target / interval) * interval, interval };
+    }
+    unit *= 1024;
+  }
+}
+
 export function growthBucket(timestamp: number, grouping?: string) {
   const date = new Date(timestamp);
   if (grouping === "year") return Date.UTC(date.getUTCFullYear(), 0, 1);
@@ -75,7 +91,8 @@ export function aggregateGrowth(scenes: StatsScene[], now?: number | null, dateB
     });
   if (points.length) {
     points.unshift([growthBucket(points[0][0] - 86400000, grouping), 0]);
-    const today = growthBucket(now == null ? Date.now() : now, grouping);
+    // Months and years count from their first day, but the curve always reaches today, where a forecast starts.
+    const today = growthBucket(now == null ? Date.now() : now, "day");
     if (today > points[points.length - 1][0]) points.push([today, total]);
   }
   return { points, bytes: total, included, excluded, invalidFiles, invalidDates, total: seen.size };
@@ -99,6 +116,13 @@ export function scenesInPeriod(scenes: StatsScene[], dateBasis: string, period: 
       );
     });
   });
+}
+
+/** The day of a clicked time, kept within the chart's own dates. */
+export function growthDayAt(points: number[][], time: number) {
+  if (!points.length) return null;
+  const within = Math.max(points[0][0], Math.min(points[points.length - 1][0], time));
+  return Math.floor(within / 86400000) * 86400000;
 }
 
 /** @param {number[][]} points @param {number[]} period @returns {number} */
@@ -137,6 +161,28 @@ export function growthDataZoomRange(option: GrowthZoomOption | null) {
   return [Math.min(startValue, endValue), Math.max(startValue, endValue)];
 }
 
+/** How many days a trend compares, evenly spread over its period. */
+const TREND_SAMPLES = 53;
+
+/**
+ * The usual growth per day: the median slope between every two sampled days of the curve.
+ * Unlike an average, a jump such as a library's first import does not change it.
+ */
+function growthTrend(points: number[][], start: number, end: number) {
+  const step = Math.max(1, (end - start) / 86400000 / (TREND_SAMPLES - 1)) * 86400000;
+  const samples: number[][] = [];
+  let index = 0;
+  for (let time = start; time <= end + 1; time += step) {
+    while (index + 1 < points.length && points[index + 1][0] <= time + 1) index += 1;
+    samples.push([time, points[index][1]]);
+  }
+  const slopes = samples
+    .flatMap((from, first) => samples.slice(first + 1).map(to => (to[1] - from[1]) / ((to[0] - from[0]) / 86400000)))
+    .sort((a, b) => a - b);
+  const middle = slopes.length >> 1;
+  return slopes.length % 2 ? slopes[middle] : (slopes[middle - 1] + slopes[middle]) / 2;
+}
+
 /** @param {{included: number, points: number[][], bytes: number}} stats @param {number} capacity @param {number} now @param {number[] | null} period */
 export function forecastGrowth(
   stats: { included: number; points: number[][]; bytes: number },
@@ -149,11 +195,12 @@ export function forecastGrowth(
   if (!stats.included || !stats.points.length) return { reason: "No matching content to forecast." };
   if (stats.bytes >= capacity!) return { reason: "Matching content already reaches the source capacity." };
   const end = period ? Math.min(period[1], today) : today;
-  const start = Math.max(period ? period[0] : today - 365 * 86400000, stats.points[0][0]);
+  // The curve starts at zero the day before its first content.
+  const start = Math.max(period ? period[0] : today - 365 * 86400000, stats.points[period ? 0 : 1][0]);
   if (end < start) return { reason: "Select a period before today to calculate a growth rate." };
-  const bytes = periodGrowth(stats.points, [start, end]);
-  const days = (end - start) / 86400000 + 1;
-  const rate = bytes / days;
+  const rate = period
+    ? periodGrowth(stats.points, [start, end]) / ((end - start) / 86400000 + 1)
+    : growthTrend(stats.points, start, end);
   if (!(rate > 0)) return { reason: "No growth in the reference period; capacity date cannot be estimated." };
   const reachedAt = today + Math.ceil((capacity! - stats.bytes) / rate) * 86400000;
   if (!Number.isFinite(reachedAt) || reachedAt > 8640000000000000)

@@ -29,6 +29,15 @@ const COMPONENTS = [
   "Origin",
   "Constellation",
   "Growth",
+  "Highlights",
+  "Missing",
+  "Careers",
+  "Discover",
+  "Skim",
+  "PerformerCards",
+  "Rewind",
+  "Plays",
+  "Totals",
   "Ages",
   "Birthdays",
   "Ratings",
@@ -41,7 +50,7 @@ const COMPONENTS = [
   "Tags",
   "Route",
 ];
-const DASHBOARD = ["Chart", "Cards", "Charts", "Controls", "Filter", "Widget", "Page"];
+const DASHBOARD = ["Chart", "Cards", "Charts", "Controls", "Filter", "Selection", "Widget", "Page"];
 const ENTRY = [
   ...[
     "settings:settings",
@@ -51,6 +60,13 @@ const ENTRY = [
     "growth:domain/growth",
     "ages:domain/ages",
     "charts:domain/charts",
+    "plays:domain/plays",
+    "highlights:domain/highlights",
+    "missing:domain/missing",
+    "careers:domain/careers",
+    "discover:domain/discover",
+    "skim:domain/skim",
+    "rewind:domain/rewind",
     "dashboardDomain:domain/dashboard",
     "dashboardResources:dashboard/resources",
   ]

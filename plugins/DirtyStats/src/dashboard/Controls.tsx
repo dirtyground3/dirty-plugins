@@ -1,5 +1,7 @@
-import { MAX_CARD_COUNT, WIDGETS, filterSummary } from "../domain/dashboard";
+import { MAX_CARD_COUNT, WIDGETS, contentSize, filterSummary } from "../domain/dashboard";
 import { TAG_DNA_VIEW_LABELS } from "../domain/analytics";
+import { CASTS } from "../domain/missing";
+import { headerless } from "../domain/registry";
 import { React, ui } from "../runtime";
 import type * as R from "react";
 import type { CheckProps, FilterControlProps, NumberProps, SelectProps, WidgetOptionsProps } from "../props";
@@ -116,7 +118,7 @@ export function FilterControl(props: FilterControlProps): R.ReactElement | null 
 export function WidgetOptions(props: WidgetOptionsProps): R.ReactElement | null {
   return (
     <React.Fragment>
-      {props.kind === "fields" || props.widget.statistic === "libraryTotals" ? null : (
+      {props.kind === "fields" || headerless.includes(props.widget.statistic) ? null : (
         <CheckControl
           label="Show header"
           value={props.widget.options.showHeader}
@@ -147,7 +149,7 @@ export function StatisticWidgetOptions(props: WidgetOptionsProps): R.ReactElemen
   if (widget.statistic === "origin")
     return (
       <React.Fragment>
-        {widget.size === "large"
+        {contentSize(widget.size) === "large"
           ? check({
               label: "Show map numbers",
               value: options.showNumbers,
@@ -279,6 +281,26 @@ export function StatisticWidgetOptions(props: WidgetOptionsProps): R.ReactElemen
       labels: { play_count: "View count", o_counter: "O count" },
       onChange: value => {
         set("metric", value);
+      },
+    });
+  if (widget.statistic === "highlights")
+    return field(SelectControl, {
+      label: "Period",
+      value: options.period,
+      values: WIDGETS.highlights.choices.period as SettingValue[],
+      labels: { week: "Week", month: "Month", year: "Year" },
+      onChange: value => {
+        set("period", value);
+      },
+    });
+  if (["missing", "careers", "discover"].includes(widget.statistic))
+    return field(SelectControl, {
+      label: "Performers",
+      value: options.cast,
+      values: WIDGETS[widget.statistic].choices.cast as SettingValue[],
+      labels: CASTS,
+      onChange: value => {
+        set("cast", value);
       },
     });
   if (widget.statistic === "studios")

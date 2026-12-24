@@ -4,6 +4,7 @@ import { aggregateStudios, loadStudioImage, studioSeriesData } from "../domain/a
 import { studioOption } from "../domain/chartOptions";
 import { docsCaptureEnabled } from "../domain/filters";
 import { formatBytes } from "../domain/growth";
+import { formatCount } from "../domain/totals";
 import { React } from "../runtime";
 import { useStatsSetting } from "../settings";
 import type * as R from "react";
@@ -63,7 +64,11 @@ export function StudioValuePage(props: PageProps): R.ReactElement | null {
       summary={
         loading
           ? "Loading scenes..."
-          : points.length + " studios · " + stats.total + " matching scenes · " + formatBytes(stats.totalBytes)
+          : formatCount(points.length) +
+            " studios · " +
+            formatCount(stats.total) +
+            " matching scenes · " +
+            formatBytes(stats.totalBytes)
       }
       failure="scenes"
       label="Studio scene count versus average rating"
@@ -77,11 +82,11 @@ export function StudioValuePage(props: PageProps): R.ReactElement | null {
       about="Each bubble is a studio: scene count on the x-axis, average scene rating out of ten on the y-axis, and bubble size representing total file size. Highly rated studios with few scenes appear near the upper left. Click a bubble to show that studio's scenes below."
       omitted={
         stats.missingStudio || unratedStudios || stats.missingSizes
-          ? stats.missingStudio +
+          ? formatCount(stats.missingStudio) +
             " scenes without a studio, " +
-            unratedStudios +
+            formatCount(unratedStudios) +
             " studios without a rated scene and " +
-            stats.missingSizes +
+            formatCount(stats.missingSizes) +
             " files with an unavailable size were omitted."
           : null
       }

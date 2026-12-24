@@ -3,14 +3,16 @@ import {
   countRatingLabel,
   countRatingSeriesData,
   qualityEfficiencySeriesData,
-  repeatOffenderSeriesData,
+  ratingSeriesData,
   scatterGuideLines,
   scatterSeriesData,
   studioSeriesData,
   tagBarSeriesData,
   tagClusterPositions,
 } from "./analytics";
+import type { ratingBars } from "./analytics";
 import { formatBytes } from "./growth";
+import { formatCount, formatShare } from "./totals";
 import { themeColor, chartColors } from "../settings";
 import type {
   ChartEvent,
@@ -20,7 +22,6 @@ import type {
   StatsCountRatingPoint,
   StatsPerformerSceneRatingPoint,
   StatsQualityPoint,
-  StatsRepeatRow,
   StatsScatterPoint,
   StatsStudioNode,
   StatsStudioPoint,
@@ -93,7 +94,7 @@ export function constellationOption(stats: { nodes: StatsConstellationNode[]; li
             " + " +
             p.data.targetName +
             "\n" +
-            p.data.value +
+            formatCount(p.data.value) +
             " shared scene" +
             (p.data.value === 1 ? "" : "s")
           );
@@ -102,7 +103,7 @@ export function constellationOption(stats: { nodes: StatsConstellationNode[]; li
           "\n" +
           p.data.genderLabel +
           "\n" +
-          p.data.value +
+          formatCount(p.data.value) +
           " matching scene" +
           (p.data.value === 1 ? "" : "s") +
           "\n" +
@@ -233,7 +234,7 @@ export function ageOption(stats: { rows: Array<{ age: number; count: number }> }
       trigger: "axis",
       renderMode: "richText",
       axisPointer: { type: "shadow" },
-      formatter: (items: ChartEvent[]) => "Age " + items[0].name + " years\n" + items[0].value + " scenes",
+      formatter: (items: ChartEvent[]) => "Age " + items[0].name + " years\n" + formatCount(items[0].value) + " scenes",
     },
     xAxis: {
       type: "category",
@@ -259,40 +260,47 @@ export function ageOption(stats: { rows: Array<{ age: number; count: number }> }
   };
 }
 
-export function ratingOption(stats: { rows: Array<{ name: string; value: number }> }, entity: string) {
+/** Scenes or performers per rating. Hovering or clicking anywhere in a bar's column counts as that bar. */
+export function ratingOption(bars: ReturnType<typeof ratingBars>, total: number, entity: string) {
   return {
     backgroundColor: themeColor("bg"),
+    grid: { left: 16, right: 16, top: 30, bottom: 16, containLabel: true },
     tooltip: {
-      trigger: "item",
+      trigger: "axis",
       renderMode: "richText",
-      formatter: (p: ChartEvent) =>
-        (p.name === "Unrated" ? p.name : "Rating " + p.name + "/10") +
+      axisPointer: { type: "shadow" },
+      formatter: ([bar]: ChartEvent[]) =>
+        (bar.name === "Unrated" ? bar.name : "Rating " + bar.name + "/10") +
         "\n" +
-        p.value +
+        formatCount(bar.value) +
         " " +
         entity +
         " (" +
-        p.percent +
-        "%)",
+        formatShare(bar.value, total) +
+        ")",
     },
-    legend: {
-      type: "scroll",
-      bottom: 8,
-      textStyle: { color: themeColor("text"), fontSize: 11 },
-      itemWidth: 12,
-      itemHeight: 12,
-      pageTextStyle: { color: themeColor("text") },
+    xAxis: {
+      type: "category",
+      data: bars.map(bar => bar.name),
+      axisTick: { show: false },
+      axisLabel: { color: themeColor("muted") },
+      axisLine: { lineStyle: { color: themeColor("border") } },
     },
+    yAxis: { type: "value", show: false },
     series: [
       {
-        type: "pie",
-        radius: [0, "72%"],
-        center: ["50%", "46%"],
-        selectedMode: "single",
-        label: { show: false },
-        labelLine: { show: false },
-        itemStyle: { borderColor: themeColor("bg"), borderWidth: 2 },
-        data: stats.rows,
+        type: "bar",
+        barCategoryGap: "18%",
+        barMaxWidth: 90,
+        label: {
+          // Exact ratings can make a hundred bars, too narrow for a figure on each.
+          show: bars.length <= 24,
+          position: "top",
+          color: themeColor("text"),
+          fontSize: 11,
+          formatter: (bar: ChartEvent) => (bar.value ? formatCount(bar.value) : ""),
+        },
+        data: ratingSeriesData(bars, null),
       },
     ],
   };
@@ -307,7 +315,13 @@ export function scatterOption(
   return {
     ...plot(
       (p: ChartEvent) =>
-        p.data.name + "\nRating " + p.value[0] + "/10\n" + p.value[1] + " scene" + (p.value[1] === 1 ? "" : "s"),
+        p.data.name +
+        "\nRating " +
+        p.value[0] +
+        "/10\n" +
+        formatCount(p.value[1]) +
+        " scene" +
+        (p.value[1] === 1 ? "" : "s"),
     ),
     xAxis: xValueAxis("Rating (out of 10)", { max: 10 }),
     yAxis: yValueAxis("Scenes", {
@@ -330,7 +344,7 @@ export function scatterOption(
             .map(guide =>
               guide.axis === "x"
                 ? { xAxis: guide.value, label: { formatter: "Rating " + guide.value + "+" } }
-                : { yAxis: guide.value, label: { formatter: guide.value + " scenes" } },
+                : { yAxis: guide.value, label: { formatter: formatCount(guide.value) + " scenes" } },
             ),
         },
       },
@@ -412,7 +426,7 @@ export function countRatingOption(stats: { points: StatsCountRatingPoint[] }, me
         "\nScene rating " +
         p.value[0] +
         "/10\n" +
-        p.value[1] +
+        formatCount(p.value[1]) +
         " " +
         countRatingLabel(metric).toLowerCase(),
     ),
@@ -425,77 +439,6 @@ export function countRatingOption(stats: { points: StatsCountRatingPoint[] }, me
         progressive: 4000,
         data: countRatingSeriesData(stats, selected),
         emphasis: { itemStyle: { borderColor: "#fff", borderWidth: 2 } },
-      },
-    ],
-  };
-}
-
-export function repeatOffenderOption(stats: { rows: StatsRepeatRow[]; totalScenes: number }, selected: string | null) {
-  return {
-    ...plot(
-      (p: ChartEvent) => {
-        if (!p.data || !p.data.id) return p.seriesName;
-        return (
-          p.data.title +
-          "\nRank " +
-          p.data.rank +
-          " of " +
-          stats.totalScenes +
-          "\n" +
-          p.data.views +
-          " recorded view" +
-          (p.data.views === 1 ? "" : "s") +
-          "\nTop " +
-          p.value[0].toFixed(1) +
-          "% account for " +
-          p.value[1].toFixed(1) +
-          "% of views"
-        );
-      },
-      { left: 18, right: 28, top: 24, bottom: 68 },
-    ),
-    xAxis: xValueAxis("Scenes, ranked by views (%)", {
-      nameGap: 32,
-      max: 100,
-      axisLabel: { color: themeColor("muted"), formatter: "{value}%" },
-    }),
-    yAxis: yValueAxis("Cumulative share of views", {
-      nameGap: 48,
-      max: 100,
-      axisLabel: { color: themeColor("muted"), formatter: "{value}%" },
-    }),
-    dataZoom: [
-      { type: "inside", xAxisIndex: 0 },
-      { type: "slider", xAxisIndex: 0, bottom: 8, height: 18 },
-    ],
-    series: [
-      {
-        name: "Cumulative views",
-        type: "line",
-        showSymbol: stats.totalScenes <= 200,
-        symbolSize: 5,
-        sampling: "lttb",
-        lineStyle: { color: themeColor("primary"), width: 3 },
-        itemStyle: { color: themeColor("primary") },
-        areaStyle: { color: themeColor("primary"), opacity: 0.16 },
-        data: repeatOffenderSeriesData(stats, selected),
-        markArea: {
-          silent: true,
-          label: { show: true, color: themeColor("text"), formatter: "Top 5%" },
-          itemStyle: { color: themeColor("accent"), opacity: 0.1 },
-          data: [[{ xAxis: 0 }, { xAxis: 5 }]],
-        },
-      },
-      {
-        name: "Equal distribution",
-        type: "line",
-        showSymbol: false,
-        silent: true,
-        lineStyle: { color: themeColor("border"), type: "dashed", width: 1 },
-        data: [
-          [0, 0],
-          [100, 100],
-        ],
       },
     ],
   };
@@ -551,7 +494,7 @@ export function studioTreeOption(nodes: StatsStudioNode[], total: number) {
         return (
           p.data.name +
           "\n" +
-          p.data.value +
+          formatCount(p.data.value) +
           " scene" +
           (p.data.value === 1 ? "" : "s") +
           " (" +
@@ -601,7 +544,7 @@ function tagDnaTooltipText(data: StatsTagDatum, metric: string) {
           data.rated +
           " rated" +
           (data.unrated ? ", " + data.unrated + " unrated" : "");
-  return data.name + "\n" + data.value + " scene" + (data.value === 1 ? "" : "s") + "\n" + line;
+  return data.name + "\n" + formatCount(data.value) + " scene" + (data.value === 1 ? "" : "s") + "\n" + line;
 }
 
 export function tagBarOption(data: ReturnType<typeof tagBarSeriesData>, visible = 25) {
@@ -711,10 +654,7 @@ export function tagClusterOption(stats: StatsTagClusters, detailed = true) {
       {
         type: "graph",
         layout: "none",
-        top: detailed ? 44 : 8,
-        left: 16,
-        right: 70,
-        bottom: 12,
+        // Margins would stretch the dots to the shape of the box; without them the plot keeps its proportions.
         roam: true,
         categories,
         data: stats.nodes.map((item, index) => {
@@ -726,7 +666,8 @@ export function tagClusterOption(stats: StatsTagClusters, detailed = true) {
             x: positions[index][0],
             y: positions[index][1],
             category: item.cluster,
-            symbolSize: layout.symbolMin + layout.symbolRange * Math.sqrt(item.value / largest),
+            symbolSize:
+              (detailed ? 1 : 0.5) * (layout.symbolMin + layout.symbolRange * Math.sqrt(item.value / largest)),
             itemStyle: { borderColor: themeColor("bg"), borderWidth: 1 },
             label: { show: detailed && leads },
           };
@@ -779,7 +720,7 @@ export function tagDnaOption(data: StatsTagDatum[], metric: string) {
           textBorderColor: "rgba(0,0,0,.5)",
           textBorderWidth: 2,
           overflow: "truncate",
-          formatter: (p: ChartEvent) => p.name + "\n" + p.value,
+          formatter: (p: ChartEvent) => p.name + "\n" + formatCount(p.value),
         },
         emphasis: { label: { show: true }, itemStyle: { borderColor: "#fff", borderWidth: 3 } },
         data,

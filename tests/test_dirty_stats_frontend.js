@@ -6,7 +6,7 @@ const { chartModule, load } = require("./stats_modules");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const { requireSource, runSource, runtimePath } = require("./plugin_paths");
-const { installRegistration } = require("./shared_runtime");
+const { installRegistration, installSaveController } = require("./shared_runtime");
 
 /** A Stats component compiled with its own runtime, with the chart module installed as the route does. */
 function runComponent(file, globals, { external, modules }) {
@@ -32,7 +32,7 @@ function deferred() {
   });
   return { promise, resolve, reject };
 }
-function environment(overrides = {}) {
+function environment(overrides = {}, globals = {}) {
   const instances = [],
     observers = [],
     registrations = [];
@@ -103,7 +103,7 @@ function environment(overrides = {}) {
       this.connected = false;
     }
   }
-  const modules = load({ window, AbortController, ResizeObserver: Observer });
+  const modules = load({ window, AbortController, ResizeObserver: Observer, ...globals });
   return { renderer, window, modules, instances, observers, registrations };
 }
 
@@ -328,7 +328,7 @@ test("dashboard bodies reuse their own aggregate across title, drag, and unrelat
   e.modules.settings.syncSuiteTheme("paper");
   await e.renderer.flush(render);
   assert.ok(reads > beforeTheme);
-  assert.equal(e.instances[0].option.legend.textStyle.color, "#3b3440");
+  assert.equal(e.instances[0].option.series[0].label.color, "#3b3440");
   assert.equal(e.instances.length, 1);
   e.renderer.unmount();
   assert.ok(e.instances[0].disposed);
@@ -533,6 +533,8 @@ test("dashboard capacity failure preserves rows and unmount discards delayed res
 
 test("full Growth period selection reuses daily aggregation and preserves forecast values", async () => {
   const e = environment();
+  Object.assign(e.window, { setTimeout: () => 0, clearTimeout() {} });
+  installSaveController(e.window);
   const scenes = Array.from({ length: 30 }, (_, i) => ({
     id: String(i),
     created_at: `2026-09-${String(i + 1).padStart(2, "0")}`,
@@ -562,6 +564,7 @@ test("full Growth period selection reuses daily aggregation and preserves foreca
           },
         },
         "../domain/charts": {
+          onPlotClick: e.modules.charts.onPlotClick,
           useChart(describe) {
             descriptors.push(describe);
           },
@@ -600,6 +603,33 @@ test("full Growth period selection reuses daily aggregation and preserves foreca
   assert.ok(last.args[3], "the forecast receives the selected period");
   assert.deepEqual(last.value, domain.forecastGrowth(...last.args));
   assert.ok(findAll(e.renderer.tree, node => node.props["aria-label"] === "Scene content growth").length);
+
+  const zooms = [];
+  chart.dispatchAction = action => zooms.push(action.batch[0].startValue);
+  const start = Date.parse("2026-09-10");
+  chart.getOption = () => ({
+    dataZoom: [{ startValue: start, endValue: Date.parse("2026-09-20") }],
+    series: [
+      {
+        data: [
+          [Date.parse("2026-09-01"), 0],
+          [Date.parse("2026-09-30"), 1],
+        ],
+      },
+    ],
+  });
+  const choose = async value => {
+    const selects = findAll(e.renderer.tree, node => node.type === "select");
+    const select = selects.find(node => JSON.stringify(node.children).includes(JSON.stringify(value)));
+    zooms.length = 0;
+    descriptors.at(-1)().beforeDispose(chart);
+    select.props.onChange({ target: { value } });
+    await e.renderer.flush(render);
+  };
+  await choose("month");
+  assert.deepEqual(zooms, [start], "another grouping keeps the zoom");
+  await choose("scene_date");
+  assert.deepEqual(zooms, [], "another date basis shows its own whole timeline");
   e.renderer.unmount();
 });
 
@@ -729,8 +759,8 @@ test("the header button follows showInMenu without a reload", async () => {
   assert.equal(button(), undefined, "turning it off hides the button again");
 });
 
-test("default stats match the figures and formats of Stash's statistics page", () => {
-  const { formatLibraryDuration, formatLibrarySize, libraryTotals } = requireSource(
+test("default stats show the figures of Stash's statistics page in readable formats", () => {
+  const { formatLibraryDuration, formatLibrarySize, formatShare, libraryTotals } = requireSource(
     "DirtyStats",
     "src/domain/totals.ts",
   );
@@ -738,9 +768,18 @@ test("default stats match the figures and formats of Stash's statistics page", (
   assert.equal(formatLibrarySize(1536), "2 KiB", "whole numbers below GiB");
   assert.equal(formatLibrarySize(4.6 * 1024 ** 4), "4.6 TiB", "one decimal from GiB up");
   assert.equal(formatLibraryDuration(0), "-");
-  assert.equal(formatLibraryDuration(30 * 86400 + 7 * 86400 + 20 * 3600 + 125), "1M 1W 20h", "three largest units");
-  assert.equal(formatLibraryDuration(86400 + 12 * 3600 + 55 * 60), "1D 12h 55m");
-  assert.equal(formatLibraryDuration(3600 + 5), "1h 5s", "zero units are skipped");
+  assert.equal(formatLibraryDuration(43 * 86400 + 20 * 3600 + 125), "43 days", "long totals are plain days");
+  assert.equal(formatLibraryDuration(2 * 86400 + 23 * 3600 + 46 * 60), "2 days 23h");
+  assert.equal(formatLibraryDuration(86400 + 60), "1 day", "zero hours are skipped");
+  assert.equal(formatLibraryDuration(3600 + 5), "1h");
+  assert.equal(formatLibraryDuration(12 * 3600 + 55 * 60), "12h 55m");
+  assert.equal(formatLibraryDuration(90), "1m");
+  assert.equal(formatLibraryDuration(30), "30s");
+  assert.equal(formatShare(1695, 1703), "99.5%", "only an exact whole is 100%");
+  assert.equal(formatShare(3, 3), "100%");
+  assert.equal(formatShare(1, 500), "<1%");
+  assert.equal(formatShare(1, 3), "33%");
+  assert.equal(formatShare(0, 0), "0%");
   const totals = libraryTotals({
     scene_count: 1478,
     scenes_size: 0,
@@ -766,6 +805,616 @@ test("default stats match the figures and formats of Stash's statistics page", (
     ],
   );
   assert.equal(totals.find(total => total.label === "Total play count").value, "2,810");
+});
+
+const at = (year, month, day, hour = 12) => new Date(year, month - 1, day, hour).toISOString();
+
+test("play activity counts plays per local day in whole weeks up to today", () => {
+  const { aggregatePlays, scenesPlayedOn } = environment().modules.plays;
+  const now = new Date(2026, 11, 23, 20); // A Wednesday.
+  const scenes = [
+    { id: "1", play_history: [at(2026, 12, 23, 0), at(2026, 12, 23, 23), at(2026, 12, 22), at(2020, 1, 1)] },
+    { id: "2", play_history: [at(2026, 12, 23), "not a date"] },
+    { id: "2", play_history: [at(2026, 12, 23), "not a date"] },
+    { id: "3", play_history: null },
+  ];
+  const stats = aggregatePlays(scenes, now, 4, 6);
+  assert.equal(stats.weeks.length, 6, "older plays reach back to the limit only");
+  assert.ok(stats.weeks.slice(0, -1).every(week => week.length === 7 && week[0].date.getDay() === 0));
+  assert.deepEqual(
+    Array.from(stats.weeks.at(-1), day => [day.key, day.plays, day.scenes]),
+    [
+      ["2026-12-20", 0, 0],
+      ["2026-12-21", 0, 0],
+      ["2026-12-22", 1, 1],
+      ["2026-12-23", 3, 2],
+    ],
+    "the week ends today and a repeated scene counts once",
+  );
+  assert.equal(stats.plays, 4, "plays before the first shown week are not counted");
+  assert.equal(stats.activeDays, 2);
+  assert.equal(stats.longestStreak, 2);
+  assert.equal(stats.busiest.key, "2026-12-23");
+  assert.deepEqual([stats.hours[0], stats.hours[12], stats.hours[23]], [1, 2, 1]);
+  assert.deepEqual(Array.from(stats.weekdays), [0, 0, 1, 3, 0, 0, 0]);
+  assert.equal(aggregatePlays([scenes[1]], now, 4, 6).weeks.length, 4, "a short history still fills the fewest weeks");
+  const levels = aggregatePlays(
+    [1, 2, 3, 40].map(count => ({
+      id: String(count),
+      play_history: Array(count).fill(at(2026, 12, 20 - (count % 7))),
+    })),
+    now,
+    4,
+    6,
+  );
+  assert.ok(levels.weeks.flat().every(day => (day.plays ? day.level >= 1 && day.level <= 4 : day.level === 0)));
+  assert.deepEqual(
+    Array.from(scenesPlayedOn(scenes, "2026-12-23"), scene => scene.id).slice(0, 2),
+    ["1", "2"],
+    "most played first",
+  );
+  assert.deepEqual(
+    Array.from(scenesPlayedOn(scenes, null), scene => scene.id),
+    ["1", "2", "2"],
+    "without a day, every played scene",
+  );
+});
+
+test("play activity spans the days clocks change", () => {
+  const { aggregatePlays } = environment().modules.plays;
+  const days = aggregatePlays([], new Date(2026, 11, 23), 53, 53).weeks.flat();
+  assert.equal(new Set(days.map(day => day.key)).size, days.length, "no day repeats");
+  assert.equal(days.length, 52 * 7 + 4);
+});
+
+const rewindScenes = [
+  {
+    id: "loved",
+    title: "Loved",
+    play_history: [...Array(20).fill(at(2026, 6, 6)), at(2026, 6, 7), at(2025, 6, 6)],
+    o_history: [at(2026, 6, 6)],
+    performers: [{ id: "p1", name: "Ann" }],
+    tags: [
+      { id: "t1", name: "Outdoor" },
+      { id: "t2", name: "Cast ★: 5" },
+      { id: "t3", name: "Everything" },
+    ],
+  },
+  { id: "other", title: "Other", play_history: [at(2026, 7, 1)], tags: [{ id: "t3", name: "Everything" }] },
+  { id: "unplayed", title: "Unplayed", tags: [{ id: "t3", name: "Everything" }] },
+];
+
+test("the rewind covers only its own year", () => {
+  const { rewindStats, rewindYear, inRewindSeason } = environment().modules.rewind;
+  const stats = rewindStats(rewindScenes, 2026, new Date(2026, 11, 24));
+  assert.deepEqual(
+    [stats.plays, stats.os, stats.scenes, stats.days, stats.streak, stats.busiest.plays, stats.topMonth],
+    [22, 1, 2, 3, 2, 20, 5],
+  );
+  assert.deepEqual(
+    Array.from(stats.topScenes, scene => scene.id),
+    ["loved", "other"],
+  );
+  assert.equal(stats.topPerformers[0].name, "Ann");
+  assert.deepEqual(
+    Array.from(stats.themes, tag => [tag.name, tag.played, tag.owned]).map(tag => Array.from(tag)),
+    [["Outdoor", "95%", "33%"]],
+    "tags that hold a score, or that every scene has, are not a theme",
+  );
+  assert.equal(stats.type.name, "The Loyalist");
+  assert.equal(rewindStats(rewindScenes, 2025, new Date(2026, 0, 3)), null, "too few plays make no rewind");
+  assert.deepEqual([rewindYear(new Date(2026, 11, 24)), rewindYear(new Date(2027, 0, 3))], [2026, 2026]);
+  assert.deepEqual(
+    [new Date(2026, 11, 14), new Date(2026, 11, 15), new Date(2027, 0, 31), new Date(2027, 1, 1)].map(inRewindSeason),
+    [false, true, true, false],
+  );
+});
+
+test("the rewind opens by itself once a year and can be closed", async () => {
+  const saved = [];
+  class December extends Date {
+    constructor(...values) {
+      if (values.length) super(...values);
+      else super(2026, 11, 24, 12);
+    }
+  }
+  const visit = async (e, capture = false) => {
+    e.window.location = { search: "" };
+    e.window.DirtyPlugins.captureEnabled = () => capture;
+    const render = () => e.renderer.render(element(e.modules.Rewind.RewindInvite, {}));
+    render();
+    await e.renderer.flush(render);
+    return { render, stage: () => findAll(e.renderer.tree, node => /rewind-stage/.test(node.props.className))[0] };
+  };
+  const create = () => {
+    const e = environment(
+      {
+        react: { Dialog: "dialog" },
+        createSaveController: () => ({ schedule: request => saved.push(request.snapshot.rewindSeen) }),
+        graphql: async () => ({ findScenes: { count: rewindScenes.length, scenes: rewindScenes } }),
+      },
+      { Date: December },
+    );
+    e.window.PluginApi.libraries.ReactRouterDOM.Link = "Link";
+    return e;
+  };
+  const e = create();
+  const { render, stage } = await visit(e);
+  assert.match(stage().props.className, /is-cover/);
+  assert.deepEqual(saved, [2026], "opening it is remembered");
+
+  const press = async label => {
+    const buttons = findAll(e.renderer.tree, node => node.type === "button");
+    buttons.find(node => node.props["aria-label"] === label || node.children.includes(label)).props.onClick();
+    await e.renderer.flush(render);
+  };
+  await press("Next");
+  assert.match(stage().props.className, /is-plays/);
+  await press("Previous");
+  assert.match(stage().props.className, /is-cover/);
+  await press("Close");
+  assert.equal(stage(), undefined);
+  e.renderer.unmount();
+  assert.equal((await visit(e)).stage(), undefined, "the next visit does not open it again");
+  e.renderer.unmount();
+
+  const captured = create();
+  assert.equal((await visit(captured, true)).stage(), undefined, "documentation captures never show it");
+  captured.renderer.unmount();
+});
+
+test("skim or stay measures how long a play lasts", () => {
+  const { aggregateSkim, formatStay } = environment().modules.skim;
+  const scene = (id, play_count, play_duration, resume_time = 0, extra = {}) => ({
+    id,
+    play_count,
+    play_duration,
+    resume_time,
+    files: [{ duration: 1000 }],
+    ...extra,
+  });
+  const scenes = [
+    scene("glance", 10, 50, 50),
+    scene("taste", 1, 30, 950),
+    scene("stay", 2, 240, 1200),
+    scene("settle", 1, 300),
+    scene("unplayed", 0, 0),
+    scene("untimed", 3, 0),
+    { ...scene("no file", 1, 30), files: [] },
+  ];
+  const stats = aggregateSkim(scenes);
+  assert.equal(stats.scenes, 4, "scenes without a watch time or a length say nothing");
+  assert.equal(stats.stay, 620 / 14, "every play counts the same");
+  assert.deepEqual(Array.from(stats.ids), ["settle", "stay", "taste", "glance"]);
+  assert.deepEqual(
+    Array.from(stats.bands, band => band.ids.join()),
+    ["glance", "taste", "stay", "settle"],
+  );
+  assert.deepEqual(Array.from(stats.stops), [1, 0, 0, 0, 0, 0, 0, 0, 0, 2], "a position past the end is the end");
+  assert.equal(aggregateSkim([]).stay, 0);
+
+  const cast = ["long", "short"].flatMap(name =>
+    Array.from({ length: 5 }, (_, index) =>
+      scene(name + index, 1, name === "long" ? 90 : 9, 0, { performers: [{ id: name, name }] }),
+    ),
+  );
+  const { performers } = aggregateSkim([...cast, scene("once", 1, 900, 0, { performers: [{ id: "rare" }] })]);
+  assert.deepEqual(
+    Array.from(performers.stay, group => [group.name, group.stay]),
+    [["long", 90]],
+    "one long scene does not rank a performer",
+  );
+  assert.deepEqual(
+    Array.from(performers.skim, group => group.name),
+    ["short"],
+  );
+  assert.deepEqual([41.4, 59.6, 128, 2220].map(formatStay), ["41 sec", "1 min", "2 min 8 sec", "37 min"]);
+});
+
+const linked = (id, remote = id, endpoint = "https://stashdb.org/graphql") => ({
+  id,
+  name: "Name " + id,
+  stash_ids: [{ endpoint, stash_id: remote }],
+});
+const ownedScenes = [
+  {
+    ...linked("1", "own-1"),
+    play_count: 1,
+    performers: [
+      { ...linked("ann"), gender: "FEMALE" },
+      { ...linked("bob"), gender: "MALE" },
+    ],
+    studio: linked("studio"),
+  },
+  { ...linked("2", "own-2"), o_counter: 1, performers: [{ ...linked("bob"), gender: "MALE" }] },
+  { ...linked("3", "own-3", "https://other.example/graphql"), play_count: 99, performers: [linked("cat")] },
+];
+const remoteScene = (id, performers, date = "2026-01-01") => ({
+  id,
+  title: "Remote " + id,
+  date,
+  studio: "Studio",
+  image: "https://img/" + id,
+  performers,
+});
+const stashDbAnswer = {
+  total: 30,
+  newest: [
+    remoteScene("announced", ["ann"], "2027-01-01"),
+    remoteScene("own-1", ["ann"]),
+    remoteScene("new", ["ann", "x"]),
+  ],
+  popular: [remoteScene("own-2", ["bob"]), remoteScene("both", ["ann", "bob"]), remoteScene("new", ["ann", "x"])],
+  performers: [10, 4],
+  studios: [0],
+};
+
+test("missing scenes are the ones StashDB lists of your favorites and you do not have", () => {
+  const { libraryFavorites, missingScenes } = environment().modules.missing;
+  const library = libraryFavorites(ownedScenes, "all");
+  assert.deepEqual(
+    Array.from(library.performers, performer => [performer.remote, performer.owned]),
+    [
+      ["bob", 2],
+      ["ann", 1],
+    ],
+    "an O counts as ten plays, and only links to StashDB count",
+  );
+  const ids = scenes => Array.from(scenes, scene => scene.id);
+  const missing = missingScenes(library, stashDbAnswer, new Date(2026, 11, 24));
+  assert.deepEqual(ids(missing.recent), ["new"], "neither yours nor released later");
+  assert.deepEqual(ids(missing.popular), ["both", "new"]);
+  assert.deepEqual(ids(missing.together), ["both"]);
+  assert.deepEqual(Array.from(missing.together[0].cast), ["Name ann", "Name bob"]);
+  assert.deepEqual(
+    Array.from(missing.performers, performer => [performer.id, performer.owned, performer.total]),
+    [
+      ["ann", 1, 4],
+      ["bob", 2, 10],
+    ],
+  );
+  assert.equal(missing.studios[0].total, 1, "you never have more than there is");
+  assert.deepEqual([missing.owned, missing.total], [2, 30]);
+
+  const women = libraryFavorites(ownedScenes, "women");
+  assert.deepEqual(ids(women.performers), ["ann"]);
+  assert.equal(women.together, 1);
+  assert.equal(libraryFavorites(ownedScenes, "men").performers.length, 1);
+});
+
+test("the page of missing scenes asks StashDB through the hub", async () => {
+  const asked = [];
+  let answer = async () => stashDbAnswer;
+  const e = environment({
+    captureEnabled: search => search.includes("capture"),
+    createSaveController: () => ({ schedule() {} }),
+    graphql: async () => ({ findScenes: { count: ownedScenes.length, scenes: ownedScenes } }),
+    runPluginOperation: (id, args) => {
+      asked.push({ id, ...JSON.parse(JSON.stringify(args)) });
+      return answer();
+    },
+  });
+  e.window.location = { search: "" };
+  e.window.PluginApi.libraries.ReactRouterDOM.Link = "Link";
+  const { MissingPage } = e.modules.Missing;
+  const render = () => e.renderer.render(element(MissingPage, { selector: "Missing" }));
+  const show = async () => {
+    render();
+    await e.renderer.flush(render);
+    await e.renderer.flush(render);
+  };
+  const links = () => findAll(e.renderer.tree, node => node.type === "a").map(node => node.props.href);
+  await e.modules.settings.startStatsSettings();
+  await show();
+  assert.deepEqual(asked, [
+    {
+      id: "dirtyPlugins",
+      mode: "stashDbScenes",
+      performers: ["bob", "ann"],
+      studios: ["studio"],
+      refresh: false,
+      backendVersion: 2,
+    },
+  ]);
+  assert.ok(links().includes("https://stashdb.org/scenes/both"));
+  assert.ok(!links().some(link => link.includes("own-")));
+
+  answer = () => Promise.reject(new Error("StashDB could not be reached"));
+  findAll(e.renderer.tree, node => node.type === "button" && node.children.includes("Refresh"))[0].props.onClick();
+  await show();
+  assert.equal(asked.at(-1).refresh, true, "Refresh asks again");
+  const alert = findAll(e.renderer.tree, node => node.props.role === "alert" && node.props.detail)[0];
+  assert.equal(alert.props.detail, "StashDB could not be reached");
+  e.renderer.unmount();
+
+  const requests = asked.length;
+  e.window.location.search = "?capture";
+  await show();
+  assert.equal(asked.length, requests, "documentation captures ask for nothing");
+  e.renderer.unmount();
+});
+
+test("the career timeline sets your scenes against each year of your favorites", async () => {
+  const dated = [{ ...ownedScenes[0], date: "2021-05-01" }, { ...ownedScenes[1], date: "2020-01-01" }, ownedScenes[2]];
+  const { libraryFavorites } = environment().modules.missing;
+  const { careerTimeline } = environment().modules.careers;
+  const answer = {
+    from: 2018,
+    performers: [
+      [0, 3, 9, 2],
+      [0, 0, 0, 0],
+    ],
+  };
+  const { careers, busiest, yours } = careerTimeline(libraryFavorites(dated, "all"), answer);
+  assert.deepEqual(
+    Array.from(careers, career => [
+      career.name,
+      Array.from(career.years, year => [year.year, year.ids.length, year.total]),
+    ]),
+    [
+      [
+        "Name bob",
+        [
+          [2019, 0, 3],
+          [2020, 1, 9],
+          [2021, 1, 2],
+        ],
+      ],
+      [
+        "Name ann",
+        [
+          [2019, 0, 0],
+          [2020, 0, 0],
+          [2021, 1, 1],
+        ],
+      ],
+    ],
+    "it starts with the first career, and your own scenes always count",
+  );
+  assert.deepEqual([busiest, yours], [2020, 2021]);
+  assert.equal(careerTimeline(libraryFavorites([], "all"), { from: 2018, performers: [] }).careers.length, 0);
+
+  const asked = [];
+  const e = environment({
+    captureEnabled: () => false,
+    createSaveController: () => ({ schedule() {} }),
+    native: { ensureComponents: async () => {} },
+    graphql: async () => ({ findScenes: { count: dated.length, scenes: dated } }),
+    runPluginOperation: async (_id, args) => {
+      asked.push(JSON.parse(JSON.stringify(args)));
+      return args.mode === "stashDbYear"
+        ? [remoteScene("own-2", ["bob"], "2020-01-01"), remoteScene("new", ["bob"], "2020-02-01")]
+        : answer;
+    },
+  });
+  e.window.location = { search: "" };
+  e.window.PluginApi.libraries.ReactRouterDOM.Link = "Link";
+  e.window.PluginApi.components = {};
+  e.window.PluginApi.GQL = { useFindScenesQuery: () => ({}) };
+  const render = () => e.renderer.render(element(e.modules.Careers.CareersPage, { selector: "Careers" }));
+  const settle = async () => {
+    render();
+    for (let pass = 0; pass < 3; pass += 1) await e.renderer.flush(render);
+  };
+  await e.modules.settings.startStatsSettings();
+  await settle();
+  const cell = findAll(
+    e.renderer.tree,
+    node => node.type === "button" && node.props["aria-label"] === "Name bob in 2020: you have 1 of 9",
+  )[0];
+  cell.props.onClick();
+  await settle();
+  assert.deepEqual([asked.at(-1).mode, asked.at(-1).performers, asked.at(-1).year], ["stashDbYear", ["bob"], 2020]);
+  assert.deepEqual(
+    findAll(e.renderer.tree, node => node.type === "a").map(node => node.props.href),
+    ["https://stashdb.org/scenes/new"],
+    "the year shows only what is missing",
+  );
+  e.renderer.unmount();
+});
+
+test("suggested performers are strangers who worked with your favorites", async () => {
+  const asked = [];
+  const e = environment({
+    captureEnabled: () => false,
+    createSaveController: () => ({ schedule() {} }),
+    getPluginSettings: async () => ({ discoverCast: "women" }),
+    graphql: async () => ({ findScenes: { count: ownedScenes.length, scenes: ownedScenes } }),
+    runPluginOperation: async (_id, args) => {
+      asked.push(JSON.parse(JSON.stringify(args)));
+      return [
+        { id: "eve", name: "Eve", with: ["ann", "bob"], scenes: 1200, since: 2015, until: 0, image: "https://img/eve" },
+        { id: "fay", name: "Fay", with: ["bob"], scenes: 3, since: 0, until: 0, image: "" },
+      ];
+    },
+  });
+  e.window.location = { search: "" };
+  e.window.PluginApi.libraries.ReactRouterDOM.Link = "Link";
+  const render = () => e.renderer.render(element(e.modules.Discover.DiscoverPage, { selector: "Discover" }));
+  await e.modules.settings.startStatsSettings();
+  render();
+  for (let pass = 0; pass < 3; pass += 1) await e.renderer.flush(render);
+  assert.deepEqual(asked, [
+    {
+      mode: "stashDbCostars",
+      performers: ["bob", "ann"],
+      exclude: ["ann", "bob", "cat"],
+      genders: ["FEMALE", "TRANSGENDER_FEMALE"],
+      refresh: false,
+      backendVersion: 2,
+    },
+  ]);
+  const tiles = findAll(e.renderer.tree, node => node.type === "a");
+  assert.deepEqual(
+    tiles.map(node => [node.props.href, node.props.title]),
+    [
+      ["https://stashdb.org/performers/eve", "Eve worked with Name ann, Name bob"],
+      ["https://stashdb.org/performers/fay", "Fay worked with Name bob"],
+    ],
+  );
+  const said = text => findAll(e.renderer.tree, node => node.children?.includes(text)).length;
+  assert.equal(said("1,200 scenes · 2015–now"), 1);
+  assert.equal(said("3 scenes"), 1, "an unknown career is left out");
+  e.renderer.unmount();
+});
+
+test("the Highlights page shows one forgotten favorite at a time", async () => {
+  const scenes = ["a", "b"].map(id => ({
+    id,
+    title: "Scene " + id,
+    rating100: 90,
+    created_at: "2020-01-01T00:00:00Z",
+  }));
+  const e = environment({
+    captureEnabled: () => false,
+    graphql: async () => ({ findScenes: { count: scenes.length, scenes } }),
+  });
+  e.window.location = { search: "" };
+  e.window.PluginApi.libraries.ReactRouterDOM.Link = "Link";
+  const { HighlightsPage } = e.modules.Highlights;
+  const render = () => e.renderer.render(element(HighlightsPage, { selector: "Highlights" }));
+  const sections = () =>
+    Array.from(
+      findAll(e.renderer.tree, node => node.type === "section" && node.props["aria-label"]),
+      node => node.props["aria-label"],
+    );
+  const shown = () => {
+    const [card] = findAll(e.renderer.tree, node => node.props.className === "dirty-stats-hl-again");
+    return findAll(card, node => node.props.to)[0].props.to;
+  };
+  render();
+  await e.renderer.flush(render);
+  assert.deepEqual(sections(), ["Worth another look"], "sections without anything to show are left out");
+  const first = shown();
+  const another = async () => {
+    findAll(
+      e.renderer.tree,
+      node => node.type === "button" && node.children.includes("Show another"),
+    )[0].props.onClick();
+    await e.renderer.flush(render);
+  };
+  await another();
+  assert.notEqual(shown(), first);
+  await another();
+  assert.equal(shown(), first, "the last one leads back to the first");
+  e.renderer.unmount();
+});
+
+test("highlights pick recent, neglected and new favorites without repeating one", () => {
+  const { highlights, highlightLists } = environment().modules.highlights;
+  const now = new Date(2026, 11, 23, 12);
+  const ann = { id: "p1", name: "Ann", image_path: "/ann" },
+    bea = { id: "p2", name: "Bea" };
+  const scene = (id, rating100, created_at, play_history = [], performers = []) => ({
+    id,
+    title: "Scene " + id,
+    rating100,
+    created_at,
+    play_history,
+    performers,
+    paths: { screenshot: "/" + id },
+  });
+  const scenes = [
+    scene("month", 50, at(2025, 1, 1), [at(2026, 12, 20), at(2026, 12, 21)], [ann]),
+    scene("other", 50, at(2025, 1, 1), [at(2026, 12, 20)], [ann, bea]),
+    scene("ever", 60, at(2025, 1, 1), Array(9).fill(at(2026, 3, 1))),
+    scene("neglected", 95, at(2025, 1, 1), [at(2026, 6, 23)]),
+    scene("new", 90, at(2026, 12, 13)),
+  ];
+  const cards = highlights(scenes, now);
+  assert.deepEqual(
+    Array.from(cards, card => [card.label, card.id, card.detail]),
+    [
+      ["Top scene this month", "month", "2 plays"],
+      ["Performer of the month", "p1", "3 plays · 2 scenes"],
+      ["Worth another look", "neglected", "Last played 6 months ago"],
+      ["Best new arrival", "new", "Added 10 days ago"],
+      ["All-time favorite", "ever", "9 plays"],
+    ],
+  );
+  assert.equal(cards[1].image, "/ann");
+  assert.equal(highlights([scenes[0]], now).filter(card => card.id === "month").length, 1);
+  assert.equal(highlights([scene("quiet", 85, at(2025, 1, 1))], now)[0].detail, "Never played");
+  assert.deepEqual(
+    Array.from(highlightLists(scenes, now).recent, card => card.id),
+    ["month", "other"],
+    "the full page ranks more of each",
+  );
+  assert.equal(cards[0].pulse.length, 30);
+  assert.deepEqual(Array.from(cards[0].pulse.slice(-5)), [0, 1, 1, 0, 0], "plays are counted per day, today last");
+  const labels = period => Array.from(highlights(scenes, now, period), card => card.label + ": " + card.id);
+  assert.deepEqual(labels("week").slice(0, 2), ["Top scene this week: month", "Performer of the week: p1"]);
+  assert.ok(!labels("week").some(label => label.includes("new arrival")), "nothing was added this week");
+  assert.equal(labels("year")[0], "Top scene this year: ever");
+  assert.ok(!labels("year").includes("All-time favorite: ever"), "a scene already shown gives way to the next one");
+  assert.equal(labels("year").length, 5);
+  const loved = { ...scene("loved", 50, at(2025, 1, 1), [at(2026, 12, 22)], [bea]), o_history: [at(2026, 12, 22)] };
+  assert.deepEqual(
+    Array.from(highlights([...scenes, loved], now).slice(0, 2), card => [card.id, card.detail]),
+    [
+      ["loved", "1 play · 1 O"],
+      ["p2", "2 plays · 1 O · 2 scenes"],
+    ],
+    "an O outweighs a few plays, for the scene and its performers",
+  );
+  const [year] = highlightLists(scenes, now, "year").recent;
+  assert.equal(year.pulse.length, 52, "a year shows one bar per week");
+  assert.equal(
+    year.pulse.reduce((sum, plays) => sum + plays, 0),
+    9,
+  );
+  assert.deepEqual(
+    Array.from(cards, card => card.rating),
+    [5, 0, 9.5, 9, 6],
+    "ratings are out of ten",
+  );
+  assert.equal(highlights([scene("plain", null, at(2025, 1, 1))], now).length, 0);
+});
+
+test("clicking a widget's chart or day opens what is behind it", async () => {
+  const e = environment();
+  const { normalizeWidgets, resourceKey } = e.modules.dashboardDomain;
+  const opened = [];
+  const show = (statistic, rows, options = {}) => {
+    const widget = normalizeWidgets([{ statistic, size: "large", options }])[0];
+    const resources = { [resourceKey(widget)]: { rows, loading: false, error: "", capacity: null } };
+    const onSelect = selection => opened.push(JSON.parse(JSON.stringify(selection)));
+    const renderer = e.renderer;
+    renderer.render(element(e.modules.dashboardWidget.DashboardWidget, { widget, resources, index: 0, onSelect }));
+    return e.instances.at(-1);
+  };
+  const scenes = [
+    { id: "1", rating100: 80, studio: { id: "s", name: "Studio" }, tags: [{ id: "t", name: "Tag" }] },
+    { id: "2", rating100: 60, studio: { id: "s", name: "Studio" }, tags: [] },
+  ];
+  let chart = show("ratings", scenes, { rounding: 1 });
+  chart.containPixel = () => true;
+  chart.convertFromPixel = (_finder, pixel) => pixel;
+  const click = index => {
+    chart.getZr().emit("mousedown", { offsetX: index, offsetY: 0 });
+    chart.getZr().emit("click", { offsetX: index, offsetY: 0 });
+  };
+  assert.deepEqual(Array.from(chart.option.xAxis.data), ["6", "7", "8"], "an empty rating keeps its place");
+  click(2);
+  assert.deepEqual(opened.pop(), { entity: "scenes", title: "Scenes rated 8/10", ids: ["1"] });
+  click(1);
+  assert.equal(opened.length, 0, "an empty bar opens nothing");
+  e.renderer.unmount();
+
+  chart = show("tags", scenes);
+  chart.handlers.get("click")({ componentType: "series", name: "Tag", data: { id: "t" } });
+  assert.deepEqual(opened.pop(), { entity: "scenes", title: "Scenes tagged Tag", ids: ["1"] });
+  chart.handlers.get("click")({ componentType: "title", name: "Tag", data: { id: "t" } });
+  assert.equal(opened.length, 0, "only marks of the series count");
+  e.renderer.unmount();
+
+  show("playActivity", [{ id: "9", play_history: [new Date().toISOString()] }]);
+  const [day] = findAll(e.renderer.tree, node => node.type === "button" && /1 play of 1 scene/.test(node.props.title));
+  day.props.onClick();
+  const selection = opened.pop();
+  assert.match(selection.title, /^Played on /);
+  assert.deepEqual(selection.ids, ["9"]);
+  e.renderer.unmount();
 });
 
 test("every entry of the page menu links to its route", () => {
@@ -1198,4 +1847,65 @@ test("card lists drop an ID deleted after the page loaded and keep the others", 
     );
     e.renderer.unmount();
   }
+});
+
+test("a saved message goes away by itself, a failed save stays", () => {
+  const renderer = createRenderer();
+  const timers = new Map();
+  let nextTimer = 0,
+    revision = 1,
+    status = { state: "idle", message: "" },
+    notify;
+  const window = {
+    PluginApi: { React: { ...renderer.hooks, createElement: element, Fragment: "fragment" } },
+    DirtyPlugins: { react: { SaveStatus: "save-status", Button: "save-button" } },
+    setTimeout: callback => (timers.set(++nextTimer, callback), nextTimer),
+    clearTimeout: id => timers.delete(id),
+  };
+  const { StatsSaveStatus } = runComponent(
+    "src/components/Primitives.tsx",
+    { window },
+    {
+      external: ["../settings"],
+      modules: {
+        "../settings": {
+          getSaveStatus: () => status,
+          getSaveStatusRevision: () => revision,
+          scheduleStatsSettingsSave() {},
+          subscribeSaveStatus: listener => {
+            notify = listener;
+            return () => {};
+          },
+        },
+      },
+    },
+  );
+  const shown = () => {
+    renderer.render(element(StatsSaveStatus, {}));
+    return findAll(renderer.tree, node => node.type === "save-status").map(node => node.props.message)[0] ?? null;
+  };
+  const publish = (state, message) => {
+    status = { state, message };
+    revision += 1;
+    notify();
+  };
+  const elapse = () => {
+    for (const [id, callback] of [...timers]) {
+      timers.delete(id);
+      callback();
+    }
+  };
+  assert.equal(shown(), null);
+  publish("pending", "Unsaved changes");
+  assert.equal(shown(), "Unsaved changes");
+  publish("saved", "Settings saved.");
+  assert.equal(shown(), "Settings saved.");
+  elapse();
+  assert.equal(shown(), null, "the message has been read");
+  publish("saved", "Settings saved.");
+  assert.equal(shown(), "Settings saved.", "the next save is announced again");
+  publish("error", "Could not save");
+  assert.equal(shown(), "Could not save");
+  elapse();
+  assert.equal(shown(), "Could not save", "a failure stays until it is resolved");
 });

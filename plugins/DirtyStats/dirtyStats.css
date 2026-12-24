@@ -80,12 +80,22 @@
   color: var(--dirty-ui-danger);
 }
 
+/* Floats over the page, so saving never moves the content. */
 .dirty-stats-save-feedback {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: var(--dirty-ui-layer-toast);
   display: flex;
   align-items: center;
   gap: .5rem;
   flex-wrap: wrap;
-  margin: .35rem 0;
+  max-width: calc(100vw - 2rem);
+  padding: .45rem .75rem;
+  border: 1px solid var(--dirty-ui-border);
+  border-radius: var(--dirty-stats-radius);
+  background: var(--dirty-stats-panel);
+  box-shadow: var(--dirty-ui-shadow);
 }
 
 .dirty-stats-actions {
@@ -799,6 +809,10 @@
   grid-column: span 12;
 }
 
+.dirty-stats-dashboard-widget.is-wide {
+  grid-column: span 9;
+}
+
 .dirty-stats-dashboard-widget-header {
   display: flex;
   min-height: 2.2rem;
@@ -856,6 +870,30 @@
 
 .dirty-stats-dashboard-widget-header.is-compact h2 {
   font-size: .78rem;
+}
+
+/* Without a title the bar is gone: its full-view link floats in the corner while the widget is in use. */
+#root .dirty-stats-page .dirty-stats-dashboard-widget-header.is-title-hidden {
+  position: absolute;
+  z-index: 2;
+  top: .35rem;
+  right: .35rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+@media (hover: hover) {
+  .dirty-stats-dashboard-widget-header.is-title-hidden {
+    opacity: 0;
+    transition: opacity .15s;
+  }
+
+  .dirty-stats-dashboard-widget:hover .dirty-stats-dashboard-widget-header.is-title-hidden,
+  .dirty-stats-dashboard-widget-header.is-title-hidden:focus-within {
+    opacity: 1;
+  }
 }
 
 /* Keep accessible labels hidden even when the host theme styles generic elements. */
@@ -1061,8 +1099,1205 @@
   flex-basis: calc(50% - .5rem);
 }
 
-.dirty-stats-dashboard-widget-large .dirty-stats-dashboard-totals .dirty-stats-dashboard-metric {
+.dirty-stats-dashboard-widget-large .dirty-stats-dashboard-totals .dirty-stats-dashboard-metric,
+.dirty-stats-dashboard > .dirty-stats-dashboard-totals .dirty-stats-dashboard-metric {
   flex-basis: calc(20% - .5rem);
+}
+
+/* Play activity: a column per week, colored by how much was played that day. */
+.dirty-stats-plays {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+}
+
+/* Right to left only so that a calendar wider than its widget opens on the latest weeks. */
+.dirty-stats-plays-scroll {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  direction: rtl;
+}
+
+.dirty-stats-plays-calendar {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: 1rem repeat(7, auto);
+  justify-content: center;
+  gap: 3px;
+  /* Overflows as a whole, so the scroll reaches both ends. */
+  min-width: min-content;
+  padding: 2px;
+  direction: ltr;
+}
+
+.dirty-stats-plays-calendar small {
+  width: 0;
+  color: var(--dirty-ui-muted);
+  font-size: .68rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+#root .dirty-stats-page .dirty-stats-plays-day {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: var(--dirty-stats-primary);
+  box-shadow: none;
+}
+
+#root .dirty-stats-page .dirty-stats-plays-level-0 {
+  background: var(--dirty-stats-softer);
+}
+
+.dirty-stats-plays-level-1 {
+  opacity: .3;
+}
+
+.dirty-stats-plays-level-2 {
+  opacity: .52;
+}
+
+.dirty-stats-plays-level-3 {
+  opacity: .76;
+}
+
+button.dirty-stats-plays-day:hover,
+button.dirty-stats-plays-day:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--dirty-ui-text);
+  outline-offset: 0;
+}
+
+.dirty-stats-plays-hours {
+  flex: 1 1 200px;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  margin: 0;
+}
+
+.dirty-stats-plays-hours figcaption {
+  color: var(--dirty-ui-muted);
+  font-size: .68rem;
+  line-height: 1rem;
+}
+
+.dirty-stats-plays-hours > div {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 2px;
+}
+
+.dirty-stats-plays-hours span {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.dirty-stats-plays-hours i {
+  min-height: 1px;
+  border-radius: 2px 2px 0 0;
+  background: var(--dirty-stats-primary);
+}
+
+.dirty-stats-plays-hours small {
+  width: 0;
+  height: 1rem;
+  color: var(--dirty-ui-muted);
+  font-size: .65rem;
+  line-height: 1.1rem;
+}
+
+.dirty-stats-plays-day.selected {
+  opacity: 1;
+  outline: 2px solid var(--dirty-ui-accent);
+}
+
+/* On its own page the calendar has the panel to itself, with the bars below it. */
+.dirty-stats-plays-page .dirty-stats-plays {
+  flex-direction: column;
+}
+
+.dirty-stats-plays-page .dirty-stats-plays-scroll {
+  /* The inline basis is a width, for a calendar with the bars beside it. */
+  flex: 0 0 auto !important;
+  max-width: 100%;
+}
+
+.dirty-stats-plays-page .dirty-stats-plays-bars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 2rem;
+  width: 100%;
+}
+
+.dirty-stats-plays-page .dirty-stats-plays-hours {
+  display: flex;
+  flex-basis: 280px;
+  height: 180px;
+}
+
+/* Skim or stay */
+.dirty-stats-lead {
+  max-width: 80ch;
+  margin: 0;
+  color: var(--dirty-ui-muted);
+  font-size: 1.35rem;
+  line-height: 1.4;
+}
+
+#root .dirty-stats-page .dirty-stats-lead strong {
+  display: inline;
+  color: var(--dirty-stats-primary);
+  font-weight: 800;
+}
+
+.dirty-stats-skim-page .dirty-stats-map-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1.6rem;
+  padding: 1.6rem;
+}
+
+/* A scene from start to end, with the part an average play covers. */
+.dirty-stats-skim-reel {
+  height: 14px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--dirty-stats-softer);
+}
+
+.dirty-stats-skim-reel i {
+  display: block;
+  min-width: 4px;
+  height: 100%;
+  background: var(--dirty-stats-primary);
+}
+
+.dirty-stats-skim {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1.2rem;
+  min-height: 0;
+}
+
+.dirty-stats-skim-bands {
+  display: flex;
+  gap: 4px;
+}
+
+#root .dirty-stats-page .dirty-stats-skim-bands button {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 6.6rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dirty-ui-text);
+  text-align: left;
+}
+
+.dirty-stats-skim-bands i {
+  width: 100%;
+  height: 44px;
+  margin-bottom: .5rem;
+  border-radius: var(--dirty-ui-radius-small);
+  background: var(--dirty-stats-primary);
+  opacity: .25;
+}
+
+.dirty-stats-skim-bands button:nth-child(2) i {
+  opacity: .5;
+}
+
+.dirty-stats-skim-bands button:nth-child(3) i {
+  opacity: .75;
+}
+
+.dirty-stats-skim-bands button:nth-child(4) i {
+  opacity: 1;
+}
+
+.dirty-stats-skim-bands button:not(:disabled):hover i,
+.dirty-stats-skim-bands button[aria-pressed="true"] i {
+  outline: 2px solid var(--dirty-ui-accent);
+  outline-offset: 2px;
+}
+
+.dirty-stats-skim-bands strong {
+  font-size: 1.3rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.dirty-stats-skim-bands small {
+  white-space: nowrap;
+  color: var(--dirty-ui-muted);
+}
+
+.dirty-stats-dashboard-widget-small .dirty-stats-skim-bands small {
+  display: none;
+}
+
+#root .dirty-stats-page .dirty-stats-dashboard-widget-small .dirty-stats-skim-bands button {
+  min-width: 4rem;
+  font-size: .72rem;
+  white-space: nowrap;
+}
+
+.dirty-stats-skim-duo {
+  display: flex;
+  flex: 1 1 0;
+  gap: 2rem;
+  min-height: 0;
+}
+
+.dirty-stats-skim-duo > * {
+  flex: 1 1 0;
+}
+
+.dirty-stats-skim-page .dirty-stats-plays-hours {
+  height: 120px;
+  flex: none;
+}
+
+.dirty-stats-skim-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 1.6rem 2rem;
+}
+
+.dirty-stats-skim-list,
+.dirty-stats-missing-shares {
+  min-width: 0;
+  margin: 0;
+}
+
+.dirty-stats-skim-list figcaption,
+.dirty-stats-missing-shares figcaption {
+  margin-bottom: .5rem;
+  font-weight: 700;
+}
+
+.dirty-stats-skim-list ol,
+.dirty-stats-missing-shares ol {
+  display: flex;
+  flex-direction: column;
+  gap: .6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A name and its figure, over the bar that compares it with the others. */
+.dirty-stats-skim-list li,
+.dirty-stats-missing-shares li {
+  display: flex;
+  position: relative;
+  align-items: center;
+  gap: .6rem;
+  padding-bottom: 7px;
+  font-size: .9rem;
+}
+
+.dirty-stats-skim-list li a,
+.dirty-stats-missing-shares li a {
+  flex: 1 1 0;
+  overflow: hidden;
+  min-width: 0;
+  color: var(--dirty-ui-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dirty-stats-skim-list li i,
+.dirty-stats-missing-shares li i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  min-width: 3px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--dirty-stats-primary);
+}
+
+@media (max-width: 640px) {
+  #root .dirty-stats-page .dirty-stats-skim-bands button {
+    min-width: 4.3rem;
+    font-size: .75rem;
+  }
+  .dirty-stats-skim-bands small {
+    white-space: normal;
+  }
+}
+
+/* What you’re missing */
+.dirty-stats-stashdb-page > .dirty-stats-lead {
+  margin-bottom: -1rem;
+}
+
+.dirty-stats-stashdb-page .dirty-stats-dashboard-field {
+  margin: 0;
+}
+
+/* The choices say what they are; the label stays for screen readers. */
+.dirty-stats-stashdb-page .dirty-stats-dashboard-field label {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.dirty-stats-missing-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.dirty-stats-missing-tiles .dirty-stats-hl-tile {
+  aspect-ratio: 16 / 9;
+}
+
+@media (max-width: 1199px) {
+  .dirty-stats-missing-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .dirty-stats-missing-tiles .dirty-stats-hl-tile {
+    aspect-ratio: 1;
+  }
+}
+
+.dirty-stats-missing-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 2rem;
+}
+
+.dirty-stats-missing-shares li {
+  min-height: 2.5rem;
+}
+
+.dirty-stats-missing-shares li img {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: top;
+}
+
+.dirty-stats-missing-shares li span {
+  color: var(--dirty-ui-muted);
+}
+
+.dirty-stats-missing-shares li b {
+  min-width: 2.8rem;
+  text-align: right;
+}
+
+/* Career timeline */
+.dirty-stats-careers-page .dirty-stats-map-panel {
+  padding: 1.4rem;
+}
+
+.dirty-stats-careers {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 11rem) repeat(var(--dirty-stats-years), minmax(0, 1fr));
+  flex: 1 1 0;
+  grid-auto-rows: minmax(0, 2rem);
+  align-content: center;
+  gap: 3px;
+  min-height: 0;
+}
+
+#root .dirty-stats-page .dirty-stats-careers > a {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  overflow: hidden;
+  min-width: 0;
+  padding-right: .5rem;
+  color: var(--dirty-ui-text);
+  font-size: .85rem;
+}
+
+.dirty-stats-careers > a span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dirty-stats-careers > a img {
+  flex: 0 0 auto;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: top;
+}
+
+.dirty-stats-careers small {
+  overflow: visible;
+  width: 0;
+  color: var(--dirty-ui-muted);
+  font-size: .68rem;
+}
+
+#root .dirty-stats-page .dirty-stats-career-year {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: var(--dirty-stats-softer);
+  color: var(--dirty-ui-text);
+  font-size: .72rem;
+  font-weight: 700;
+}
+
+#root .dirty-stats-page .dirty-stats-career-year.is-level-1 {
+  background: color-mix(in srgb, var(--dirty-stats-primary) 30%, var(--dirty-stats-softer));
+}
+
+#root .dirty-stats-page .dirty-stats-career-year.is-level-2 {
+  background: color-mix(in srgb, var(--dirty-stats-primary) 52%, var(--dirty-stats-softer));
+}
+
+#root .dirty-stats-page .dirty-stats-career-year.is-level-3 {
+  background: color-mix(in srgb, var(--dirty-stats-primary) 76%, var(--dirty-stats-softer));
+  color: var(--dirty-stats-bg);
+}
+
+#root .dirty-stats-page .dirty-stats-career-year.is-level-4 {
+  background: var(--dirty-stats-primary);
+  color: var(--dirty-stats-bg);
+}
+
+#root .dirty-stats-page button.dirty-stats-career-year:hover,
+#root .dirty-stats-page button.dirty-stats-career-year[aria-pressed="true"] {
+  outline: 2px solid var(--dirty-ui-accent);
+}
+
+.dirty-stats-careers-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem 1.6rem;
+  margin-top: 1rem;
+  color: var(--dirty-ui-muted);
+  font-size: .82rem;
+}
+
+.dirty-stats-careers-legend span {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.dirty-stats-careers-legend i {
+  width: 14px;
+  height: 14px;
+}
+
+.dirty-stats-careers-legend i:last-of-type {
+  margin-right: .4rem;
+}
+
+.dirty-stats-careers-scenes {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  /* Tall enough to scroll to before its scenes arrive. */
+  min-height: 80vh;
+  scroll-margin-top: 5.5rem;
+}
+
+.dirty-stats-careers-hint {
+  margin: 0;
+  color: var(--dirty-ui-muted);
+}
+
+/* Discover performers: the first is the best match, so it gets four times the room. */
+.dirty-stats-discover-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.dirty-stats-discover-grid .dirty-stats-hl-tile {
+  aspect-ratio: 2 / 3;
+}
+
+.dirty-stats-discover-grid .dirty-stats-hl-tile:first-child {
+  grid-row: span 2;
+  grid-column: span 2;
+  aspect-ratio: auto;
+}
+
+.dirty-stats-discover-grid .dirty-stats-hl-tile:first-child strong {
+  font-size: 2rem;
+  font-weight: 800;
+}
+
+.dirty-stats-discover-grid .dirty-stats-hl-tile > img,
+.dirty-stats-discover-widget .dirty-stats-hl-tile > img {
+  object-position: top;
+}
+
+.dirty-stats-discover-faces {
+  display: flex;
+  margin-top: .5rem;
+}
+
+#root .dirty-stats-page .dirty-stats-discover-faces img {
+  width: 1.9rem;
+  height: 1.9rem;
+  margin-right: -.45rem;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: top;
+}
+
+.dirty-stats-discover-widget {
+  display: grid;
+  flex: 1 1 0;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: .8rem;
+  min-height: 0;
+}
+
+.dirty-stats-discover-widget .dirty-stats-hl-tile {
+  border-radius: var(--dirty-ui-radius-small);
+}
+
+.is-wide .dirty-stats-discover-widget {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  grid-auto-flow: row;
+}
+
+.is-wide .dirty-stats-discover-widget .dirty-stats-hl-tile:nth-child(n) {
+  grid-row: auto;
+  grid-column: auto;
+}
+
+.is-wide .dirty-stats-discover-widget .dirty-stats-hl-tile:nth-child(n) strong {
+  font-size: 1.15rem;
+}
+
+@media (max-width: 1199px) {
+  .dirty-stats-discover-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .dirty-stats-discover-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dirty-stats-discover-grid .dirty-stats-hl-tile:first-child {
+    aspect-ratio: 4 / 5;
+  }
+  .dirty-stats-discover-widget {
+    grid-auto-columns: minmax(130px, 1fr);
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    overflow-x: auto;
+  }
+  .dirty-stats-careers-page .dirty-stats-map-panel {
+    padding: .9rem;
+  }
+  .dirty-stats-careers {
+    grid-template-columns: 7.5rem repeat(var(--dirty-stats-years), minmax(1.6rem, 1fr));
+    overflow-x: auto;
+  }
+  #root .dirty-stats-page .dirty-stats-careers > a {
+    position: sticky;
+    z-index: 1;
+    left: 0;
+    background: var(--dirty-stats-panel);
+    box-shadow: 0 0 0 2px var(--dirty-stats-panel);
+  }
+}
+
+/* Highlights. Text on a picture stays white in every theme, over its own shade. */
+.dirty-stats-hl-page {
+  display: flex;
+  flex-direction: column;
+  gap: 2.5rem;
+}
+
+.dirty-stats-hl-page > .dirty-stats-dashboard-heading {
+  margin-bottom: -1.5rem;
+}
+
+.dirty-stats-hl-page a,
+.dirty-stats-hl-widget a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.dirty-stats-hl-page img,
+.dirty-stats-hl-widget img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform .4s ease;
+}
+
+.dirty-stats-hl-page a:hover img,
+.dirty-stats-hl-page article:hover > img,
+.dirty-stats-hl-widget a:hover img {
+  transform: scale(1.04);
+}
+
+.dirty-stats-hl-page a:focus-visible,
+.dirty-stats-hl-widget a:focus-visible {
+  outline: 3px solid var(--dirty-ui-focus);
+  outline-offset: 2px;
+}
+
+.dirty-stats-hl-page strong,
+.dirty-stats-hl-widget strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.2;
+}
+
+.dirty-stats-hl-hero,
+.dirty-stats-hl-again,
+.dirty-stats-hl-tile,
+.dirty-stats-hl-star {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  min-width: 0;
+  border-radius: var(--dirty-ui-radius);
+  background: var(--dirty-stats-softer);
+}
+
+.dirty-stats-hl-hero > img,
+.dirty-stats-hl-again > img,
+.dirty-stats-hl-tile > img,
+.dirty-stats-hl-star > img {
+  position: absolute;
+  inset: 0;
+}
+
+#root .dirty-stats-page .dirty-stats-hl-over {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  padding: 3.5rem .9rem .8rem;
+  background: linear-gradient(transparent, rgba(0, 0, 0, .55) 45%, rgba(0, 0, 0, .85));
+  color: #fff;
+  font-size: .82rem;
+  line-height: 1.35;
+}
+
+/* The whole card is the link, while links to people in it stay reachable. */
+.dirty-stats-hl-stretched::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.dirty-stats-hl-section > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .1rem .9rem;
+  margin-bottom: 1rem;
+}
+
+#root .dirty-stats-page .dirty-stats-hl-section h2 {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 800;
+  letter-spacing: -.01em;
+}
+
+.dirty-stats-hl-section header p {
+  margin: 0;
+  color: var(--dirty-ui-muted);
+}
+
+/* Scene of the month */
+.dirty-stats-hl-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr);
+  gap: 1.5rem;
+}
+
+.dirty-stats-hl-hero {
+  min-height: clamp(380px, 36vw, 560px);
+}
+
+#root .dirty-stats-page .dirty-stats-hl-hero .dirty-stats-hl-over {
+  inset: 0;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: .9rem;
+  padding: 2rem;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, .72), rgba(0, 0, 0, .3) 45%, transparent 75%),
+    linear-gradient(transparent 45%, rgba(0, 0, 0, .8));
+}
+
+#root .dirty-stats-page .dirty-stats-hl-tag {
+  padding: .3rem .6rem;
+  border-radius: var(--dirty-ui-radius-small);
+  background: #fff;
+  color: #181818;
+  font-size: .8rem;
+  font-weight: 700;
+}
+
+#root .dirty-stats-page .dirty-stats-hl-hero h2 {
+  max-width: 18ch;
+  margin: 0;
+  font-size: clamp(1.8rem, 3.6vw, 3.4rem);
+  font-weight: 800;
+  letter-spacing: -.02em;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+
+.dirty-stats-hl-people {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem 1.1rem;
+}
+
+.dirty-stats-hl-people a {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  font-weight: 600;
+}
+
+.dirty-stats-hl-people a:hover {
+  text-decoration: underline;
+}
+
+.dirty-stats-hl-people img {
+  width: 2.4rem;
+  height: 2.4rem;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  object-position: top;
+}
+
+.dirty-stats-hl-figures {
+  display: flex;
+  align-items: flex-end;
+  gap: 1.8rem;
+  width: 100%;
+}
+
+.dirty-stats-hl-figures > span:not(.dirty-stats-hl-pulse) {
+  flex: none;
+}
+
+.dirty-stats-hl-figures strong {
+  display: block;
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.dirty-stats-hl-pulse {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  width: 100%;
+  height: 26px;
+  margin-top: .5rem;
+}
+
+.dirty-stats-hl-hero .dirty-stats-hl-pulse {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 420px;
+  height: 64px;
+  margin: 0 0 0 auto;
+}
+
+.dirty-stats-hl-pulse i {
+  flex: 1 1 0;
+  min-height: 2px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, .88);
+}
+
+/* A picture beside its text: the runners-up, and the last three in a Large widget. */
+.dirty-stats-hl-next {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: .6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dirty-stats-hl-next li {
+  display: flex;
+  flex: 1 1 0;
+}
+
+.dirty-stats-hl-row {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: .9rem;
+  min-width: 0;
+  min-height: 0;
+  font-size: .82rem;
+}
+
+.dirty-stats-hl-row > b {
+  flex: 0 0 1.3rem;
+  color: var(--dirty-stats-primary);
+  font-size: 1.6rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+.dirty-stats-hl-row > span:last-child {
+  min-width: 0;
+  color: var(--dirty-ui-muted);
+}
+
+.dirty-stats-hl-row strong {
+  color: var(--dirty-ui-text);
+  font-size: .95rem;
+}
+
+.dirty-stats-hl-row small {
+  display: block;
+  color: var(--dirty-stats-primary);
+  font-size: .74rem;
+  font-weight: 700;
+}
+
+.dirty-stats-hl-thumb {
+  display: block;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border-radius: var(--dirty-ui-radius-small);
+  background: var(--dirty-stats-softer);
+  aspect-ratio: 16 / 9;
+}
+
+.dirty-stats-hl-next .dirty-stats-hl-thumb {
+  width: 42%;
+}
+
+/* Performers as the bars of a chart: the height of a portrait is its share of plays. */
+.dirty-stats-hl-skyline {
+  display: flex;
+  align-items: flex-end;
+  gap: 1rem;
+  height: 460px;
+  border-bottom: 3px solid var(--dirty-stats-primary);
+}
+
+.dirty-stats-hl-skyline > a {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 120px;
+  height: 100%;
+}
+
+.dirty-stats-hl-skyline > a > b {
+  color: var(--dirty-stats-primary);
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.dirty-stats-hl-skyline > a > b small {
+  color: var(--dirty-ui-muted);
+  font-size: .8rem;
+}
+
+.dirty-stats-hl-star {
+  border-radius: var(--dirty-ui-radius) var(--dirty-ui-radius) 0 0;
+}
+
+.dirty-stats-hl-star > img {
+  object-position: top;
+}
+
+.dirty-stats-hl-star small {
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.dirty-stats-hl-star strong {
+  font-size: 1.05rem;
+}
+
+/* Forgotten favorite beside the newcomers */
+.dirty-stats-hl-duo {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+  gap: 2.5rem 1.5rem;
+}
+
+.dirty-stats-hl-duo > section {
+  display: flex;
+  flex-direction: column;
+}
+
+.dirty-stats-hl-again {
+  flex: 1 1 auto;
+  min-height: 400px;
+}
+
+#root .dirty-stats-page .dirty-stats-hl-again button {
+  position: absolute;
+  z-index: 1;
+  top: 1rem;
+  right: 1rem;
+  background: var(--dirty-stats-panel) !important;
+  color: var(--dirty-stats-text) !important;
+}
+
+#root .dirty-stats-page .dirty-stats-hl-again .dirty-stats-hl-over {
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 1.2rem;
+  padding: 7rem 1.5rem 1.4rem;
+  font-size: .95rem;
+}
+
+.dirty-stats-hl-again .dirty-stats-hl-score {
+  font-size: 5rem;
+  font-weight: 800;
+  letter-spacing: -.04em;
+  line-height: .8;
+}
+
+.dirty-stats-hl-again strong {
+  font-size: 1.4rem;
+}
+
+.dirty-stats-hl-arrivals {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.dirty-stats-hl-arrivals .dirty-stats-hl-tile {
+  min-height: 192px;
+}
+
+.dirty-stats-hl-arrivals .dirty-stats-hl-score {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: .35rem .7rem;
+  border-radius: 0 0 var(--dirty-ui-radius) 0;
+  background: var(--dirty-stats-primary);
+  color: var(--dirty-stats-bg);
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+/* All-time ranking: large outlined numbers with the picture leaning on them */
+.dirty-stats-hl-ranking {
+  display: flex;
+  gap: 1.2rem;
+  margin: 0;
+  padding: .3rem .2rem 1rem;
+  overflow-x: auto;
+  list-style: none;
+  scroll-snap-type: x proximity;
+}
+
+.dirty-stats-hl-ranking li {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  scroll-snap-align: start;
+}
+
+.dirty-stats-hl-ranking li > b {
+  margin: 0 -1.1rem 0 0;
+  color: transparent;
+  font-size: 10rem;
+  font-weight: 900;
+  letter-spacing: -.08em;
+  line-height: 9.2rem;
+  -webkit-text-stroke: 3px var(--dirty-stats-primary);
+}
+
+.dirty-stats-hl-ranking a {
+  position: relative;
+  width: 256px;
+}
+
+.dirty-stats-hl-ranking a > span:last-child {
+  color: var(--dirty-ui-muted);
+}
+
+.dirty-stats-hl-ranking .dirty-stats-hl-thumb {
+  margin-bottom: .6rem;
+  border-radius: var(--dirty-ui-radius);
+}
+
+.dirty-stats-hl-ranking strong {
+  color: var(--dirty-ui-text);
+}
+
+/* The widget: one large picture, a portrait, and rows */
+.dirty-stats-hl-widget {
+  display: flex;
+  flex: 1 1 0;
+  gap: .8rem;
+  min-height: 0;
+}
+
+.dirty-stats-hl-widget .dirty-stats-hl-tile {
+  flex: 1 1 0;
+  border-radius: var(--dirty-ui-radius-small);
+}
+
+.dirty-stats-hl-widget .dirty-stats-hl-tile.is-first {
+  flex-grow: 1.9;
+}
+
+.dirty-stats-hl-widget .is-performers img {
+  object-position: top;
+}
+
+.dirty-stats-hl-tile small {
+  font-size: .76rem;
+  font-weight: 600;
+}
+
+.dirty-stats-hl-tile strong {
+  font-size: 1.05rem;
+}
+
+.dirty-stats-dashboard-widget-large .dirty-stats-hl-tile {
+  flex-grow: 1.05;
+}
+
+.dirty-stats-dashboard-widget-large .dirty-stats-hl-tile.is-first {
+  flex-grow: 2.6;
+}
+
+.dirty-stats-dashboard-widget-large .is-first strong {
+  font-size: 1.7rem;
+  font-weight: 800;
+}
+
+.dirty-stats-hl-rows {
+  display: flex;
+  flex: 1.8 1 0;
+  flex-direction: column;
+  gap: .7rem;
+  min-width: 0;
+}
+
+.dirty-stats-hl-rows .dirty-stats-hl-thumb {
+  height: 100%;
+}
+
+/* Wide is a cover: the scene large, the performer full height and the others as pictures below. */
+@media (min-width: 641px) {
+  .is-wide .dirty-stats-hl-widget {
+    display: grid;
+    grid-template-columns: minmax(0, 2.7fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 2.1fr) minmax(0, 1fr);
+  }
+  .is-wide .dirty-stats-hl-tile {
+    grid-row: 1 / -1;
+  }
+  .is-wide .dirty-stats-hl-tile:only-child {
+    grid-column: 1 / -1;
+  }
+  .is-wide .dirty-stats-hl-tile.is-first:nth-last-child(3) {
+    grid-row: 1;
+  }
+  .is-wide .dirty-stats-hl-tile:nth-child(2) {
+    grid-column: 2;
+  }
+  .is-wide .is-first strong {
+    font-size: clamp(1.8rem, 3vw, 2.9rem);
+    line-height: 1.05;
+  }
+  .is-wide .dirty-stats-hl-tile:nth-child(2) strong {
+    font-size: 1.5rem;
+    font-weight: 800;
+  }
+  .is-wide .dirty-stats-hl-rows {
+    grid-row: 2;
+    grid-column: 1;
+    flex-direction: row;
+  }
+  #root .dirty-stats-page .is-wide .dirty-stats-hl-row {
+    position: relative;
+    display: block;
+    flex: 1 1 0;
+    overflow: hidden;
+    min-width: 0;
+    border-radius: var(--dirty-ui-radius-small);
+  }
+  #root .dirty-stats-page .is-wide .dirty-stats-hl-row > .dirty-stats-hl-thumb {
+    position: absolute;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    inset: 0;
+  }
+  #root .dirty-stats-page .is-wide .dirty-stats-hl-row > :last-child {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 2.2rem .7rem .6rem;
+    background: linear-gradient(transparent, rgba(0, 0, 0, .6) 45%, rgba(0, 0, 0, .88));
+  }
+  #root .dirty-stats-page .is-wide .dirty-stats-hl-row > :last-child * {
+    color: #fff;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dirty-stats-hl-page img,
+  .dirty-stats-hl-widget img {
+    transition: none;
+  }
 }
 
 .dirty-stats-dashboard-chart {
@@ -1165,12 +2400,38 @@
 }
 
 .dirty-stats-dashboard-upcoming li {
-  display: flex;
+  display: grid;
   min-width: 0;
-  flex-direction: column;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  column-gap: .6rem;
   padding: .35rem .45rem;
   border: 1px solid var(--dirty-ui-border);
   border-radius: var(--dirty-ui-radius-small);
+}
+
+.dirty-stats-dashboard-upcoming img {
+  width: 2.5rem;
+  height: 2.5rem;
+  grid-row: span 2;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: top;
+}
+
+.dirty-stats-dashboard-upcoming li > :not(img) {
+  grid-column: 2;
+}
+
+/* Small shows only the list, so it fills the widget. */
+.dirty-stats-dashboard-widget-small .dirty-stats-dashboard-upcoming {
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+}
+
+.dirty-stats-dashboard-widget-small .dirty-stats-dashboard-upcoming strong {
+  font-size: .9rem;
 }
 
 .dirty-stats-dashboard-upcoming li.is-deceased {
@@ -1250,12 +2511,26 @@
 }
 
 /* Dashboard density follows the available width without changing widget order. */
+@media (max-width: 1000px) {
+  .dirty-stats-hl-stage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dirty-stats-hl-next .dirty-stats-hl-thumb {
+    width: 30%;
+    max-width: 180px;
+  }
+}
+
 @media (max-width: 1199px) {
   .dirty-stats-dashboard-widget-small {
     grid-column: span 6;
   }
-  .dirty-stats-dashboard-widget-medium, .dirty-stats-dashboard-widget-large {
+  .dirty-stats-dashboard-widget-medium, .dirty-stats-dashboard-widget-large, .dirty-stats-dashboard-widget.is-wide {
     grid-column: span 12;
+  }
+  /* The two small widgets around a wide one share a row. */
+  .dirty-stats-dashboard-grid {
+    grid-auto-flow: dense;
   }
   .dirty-stats-dashboard-calendars {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1278,5 +2553,667 @@
   }
   .dirty-stats-dashboard-calendars {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* Two totals per row, so no figure is cut off. */
+  .dirty-stats-dashboard-widget[data-statistic="libraryTotals"] {
+    grid-row: span 2;
+  }
+  .dirty-stats-dashboard-widget .dirty-stats-dashboard-totals .dirty-stats-dashboard-metric,
+  .dirty-stats-dashboard > .dirty-stats-dashboard-totals .dirty-stats-dashboard-metric {
+    flex-basis: calc(50% - .5rem);
+  }
+  .dirty-stats-plays {
+    flex-direction: column;
+    justify-content: flex-start;
+  }
+  .dirty-stats-dashboard-widget .dirty-stats-plays-scroll {
+    flex: 0 0 auto !important;
+    max-width: 100%;
+  }
+  .dirty-stats-plays-calendar {
+    --dirty-stats-plays-cell: 16px;
+  }
+  .dirty-stats-plays-hours,
+  .dirty-stats-dashboard-widget[data-statistic="playActivity"] .dirty-stats-dashboard-metric:nth-child(4) {
+    display: none;
+  }
+  .dirty-stats-hl-page {
+    gap: 2rem;
+  }
+  #root .dirty-stats-page .dirty-stats-hl-section h2 {
+    font-size: 1.35rem;
+  }
+  #root .dirty-stats-page .dirty-stats-hl-hero .dirty-stats-hl-over {
+    padding: 1.1rem;
+  }
+  .dirty-stats-hl-figures {
+    flex-wrap: wrap;
+    gap: .8rem 1.4rem;
+  }
+  .dirty-stats-hl-hero .dirty-stats-hl-pulse {
+    flex-basis: 100%;
+    height: 40px;
+  }
+  .dirty-stats-hl-skyline {
+    height: 360px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .dirty-stats-hl-again {
+    min-height: 300px;
+  }
+  .dirty-stats-hl-arrivals .dirty-stats-hl-tile {
+    min-height: 150px;
+  }
+  .dirty-stats-hl-ranking li > b {
+    font-size: 7.5rem;
+    line-height: 7rem;
+  }
+  .dirty-stats-hl-ranking a {
+    width: 200px;
+  }
+  .dirty-stats-hl-widget {
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+  }
+  .dirty-stats-dashboard-widget-large .dirty-stats-hl-widget > * {
+    flex: 0 0 62%;
+    scroll-snap-align: start;
+  }
+  .dirty-stats-dashboard-widget-large .dirty-stats-hl-widget > .is-first,
+  .dirty-stats-hl-widget > .dirty-stats-hl-rows {
+    flex-basis: 88%;
+  }
+  /* Clear of the navigation bar Stash keeps at the bottom of a phone. */
+  .dirty-stats-save-feedback {
+    bottom: 5.5rem;
+  }
+}
+
+/* The end-of-year rewind: full-screen blocks of the theme's chart colors under very large type.
+   Its ID outranks the heading and link styles of Stash themes. */
+.dirty-stats-rewind-layer {
+  position: fixed;
+  z-index: var(--dirty-ui-layer-standalone-dialog);
+  inset: 0;
+}
+
+.dirty-stats-rewind,
+.dirty-stats-rewind-stage {
+  width: 100%;
+  height: 100%;
+  outline: 0;
+}
+
+.dirty-stats-rewind-stage {
+  position: relative;
+  overflow: hidden;
+  background: var(--rewind-bg);
+  color: var(--rewind-ink);
+  transition: background-color .5s ease;
+}
+
+#dirty-stats-rewind h2,
+#dirty-stats-rewind h3,
+#dirty-stats-rewind p,
+#dirty-stats-rewind ol,
+#dirty-stats-rewind dl,
+#dirty-stats-rewind dd {
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  list-style: none;
+}
+
+#dirty-stats-rewind h2 {
+  font-size: min(13vw, 21vh);
+  font-weight: 900;
+  letter-spacing: -.045em;
+  line-height: .92;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+#dirty-stats-rewind .dirty-stats-rewind-slide p {
+  max-width: 34em;
+  font-size: clamp(1.15rem, 2.2vmax, 2rem);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+#dirty-stats-rewind a {
+  color: inherit;
+  text-decoration: none;
+}
+
+#dirty-stats-rewind a:hover {
+  text-decoration: underline;
+}
+
+#dirty-stats-rewind a:focus-visible,
+.dirty-stats-rewind-stage button:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: -3px;
+}
+
+.dirty-stats-rewind-stage img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+/* Taps move the story; the slide lets them through except on its own links and buttons. */
+.dirty-stats-rewind-back,
+.dirty-stats-rewind-next {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  border: 0;
+  background: none;
+}
+
+.dirty-stats-rewind-back {
+  left: 0;
+  width: 30%;
+}
+
+.dirty-stats-rewind-next {
+  right: 0;
+  width: 70%;
+}
+
+.dirty-stats-rewind-slide {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1.4rem;
+  padding: 6rem clamp(1.4rem, 7vw, 8rem) 4rem;
+  pointer-events: none;
+}
+
+.dirty-stats-rewind-slide a,
+.dirty-stats-rewind-slide button {
+  pointer-events: auto;
+}
+
+.dirty-stats-rewind-bar {
+  position: absolute;
+  z-index: 4;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  padding: 1.1rem clamp(1rem, 3vw, 2.5rem);
+}
+
+.dirty-stats-rewind-bar button {
+  padding: .4rem 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: 700;
+}
+
+.dirty-stats-rewind-progress {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 5px;
+}
+
+.dirty-stats-rewind-progress span {
+  position: relative;
+  flex: 1 1 0;
+  height: 4px;
+}
+
+.dirty-stats-rewind-progress span::before,
+.dirty-stats-rewind-progress i {
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  content: "";
+}
+
+.dirty-stats-rewind-progress span::before {
+  opacity: .3;
+}
+
+.dirty-stats-rewind-progress i {
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.dirty-stats-rewind-progress .is-done i {
+  transform: none;
+}
+
+.dirty-stats-rewind-progress .is-current i {
+  animation: dirty-stats-rewind-fill 7s linear forwards;
+}
+
+.dirty-stats-rewind-progress span:last-child.is-current i {
+  animation: none;
+  transform: none;
+}
+
+.is-paused .dirty-stats-rewind-progress i {
+  animation-play-state: paused;
+}
+
+@keyframes dirty-stats-rewind-fill {
+  to {
+    transform: none;
+  }
+}
+
+@keyframes dirty-stats-rewind-rise {
+  from {
+    opacity: 0;
+    transform: translateY(40px);
+  }
+}
+
+@keyframes dirty-stats-rewind-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+.dirty-stats-rewind-slide > :not(img),
+.dirty-stats-rewind-slide li,
+.is-cover h2 span {
+  animation: dirty-stats-rewind-rise .6s cubic-bezier(.2, .8, .2, 1) backwards;
+}
+
+.dirty-stats-rewind-slide > :nth-child(2) {
+  animation-delay: .12s;
+}
+
+.dirty-stats-rewind-slide > :nth-child(n + 3) {
+  animation-delay: .3s;
+}
+
+/* Cover */
+.is-cover .dirty-stats-rewind-slide {
+  gap: 0;
+}
+
+.is-cover .dirty-stats-rewind-slide::before {
+  position: absolute;
+  z-index: -1;
+  inset: 38% 0 0 52%;
+  background: var(--rewind-pop);
+  content: "";
+  transform-origin: bottom;
+  animation: dirty-stats-rewind-grow .9s cubic-bezier(.2, .8, .2, 1) backwards;
+}
+
+#dirty-stats-rewind .is-cover h2 {
+  display: flex;
+  margin-left: -.04em;
+  font-size: min(39vw, 72vh);
+  letter-spacing: -.07em;
+  line-height: .95;
+}
+
+#dirty-stats-rewind .is-cover p:last-child {
+  align-self: flex-end;
+  font-size: min(9vw, 15vh);
+  font-weight: 900;
+  letter-spacing: -.04em;
+  line-height: 1;
+  color: var(--rewind-pop-ink);
+}
+
+/* Plays */
+#dirty-stats-rewind .is-plays h2 {
+  margin-left: -.04em;
+  font-size: min(29vw, 46vh);
+}
+
+#dirty-stats-rewind dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 3.5rem;
+  margin-top: 1rem;
+}
+
+#dirty-stats-rewind dl div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.dirty-stats-rewind-stage dt {
+  font-weight: 600;
+}
+
+#dirty-stats-rewind dd {
+  font-size: clamp(2.2rem, 5vmax, 4.5rem);
+  font-weight: 900;
+  letter-spacing: -.04em;
+  line-height: 1;
+}
+
+/* Months */
+#dirty-stats-rewind .is-months h2 {
+  font-size: min(10vw, 15vh);
+}
+
+.is-months .dirty-stats-rewind-slide {
+  justify-content: flex-start;
+  padding-bottom: 1.2rem;
+}
+
+.dirty-stats-rewind-months {
+  display: flex;
+  flex: 1 1 0;
+  gap: clamp(4px, 1vw, 16px);
+  min-height: 0;
+}
+
+.dirty-stats-rewind-months span {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: flex-end;
+  font-weight: 700;
+  text-align: center;
+}
+
+.dirty-stats-rewind-months i {
+  min-height: 3px;
+  margin-bottom: .4rem;
+  background: currentColor;
+  opacity: .28;
+  transform-origin: bottom;
+  animation: dirty-stats-rewind-grow .7s cubic-bezier(.2, .8, .2, 1) backwards;
+}
+
+.dirty-stats-rewind-months .is-top i {
+  background: var(--rewind-pop);
+  opacity: 1;
+}
+
+/* Scene */
+.dirty-stats-rewind-stage.is-scene {
+  background: #111;
+  color: #fff;
+}
+
+.is-scene .dirty-stats-rewind-slide {
+  justify-content: flex-end;
+}
+
+.is-scene .dirty-stats-rewind-slide > img {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  object-position: center;
+  animation: dirty-stats-rewind-drift 9s ease-out both;
+}
+
+.is-scene .dirty-stats-rewind-slide::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(rgba(0, 0, 0, .55), transparent 22%, transparent 40%, rgba(0, 0, 0, .85));
+  content: "";
+}
+
+@keyframes dirty-stats-rewind-drift {
+  from {
+    transform: scale(1.12);
+  }
+}
+
+#dirty-stats-rewind .is-scene h2 {
+  max-width: 14em;
+  margin: .6rem 0 1rem;
+  font-size: min(9vw, 13vh);
+}
+
+/* Performers */
+.is-performers .dirty-stats-rewind-slide {
+  flex-direction: row;
+  align-items: center;
+  gap: clamp(1.5rem, 5vw, 6rem);
+  padding-left: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.dirty-stats-rewind-star {
+  flex: 0 0 38%;
+  align-self: stretch;
+  margin-top: 4.2rem;
+}
+
+.is-performers .dirty-stats-rewind-slide > div {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-top: 3rem;
+}
+
+#dirty-stats-rewind .is-performers h2 {
+  margin: .8rem 0;
+  font-size: min(9.5vw, 17vh);
+}
+
+#dirty-stats-rewind .is-performers ol {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  max-width: 760px;
+  margin-top: 2.5rem;
+}
+
+.is-performers li img {
+  height: auto;
+  margin-bottom: .5rem;
+  aspect-ratio: 3 / 4;
+}
+
+.is-performers li {
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* Themes: each line a step smaller */
+.is-themes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 1.2rem;
+  font-size: min(9.5vw, 14.5vh);
+  line-height: 1.02;
+}
+
+.is-themes li:nth-child(2) {
+  font-size: min(8vw, 12vh);
+}
+
+.is-themes li:nth-child(3) {
+  font-size: min(6.8vw, 10vh);
+}
+
+.is-themes li:nth-child(n + 4) {
+  font-size: min(5.8vw, 8.4vh);
+}
+
+.is-themes li strong {
+  font-weight: 900;
+  letter-spacing: -.045em;
+}
+
+.is-themes li span {
+  font-size: clamp(.85rem, 1.2vmax, 1.05rem);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+/* Viewer type */
+.is-type .dirty-stats-rewind-slide::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 auto;
+  width: 14%;
+  background: var(--rewind-pop);
+  content: "";
+  transform-origin: top;
+  animation: dirty-stats-rewind-grow .9s cubic-bezier(.2, .8, .2, 1) backwards;
+}
+
+#dirty-stats-rewind .is-type h2 {
+  max-width: 6em;
+  font-size: min(16vw, 28vh);
+}
+
+/* Summary */
+.is-end .dirty-stats-rewind-slide {
+  overflow-y: auto;
+  gap: 2rem;
+}
+
+#dirty-stats-rewind .is-end h2 {
+  font-size: min(11vw, 17vh);
+}
+
+.dirty-stats-rewind-lists {
+  display: grid;
+  grid-template-columns: 1.6fr 1.1fr 1fr;
+  gap: 2rem 3rem;
+}
+
+#dirty-stats-rewind .dirty-stats-rewind-lists h3 {
+  margin-bottom: .7rem;
+  padding-bottom: .5rem;
+  border-bottom: 3px solid currentColor;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.dirty-stats-rewind-lists ol {
+  counter-reset: rank;
+}
+
+.dirty-stats-rewind-lists li {
+  display: flex;
+  gap: .7rem;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.7;
+  counter-increment: rank;
+}
+
+.dirty-stats-rewind-lists li::before {
+  content: counter(rank);
+}
+
+.dirty-stats-rewind-lists li a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dirty-stats-rewind-lists section {
+  min-width: 0;
+}
+
+#dirty-stats-rewind .dirty-stats-rewind-lists p {
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.7;
+}
+
+.dirty-stats-rewind-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.4rem;
+}
+
+.dirty-stats-rewind-actions button {
+  padding: .8rem 1.6rem;
+  border: 3px solid var(--rewind-ink);
+  background: none;
+  color: var(--rewind-ink);
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.dirty-stats-rewind-actions button:first-child {
+  background: var(--rewind-ink);
+  color: var(--rewind-bg);
+}
+
+@media (max-width: 700px) {
+  .dirty-stats-rewind-slide {
+    padding: 5.5rem 1.4rem 2.5rem;
+  }
+  .is-performers .dirty-stats-rewind-slide {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1.2rem;
+    padding: 0 0 1.6rem;
+  }
+  .dirty-stats-rewind-star {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .is-performers .dirty-stats-rewind-slide > div {
+    flex: none;
+    padding: 0 1.4rem;
+  }
+  #dirty-stats-rewind .is-performers h2 {
+    margin: .4rem 0;
+    font-size: 13vw;
+  }
+  #dirty-stats-rewind .is-performers ol {
+    gap: .6rem;
+    margin-top: 1.1rem;
+    font-size: .8rem;
+  }
+  #dirty-stats-rewind .is-months h2,
+  #dirty-stats-rewind .is-scene h2 {
+    font-size: 13vw;
+  }
+  #dirty-stats-rewind .is-themes ol {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+  .is-themes li:nth-child(n) {
+    flex-direction: column;
+    font-size: 11vw;
+  }
+  .is-end .dirty-stats-rewind-slide {
+    justify-content: flex-start;
+    gap: 1.4rem;
+  }
+  .dirty-stats-rewind-lists {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.2rem;
+  }
+  .dirty-stats-rewind-lists li,
+  #dirty-stats-rewind .dirty-stats-rewind-lists p {
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+}
+
+/* Without motion the story waits for a tap. */
+@media (prefers-reduced-motion: reduce) {
+  .dirty-stats-rewind-stage,
+  .dirty-stats-rewind-stage *,
+  .dirty-stats-rewind-stage *::before,
+  .dirty-stats-rewind-stage *::after {
+    animation: none !important;
+    transition: none;
   }
 }

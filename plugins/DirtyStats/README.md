@@ -14,15 +14,19 @@ the DirtyStats tab of the Dirty Plugins settings hides or restores it without a
 reload; Stats pages stay reachable by URL. **Options** on the dashboard opens that
 tab. **Replace default stats page**, off by default,
 sends the Stash statistics button and `/stats` to the dashboard. **Hide widget
-titles**, also off by default, removes the title above every dashboard widget;
-titles stay editable while editing the dashboard.
+titles**, also off by default, removes the title bar above every dashboard widget;
+its full-view link then appears when you point at or focus the widget, and stays
+visible on touch screens. Titles stay editable while editing the dashboard.
 The icon opens a customizable **Dashboard** at
 `/plugins/dirty-stats/dashboard`. Choose **Edit dashboard** to add or remove any available statistic,
 reorder widgets by dragging their edit-mode handle or using arrow keys on it,
 edit each widget's title in its header, change its size with a dropdown,
-edit statistic-specific options, choose the same native scene
-or performer filters available in the full view, and select a **Small**,
-**Medium**, or **Large** presentation. The responsive twelve-column layout
+edit statistic-specific options, choose native scene
+or performer filters, and select a **Small**,
+**Medium**, **Wide**, or **Large** presentation. Wide shows what Large does in
+three quarters of the row, which leaves room for two small widgets beside it.
+**Use default dashboard** replaces your widgets with the default ones, after
+asking. The responsive twelve-column layout
 collapses to wider cards on tablets and one column on phones. Dashboard layout
 and widget options save automatically through the shared DirtyPlugins settings
 store and are restored on the next visit.
@@ -43,17 +47,80 @@ Unknown values display Midnight.
 Filter selection opens in a dedicated responsive dialog so native filter
 dropdowns have room to expand. The dialog becomes full-screen on narrow
 displays and can be closed with Escape, its close button, or the backdrop.
+Full views show the filter bar where filtering helps. Default stats, Play
+activity, Highlights, Skim or stay, What you’re missing, Career timeline and
+Discover performers cover the whole library on their pages. The widgets of Play
+activity, Highlights and Skim or stay still take filters.
 Full-view filters and search save automatically for each statistic and return
 when you revisit or refresh it. Age at scene also remembers its separate
 performer filters. Opening a link with explicit filters uses that selection.
 
 The dashboard uses the styled statistic selector as its page heading, with no
 repeated title or subtitle. Widgets occupy fixed height steps so rows align:
-small widgets use one step, medium widgets use one or two according to their
-content, and large widgets use two or three. Longer content scrolls inside its
-widget.
+small widgets use one step, wide widgets two, and medium and large widgets one to
+three according to their content. Longer content scrolls inside its widget.
 
-Charts fill the space remaining inside each widget. Every widget offers a shared
+Click a bar, dot, country, tag, studio or performer in a widget's chart, or a day
+in **Play activity**, to see the scenes or performers behind it without leaving
+the dashboard.
+
+**Play activity** shows how much you played on each day, from the play history
+Stash keeps: up to a year at Large, 26 weeks at Medium and 13 at Small. Stronger
+colors are days with more plays. Large also shows the hours of the day you watch.
+The page goes back up to ten years and adds the days of the week; click a day to
+see its scenes. Days follow your browser's time zone.
+
+**Highlights** shows scenes and performers with their pictures. The widget has
+your top scene and performer, a scene rated 8/10 or higher that you have not
+played for 60 days, the best rated new scene and your all-time favorite. Its
+**Period** can be the last week, month or year. The page covers the last 30 days:
+your top scenes, the performers of the month, forgotten favorites one at a time,
+the best new arrivals and your all-time top ten. Rankings use plays and the O
+count, and one O counts as ten plays.
+
+**Rewind** looks back at your year in a few full-screen cards, such as your top
+scenes, performers and themes and the kind of viewer you are. It opens once a year,
+the first time you visit DirtyStats between December 15 and the end of January.
+Use the arrow keys, click or tap to move, and Escape to close it. **Highlights**
+has a button to see it again. The rewind is made in your browser from the play
+history in Stash.
+
+**Skim or stay** compares how long you watch with how long scenes last. It groups
+scenes from a **Glance** (under 10 seconds per play) to **Settle in** (over 5
+minutes), lists the tags and performers that make you stay or that you skim, and
+shows where in a scene you usually stop. Click a group to see its scenes. It uses
+the watch time Stash records, so scenes without any are left out.
+
+### Compared with StashDB
+
+Three statistics compare your library with [StashDB](https://stashdb.org/). They
+need the StashDB box in Stash's **Settings → Metadata Providers**, and scenes and
+performers linked to it by the Tagger. Your favorites here are the 25 linked
+performers you play most, again with one O counting as ten plays. On each page you
+can choose all performers, women or men.
+
+- **What you’re missing** shows scenes with your favorites that you don't have:
+  new, popular, and with several of them together. Bars show how much you have of
+  each favorite and of your largest studios.
+- **Career timeline** has a row for each favorite and a column for each of the last
+  30 years. Brighter squares are years you have more scenes of, and dark ones are
+  years they were active but you have nothing. Click a year to see the scenes you
+  are missing and the ones you have.
+- **Discover performers** suggests people who worked with your favorites and are in
+  none of your scenes, those who worked with the most of them first. A picture opens
+  the performer on StashDB.
+
+**What StashDB receives:** the StashDB IDs of those favorites and of your 25
+largest studios, and the year you click in Career timeline. DirtyPlugins sends
+them from the Stash server with your API key, which never reaches the browser. The
+list of performers you already have stays on the server. Pictures load from StashDB
+in your browser. Answers are kept for a day in the Dirty Plugins database;
+**Refresh** asks again. Nothing is sent until you open one of these pages or add
+one of these widgets, and the default dashboard has none of them.
+
+### Widgets and full views
+
+Charts fill the space remaining inside each widget. Every widget with a summary offers a shared
 **Show header** setting at every size. It controls the summary metrics above the
 chart or the performer card count, saves separately per widget, and is enabled
 by default. Widget titles and controls remain available when the summary is
@@ -68,9 +135,9 @@ histogram's counts: each scene counts once per age, however many of its
 performers share that age. Tied modes use the lowest age; median and average display up
 to one decimal place. Missing age data displays a dash.
 
-**Default stats** shows the figures of Stash's statistics page in one widget:
-scene and image sizes, durations, entity counts, O-count and play totals. It
-always covers the whole library, so it has no filters or full view.
+**Default stats** shows the figures of Stash's own statistics page, under the
+same names and in the same order. It always covers the whole library, so it has
+no filters.
 
 Dashboard widgets summarize the selected filter, or the entire library when no
 filter is active. Small widgets emphasize key
@@ -94,10 +161,12 @@ are loaded. Small and Medium use one dashboard height step. Cards stretch to
 fill the available height and width, including the last row; longer collections
 scroll inside the widget.
 
-The statistic selector offers **Performer origin**, **Content growth**,
-**Age at scene**, **Scene ratings**, **Performer ratings**,
-**Performer cards**,
-**Rating vs scenes**, **Performer vs scene rating**, **Count vs rating**, **Repeat-offender curve**, **Quality efficiency**, **Studio value map**,
+The statistic selector opens a page for every statistic a widget can show:
+**Default stats**, **Play activity**, **Highlights**, **Skim or stay**,
+**What you’re missing**, **Career timeline**, **Discover performers**,
+**Performer origin**, **Content growth**, **Age at scene**, **Scene ratings**,
+**Performer ratings**, **Rating vs scenes**, **Performer vs scene rating**,
+**Performer cards**, **Count vs rating**, **Quality efficiency**, **Studio value map**,
 **Scenes per studio**, **Tag DNA**, **Cast constellation**, and **Performer birthdays**.
 Display choices such as map numbers, rating rounding, growth options, and the
 constellation, scatter, and studio limits are saved to the DirtyStats plugin
@@ -116,16 +185,18 @@ dragging performers.
 **Maximum performers** keeps large libraries readable by displaying the most
 frequent 50, 100, 200, 500, or 1,000 performers, while **All** removes the
 limit; scene cards continue to use the complete filtered scene set. The force layout adapts its spacing, node
-size, label count, edge opacity, and initial zoom to the selected graph size.
+size, label count, and edge opacity to the selected graph size. Within a few
+seconds the network is fitted to the chart, unless you have already panned or
+zoomed it.
 **Minimum shared scenes** hides weaker connections.
 These settings remain selected when scene filters change and are restored on the
 next visit. **Export PNG** saves the displayed constellation.
 
-**Performer ratings** provides the same rating pie for distinct performers,
+**Performer ratings** provides the same rating chart for distinct performers,
 using native performer filters and their saved defaults. Unrated performers
-have a separate slice, and **Rating rounding** adjusts how
-many slices the pie is split into; scene and performer ratings keep their own
-rounding choice. Selecting a slice filters the native
+have a separate bar, and **Rating rounding** adjusts how
+many bars there are; scene and performer ratings keep their own
+rounding choice. Selecting a bar filters the native
 performer cards below, with at most five per row; clicking again clears it.
 PNG export is available inside the chart.
 
@@ -158,16 +229,6 @@ ten and the y-axis is the scene's view count or O count, chosen by the **Count**
 control and remembered for next time. Scenes without a rating are omitted and
 reported. Click a dot to show that scene below, or click it again to clear the
 selection. PNG export is available inside the chart.
-
-**Repeat-offender curve** ranks distinct scenes from most viewed to least viewed
-using native scene filters and their saved defaults. The x-axis is the cumulative
-share of matching scenes and the y-axis is their cumulative share of recorded
-views. A steep early rise reveals that a small part of the library receives most
-of the attention, while a dashed diagonal shows what an even distribution would
-look like. The summary reports the share of views belonging to the top 5% of
-matching scenes and how many scenes have never been viewed. Click a point to show
-that scene below, click it again to clear the selection, and use the range slider
-to inspect a section of the curve. PNG export is available inside the chart.
 
 **Quality efficiency** is a bubble plot using native scene filters. Each bubble
 compares a scene's rating with its storage efficiency in playable minutes per
@@ -223,13 +284,13 @@ remembered, and PNG export is available inside the chart.
 
 **Scene ratings** uses native scene filters and saved defaults to count distinct
 scenes by their rating out of ten; unrated scenes are included separately.
-**Rating rounding** controls how many slices the pie is split into: **Exact**
+**Rating rounding** controls how many bars the chart has: **Exact**
 keeps every decimal rating separate, **0.5** (the default) rounds to half
 points, and **1** rounds to whole ratings. Scene ratings remember their own
-rounding choice, separate from performer ratings. Click a slice to filter the native
+rounding choice, separate from performer ratings. Click a bar to filter the native
 scene cards below; click it again or **Show all ratings** to clear the
-selection. The plot includes **Export PNG**. Changing filters or rounding clears
-the slice selection.
+selection. The chart includes **Export PNG**. Changing filters or rounding clears
+the selection.
 
 **Age at scene** is a histogram using native scene filters and their saved
 defaults. The x-axis is the performer's completed age on the scene's `date`,
@@ -268,10 +329,13 @@ today. **Group by** combines additions by day, calendar month, or calendar year
 in UTC and preserves the cumulative total. The grouping survives filter changes.
 Period selection includes whole months or years when grouped and preserves the
 timeline's current zoom window while the selection changes.
-**Show forecast** adds a dashed projection and estimated capacity date using
-average daily additions over the past 365 days (or the selected period).
-The forecast uses daily data regardless of grouping and assumes constant growth
-of matching content. Other disk usage is excluded; a flat reference period or
+**Show forecast** adds a dashed line from today to the date your content would
+reach the capacity. Without a selected period it uses your usual growth over the
+past 365 days, the middle value of many comparisons, so a single big import does not
+change it. With a period selected, it uses the average growth of exactly those
+dates. The forecast uses daily data regardless of grouping, always follows the
+chosen date basis, and assumes that growth continues at that pace. Other disk usage
+is excluded; no growth in the period or
 unavailable capacity produces no projected date. Hover **Show forecast** for
 the estimate or the reason it is unavailable.
 Hover for dates and sizes; zoom or use the range slider to explore a
@@ -363,9 +427,6 @@ cards are replaced with placeholders and the capture mode follows suite links.
 Dashboard filter dialogs also use a placeholder in capture mode so their
 native result lists cannot expose media.
 
-Future statistics will use the same selector with their own filters and optional
-settings: scene bitrates. That view is not implemented yet.
-
 ## Screenshots
 
 These captures use `?docsCapture=1` and the De Stijl Dark suite theme; native
@@ -373,36 +434,35 @@ performer and scene cards are replaced by placeholders.
 
 ### Dashboard
 
-![DirtyStats dashboard with content growth, rating and origin widgets](../../docs/images/dirty-stats-dashboard.png)
+![DirtyStats dashboard with the cast constellation, ratings, studios and ages](../../docs/images/dirty-stats-dashboard.png)
 
-A medium Content growth widget beside small Performer and Scene ratings
-widgets, above a large Performer origin map with numbers enabled.
+Wide Cast constellation and Performer vs scene rating widgets, each beside two
+small ones.
 
-![DirtyStats birthday, quality-efficiency and age-at-scene widgets](../../docs/images/dirty-stats-widgets.png)
+![DirtyStats performer origin, content growth and quality efficiency widgets](../../docs/images/dirty-stats-widgets.png)
 
-Performer birthdays lists the nearest upcoming dates; Quality efficiency and
-Age at scene keep their summary metrics in the widget header.
+Performer origin at Large, above Medium Content growth and Quality efficiency widgets.
 
 ### Content growth
 
 ![DirtyStats content growth view with capacity line and forecast](../../docs/images/dirty-stats-growth.png)
 
-The full view adds the native scene filter bar, date basis, capacity, forecast,
-grouping, the range slider, and PNG export.
+The full view adds date basis, capacity, forecast, grouping, the range slider and
+PNG export, below the native scene filter bar.
 
 ### Cast constellation
 
 ![DirtyStats cast constellation performer network](../../docs/images/dirty-stats-constellation.png)
 
-The constellation as a large dashboard widget, with gender-coloured nodes sized
-by matching scenes.
+The full view with every performer, with gender-coloured nodes sized by matching
+scenes.
 
 ### Settings
 
 ![DirtyStats settings tab with the Stash header button toggle](../../docs/images/dirty-stats-settings.png)
 
-The DirtyStats tab of the Dirty Plugins settings hides or restores the bubble
-chart button in the Stash header.
+The DirtyStats tab of the Dirty Plugins settings shows or hides the bubble
+chart button, replaces Stash's statistics page and hides the widget titles.
 
 ## Bundled dependencies
 
@@ -420,12 +480,11 @@ chart button in the Stash header.
   https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_admin_0_countries.geojson,
   excluding Antarctica. Boundary data reflects that dataset's conventions.
 
-All plot assets are bundled: viewing the statistics sends no performer metadata
-to a third-party service. Plugin code is MIT licensed; see `LICENSE`.
+All chart assets are bundled. Only the three statistics under
+[Compared with StashDB](#compared-with-stashdb) contact another service; the others
+send nothing outside your Stash. Plugin code is MIT licensed; see `LICENSE`.
 
 ## Validation
 
-Run `npm run build`, then `node --check .build/plugins/DirtyStats/dirtyStats.js`,
-`node tests/test_dirty_stats.js`, and
-`node tests/test_dirty_stats_dashboard.js` from the repository root. The
-dashboard is part of the single `dirtyStats.js` bundle.
+Run `npm run build`, then `node --test tests/test_dirty_stats*.js` from the
+repository root.

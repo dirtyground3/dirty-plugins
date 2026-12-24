@@ -2,6 +2,7 @@ import { StatsState } from "./Primitives";
 import { orderedCards } from "../domain/analytics";
 import { useDeletedCard } from "../domain/data";
 import { docsCaptureEnabled } from "../domain/filters";
+import { formatCount } from "../domain/totals";
 import { React, api, hub } from "../runtime";
 import type * as R from "react";
 import type { PerformerCardsProps, SceneCardsProps } from "../props";
@@ -51,7 +52,7 @@ function CardList(props: CardListProps) {
   return (
     <section className={"dirty-stats-" + entity + "s"} aria-label={"Matching " + entity + "s"}>
       <div className="dirty-stats-toolbar">
-        <h2 className="h5">{props.title + " (" + cards.count + ")"}</h2>
+        <h2 className="h5">{props.title + " (" + formatCount(cards.count) + ")"}</h2>
         {props.clear ? (
           <button className="btn btn-secondary dirty-ui-button" onClick={props.clear}>
             {props.clearLabel}

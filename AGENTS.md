@@ -49,7 +49,7 @@ existing primitive:
   must not call `fetch("/graphql")` directly.
 - `hubApi.runPluginOperation`, `hubApi.getPluginSettings`,
   `hubApi.configurePlugin`, `hubApi.ui` — data and helpers.
-- DirtyStats capacity and DirtyMultiscreen persistence run as operations of
+- DirtyStats capacity and StashDB questions and DirtyMultiscreen persistence run as operations of
   `dirtyPlugins`. Those two plugin packages contain their UI and settings metadata.
 - `hubApi.registerPlugin(pluginId, setup)` — the one registration entry point
   (see the conventions below).

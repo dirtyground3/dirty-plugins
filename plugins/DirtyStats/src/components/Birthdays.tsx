@@ -11,6 +11,7 @@ import {
 } from "../domain/ages";
 import { birthdayDayLabel, performerVariables } from "../domain/analytics";
 import { docsCaptureEnabled } from "../domain/filters";
+import { formatCount } from "../domain/totals";
 import { React } from "../runtime";
 import type * as R from "react";
 import type { BirthdayCalendarProps, PageProps } from "../props";
@@ -134,11 +135,11 @@ export function BirthdayPage(props: PageProps): R.ReactElement | null {
       {pageToolbar(
         loading
           ? "Loading performers..."
-          : stats.valid +
+          : formatCount(stats.valid) +
               " birthdays \u00b7 " +
-              stats.upcoming +
+              formatCount(stats.upcoming) +
               " in the next 30 days" +
-              (stats.missing ? " \u00b7 " + stats.missing + " missing birthdate" : ""),
+              (stats.missing ? " \u00b7 " + formatCount(stats.missing) + " missing birthdate" : ""),
         loading,
         page.refresh,
       )}

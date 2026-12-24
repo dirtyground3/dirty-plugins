@@ -13,6 +13,10 @@ import type {
 export const PERFORMER_SCENE_RATINGS_QUERY =
   "query DirtyStatsPerformerSceneRatings($filter:FindFilterType!,$performerFilter:PerformerFilterType){findPerformers(filter:$filter,performer_filter:$performerFilter){count performers{id name rating100 scenes{id rating100}}}}";
 
+/** Play activity and highlights share these scenes. */
+export const PLAYS_QUERY =
+  "query DirtyStatsPlays($filter:FindFilterType!,$sceneFilter:SceneFilterType){findScenes(filter:$filter,scene_filter:$sceneFilter){count scenes{id title rating100 created_at play_history o_history paths{screenshot} performers{id name image_path}}}}";
+
 /** Deep enough to find the top of any real hierarchy; the chart shows its first levels. */
 const STUDIO_ANCESTORS = 7;
 export const STUDIO_TREE_QUERY =

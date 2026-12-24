@@ -72,7 +72,7 @@ export function DashboardFilterDialog(props: FilterDialogProps): R.ReactElement 
           type="button"
           className="dirty-ui-icon-button dirty-ui-icon-button-compact"
           onClick={props.onClose}
-          aria-label="Close filter dialog"
+          aria-label={props.closeLabel || "Close filter dialog"}
         >
           ×
         </button>

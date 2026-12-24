@@ -1,6 +1,6 @@
 name: DirtyStats
-description: Build a customizable statistics dashboard with performer cards and explore origins, growth, ages, ratings, viewing concentration, efficiency, studios, tags, birthdays and cast connections.
-version: 1.2.0
+description: Build a customizable statistics dashboard with highlights, a yearly rewind, play activity, growth, ages, ratings, studios, tags, cast connections and comparisons with StashDB.
+version: 1.3.0-rc
 
 ui:
   requires:

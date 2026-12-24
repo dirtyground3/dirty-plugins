@@ -6,6 +6,7 @@ const vm = require("node:vm");
 const context = {
   console,
   window: {
+    location: { search: "" },
     PluginApi: {
       React: {
         createElement: element,
@@ -16,7 +17,12 @@ const context = {
       },
       libraries: { ReactRouterDOM: { Link: "Link" } },
     },
-    DirtyPlugins: { react: {}, captureUrl: path => path, getPluginSettings: async () => ({}) },
+    DirtyPlugins: {
+      react: {},
+      captureUrl: path => path,
+      captureEnabled: () => false,
+      getPluginSettings: async () => ({}),
+    },
   },
 };
 vm.createContext(context);
@@ -26,30 +32,86 @@ const dashboard = statsModules.dashboard(context, core.algorithms);
 const helpers = dashboard.algorithms;
 const plain = value => JSON.parse(JSON.stringify(value));
 
-assert.equal(
-  Object.keys(dashboard.registry).length,
-  17,
-  "every DirtyStats statistic, performer cards and default stats must be available as a widget",
-);
-assert.equal(dashboard.defaults.length, 5, "a curated dashboard should be created on first use");
+assert.equal(Object.keys(dashboard.registry).length, 22, "every DirtyStats statistic is available as a widget");
+assert.equal(dashboard.defaults.length, 12, "a curated dashboard should be created on first use");
 
 const defaults = plain(helpers.normalizeWidgets(null));
-assert.equal(defaults.length, 5);
+assert.equal(defaults.length, 12);
 assert.equal(
-  helpers.dashboardNeedsInitialSave(2, defaults),
+  helpers.dashboardNeedsInitialSave(3, defaults),
   false,
   "opening an existing dashboard must not save again",
 );
-assert.equal(helpers.dashboardNeedsInitialSave(1, defaults), true, "older dashboard layouts are migrated and saved");
-assert.equal(helpers.dashboardNeedsInitialSave(2, null), true, "a new dashboard is saved once");
+assert.equal(helpers.dashboardNeedsInitialSave(2, defaults), true, "older dashboard layouts are migrated and saved");
+assert.equal(helpers.dashboardNeedsInitialSave(3, null), true, "a new dashboard is saved once");
 assert.deepEqual(
   defaults.map(widget => widget.statistic),
-  ["ratings", "performerRatings", "growth", "origin", "birthdays"],
+  [
+    "highlights",
+    "ratings",
+    "birthdays",
+    "playActivity",
+    "studioTree",
+    "constellation",
+    "growth",
+    "libraryTotals",
+    "tags",
+    "performerRatings",
+    "ages",
+    "origin",
+  ],
 );
+{
+  // Filled in order like the page's grid does, the default leaves no hole.
+  const columns = { small: 3, medium: 6, wide: 9, large: 12 };
+  const taken = new Set();
+  let row = 0,
+    column = 0,
+    rows = 0;
+  for (const widget of defaults) {
+    const width = columns[widget.size],
+      height = helpers.widgetHeightUnits(widget);
+    const cells = () =>
+      Array.from({ length: width * height }, (_, i) => [row + Math.floor(i / width), column + (i % width)]);
+    while (column + width > 12 || cells().some(cell => taken.has(cell.join()))) {
+      column += 1;
+      if (column + width > 12) {
+        column = 0;
+        row += 1;
+      }
+    }
+    cells().forEach(cell => taken.add(cell.join()));
+    rows = Math.max(rows, row + height);
+    column += width;
+  }
+  assert.equal(taken.size, rows * 12, "the default dashboard fills every column");
+}
+assert.equal(helpers.normalizeWidgets([{ statistic: "ratings", size: "wide" }])[0].size, "wide");
+for (const statistic of ["highlights", "libraryTotals", "tags"])
+  assert.equal(
+    helpers.widgetHeightUnits({ statistic, size: "wide", options: {} }),
+    2,
+    "wide widgets are two steps high",
+  );
+{
+  const added = (stored, version) => plain(helpers.addNewWidgets(stored, version)).map(widget => widget.statistic);
+  const totals = { statistic: "libraryTotals" },
+    ratings = { statistic: "ratings" };
+  assert.deepEqual(added([totals, ratings], 2), ["libraryTotals", "playActivity", "highlights", "ratings"]);
+  assert.deepEqual(added([ratings, totals], 2), ["playActivity", "highlights", "ratings", "libraryTotals"]);
+  assert.deepEqual(added([totals, ratings], 3), ["libraryTotals", "ratings"], "removed widgets do not come back");
+  assert.deepEqual(added([], 2), [], "an emptied dashboard stays empty");
+  assert.equal(helpers.addNewWidgets(null, 0), null, "a new dashboard gets the defaults instead");
+}
 assert.ok(
   defaults.every(widget => widget.filter.count === 0),
   "migrated default widgets use the full library",
 );
+
+const periodOf = options => helpers.normalizeWidgets([{ statistic: "highlights", options }])[0].options.period;
+assert.equal(periodOf(undefined), "month", "highlights cover the last month until another period is chosen");
+assert.equal(periodOf({ period: "year" }), "year");
+assert.equal(periodOf({ period: "decade" }), "month");
 
 const normalized = plain(
   helpers.normalizeWidgets([
@@ -123,6 +185,9 @@ assert.equal(
   1,
   "small widgets use one height step",
 );
+assert.equal(helpers.widgetHeightUnits({ statistic: "libraryTotals", size: "medium" }), 2);
+assert.equal(helpers.widgetHeightUnits({ statistic: "libraryTotals", size: "small" }), 1);
+assert.equal(helpers.widgetHeightUnits({ statistic: "playActivity", size: "large" }), 1);
 assert.equal(
   helpers.widgetHeightUnits({ statistic: "ratings", size: "medium", options: {} }),
   1,
@@ -306,11 +371,19 @@ function chartOption() {
   return nodes(tree).find(node => node.type && node.type.name === "Chart").props.option;
 }
 dashboard.settings.syncSuiteTheme("classic");
-assert.equal(chartOption().legend.textStyle.color, "#eeeeee", "dashboard chart text reads its current theme");
-assert.equal(chartOption().color[0], "#54d5ca", "categorical colours come from the Stats palette");
+assert.equal(chartOption().series[0].label.color, "#eeeeee", "dashboard chart text reads its current theme");
+assert.equal(
+  chartOption().series[0].data[0].itemStyle.color,
+  "#54d5ca",
+  "bars take their color from the Stats palette",
+);
 dashboard.settings.syncSuiteTheme("paper");
-assert.equal(chartOption().legend.textStyle.color, "#3b3440", "chart chrome refreshes with the effective theme");
-assert.equal(chartOption().color[0], "#0b7274", "chart data colours refresh with the selected palette");
+assert.equal(chartOption().series[0].label.color, "#3b3440", "chart chrome refreshes with the effective theme");
+assert.equal(
+  chartOption().series[0].data[0].itemStyle.color,
+  "#0b7274",
+  "chart data colours refresh with the selected palette",
+);
 const cardOptions = nodes(dashboard.widgetOptions({ widget: normalized[5], onChange() {} }));
 assert.ok(
   cardOptions.some(node => node.type.name === "NumberControl" && node.props.label === "Cards to display"),
@@ -387,12 +460,21 @@ assert.equal(titleDashboard.settings.statsSettings.hideWidgetTitles, false, "tit
 titleDashboard.settings.statsSettings.hideWidgetTitles = true;
 assert.equal(titlesOf(titleWidget("ratings")()).length, 0, "the global option hides titles");
 assert.equal(headersOf(titleWidget("ratings")()).length, 1, "the full-view link stays available");
-assert.equal(headersOf(titleWidget("libraryTotals")()).length, 0, "a widget with no actions drops its empty header");
+for (const statistic of Object.keys(helpers.WIDGETS))
+  assert.equal(
+    titleWidget(statistic)().filter(node => node.type === "Link" && /full view/.test(node.props.title)).length,
+    1,
+    statistic + " opens its own page",
+  );
 assert.ok(
   titleWidget("ratings")(true).some(node => node.type === "input" && node.props.placeholder === "Scene ratings"),
   "titles stay editable while editing",
 );
+const hiddenTitleClass = (found, name = "is-title-hidden") => headersOf(found)[0].props.className.includes(name);
+assert.ok(hiddenTitleClass(titleWidget("ratings")()), "without a title the bar gives way to a floating link");
+assert.ok(!hiddenTitleClass(titleWidget("ratings")(true)), "editing keeps the full bar");
 titleDashboard.settings.statsSettings.hideWidgetTitles = false;
+assert.ok(!hiddenTitleClass(titleWidget("ratings")()), "a shown title keeps its bar");
 
 const originDashboard = statsModules.dashboard(context, core.algorithms);
 let originChartComponent, originChartProps;
@@ -432,6 +514,7 @@ let resizeCallback,
   disposed = false;
 // The dashboard bundle's chart engine is this context's window.echarts.
 context.window.echarts.init = () => ({
+  on() {},
   setOption: option => resizeOptions.push(option),
   getDataURL: () => "",
   getOption: () => ({}),
@@ -514,6 +597,7 @@ const headerScenes = [
     created_at: "2026-09-01",
     rating100: 80,
     play_count: 3,
+    play_duration: 90,
     o_counter: 2,
     files: [{ id: "f1", size: 1000, duration: 120 }],
     studio: { id: "s1", name: "Studio" },
@@ -557,8 +641,8 @@ for (const statistic of Object.keys(dashboard.registry)) {
         }),
       );
       const headerControls = controls.filter(node => node.props.label === "Show header");
-      if (statistic === "libraryTotals") {
-        assert.equal(headerControls.length, 0, "default stats are only figures, so nothing can be hidden");
+      if (["libraryTotals", "highlights", "missing", "discover"].includes(statistic)) {
+        assert.equal(headerControls.length, 0, statistic + " has no summary to hide");
         continue;
       }
       assert.equal(headerControls.length, 1, statistic + " has exactly one shared header control");
@@ -574,7 +658,8 @@ for (const statistic of Object.keys(dashboard.registry)) {
         ),
         "the toggle is not duplicated in the fields row",
       );
-      if (statistic === "performerCards" || statistic === "libraryTotals") continue; // Exercised below.
+      if (statistic === "performerCards") continue; // Exercised below.
+      if (statistic === "careers") continue; // Has a summary once StashDB answered.
       const rows = dashboard.registry[statistic].entity === "performers" ? headerPerformers : headerScenes;
       const resources = { [helpers.resourceKey(widget)]: { loading: false, rows, capacity: { total: 10000 } } };
       const rendered = nodes(originDashboard.Widget({ ...widgetProps, widget, resources, editing: false }));
@@ -604,6 +689,39 @@ for (const statistic of Object.keys(dashboard.registry)) {
       previousContent = plain(content);
     }
   }
+}
+
+const widgetNodes = (statistic, size, rows, extra = {}, options = {}) => {
+  const widget = helpers.normalizeWidgets([{ statistic, size, options }])[0];
+  const resources = { [helpers.resourceKey(widget)]: { loading: false, rows, ...extra } };
+  return nodes(originDashboard.Widget({ ...widgetProps, widget, resources, editing: false }));
+};
+const shownOption = found => found.find(node => node.type && node.type.name === "Chart").props.option;
+{
+  const scenes = Array.from({ length: 1200 }, (_, index) => ({ id: String(index), rating100: index ? 80 : null }));
+  const small = widgetNodes("ratings", "small", scenes);
+  const value = label => small.find(node => node.props.label === label).props.value;
+  assert.equal(value("scenes"), "1,200", "counts separate thousands");
+  assert.equal(value("rated"), "99.9%", "one unrated scene is not 100%");
+  const [series] = shownOption(small).series;
+  assert.deepEqual(
+    plain(series.data.map(bar => [bar.name, bar.value])),
+    [["8", 1199]],
+    "unrated is only in the summary",
+  );
+  assert.equal(series.label.formatter(series.data[0]), "1,199");
+  assert.ok(
+    widgetNodes("ratings", "small", [{ id: "1", rating100: null }]).some(node => node.type?.name === "State"),
+    "without ratings there is no chart",
+  );
+}
+{
+  const TIB = 1024 ** 4;
+  const scenes = [{ id: "1", created_at: "2026-01-01T00:00:00Z", files: [{ id: "1", size: 5.2 * TIB }] }];
+  const capacity = { total: 7.28 * TIB, errors: [] };
+  const option = shownOption(widgetNodes("growth", "medium", scenes, { capacity }));
+  assert.deepEqual([option.yAxis.interval / TIB, option.yAxis.max / TIB], [2, 8], "sizes step in whole units");
+  assert.equal(option.series[0].markLine.data[0].label.position, "insideStartTop", "the capacity label stays inside");
 }
 
 const ageMetricOptions = {
@@ -654,8 +772,8 @@ const ageResource = { [helpers.resourceKey(ageWidget)]: { loading: false, rows: 
 const ageMetrics = nodes(
   originDashboard.Widget({ ...widgetProps, widget: ageWidget, resources: ageResource, editing: false }),
 );
-assert.equal(ageMetrics.find(node => node.props.label === "median age").props.value, 25.5);
-assert.equal(ageMetrics.find(node => node.props.label === "average age").props.value, 25.5);
+assert.equal(ageMetrics.find(node => node.props.label === "median age").props.value, "25.5");
+assert.equal(ageMetrics.find(node => node.props.label === "average age").props.value, "25.5");
 ageResource[helpers.resourceKey(ageWidget)].rows = [];
 const emptyAgeMetrics = nodes(
   originDashboard.Widget({ ...widgetProps, widget: ageWidget, resources: ageResource, editing: false }),
@@ -726,6 +844,11 @@ for (const definition of Object.values(dashboard.registry)) {
   assert.ok(["small", "medium", "large"].includes(definition.size));
   assert.ok(["scenes", "performers"].includes(definition.entity));
   assert.ok(definition.route.startsWith("/plugins/dirty-stats"));
+  assert.equal(
+    Object.values(dashboard.registry).filter(other => other.route === definition.route).length,
+    1,
+    definition.label + " has a page of its own",
+  );
 }
 for (const statistic of Object.keys(dashboard.registry)) {
   for (const size of ["small", "medium", "large"]) {
