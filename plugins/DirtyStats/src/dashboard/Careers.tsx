@@ -3,7 +3,6 @@ import { Picture } from "./Highlights";
 import { useStashDb } from "./useStashDb";
 import { careerTimeline } from "../domain/careers";
 import type { Career, CareerAnswer, CareerYear } from "../domain/careers";
-import { docsCaptureEnabled } from "../domain/filters";
 import { libraryFavorites } from "../domain/missing";
 import { formatCount } from "../domain/totals";
 import { React, api, hub } from "../runtime";
@@ -126,7 +125,5 @@ export function careersWidget(
   widget: DashboardWidgetModel,
   select?: (selection: DashboardSelection) => void,
 ): R.ReactElement | null {
-  if (docsCaptureEnabled(window.location.search))
-    return <State title="Career timeline hidden" detail="Pictures are hidden while capturing documentation." />;
   return <CareersWidget scenes={scenes} widget={widget} select={select} />;
 }

@@ -1,6 +1,5 @@
 import { State } from "./Chart";
 import { PictureCards } from "./Highlights";
-import { docsCaptureEnabled } from "../domain/filters";
 import { libraryFavorites, missingScenes } from "../domain/missing";
 import type { StashDbAnswer } from "../domain/missing";
 import { React } from "../runtime";
@@ -48,7 +47,5 @@ function MissingWidget(props: { scenes: StatsScene[]; widget: DashboardWidgetMod
 }
 
 export function missingWidget(scenes: StatsScene[], widget: DashboardWidgetModel): R.ReactElement | null {
-  if (docsCaptureEnabled(window.location.search))
-    return <State title="Missing scenes hidden" detail="Pictures are hidden while capturing documentation." />;
   return <MissingWidget scenes={scenes} widget={widget} />;
 }

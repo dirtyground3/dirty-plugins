@@ -10,7 +10,6 @@ import {
   birthdayMonthCounts,
 } from "../domain/ages";
 import { birthdayDayLabel, performerVariables } from "../domain/analytics";
-import { docsCaptureEnabled } from "../domain/filters";
 import { formatCount } from "../domain/totals";
 import { React } from "../runtime";
 import type * as R from "react";
@@ -99,7 +98,6 @@ export function BirthdayCalendar(props: BirthdayCalendarProps): R.ReactElement |
 export function BirthdayPage(props: PageProps): R.ReactElement | null {
   const [now] = React.useState(() => new Date());
   const defaultSelectionQuery = React.useRef("");
-  const docsCapture = React.useMemo(() => docsCaptureEnabled(window.location.search), []);
   const queryKey = JSON.stringify(performerVariables(props.filter, 1));
   const page = useChartPage<StatsScene & StatsPerformer, BirthdaySelection>({
     filter: props.filter,
@@ -175,7 +173,7 @@ export function BirthdayPage(props: PageProps): R.ReactElement | null {
                   }}
                 >
                   <span className="dirty-stats-birthday-next-photo">
-                    {!docsCapture && entry.image ? (
+                    {entry.image ? (
                       <img src={entry.image} alt="" loading="lazy" />
                     ) : (
                       <span className="dirty-stats-birthday-next-initial" aria-hidden={true}>

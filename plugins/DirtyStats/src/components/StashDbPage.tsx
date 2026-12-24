@@ -1,7 +1,7 @@
 import { SelectControl } from "../dashboard/Controls";
 import { useChartPage } from "./ChartPage";
 import { StatsState, pageHeading } from "./Primitives";
-import { NO_FILTER, docsCaptureEnabled } from "../domain/filters";
+import { NO_FILTER } from "../domain/filters";
 import { CASTS, LIBRARY_LINKS_QUERY } from "../domain/missing";
 import { React } from "../runtime";
 import { getStatsSettingExtra, setStatsSettingExtra, statsSettingsReady } from "../settings";
@@ -19,7 +19,6 @@ export interface StashDbContentProps {
 /** A page that compares the library with StashDB: loads the library first, so that StashDB is asked once. */
 export function StashDbPage(
   props: UnfilteredPageProps & {
-    title: string;
     className: string;
     /** Where the choice of performers is remembered. */
     setting: string;
@@ -39,11 +38,7 @@ export function StashDbPage(
   }, []);
   const Content = props.content;
   let content: R.ReactNode;
-  if (docsCaptureEnabled(window.location.search))
-    content = (
-      <StatsState title={props.title + " hidden"} detail="Pictures are hidden while capturing documentation." />
-    );
-  else if (page.error)
+  if (page.error)
     content = <StatsState detail={page.error + " Use Refresh to retry."} role="alert" title="Could not load scenes" />;
   else if (page.loading || !cast) content = <StatsState title="Loading your library…" />;
   else content = <Content scenes={page.rows} cast={cast} refresh={page.refreshes > 0} />;

@@ -5,7 +5,7 @@ import { CareersPage } from "./Careers";
 import { DiscoverPage } from "./Discover";
 import { MissingPage } from "./Missing";
 import { PlayActivityPage } from "./Plays";
-import { StatsSaveStatus, StatsState } from "./Primitives";
+import { CaptureBlur, StatsSaveStatus, StatsState } from "./Primitives";
 import { RewindInvite } from "./Rewind";
 import { SkimPage } from "./Skim";
 import { LibraryTotalsPage } from "./Totals";
@@ -83,6 +83,7 @@ export function DirtyStatsRoute(): R.ReactElement | null {
         <StatsSaveStatus />
         <Unfiltered selector={<StatisticSelector value={statistic} />} />
         <RewindInvite />
+        <CaptureBlur />
       </main>
     );
   }
@@ -105,6 +106,7 @@ export function DirtyStatsRoute(): R.ReactElement | null {
         <StatsState detail="Loading filters…" title="Loading" />
       )}
       <RewindInvite />
+      <CaptureBlur />
     </main>
   );
 }

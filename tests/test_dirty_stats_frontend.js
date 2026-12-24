@@ -1021,6 +1021,28 @@ const sized = (id, date, [width, height], extra = {}) => ({
 });
 const SIZE = { sd: [640, 480], hd: [1280, 720], fullHd: [1920, 1080], "4k": [3840, 2160] };
 
+test("documentation capture marks the page only while a Stats page shows it", () => {
+  const classes = new Set();
+  const classList = { add: name => classes.add(name), remove: name => classes.delete(name) };
+  const e = environment(
+    { captureEnabled: search => search === "?docsCapture=1" },
+    { document: { documentElement: { classList } } },
+  );
+  const show = search => {
+    e.window.location = { search };
+    e.renderer.render(element(e.modules.Primitives.CaptureBlur));
+  };
+  show("");
+  assert.deepEqual([...classes], []);
+  show("?docsCapture=1");
+  assert.deepEqual([...classes], ["dirty-stats-capture"]);
+  show("?docsCapture=0");
+  assert.deepEqual([...classes], []);
+  show("?docsCapture=1");
+  e.renderer.unmount();
+  assert.deepEqual([...classes], [], "other Stash pages are left alone");
+});
+
 test("the upgrade list finds scenes whose studio already released in better quality", () => {
   const { likelyUpgrades } = environment().modules.upgrades;
   const other = { studio: { id: "other", name: "Other" } };
@@ -1083,7 +1105,6 @@ test("the page of upgrades groups scenes by what you have and links to where to 
     ...Array.from({ length: 13 }, (_, index) => sized("f" + index, "2018-01-01", SIZE.fullHd)),
   ];
   const e = environment({
-    captureEnabled: search => search.includes("capture"),
     graphql: async () => ({ findScenes: { count: scenes.length, scenes } }),
   });
   e.window.location = { search: "" };
@@ -1108,12 +1129,6 @@ test("the page of upgrades groups scenes by what you have and links to where to 
   findAll(e.renderer.tree, node => node.type === "button" && node.children.includes("Show more"))[0].props.onClick();
   await e.renderer.flush(render);
   assert.equal(sections()[1][1], 13);
-  e.renderer.unmount();
-
-  e.window.location.search = "?capture";
-  render();
-  await e.renderer.flush(render);
-  assert.deepEqual(sections(), [], "documentation captures show no scenes");
   e.renderer.unmount();
 });
 
@@ -1192,7 +1207,6 @@ test("the page of missing scenes asks StashDB through the hub", async () => {
   const asked = [];
   let answer = async () => stashDbAnswer;
   const e = environment({
-    captureEnabled: search => search.includes("capture"),
     createSaveController: () => ({ schedule() {} }),
     graphql: async () => ({ findScenes: { count: ownedScenes.length, scenes: ownedScenes } }),
     runPluginOperation: (id, args) => {
@@ -1231,12 +1245,6 @@ test("the page of missing scenes asks StashDB through the hub", async () => {
   assert.equal(asked.at(-1).refresh, true, "Refresh asks again");
   const alert = findAll(e.renderer.tree, node => node.props.role === "alert" && node.props.detail)[0];
   assert.equal(alert.props.detail, "StashDB could not be reached");
-  e.renderer.unmount();
-
-  const requests = asked.length;
-  e.window.location.search = "?capture";
-  await show();
-  assert.equal(asked.length, requests, "documentation captures ask for nothing");
   e.renderer.unmount();
 });
 

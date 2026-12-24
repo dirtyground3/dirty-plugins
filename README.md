@@ -91,7 +91,6 @@ The performer origin map at Large, above Medium growth and quality efficiency wi
 
 Content growth with its date basis, capacity line, and forecast; Stash's native
 scene filter bar sits above it.
-Scene cards below the chart are replaced by a placeholder in capture mode.
 
 ![DirtyStats cast constellation performer network](docs/images/dirty-stats-constellation.png)
 
@@ -516,8 +515,9 @@ thumbnail, video frame, and other potentially explicit media region **before it
 is committed**. Cropping alone is not sufficient when another visible region
 may contain adult media.
 
-Append `?docsCapture=1` to a suite page to replace native cards, media, and
-private paths with placeholders, and inspect every image anyway.
+Append `?docsCapture=1` to a suite page to blur or replace media and private
+paths, and inspect every image anyway. DirtyStats blurs every picture and keeps
+titles and names readable.
 DirtyMultiscreen blurs video frames and scene titles and shows a placeholder
 for performer portraits, keeping its controls sharp. Store images
 under `docs/images/`, use descriptive filenames and alt text, and keep

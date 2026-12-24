@@ -3,7 +3,7 @@ import { useChartPage } from "./ChartPage";
 import { CardLink } from "./Highlights";
 import { Section } from "./Missing";
 import { StatsState, pageHeading } from "./Primitives";
-import { NO_FILTER, docsCaptureEnabled } from "../domain/filters";
+import { NO_FILTER } from "../domain/filters";
 import { formatCount } from "../domain/totals";
 import { UPGRADES_QUERY, likelyUpgrades } from "../domain/upgrades";
 import type { Upgrade } from "../domain/upgrades";
@@ -79,14 +79,8 @@ export function UpgradesPage(props: UnfilteredPageProps): R.ReactElement | null 
           <strong>{formatCount(upgrades.length)}</strong> of your scenes probably exist in better quality, because their
           studio was already releasing in it.
         </p>
-        {docsCaptureEnabled(window.location.search) ? (
-          <StatsState title="Scenes hidden" detail="Pictures are hidden while capturing documentation." />
-        ) : (
-          <React.Fragment>
-            <UpgradeCards title="Below Full HD" scenes={upgrades.filter(scene => scene.belowFullHd)} />
-            <UpgradeCards title="Full HD, likely in 4K" scenes={upgrades.filter(scene => !scene.belowFullHd)} />
-          </React.Fragment>
-        )}
+        <UpgradeCards title="Below Full HD" scenes={upgrades.filter(scene => scene.belowFullHd)} />
+        <UpgradeCards title="Full HD, likely in 4K" scenes={upgrades.filter(scene => !scene.belowFullHd)} />
       </React.Fragment>
     );
   return (

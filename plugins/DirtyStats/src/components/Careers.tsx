@@ -119,7 +119,6 @@ export function CareersPage(props: UnfilteredPageProps): R.ReactElement | null {
   return (
     <StashDbPage
       selector={props.selector}
-      title="Career timeline"
       className="dirty-stats-careers-page"
       setting="careersCast"
       content={Timeline}

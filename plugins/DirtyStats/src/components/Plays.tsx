@@ -4,7 +4,7 @@ import { SceneCards } from "./Cards";
 import { useChartPage } from "./ChartPage";
 import { StatsState, pageHeading } from "./Primitives";
 import { PLAYS_QUERY } from "../domain/data";
-import { NO_FILTER, docsCaptureEnabled } from "../domain/filters";
+import { NO_FILTER } from "../domain/filters";
 import { aggregatePlays, scenesPlayedOn } from "../domain/plays";
 import { React } from "../runtime";
 import type * as R from "react";
@@ -22,7 +22,7 @@ export function PlayActivityPage(props: UnfilteredPageProps): R.ReactElement | n
   const played = React.useMemo(() => scenesPlayedOn(scenes, selected), [scenes, selected]);
   const day = selected == null ? null : stats.weeks.flat().find(item => item.key === selected);
   const ready = !loading && !error;
-  const cards = useNativeCard("SceneList", "SceneCard", !docsCaptureEnabled(window.location.search));
+  const cards = useNativeCard("SceneList", "SceneCard");
   return (
     <section className="dirty-stats-content dirty-stats-plays-page">
       {pageHeading(props.selector, loading, page.refresh)}
@@ -51,7 +51,7 @@ export function PlayActivityPage(props: UnfilteredPageProps): R.ReactElement | n
         <StatsState title="No plays yet" detail="The days you watch these scenes will show here." />
       ) : null}
       {cards.error ? <StatsState detail={cards.error} role="alert" title="Could not load scene cards" /> : null}
-      {ready && stats.plays && (cards.ready || docsCaptureEnabled(window.location.search)) ? (
+      {ready && stats.plays && cards.ready ? (
         <SceneCards
           scenes={played}
           filter={NO_FILTER}

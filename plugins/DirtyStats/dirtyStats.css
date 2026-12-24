@@ -1472,6 +1472,14 @@ button.dirty-stats-plays-day:focus-visible {
   }
 }
 
+/* Documentation capture: the class is on the page's root, so Stash's cards, popups and previews are covered as well. */
+.dirty-stats-capture img,
+.dirty-stats-capture video,
+.dirty-stats-capture [style*="background-image"] {
+  filter: blur(42px) saturate(.45) brightness(.72) !important;
+  clip-path: inset(0);
+}
+
 /* Upgrade list */
 .dirty-stats-upgrades {
   display: grid;

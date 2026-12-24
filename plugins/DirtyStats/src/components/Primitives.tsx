@@ -1,3 +1,4 @@
+import { docsCaptureEnabled } from "../domain/filters";
 import { React, hub, ui } from "../runtime";
 import { getSaveStatus, getSaveStatusRevision, scheduleStatsSettingsSave, subscribeSaveStatus } from "../settings";
 import type * as R from "react";
@@ -49,6 +50,18 @@ export function StatsState(props: StateProps): R.ReactElement | null {
       title={props.title}
     />
   );
+}
+
+/** Documentation capture blurs every picture and video while a Stats page is open, also in dialogs and hover cards. */
+export function CaptureBlur(): null {
+  const capture = docsCaptureEnabled(window.location.search);
+  React.useLayoutEffect(() => {
+    if (!capture) return;
+    const { classList } = document.documentElement;
+    classList.add("dirty-stats-capture");
+    return () => classList.remove("dirty-stats-capture");
+  }, [capture]);
+  return null;
 }
 
 export function download(url: string, filename: string) {

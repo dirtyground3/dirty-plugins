@@ -3,7 +3,6 @@ import { Picture } from "./Highlights";
 import { useStashDb } from "./useStashDb";
 import { costarQuestion, suggestions } from "../domain/discover";
 import type { CostarAnswer, Suggestion } from "../domain/discover";
-import { docsCaptureEnabled } from "../domain/filters";
 import { libraryFavorites, remoteId } from "../domain/missing";
 import { formatCount } from "../domain/totals";
 import { React } from "../runtime";
@@ -71,7 +70,5 @@ function DiscoverWidget(props: { scenes: StatsScene[]; widget: DashboardWidgetMo
 }
 
 export function discoverWidget(scenes: StatsScene[], widget: DashboardWidgetModel): R.ReactElement | null {
-  if (docsCaptureEnabled(window.location.search))
-    return <State title="Performers hidden" detail="Pictures are hidden while capturing documentation." />;
   return <DiscoverWidget scenes={scenes} widget={widget} />;
 }

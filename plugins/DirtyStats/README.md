@@ -432,15 +432,14 @@ Both filter dialogs use the shared DirtyPlugins dialog lifecycle; nested Stash
 filter popups keep their own keyboard focus and Escape handling.
 Common text and accent roles have measured contrast on every solid theme
 surface; the small calendar count labels use a dedicated readable accent.
-For safe documentation views, open a Stats route with `?docsCapture=1`; native
-cards are replaced with placeholders and the capture mode follows suite links.
-Dashboard filter dialogs also use a placeholder in capture mode so their
-native result lists cannot expose media.
+For screenshots, open a Stats page with `?docsCapture=1`: every picture and video
+is blurred, also in popups, while titles, names and numbers stay readable. The
+mode follows links between Dirty pages. Studio logos are left out of the value
+map, and dashboard filter dialogs show a placeholder instead of their results.
 
 ## Screenshots
 
-These captures use `?docsCapture=1` and the De Stijl Dark suite theme; native
-performer and scene cards are replaced by placeholders.
+These captures use `?docsCapture=1` and the De Stijl Dark suite theme.
 
 ### Dashboard
 

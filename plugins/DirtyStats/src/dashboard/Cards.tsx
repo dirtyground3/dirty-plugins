@@ -2,7 +2,6 @@ import { State } from "./Chart";
 import { PerformerCard, deceasedIds } from "../components/Cards";
 import { orderedCards } from "../domain/analytics";
 import { useDeletedCard } from "../domain/data";
-import { docsCaptureEnabled } from "../domain/filters";
 import { React, api } from "../runtime";
 import { useNativeCard } from "./useNativeCard";
 import type * as R from "react";
@@ -12,20 +11,17 @@ export function PerformerCardWidget(props: CardWidgetProps): R.ReactElement | nu
   const [deletedIds, setDeletedIds] = React.useState<string[]>([]);
   const rows = props.rows,
     ids = rows.map(performer => String(performer.id)).filter(id => !deletedIds.includes(id));
-  const docsCapture = docsCaptureEnabled(window.location.search);
-  const { ready, error } = useNativeCard("Performers", "PerformerCard", !docsCapture && ids.length > 0);
+  const { ready, error } = useNativeCard("Performers", "PerformerCard", ids.length > 0);
   const query = api.GQL.useFindPerformersQuery<EntityResponse<StatsPerformer>>({
     variables: {
       performer_ids: ids,
       filter: { page: 1, per_page: props.widget.options.cardCount },
       performer_filter: {},
     },
-    skip: docsCapture || !ready || !ids.length,
+    skip: !ready || !ids.length,
   });
   const deletedId = useDeletedCard(query.error, ids, setDeletedIds);
   if (!ids.length) return <State title="No performers" detail="No performers match this widget's filters." />;
-  if (docsCapture)
-    return <State title="Performer cards hidden" detail="Cards are hidden while capturing documentation." />;
   if (error) return <State title="Could not load performer cards" detail={error} role="alert" />;
   if (!ready || query.loading || deletedId) return <State title="Loading performer cards…" />;
   if (query.error) return <State title="Could not load performer cards" detail={query.error.message} role="alert" />;

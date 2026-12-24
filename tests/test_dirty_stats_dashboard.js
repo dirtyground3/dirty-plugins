@@ -932,13 +932,10 @@ context.window.DirtyPlugins.native = {
 };
 cardRenderer({ widget: cardWidget, rows: [{ id: "42" }] });
 cardEffects.splice(0).forEach(effect => effect());
-assert.equal(nativeLoads, 0, "capture mode does not load native performer cards");
-assert.equal(querySkipped, true, "capture mode does not query native cards");
+assert.equal(nativeLoads, 1, "dashboard cards use the shared Stash component loader, also while capturing");
+assert.equal(querySkipped, true, "cards wait for the component");
 context.window.location.search = "";
 context.window.DirtyPlugins.captureEnabled = () => false;
-cardRenderer({ widget: cardWidget, rows: [{ id: "42" }] });
-cardEffects.splice(0).forEach(effect => effect());
-assert.equal(nativeLoads, 1, "dashboard cards use the shared Stash component loader");
 
 context.window.PluginApi.components.PerformerCard = "PerformerCard";
 context.window.PluginApi.GQL.useFindPerformersQuery = () => ({

@@ -27,7 +27,6 @@ export function DiscoverPage(props: UnfilteredPageProps): R.ReactElement | null 
   return (
     <StashDbPage
       selector={props.selector}
-      title="Performers"
       className="dirty-stats-discover-page"
       setting="discoverCast"
       content={Suggestions}

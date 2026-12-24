@@ -1,5 +1,4 @@
 import { State } from "./Chart";
-import { docsCaptureEnabled } from "../domain/filters";
 import { highlights } from "../domain/highlights";
 import type { Highlight } from "../domain/highlights";
 import { React, api, hub } from "../runtime";
@@ -91,8 +90,6 @@ export function PictureCards(props: { cards: PictureCard[]; size: string }) {
 }
 
 export function highlightsWidget(scenes: StatsScene[], widget: DashboardWidgetModel): R.ReactElement | null {
-  if (docsCaptureEnabled(window.location.search))
-    return <State title="Highlights hidden" detail="Pictures are hidden while capturing documentation." />;
   const cards = highlights(scenes, new Date(), widget.options.period);
   if (!cards.length)
     return <State title="No highlights yet" detail="Play or rate some of these scenes to see them here." />;

@@ -8,7 +8,6 @@ import { skimWidget } from "./Skim";
 import { upgradesWidget } from "./Upgrades";
 import { playActivityWidget } from "./Plays";
 import { LibraryTotals } from "./Totals";
-import { docsCaptureEnabled } from "../domain/filters";
 import { aggregateAges, aggregateBirthdays, scenesAtAge } from "../domain/ages";
 import { formatCount, formatShare } from "../domain/totals";
 import {
@@ -865,13 +864,12 @@ export function monthCalendar(entries: BirthdayEntry[], year: number, month: num
 }
 
 function birthdayList(entries: BirthdayEntry[]) {
-  const pictures = !docsCaptureEnabled(window.location.search);
   return (
     <ol className="dirty-stats-dashboard-upcoming">
       {entries.map(entry => {
         return (
           <li key={entry.id} className={entry.deceased ? "is-deceased" : ""}>
-            {pictures && entry.image ? <img src={entry.image} alt="" loading="lazy" /> : null}
+            {entry.image ? <img src={entry.image} alt="" loading="lazy" /> : null}
             <strong>{entry.name}</strong>
             <span>
               {birthdayDayLabel(entry.month, entry.day) +

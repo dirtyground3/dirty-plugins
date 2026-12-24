@@ -3,7 +3,7 @@ import { useChartPage } from "./ChartPage";
 import { StatsState, pageHeading } from "./Primitives";
 import { RewindButton } from "./Rewind";
 import { PLAYS_QUERY } from "../domain/data";
-import { NO_FILTER, docsCaptureEnabled } from "../domain/filters";
+import { NO_FILTER } from "../domain/filters";
 import { activityScore, highlightLists } from "../domain/highlights";
 import type { Highlight } from "../domain/highlights";
 import { playDates } from "../domain/plays";
@@ -112,19 +112,15 @@ export function HighlightsPage(props: UnfilteredPageProps): R.ReactElement | nul
   const { rows: scenes, loading, error } = page;
   const lists = React.useMemo(() => highlightLists(scenes, new Date()), [scenes]);
   const { recent, stars, again, arrivals, ever } = lists;
-  // Offered once there are plays from that year; capture mode hides its pictures as well.
+  // Offered once there are plays from that year.
   const played = React.useMemo(
-    () =>
-      !docsCaptureEnabled(window.location.search) &&
-      scenes.some(scene => playDates(scene).some(date => date.getFullYear() === rewindYear(new Date()))),
+    () => scenes.some(scene => playDates(scene).some(date => date.getFullYear() === rewindYear(new Date()))),
     [scenes],
   );
   let content: R.ReactNode;
   if (loading) content = <StatsState title="Loading highlights…" />;
   else if (error)
     content = <StatsState detail={error + " Use Refresh to retry."} role="alert" title="Could not load scenes" />;
-  else if (docsCaptureEnabled(window.location.search))
-    content = <StatsState title="Highlights hidden" detail="Pictures are hidden while capturing documentation." />;
   else if (!Object.values(lists).some(list => list.length))
     content = <StatsState title="No highlights yet" detail="Play or rate some scenes to see them here." />;
   else

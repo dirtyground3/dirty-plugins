@@ -3,7 +3,7 @@ import { useNativeCard } from "../dashboard/useNativeCard";
 import { SceneCards } from "./Cards";
 import { useChartPage } from "./ChartPage";
 import { StatsState, pageHeading } from "./Primitives";
-import { NO_FILTER, docsCaptureEnabled } from "../domain/filters";
+import { NO_FILTER } from "../domain/filters";
 import { SKIM_QUERY, aggregateSkim, formatStay } from "../domain/skim";
 import { React } from "../runtime";
 import type * as R from "react";
@@ -19,7 +19,7 @@ export function SkimPage(props: UnfilteredPageProps): R.ReactElement | null {
     return (band ? band.ids : stats.ids).map(id => byId.get(id)!);
   }, [scenes, stats, band]);
   const ready = !loading && !error;
-  const cards = useNativeCard("SceneList", "SceneCard", !docsCaptureEnabled(window.location.search));
+  const cards = useNativeCard("SceneList", "SceneCard");
   const lists = (entity: "tags" | "performers", stay: string, skim: string) => (
     <React.Fragment>
       <SkimList title={stay} entity={entity} groups={stats[entity].stay} />
@@ -52,7 +52,7 @@ export function SkimPage(props: UnfilteredPageProps): R.ReactElement | null {
         <StatsState title="Nothing watched yet" detail="Play some scenes to see how long you stay." />
       ) : null}
       {cards.error ? <StatsState detail={cards.error} role="alert" title="Could not load scene cards" /> : null}
-      {ready && stats.scenes && (cards.ready || docsCaptureEnabled(window.location.search)) ? (
+      {ready && stats.scenes && cards.ready ? (
         <SceneCards
           scenes={shown}
           filter={NO_FILTER}

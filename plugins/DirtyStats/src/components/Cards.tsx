@@ -1,7 +1,6 @@
 import { StatsState } from "./Primitives";
 import { orderedCards } from "../domain/analytics";
 import { useDeletedCard } from "../domain/data";
-import { docsCaptureEnabled } from "../domain/filters";
 import { formatCount } from "../domain/totals";
 import { React, api, hub } from "../runtime";
 import type * as R from "react";
@@ -21,7 +20,6 @@ function useCardPages(rows: Array<{ id: string | number }>) {
   }, [JSON.stringify(allIds)]);
   const pages = Math.max(1, Math.ceil(ids.length / PAGE_SIZE));
   const current = Math.min(page, pages);
-  const docsCapture = docsCaptureEnabled(window.location.search);
   return {
     count: ids.length,
     pageIds: ids.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE),
@@ -29,9 +27,8 @@ function useCardPages(rows: Array<{ id: string | number }>) {
     current,
     setPage,
     setDeletedIds,
-    docsCapture,
     paging: { page: current, per_page: PAGE_SIZE },
-    skip: docsCapture || !ids.length,
+    skip: !ids.length,
   };
 }
 
@@ -59,9 +56,7 @@ function CardList(props: CardListProps) {
           </button>
         ) : null}
       </div>
-      {cards.docsCapture ? (
-        <StatsState title={name + " cards hidden"} detail="Cards are hidden while capturing documentation." />
-      ) : !cards.count ? (
+      {!cards.count ? (
         <StatsState detail={props.empty} title={"No " + entity + "s"} />
       ) : query.loading || deletedId ? (
         <StatsState detail={"Loading " + entity + " cards…"} title="Loading" />
@@ -70,7 +65,7 @@ function CardList(props: CardListProps) {
       ) : (
         <div className="row">{props.children}</div>
       )}
-      {!cards.docsCapture && cards.pages > 1 ? (
+      {cards.pages > 1 ? (
         <hub.react.Pagination
           page={cards.current}
           totalPages={cards.pages}

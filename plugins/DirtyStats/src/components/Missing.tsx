@@ -144,7 +144,6 @@ export function MissingPage(props: UnfilteredPageProps): R.ReactElement | null {
   return (
     <StashDbPage
       selector={props.selector}
-      title="Missing scenes"
       className="dirty-stats-missing-page"
       setting="missingCast"
       content={Comparison}

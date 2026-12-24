@@ -1,6 +1,5 @@
 import { State, metric, widgetHeader } from "./Chart";
 import { PictureCards } from "./Highlights";
-import { docsCaptureEnabled } from "../domain/filters";
 import { likelyUpgrades } from "../domain/upgrades";
 import { React } from "../runtime";
 import type * as R from "react";
@@ -19,21 +18,17 @@ export function upgradesWidget(scenes: StatsScene[], widget: DashboardWidgetMode
         metric("likely in better quality", upgrades.length),
         upgrades === all ? metric("below Full HD now", small.length) : null,
       )}
-      {docsCaptureEnabled(window.location.search) ? (
-        <State title="Scenes hidden" detail="Pictures are hidden while capturing documentation." />
-      ) : (
-        <PictureCards
-          cards={upgrades.slice(0, 5).map(({ id, name, image, step, reason }) => ({
-            id,
-            name,
-            image,
-            entity: "scenes" as const,
-            label: step,
-            detail: reason,
-          }))}
-          size={widget.size}
-        />
-      )}
+      <PictureCards
+        cards={upgrades.slice(0, 5).map(({ id, name, image, step, reason }) => ({
+          id,
+          name,
+          image,
+          entity: "scenes" as const,
+          label: step,
+          detail: reason,
+        }))}
+        size={widget.size}
+      />
     </React.Fragment>
   );
 }
