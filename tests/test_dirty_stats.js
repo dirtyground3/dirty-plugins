@@ -1382,7 +1382,17 @@ async function testNativeRouteLoading() {
   const commit = () => effects.splice(0).map(effect => effect());
   const flush = () => new Promise(resolve => setImmediate(resolve));
 
-  for (const page of ["totals", "plays", "highlights", "skim", "missing", "careers", "discover", "dashboard"]) {
+  for (const page of [
+    "totals",
+    "plays",
+    "highlights",
+    "skim",
+    "upgrades",
+    "missing",
+    "careers",
+    "discover",
+    "dashboard",
+  ]) {
     pathname = "/plugins/dirty-stats/" + page;
     const view = render();
     assert.ok(!view.children.some(child => child?.props.page), page + " has no filter bar");

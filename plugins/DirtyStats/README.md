@@ -48,9 +48,10 @@ Filter selection opens in a dedicated responsive dialog so native filter
 dropdowns have room to expand. The dialog becomes full-screen on narrow
 displays and can be closed with Escape, its close button, or the backdrop.
 Full views show the filter bar where filtering helps. Default stats, Play
-activity, Highlights, Skim or stay, What you’re missing, Career timeline and
-Discover performers cover the whole library on their pages. The widgets of Play
-activity, Highlights and Skim or stay still take filters.
+activity, Highlights, Skim or stay, Upgrade list, What you’re missing, Career
+timeline and Discover performers cover the whole library on their pages. The
+widgets of Play activity, Highlights, Skim or stay and Upgrade list still take
+filters.
 Full-view filters and search save automatically for each statistic and return
 when you revisit or refresh it. Age at scene also remembers its separate
 performer filters. Opening a link with explicit filters uses that selection.
@@ -90,6 +91,15 @@ scenes from a **Glance** (under 10 seconds per play) to **Settle in** (over 5
 minutes), lists the tags and performers that make you stay or that you skim, and
 shows where in a scene you usually stop. Click a group to see its scenes. It uses
 the watch time Stash records, so scenes without any are left out.
+
+**Upgrade list** shows the scenes that probably exist in better quality, your
+favorites first. No database lists resolutions, so it goes by your own library: an
+older scene by the same studio in Full HD or 4K means the studio already released
+in that quality. Each scene says how many of those you have; the more, the safer
+the guess. **Check** on the page opens the scene's web page from its links in Stash,
+so you can see what is offered. Scenes need a date and a studio to be listed, and
+the widget compares only the scenes its filter matches. Its **Scenes** choice can
+leave out what you already have in Full HD.
 
 ### Compared with StashDB
 
@@ -155,7 +165,7 @@ match, so widgets do not independently download the same records; a failure
 remains isolated to the affected data group and filter.
 
 **Performer cards** shows Stash's native cards for any group selected with the
-widget's performer filters. Choose 4, 8, 12, or 24 cards to display. Each copy
+widget's performer filters. Choose how many to display, from 1 to 500. Each copy
 of the widget keeps its own filters and card count, and only the requested cards
 are loaded. Small and Medium use one dashboard height step. Cards stretch to
 fill the available height and width, including the last row; longer collections
@@ -163,7 +173,7 @@ scroll inside the widget.
 
 The statistic selector opens a page for every statistic a widget can show:
 **Default stats**, **Play activity**, **Highlights**, **Skim or stay**,
-**What you’re missing**, **Career timeline**, **Discover performers**,
+**Upgrade list**, **What you’re missing**, **Career timeline**, **Discover performers**,
 **Performer origin**, **Content growth**, **Age at scene**, **Scene ratings**,
 **Performer ratings**, **Rating vs scenes**, **Performer vs scene rating**,
 **Performer cards**, **Count vs rating**, **Quality efficiency**, **Studio value map**,

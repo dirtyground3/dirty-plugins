@@ -1,7 +1,7 @@
 "use strict";
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { createRenderer, element, events, findAll } = require("./ui_harness");
+const { createRenderer, element, events, findAll, text } = require("./ui_harness");
 const { chartModule, load } = require("./stats_modules");
 const fs = require("node:fs");
 const vm = require("node:vm");
@@ -1009,6 +1009,112 @@ test("skim or stay measures how long a play lasts", () => {
     ["short"],
   );
   assert.deepEqual([41.4, 59.6, 128, 2220].map(formatStay), ["41 sec", "1 min", "2 min 8 sec", "37 min"]);
+});
+
+const sized = (id, date, [width, height], extra = {}) => ({
+  id,
+  date,
+  title: "Scene " + id,
+  studio: { id: "studio", name: "Studio" },
+  files: [{ width, height }],
+  ...extra,
+});
+const SIZE = { sd: [640, 480], hd: [1280, 720], fullHd: [1920, 1080], "4k": [3840, 2160] };
+
+test("the upgrade list finds scenes whose studio already released in better quality", () => {
+  const { likelyUpgrades } = environment().modules.upgrades;
+  const other = { studio: { id: "other", name: "Other" } };
+  const library = [
+    sized("first 4k", "2016-05-01", SIZE["4k"]),
+    sized("second 4k", "2017-05-01", SIZE["4k"]),
+    sized("before", "2015-01-01", SIZE.fullHd),
+    sized("same day", "2016-05-01", SIZE.fullHd),
+    sized("liked", "2018-01-01", SIZE.hd, { rating100: 90, play_count: 9 }),
+    sized("disliked", "2018-01-01", SIZE.fullHd, { rating100: 10, play_count: 9 }),
+    sized("o", "2016-06-01", SIZE.fullHd, { rating100: 80, o_counter: 1 }),
+    sized("elsewhere", "2018-01-01", SIZE.hd, { studio: { id: "third" } }),
+    sized("no date", null, SIZE.hd),
+    sized("no studio", "2018-01-01", SIZE.hd, { studio: null }),
+    sized("replaced", "2018-01-01", SIZE.sd, {
+      files: [
+        { width: 640, height: 480 },
+        { width: 3840, height: 1600 },
+      ],
+    }),
+    sized("other hd", "2010-01-01", SIZE.hd, other),
+    sized("other sd", "2011-01-01", SIZE.sd, other),
+    sized("other crop", "2012-01-01", [1920, 800], other),
+    sized("other upright", "2013-01-01", [1080, 1920], other),
+    sized("other late", "2014-01-01", SIZE.hd, other),
+  ];
+  const found = likelyUpgrades(library);
+  assert.deepEqual(
+    Array.from(found, scene => [scene.id, scene.step, scene.belowFullHd]),
+    [
+      ["liked", "HD → 4K", true],
+      ["o", "Full HD → 4K", false],
+      ["disliked", "Full HD → 4K", false],
+      ["other late", "HD → Full HD", true],
+    ],
+    "favorites first; HD alone is no upgrade, and crops and upright videos are Full HD",
+  );
+  assert.equal(found[0].reason, "You have 2 older scenes by Studio in 4K");
+  assert.equal(found[0].detail, "9/10 · 9 plays");
+  assert.equal(found[1].reason, "You have 1 older scene by Studio in 4K", "later scenes prove nothing");
+
+  const link = (...urls) => {
+    const [scene] = likelyUpgrades([library[0], sized("x", "2020-01-01", SIZE.hd, { urls })]);
+    return scene.link && [scene.link.url, scene.link.site];
+  };
+  assert.deepEqual(
+    Array.from(link("https://www.iafd.com/x", "https://www.studio.com/x")),
+    ["https://www.studio.com/x", "studio.com"],
+    "a shop comes before a database",
+  );
+  assert.equal(link("https://www.iafd.com/x")[1], "iafd.com");
+  assert.equal(link("javascript:alert(1)", "text"), null, "only web pages are linked");
+  assert.equal(link(), null);
+});
+
+test("the page of upgrades groups scenes by what you have and links to where to look", async () => {
+  const scenes = [
+    sized("old", "2016-01-01", SIZE["4k"]),
+    sized("small", "2018-01-01", SIZE.hd, { urls: ["https://studio.com/small"] }),
+    ...Array.from({ length: 13 }, (_, index) => sized("f" + index, "2018-01-01", SIZE.fullHd)),
+  ];
+  const e = environment({
+    captureEnabled: search => search.includes("capture"),
+    graphql: async () => ({ findScenes: { count: scenes.length, scenes } }),
+  });
+  e.window.location = { search: "" };
+  e.window.PluginApi.libraries.ReactRouterDOM.Link = "Link";
+  const render = () => e.renderer.render(element(e.modules.Upgrades.UpgradesPage, { selector: "Upgrades" }));
+  const sections = () =>
+    findAll(e.renderer.tree, node => node.type === "section" && node.props["aria-label"]).map(node => [
+      node.props["aria-label"],
+      findAll(node, child => child.type === "Link").length,
+    ]);
+  render();
+  await e.renderer.flush(render);
+  assert.deepEqual(sections(), [
+    ["Below Full HD (1)", 1],
+    ["Full HD, likely in 4K (13)", 12],
+  ]);
+  const checks = findAll(e.renderer.tree, node => node.type === "a");
+  assert.deepEqual(
+    checks.map(node => [node.props.href, text(node)]),
+    [["https://studio.com/small", "Check studio.com"]],
+  );
+  findAll(e.renderer.tree, node => node.type === "button" && node.children.includes("Show more"))[0].props.onClick();
+  await e.renderer.flush(render);
+  assert.equal(sections()[1][1], 13);
+  e.renderer.unmount();
+
+  e.window.location.search = "?capture";
+  render();
+  await e.renderer.flush(render);
+  assert.deepEqual(sections(), [], "documentation captures show no scenes");
+  e.renderer.unmount();
 });
 
 const linked = (id, remote = id, endpoint = "https://stashdb.org/graphql") => ({

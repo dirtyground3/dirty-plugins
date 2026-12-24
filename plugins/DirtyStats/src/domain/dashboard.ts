@@ -13,6 +13,7 @@ import { entityRows, fetchAllPages, PERFORMER_SCENE_RATINGS_QUERY, PLAYS_QUERY, 
 import { LIBRARY_LINKS_QUERY } from "./missing";
 import { unfiltered, widgetOrder, widgets } from "./registry";
 import { SKIM_QUERY } from "./skim";
+import { UPGRADES_QUERY } from "./upgrades";
 export const SIZES = ["small", "medium", "wide", "large"];
 export const SIZE_LABELS = { small: "Small", medium: "Medium", wide: "Wide", large: "Large" };
 /** Wide widgets show what large ones do, on nine columns instead of twelve and always two rows high. */
@@ -94,7 +95,7 @@ export function widgetTitle(widget: Pick<DashboardWidgetModel, "title" | "statis
 export function widgetHeightUnits(widget: Pick<DashboardWidgetModel, "size" | "statistic" | "options">) {
   if (widget.size === "wide") return 2;
   if (widget.statistic === "libraryTotals") return widget.size === "medium" ? 2 : 1;
-  if (["playActivity", "highlights", "missing", "discover"].includes(widget.statistic)) return 1;
+  if (["playActivity", "highlights", "upgrades", "missing", "discover"].includes(widget.statistic)) return 1;
   if (widget.size === "small") return 1;
   if (widget.size === "medium") return widget.statistic === "birthdays" ? 2 : 1;
   return widget.statistic === "birthdays" ||
@@ -215,6 +216,7 @@ export const GROUP_REQUESTS: Record<string, { query: string; entity: "performers
   },
   plays: { query: PLAYS_QUERY, entity: "scenes" },
   skim: { query: SKIM_QUERY, entity: "scenes" },
+  upgrades: { query: UPGRADES_QUERY, entity: "scenes" },
   missing: { query: LIBRARY_LINKS_QUERY, entity: "scenes" },
   studioTree: { query: STUDIO_TREE_QUERY, entity: "scenes" },
   tags: {

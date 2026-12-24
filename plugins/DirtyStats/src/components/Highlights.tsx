@@ -13,7 +13,7 @@ import { React, api } from "../runtime";
 import type * as R from "react";
 import type { UnfilteredPageProps } from "../props";
 
-function CardLink(props: { card: Pick<Highlight, "entity" | "id">; className?: string; children: R.ReactNode }) {
+export function CardLink(props: { card: Pick<Highlight, "entity" | "id">; className?: string; children: R.ReactNode }) {
   return (
     <api.libraries.ReactRouterDOM.Link className={props.className} to={highlightUrl(props.card)}>
       {props.children}

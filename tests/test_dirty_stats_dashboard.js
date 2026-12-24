@@ -32,7 +32,7 @@ const dashboard = statsModules.dashboard(context, core.algorithms);
 const helpers = dashboard.algorithms;
 const plain = value => JSON.parse(JSON.stringify(value));
 
-assert.equal(Object.keys(dashboard.registry).length, 22, "every DirtyStats statistic is available as a widget");
+assert.equal(Object.keys(dashboard.registry).length, 23, "every DirtyStats statistic is available as a widget");
 assert.equal(dashboard.defaults.length, 12, "a curated dashboard should be created on first use");
 
 const defaults = plain(helpers.normalizeWidgets(null));
@@ -599,7 +599,7 @@ const headerScenes = [
     play_count: 3,
     play_duration: 90,
     o_counter: 2,
-    files: [{ id: "f1", size: 1000, duration: 120 }],
+    files: [{ id: "f1", size: 1000, duration: 120, width: 1280, height: 720 }],
     studio: { id: "s1", name: "Studio" },
     tags: [{ id: "t1", name: "Tag" }],
     performers: [
@@ -660,7 +660,15 @@ for (const statistic of Object.keys(dashboard.registry)) {
       );
       if (statistic === "performerCards") continue; // Exercised below.
       if (statistic === "careers") continue; // Has a summary once StashDB answered.
-      const rows = dashboard.registry[statistic].entity === "performers" ? headerPerformers : headerScenes;
+      const rows =
+        dashboard.registry[statistic].entity === "performers"
+          ? headerPerformers
+          : statistic === "upgrades"
+            ? [
+                ...headerScenes,
+                { ...headerScenes[0], id: "2", date: "2020-01-01", files: [{ width: 3840, height: 2160 }] },
+              ]
+            : headerScenes;
       const resources = { [helpers.resourceKey(widget)]: { loading: false, rows, capacity: { total: 10000 } } };
       const rendered = nodes(originDashboard.Widget({ ...widgetProps, widget, resources, editing: false }));
       assert.equal(

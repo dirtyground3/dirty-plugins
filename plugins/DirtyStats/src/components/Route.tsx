@@ -9,6 +9,7 @@ import { StatsSaveStatus, StatsState } from "./Primitives";
 import { RewindInvite } from "./Rewind";
 import { SkimPage } from "./Skim";
 import { LibraryTotalsPage } from "./Totals";
+import { UpgradesPage } from "./Upgrades";
 import { nativeFilterQuery, statisticFilterSearch } from "../domain/filters";
 import { entries, statisticOrder } from "../domain/registry";
 import { React, api, hub } from "../runtime";
@@ -23,6 +24,7 @@ const UNFILTERED: Record<string, R.ComponentType<UnfilteredPageProps>> = {
   playActivity: PlayActivityPage,
   highlights: HighlightsPage,
   skim: SkimPage,
+  upgrades: UpgradesPage,
   missing: MissingPage,
   careers: CareersPage,
   discover: DiscoverPage,

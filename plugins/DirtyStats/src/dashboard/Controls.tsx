@@ -293,6 +293,16 @@ export function StatisticWidgetOptions(props: WidgetOptionsProps): R.ReactElemen
         set("period", value);
       },
     });
+  if (widget.statistic === "upgrades")
+    return field(SelectControl, {
+      label: "Scenes",
+      value: options.include,
+      values: WIDGETS.upgrades.choices.include as SettingValue[],
+      labels: { all: "All", belowFullHd: "Below Full HD" },
+      onChange: value => {
+        set("include", value);
+      },
+    });
   if (["missing", "careers", "discover"].includes(widget.statistic))
     return field(SelectControl, {
       label: "Performers",

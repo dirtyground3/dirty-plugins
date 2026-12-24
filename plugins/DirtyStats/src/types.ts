@@ -164,6 +164,9 @@ export interface EntityResponse<T> {
 }
 export interface StatsFile {
   id?: string;
+  width?: number | null;
+  height?: number | null;
+  basename?: string;
   size?: string | number | null;
   mod_time?: string | null;
   duration?: number | null;
@@ -193,6 +196,7 @@ export interface StatsScene {
   play_duration?: number | null;
   resume_time?: number | null;
   title?: string;
+  urls?: string[] | null;
   date?: string | null;
   created_at?: string | null;
   files?: StatsFile[];
@@ -397,4 +401,5 @@ export interface WidgetOptions extends Record<string, SettingValue> {
   upcomingCount: number;
   period: string;
   cast: string;
+  include: string;
 }

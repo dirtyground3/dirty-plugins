@@ -1472,6 +1472,68 @@ button.dirty-stats-plays-day:focus-visible {
   }
 }
 
+/* Upgrade list */
+.dirty-stats-upgrades {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 1.8rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dirty-stats-upgrades li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .3rem;
+  min-width: 0;
+  font-size: .85rem;
+}
+
+.dirty-stats-upgrades li > a:first-child {
+  width: 100%;
+}
+
+.dirty-stats-upgrades .dirty-stats-hl-thumb {
+  position: relative;
+  margin-bottom: .6rem;
+}
+
+.dirty-stats-upgrades .dirty-stats-hl-thumb b {
+  position: absolute;
+  bottom: .5rem;
+  left: .5rem;
+  padding: .2rem .5rem;
+  border-radius: var(--dirty-ui-radius-small);
+  background: #fff;
+  color: #181818;
+  font-size: .8rem;
+}
+
+.dirty-stats-upgrades strong {
+  font-size: 1rem;
+}
+
+.dirty-stats-upgrades small {
+  margin-bottom: .5rem;
+  color: var(--dirty-ui-muted);
+}
+
+/* The buttons of a row stay level whatever the length of the text above. */
+#root .dirty-stats-page .dirty-stats-upgrades .btn {
+  display: block;
+  max-width: 100%;
+  margin-top: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dirty-stats-upgrades-more {
+  margin-top: 1.2rem;
+}
+
 /* What you’re missing */
 .dirty-stats-stashdb-page > .dirty-stats-lead {
   margin-bottom: -1rem;
@@ -2649,6 +2711,10 @@ button.dirty-stats-plays-day:focus-visible {
   .dirty-stats-dashboard-widget-large .dirty-stats-hl-widget > .is-first,
   .dirty-stats-hl-widget > .dirty-stats-hl-rows {
     flex-basis: 88%;
+  }
+  /* Its summary leaves room for two rows. */
+  .dirty-stats-dashboard-widget[data-statistic="upgrades"] .dirty-stats-hl-row:nth-child(3) {
+    display: none;
   }
   /* Clear of the navigation bar Stash keeps at the bottom of a phone. */
   .dirty-stats-save-feedback {

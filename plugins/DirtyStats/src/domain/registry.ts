@@ -40,6 +40,15 @@ const statistics: Record<string, Required<StatsDefinition>> = {
     options: {},
     choices: {},
   },
+  upgrades: {
+    label: "Upgrade list",
+    route: route + "/upgrades",
+    entity: "scenes",
+    group: "upgrades",
+    size: "large",
+    options: { include: "all" },
+    choices: { include: ["all", "belowFullHd"] },
+  },
   missing: {
     label: "What you’re missing",
     route: route + "/missing",

@@ -15,7 +15,7 @@ a shared SQLite database, and is installed automatically as a dependency.
 
 | Plugin | What it does | Version |
 | --- | --- | ---: |
-| [DirtyStats](plugins/DirtyStats/) | A customizable dashboard and a page for every statistic: highlights, a yearly rewind, play activity, growth, ages, ratings, studios, tags and cast connections, plus comparisons with StashDB. | 1.2.2 |
+| [DirtyStats](plugins/DirtyStats/) | A customizable dashboard and a page for every statistic: highlights, a yearly rewind, play activity, growth, ages, ratings, studios, tags and cast connections, plus comparisons with StashDB. | 1.2.3 |
 | [DirtyRank](plugins/DirtyRank/) | Ranks performers in boxes chosen by Stash filters through category battles: one editable verdict from -3 to 3 per pair, ratings fitted to every verdict, battles ordered by the information they add, Gauntlet mode and leaderboards. | 1.2.0 |
 | [DirtyMultiscreen](plugins/DirtyMultiscreen/) | Plays scenes or markers in a configurable, immersive multi-pane grid. | 1.2.1 |
 | [DirtyFileExtractor](plugins/DirtyFileExtractor/) | Copies selected scene or image files and extracts selected markers as precisely bounded MP4 clips without changing the originals. | 1.2.0 |
@@ -61,6 +61,8 @@ review pages for the shared controls are in [`tests/fixtures/`](tests/fixtures/)
   once, from December 15.
 - **Play activity** shows the days and hours you watch, and **Skim or stay** which
   scenes, tags and performers hold you.
+- **Upgrade list** shows scenes that probably exist in better quality, with a link
+  to check.
 - **What you’re missing**, **Career timeline** and **Discover performers** compare
   your library with StashDB: scenes you don't have, the years of your favorites'
   careers you own, and people they worked with who are new to you.

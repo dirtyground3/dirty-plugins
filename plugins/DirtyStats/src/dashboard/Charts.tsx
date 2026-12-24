@@ -5,6 +5,7 @@ import { careersWidget } from "./Careers";
 import { discoverWidget } from "./Discover";
 import { missingWidget } from "./Missing";
 import { skimWidget } from "./Skim";
+import { upgradesWidget } from "./Upgrades";
 import { playActivityWidget } from "./Plays";
 import { LibraryTotals } from "./Totals";
 import { docsCaptureEnabled } from "../domain/filters";
@@ -926,6 +927,7 @@ const RENDERERS: Record<
   playActivity: playActivityWidget,
   highlights: highlightsWidget,
   skim: skimWidget,
+  upgrades: upgradesWidget,
   missing: missingWidget,
   careers: careersWidget,
   discover: discoverWidget,

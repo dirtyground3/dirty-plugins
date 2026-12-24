@@ -1,6 +1,6 @@
 name: DirtyStats
 description: Build a customizable statistics dashboard with highlights, a yearly rewind, play activity, growth, ages, ratings, studios, tags, cast connections and comparisons with StashDB.
-version: 1.2.2
+version: 1.2.3-rc
 
 ui:
   requires:

@@ -2,6 +2,11 @@
 
 Newest first. Each GitHub Release of DirtyStats uses the entry that names its version.
 
+- **DirtyStats 1.2.3:** scenes worth upgrading.
+  - **Upgrade list** shows the scenes that probably exist in better quality, your favorites first. A scene is listed when
+    you have an older one by the same studio in Full HD or 4K and this one is below that. It is a good guess, not a
+    certainty: **Check** opens the scene's web page to see what is offered.
+
 - **DirtyStats 1.2.2:** layout fixes.
   - Performer cards no longer overlap or run out of the popup that opens when you click a chart, nor below the charts in
     narrower windows.
