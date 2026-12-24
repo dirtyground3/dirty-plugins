@@ -3,7 +3,7 @@
 Newest first. Each GitHub Release of DirtyPlugins uses the entry that names its version.
 
 - **DirtyPlugins 1.2.1:** DirtyStats can compare your library with StashDB.
-  - The server program asks StashDB for the DirtyStats 1.3.0 statistics that need it, with the API key you set in Stash. The
+  - The server program asks StashDB for the DirtyStats 1.2.1 statistics that need it, with the API key you set in Stash. The
     key never reaches the browser.
   - Answers are kept for a day, so opening a page again is quick.
 

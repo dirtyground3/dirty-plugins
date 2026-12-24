@@ -2,7 +2,7 @@
 
 Newest first. Each GitHub Release of DirtyStats uses the entry that names its version.
 
-- **DirtyStats 1.3.0:** new statistics, a yearly rewind and a new default dashboard.
+- **DirtyStats 1.2.1:** new statistics, a yearly rewind and a new default dashboard.
   - **Highlights** shows your top scenes and performers, forgotten favorites, the best new arrivals and your all-time top
     ten. Rankings use plays and the O count. Its widget covers the last week, month or year.
   - **Rewind** looks back at your year in a few full-screen cards. It opens once, on your first visit between December 15
