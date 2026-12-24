@@ -16,7 +16,7 @@ import tempfile
 import time
 import urllib.request
 
-from plugin_paths import ROOT, runtime_path
+from plugin_paths import ROOT, program_package, program_path, runtime_path
 
 REGISTRY = json.loads((ROOT / "scripts" / "plugin-registry.json").read_text(encoding="utf-8"))
 
@@ -38,6 +38,9 @@ def wait_for(function, timeout=90):
 def stage_plugin(root, directory, plugin_id):
     """Install one staged plugin into the fixture, as its package would."""
     shutil.copytree(runtime_path(directory), root / "plugins" / plugin_id)
+    package = program_package()
+    if directory == "DirtyPlugins" and package:
+        shutil.copytree(program_path(package), root / "plugins" / package)
 
 
 class Fixture:

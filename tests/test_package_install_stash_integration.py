@@ -6,7 +6,8 @@ Run after `./build_site.sh _site/main`. An isolated Stash reads this repository'
 source from a local HTTP server and installs the six public plugins with its own package
 manager; DirtyPlugins must follow as their declared dependency. Installed files must equal
 the ZIPs (plus Stash's own `manifest` record) with no source, tooling or runtime data, and
-every plugin must load, serve its staged bundle and run its Go backend.
+every plugin must load, serve its staged bundle and run its Go backend. On Linux and macOS
+the check installs this system's program too, as the hub's page would.
 """
 import argparse
 from functools import partial
@@ -19,8 +20,8 @@ import threading
 import urllib.request
 import zipfile
 
-from check_package_contents import FORBIDDEN
-from plugin_paths import ROOT, runtime_path
+from check_package_contents import FORBIDDEN, PROGRAMS
+from plugin_paths import ROOT, program_package, runtime_path
 from stash_fixture import Fixture, wait_for
 
 
@@ -63,12 +64,12 @@ def main():
         available = {item["package_id"]: item for item in fixture.gql(
             "query($source:String!){availablePackages(type:Plugin,source:$source){package_id version requires{package_id}}}",
             {"source": source})["availablePackages"]}
-        assert sorted(available) == sorted(plugin["id"] for plugin in registry), sorted(available)
-        for plugin in registry:
-            item = available[plugin["id"]]
+        # Stash's own order, which its page keeps.
+        assert list(available) == sorted((plugin["id"] for plugin in registry), key=str.lower) + list(PROGRAMS), list(available)
+        for package_id, item in available.items():
             requires = [entry["package_id"] for entry in item["requires"] or []]
-            assert requires == ([] if plugin["id"] == "dirtyPlugins" else ["dirtyPlugins"]), (plugin["id"], requires)
-        print("PASS: package source lists all seven plugins; each public plugin requires DirtyPlugins", flush=True)
+            assert requires == (["dirtyPlugins"] if package_id in public else []), (package_id, requires)
+        print("PASS: package source lists all seven plugins, then the system programs; each public plugin requires DirtyPlugins", flush=True)
 
         # installPackages installs exactly the listed IDs; like Stash's UI, add each declared requirement.
         requested = list(public)
@@ -76,12 +77,13 @@ def main():
             for entry in available[plugin_id]["requires"] or []:
                 if entry["package_id"] not in requested:
                     requested.append(entry["package_id"])
+        requested += [package for package in [program_package()] if package]
         fixture.gql("mutation($packages:[PackageSpecInput!]!){installPackages(type:Plugin,packages:$packages)}",
                     {"packages": [{"id": plugin_id, "sourceURL": source} for plugin_id in requested]})
         wait_for(lambda: not fixture.gql("{jobQueue{id}}")["jobQueue"], timeout=180)
         fixture.gql("mutation{reloadPlugins}")
         installed = {item["package_id"]: item["version"] for item in fixture.gql("{installedPackages(type:Plugin){package_id version}}")["installedPackages"]}
-        assert sorted(installed) == sorted(available), sorted(installed)
+        assert sorted(installed) == sorted(requested), sorted(installed)
         assert all(installed[plugin_id] == available[plugin_id]["version"] for plugin_id in installed)
         print("PASS: the six public plugins plus their declared DirtyPlugins requirement installed; versions match the source", flush=True)
 

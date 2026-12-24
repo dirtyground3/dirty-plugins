@@ -190,14 +190,19 @@ func locate(dir, executable string) (caller, error) {
 		return caller{}, errors.New("Unknown or missing Dirty plugin folder. Install the plugins together from the same source")
 	}
 	root := filepath.Join(filepath.Dir(path), hubID)
-	want := root
-	if runtime.GOOS != "windows" {
-		want = filepath.Join(root, "bin")
-	}
-	if !sameDirectory(filepath.Dir(executable), want) {
+	if !sameDirectory(filepath.Dir(executable), programDir(filepath.Dir(path))) {
 		return caller{}, errors.New("Stash started a stray dirty-plugins-hub outside the DirtyPlugins folder. Check the package layout and Stash's working directory or PATH")
 	}
 	return caller{id: id, root: root}, nil
+}
+
+// programDir is where this system's program belongs: Windows' ships with the hub, every other
+// system's is a package beside it.
+func programDir(plugins string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(plugins, hubID)
+	}
+	return filepath.Join(plugins, "program-"+hubID+"-"+runtime.GOOS+"-"+runtime.GOARCH)
 }
 
 // sameDirectory compares the directories themselves, so relative plugin paths, symlinks

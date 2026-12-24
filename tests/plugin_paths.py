@@ -2,6 +2,7 @@
 import json
 import os
 import platform
+import shutil
 import sys
 from pathlib import Path
 
@@ -38,9 +39,28 @@ def runtime_path(plugin, file=""):
     return path
 
 
-def hub_program():
-    """This system's staged Go program."""
+def program_package():
+    """The package that holds this system's Go program, or None on Windows, where the hub ships it."""
     if os.name == "nt":
-        return runtime_path("DirtyPlugins", "dirty-plugins-hub.exe")
+        return None
     arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine(), platform.machine())
-    return runtime_path("DirtyPlugins", "bin/dirty-plugins-hub-" + sys.platform + "-" + arch)
+    return "program-dirtyPlugins-" + sys.platform + "-" + arch
+
+
+def program_path(package):
+    """A staged program package."""
+    require_build()
+    path = ROOT / ".build/plugins" / package
+    if not path.is_dir():
+        raise RuntimeError("Missing staged program: " + str(path) + ". Run `npm run build`.")
+    return path
+
+
+def install_program(plugins):
+    """Copy this system's staged Go program where its package belongs in a plugins folder."""
+    package = program_package()
+    source = program_path(package) / "dirty-plugins-hub" if package else runtime_path("DirtyPlugins", "dirty-plugins-hub.exe")
+    target = plugins / (package or "dirtyPlugins") / source.name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(source, target)
+    return target

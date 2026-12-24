@@ -1,10 +1,13 @@
 import { CONFIGURATION_CHANGED_EVENT } from "./constants";
 import { debugDescribe, debugGraphqlOperationName, debugLog, debugLogThrottled, debugNow } from "./debug";
+import { callPlugin, graphql, type GraphqlOptions } from "./graphql";
+import { withProgram } from "./program";
 import { applyVisualTheme } from "./theme";
 import { showMissingHub } from "./shared/missingHub";
-import { asObject, pluginResult } from "./shared/values";
+import { asObject } from "./shared/values";
 
-type GraphqlOptions = { signal?: AbortSignal };
+export { graphql };
+
 type SettingsCopy = Record<string, { settings: Record<string, unknown>; revision: number }>;
 const pluginRevisionCache: Record<string, number> = Object.create(null);
 /**
@@ -18,31 +21,6 @@ let settingsLoad: Promise<SettingsCopy> | null = null;
 export function rememberPluginRevision(pluginId: string, revision: unknown) {
   const value = Number(revision);
   if (Number.isFinite(value)) pluginRevisionCache[pluginId] = Math.max(pluginRevisionCache[pluginId] || 0, value);
-}
-
-export function graphql<T = Record<string, unknown>>(
-  query: string,
-  variables?: Record<string, unknown>,
-  options?: GraphqlOptions,
-): Promise<T> {
-  return fetch("/graphql", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "same-origin",
-    signal: options && options.signal,
-    body: JSON.stringify({ query, variables: variables || {} }),
-  })
-    .then(response => {
-      if (!response.ok) throw new Error("Stash returned HTTP " + response.status);
-      return response.json();
-    })
-    .then(result => {
-      if (result.errors && result.errors.length) {
-        throw new Error(result.errors.map((error: { message: string }) => error.message).join("; "));
-      }
-      if (!result.data) throw new Error("GraphQL response did not include data.");
-      return result.data as T;
-    });
 }
 
 /** The public client: graphql with throttled request/response debug entries. */
@@ -83,12 +61,7 @@ export async function runPluginOperation<T = Record<string, unknown>>(
   args: Record<string, unknown>,
 ): Promise<T> {
   try {
-    const data = await graphql<{ runPluginOperation: unknown }>(
-      "mutation DirtyPluginsOperation($pluginId:ID!,$args:Map!){" +
-        "runPluginOperation(plugin_id:$pluginId,args:$args)}",
-      { pluginId, args },
-    );
-    return pluginResult(data.runPluginOperation) as T;
+    return await withProgram(() => callPlugin<T>(pluginId, args));
   } catch (error) {
     // Native plugin manifests share the hub's filename. Never echo the server path.
     const message = error instanceof Error ? error.message : String(error);

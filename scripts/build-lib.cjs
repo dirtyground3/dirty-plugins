@@ -35,12 +35,27 @@ const historyExclusions = [
 ].map(pattern => ":(icase,glob,exclude)" + pattern);
 const HUB_ID = "dirtyPlugins";
 const HUB_PROGRAM = "dirty-plugins-hub";
-// Stash runs Windows' adjacent .exe itself; elsewhere the launcher picks a program from bin/.
-const HUB_TARGETS = ["windows/amd64", "linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64"].map(target => {
-  const [os, arch] = target.split("/");
-  return { os, arch, file: os === "windows" ? HUB_PROGRAM + ".exe" : `bin/${HUB_PROGRAM}-${os}-${arch}` };
-});
+// Stash runs Windows' .exe beside the hub's manifest itself, so only that one ships with the hub. Every
+// other system's program is a package of its own: the hub's launcher runs it from the neighbouring folder,
+// and the hub's page has Stash install the one its launcher asks for. Stash lists packages by ID, so the
+// prefix keeps these below the plugins people select.
+const HUB_WINDOWS_PROGRAM = HUB_PROGRAM + ".exe";
+const PROGRAM_PACKAGES = [
+  ["darwin", "amd64", "Mac (Intel)"],
+  ["darwin", "arm64", "Mac (Apple silicon)"],
+  ["linux", "amd64", "Linux (Intel/AMD)"],
+  ["linux", "arm64", "Linux (ARM)"],
+].map(([os, arch, label]) => ({
+  id: `program-${HUB_ID}-${os}-${arch}`,
+  os,
+  arch,
+  name: "DirtyPlugins for " + label,
+  description: "No need to select this. DirtyPlugins installs it by itself on computers that use it.",
+}));
 const HUB_LICENSES = "THIRD-PARTY-LICENSES.txt";
+const PROGRAM_FILES = [HUB_PROGRAM, "version", HUB_LICENSES, "LICENSE"];
+// The version of the programs the hub was built with; its launcher asks for a newer one than an older package has.
+const PROGRAM_VERSION = "program-version";
 // Only the Go sources, module files and launcher count towards the hub package; tests, test
 // data and local builds never change its identity or update date.
 const NATIVE_MODULE = "native/dirtyplugins";
@@ -48,6 +63,9 @@ const nativeInput = /^native\/dirtyplugins\/(launcher\/[^/]+|go\.(mod|sum)|(?!.*
 const nativeExclusions = ["native/**/*_test.go", "native/**/testdata/**"].map(
   pattern => ":(icase,glob,exclude)" + pattern,
 );
+// What the programs are made of. The launcher ships with the hub.
+const programInputs = [NATIVE_MODULE, "scripts/build-hub.mjs", "scripts/zip_package.py"];
+const LAUNCHER = NATIVE_MODULE + "/launcher/" + HUB_PROGRAM;
 // Installs never contain source, tooling, tests or runtime data.
 const FORBIDDEN_INSTALL_FILE =
   /(^|\/)(src|runtime|__pycache__|node_modules|tests)(\/|$)|\.sqlite|\.(py|pyc|pyo|bak|ts|tsx|map)$/i;
@@ -129,9 +147,9 @@ function readManifest(plugin, directory = pluginDirectory(plugin)) {
   return YAML.parse(fs.readFileSync(installPath(directory, plugin.id + ".yml"), "utf8"));
 }
 
-/** The hub's Go programs for every system, their launcher and the licenses of what they contain. */
+/** The hub's Windows program, the launcher and program version for other systems, and the program's licenses. */
 function nativeFiles(plugin) {
-  return plugin.id === HUB_ID ? [HUB_PROGRAM, ...HUB_TARGETS.map(target => target.file), HUB_LICENSES] : [];
+  return plugin.id === HUB_ID ? [HUB_PROGRAM, HUB_WINDOWS_PROGRAM, PROGRAM_VERSION, HUB_LICENSES] : [];
 }
 
 /** Install files: the manifest and its assets, compiled chunks and Go programs, generated and listed extras, README and LICENSE. */
@@ -190,17 +208,28 @@ function sourceMetadata(plugin) {
   const schemaInputs = [...new Set([plugin.id, ...(plugin.generatedImports || [])])].map(
     id => "schemas/" + id + ".settings.json",
   );
-  const buildInputs = [...sharedInputs, ...schemaInputs];
+  const buildInputs = ["plugins/" + plugin.directory, ...sharedInputs, ...schemaInputs];
   if (plugin.id === HUB_ID) buildInputs.push(NATIVE_MODULE);
+  return inputMetadata(buildInputs);
+}
+
+/** The identity shared by every system's program package; `version` orders them for the launcher. */
+function programMetadata() {
+  const metadata = inputMetadata(programInputs, [LAUNCHER]);
+  return { ...metadata, version: Date.parse(metadata.date.replace(" ", "T") + "Z") / 1000 };
+}
+
+function inputMetadata(sources, excluded = []) {
   // Sort normalized relative paths so every system hashes the files in the same order.
   const inputs = Array.from(
     new Set(
-      [...walkFiles(pluginDirectory(plugin)), ...buildInputs.flatMap(file => walkFiles(path.join(root, file)))].map(
-        file => path.relative(root, file).split(path.sep).join("/"),
-      ),
+      sources
+        .flatMap(file => walkFiles(path.join(root, file)))
+        .map(file => path.relative(root, file).split(path.sep).join("/")),
     ),
   )
     .filter(file => !runtimeInput.test(file) && (!file.startsWith("native/") || nativeInput.test(file)))
+    .filter(file => !excluded.includes(file))
     .sort();
   const hash = crypto.createHash("sha256");
   for (const file of inputs)
@@ -215,10 +244,10 @@ function sourceMetadata(plugin) {
       "-1",
       "--format=%h%n%aI",
       "--",
-      "plugins/" + plugin.directory,
-      ...buildInputs,
+      ...sources,
       ...historyExclusions,
       ...nativeExclusions,
+      ...excluded.map(file => ":(exclude)" + file),
     ],
     { cwd: root, encoding: "utf8" },
   );
@@ -247,8 +276,12 @@ module.exports = {
   HUB_ID,
   HUB_LICENSES,
   HUB_PROGRAM,
-  HUB_TARGETS,
+  HUB_WINDOWS_PROGRAM,
+  LAUNCHER,
   NATIVE_MODULE,
+  PROGRAM_FILES,
+  PROGRAM_PACKAGES,
+  PROGRAM_VERSION,
   SETTINGS_DEFINITION_FILE,
   pluginFor,
   pluginDirectory,
@@ -260,5 +293,6 @@ module.exports = {
   installFiles,
   compileOptions,
   sourceMetadata,
+  programMetadata,
   requireBuild,
 };

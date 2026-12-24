@@ -38,7 +38,7 @@ The Python suites and fixtures drive the staged program as Stash does: one reque
 on stdin, one JSON answer. The database, Multiscreen grids, Rank, file organization
 and stash-box sources each have a suite; `go test` covers the parts below them.
 `python -B tests/go_hub_install_probe.py --binary <stash-executable>` installs
-the hub and its siblings in a disposable Stash and updates between builds. Use
+the hub, its program and its siblings in a disposable Stash and updates between builds. Use
 `--docker linux/amd64 --user 65534:65534` for Stash's Linux image as an
 unprivileged user.
 The separate busy-update case checks Windows reinstall.
@@ -57,7 +57,8 @@ Rebuild after changing plugin source, schemas or scripts: tests read
 - `plugin_paths.js` and `plugin_paths.py` distinguish `runtimePath`/`runtime_path`
   under `.build/plugins/` from `sourcePath`/`source_path` under authored `plugins/`.
   Missing staging produces an error asking for `npm run build`. In Python,
-  `hub_program()` is the staged Go program for this system.
+  `install_program(plugins)` copies this system's staged Go program to its place in a
+  plugins folder.
 - `plugin_paths.js` also compiles TypeScript modules on demand with the build's
   own esbuild options, so no test modules are staged or listed in the registry:
   `compileSource(plugin, entry, { contents, external })` returns CommonJS code,

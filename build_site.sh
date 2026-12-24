@@ -45,9 +45,39 @@ ui_requires() {
   ' "$manifest"
 }
 
+# write_package <staged folder> <id> <name> <version> <date> <description> [required package...]
+write_package() {
+  local staged="$1" id="$2" name="$3" version="$4" updated="$5" description="$6"
+  local zip_path="$output_dir/$id.zip" checksum required_plugin
+  shift 6
+
+  echo "Packaging $id"
+  "${PYTHON:-python}" -B scripts/zip_package.py "$staged" "$zip_path"
+
+  checksum=$(sha256sum "$zip_path" | cut -d' ' -f1)
+
+  {
+    printf '%s\n' "- id: $(yaml_value "$id")"
+    printf '%s\n' "  name: $(yaml_value "$name")"
+    printf '%s\n' "  version: $(yaml_value "$version")"
+    printf '%s\n' "  date: $(yaml_value "$updated")"
+    if (($#)); then
+      printf '%s\n' "  requires:"
+      for required_plugin in "$@"; do
+        printf '%s\n' "  - $(yaml_value "$required_plugin")"
+      done
+    fi
+    printf '%s\n' "  path: $(yaml_value "$id.zip")"
+    printf '%s\n' "  sha256: $(yaml_value "$checksum")"
+    printf '%s\n' "  metadata:"
+    printf '%s\n' "    description: $(yaml_value "$description")"
+    printf '\n'
+  } >> "$output_dir/index.yml"
+}
+
 build_plugin() {
   local manifest="$1"
-  local plugin_dir plugin_id name description manifest_version commit_version updated zip_path checksum required_plugin
+  local plugin_dir plugin_id name description manifest_version commit_version updated
   local -a package_requires=() source_metadata=()
 
   plugin_dir=$(dirname "$manifest")
@@ -62,31 +92,22 @@ build_plugin() {
   commit_version=${source_metadata[0]%$'\r'}
   updated=${source_metadata[1]%$'\r'}
   description=${source_metadata[2]%$'\r'}
-  zip_path="$output_dir/$plugin_id.zip"
   mapfile -t package_requires < <(ui_requires "$manifest")
 
-  echo "Packaging $plugin_id"
-  "${PYTHON:-python}" -B scripts/zip_package.py "$plugin_dir" "$zip_path"
+  write_package "$plugin_dir" "$plugin_id" "$name" "$manifest_version-$commit_version" "$updated" "$description" \
+    ${package_requires[@]+"${package_requires[@]}"}
+}
 
-  checksum=$(sha256sum "$zip_path" | cut -d' ' -f1)
-
-  {
-    printf '%s\n' "- id: $(yaml_value "$plugin_id")"
-    printf '%s\n' "  name: $(yaml_value "$name")"
-    printf '%s\n' "  version: $(yaml_value "$manifest_version-$commit_version")"
-    printf '%s\n' "  date: $(yaml_value "$updated")"
-    if ((${#package_requires[@]})); then
-      printf '%s\n' "  requires:"
-      for required_plugin in "${package_requires[@]}"; do
-        printf '%s\n' "  - $(yaml_value "$required_plugin")"
-      done
-    fi
-    printf '%s\n' "  path: $(yaml_value "$plugin_id.zip")"
-    printf '%s\n' "  sha256: $(yaml_value "$checksum")"
-    printf '%s\n' "  metadata:"
-    printf '%s\n' "    description: $(yaml_value "$description")"
-    printf '\n'
-  } >> "$output_dir/index.yml"
+# The Linux and macOS programs, which the hub's page installs.
+build_program() {
+  local id="$1"
+  local -a metadata=()
+  mapfile -t metadata < <(node scripts/package-metadata.mjs "$id" | tr -d '\r')
+  if ((${#metadata[@]} != 4)); then
+    echo "Missing program metadata for $id" >&2
+    exit 1
+  fi
+  write_package ".build/plugins/$id" "$id" "${metadata[3]}" "${metadata[0]}" "${metadata[1]}" "${metadata[2]}"
 }
 
 while IFS= read -r -d '' manifest; do
@@ -97,5 +118,10 @@ if [[ ! -s "$output_dir/index.yml" ]]; then
   echo "No plugin manifests were found under ./.build/plugins" >&2
   exit 1
 fi
+
+mapfile -t programs < <(node scripts/package-metadata.mjs --programs | tr -d '\r')
+for program in "${programs[@]}"; do
+  build_program "$program"
+done
 
 echo "Package source written to $output_dir/index.yml"

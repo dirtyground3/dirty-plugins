@@ -8,7 +8,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-PROGRAM = re.compile(r"(bin/)?dirty-plugins-hub[^/]*")
+PROGRAM = re.compile(r"dirty-plugins-hub(\.exe)?")
 
 
 def write(staged, target):

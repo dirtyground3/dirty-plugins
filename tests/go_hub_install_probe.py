@@ -11,8 +11,8 @@ space and non-ASCII letters, and a local package source serving the hub and four
 staged siblings. It exercises the DirtyStats and DirtyMultiscreen hub operations.
 
 The run installs a build whose manifest runs `./dirty-plugins-hub`: Windows must resolve
-dirty-plugins-hub.exe beside the manifest, Unix a POSIX launcher that execs
-bin/dirty-plugins-hub-<os>-<arch>. The run then checks updates, reload, restart, lookalikes in Stash's
+dirty-plugins-hub.exe beside the manifest, Unix a POSIX launcher that asks for the package
+program-dirtyPlugins-<os>-<arch> and then execs the program in it. The run then checks updates, reload, restart, lookalikes in Stash's
 working directory and on its PATH, missing, denied and unsupported binaries, an update while the
 executable runs, and recovery with saved settings intact.
 With FFmpeg available to Stash, it also scans and identifies synthetic videos with no browser open:
@@ -43,7 +43,7 @@ import time
 import urllib.request
 import zipfile
 
-from plugin_paths import ROOT, runtime_path
+from plugin_paths import ROOT, program_path, runtime_path
 
 sys.path.insert(0, str(ROOT / "scripts"))
 import zip_package
@@ -113,7 +113,7 @@ class Binaries:
 
 
 class Source:
-    """A local package source with a fixed-name hub and a separately installed test caller."""
+    """A local package source with the hub, the other systems' programs and staged siblings."""
 
     def __init__(self, root, binaries):
         self.root, self.binaries, self.step = root, binaries, 0
@@ -122,7 +122,7 @@ class Source:
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root)))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.port = self.server.server_address[1]
-        self.size = 0
+        self.sizes = {}
         (self.root / "scene.json").write_text(json.dumps({"title": IDENTIFIED}), encoding="utf-8")
         # The siblings are the staged packages: none has an executable of its own.
         self.sibling = ""
@@ -137,30 +137,34 @@ class Source:
                              f"  sha256: '{hashlib.sha256(package.read_bytes()).hexdigest()}'\n")
 
     def publish(self, label):
-        staged = runtime_path("DirtyPlugins")
-        files = {path.relative_to(staged).as_posix(): path.read_bytes() for path in staged.rglob("*") if path.is_file()}
-        for target in TARGETS:
-            binary = self.binaries.path(target, label)
-            files[self.hub + ".exe" if target.startswith("windows") else "bin/" + binary.name] = binary.read_bytes()
-        files = {name: (data, 0o755 if zip_package.PROGRAM.fullmatch(name) else 0o644) for name, data in files.items()}
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-            for name, (data, mode) in sorted(files.items()):
-                info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))
-                info.create_system, info.external_attr, info.compress_type = 3, (0o100000 | mode) << 16, zipfile.ZIP_DEFLATED
-                archive.writestr(info, data)
-        data = buffer.getvalue()
-        self.size = len(data)
-        (self.root / (label + ".zip")).write_bytes(data)
+        """Each package's files as {name: (data, mode)}; every publish makes the hub want its own programs."""
         self.step += 1
+        packages, entries = {}, ""
+        for target in TARGETS:
+            windows = target.startswith("windows")
+            package = "dirtyPlugins" if windows else "program-dirtyPlugins-" + target.replace("/", "-")
+            staged = runtime_path("DirtyPlugins") if windows else program_path(package)
+            files = {path.relative_to(staged).as_posix(): path.read_bytes() for path in staged.rglob("*") if path.is_file()}
+            files[self.hub + (".exe" if windows else "")] = self.binaries.path(target, label).read_bytes()
+            files["program-version" if windows else "version"] = b"%d\n" % self.step
+            files = {name: (data, 0o755 if zip_package.PROGRAM.fullmatch(name) else 0o644) for name, data in files.items()}
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+                for name, (data, mode) in sorted(files.items()):
+                    info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))
+                    info.create_system, info.external_attr, info.compress_type = 3, (0o100000 | mode) << 16, zipfile.ZIP_DEFLATED
+                    archive.writestr(info, data)
+            data = buffer.getvalue()
+            packages[package], self.sizes[package] = files, len(data)
+            (self.root / (package + "-" + label + ".zip")).write_bytes(data)
+            entries += ("- id: %s\n  name: %s\n  version: '%s'\n  date: '2026-01-01 00:00:%02d'\n  path: '%s-%s.zip'\n  sha256: '%s'\n"
+                        % (package, package, label, self.step, package, label, hashlib.sha256(data).hexdigest()))
         index = self.root / "index.yml"
-        index.write_text("- id: dirtyPlugins\n  name: DirtyPlugins\n  version: '" + label + "'\n"
-                         "  date: '2026-01-01 00:00:%02d'\n  path: '%s.zip'\n  sha256: '%s'\n" % (self.step, label, hashlib.sha256(data).hexdigest()) + self.sibling,
-                         encoding="utf-8")
+        index.write_text(entries + self.sibling, encoding="utf-8")
         # Stash caches the source by Last-Modified, which has one-second resolution.
         stamp = time.time() + self.step * 10
         os.utime(index, (stamp, stamp))
-        return files
+        return packages
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -172,6 +176,13 @@ class Stash:
     """Common GraphQL helpers; subclasses start Stash and reach its files."""
 
     url = ""
+
+    def program_package(self):
+        """The package with this system's program; on Windows the hub ships it."""
+        return None if self.platform[0] == "windows" else "program-dirtyPlugins-" + "-".join(self.platform)
+
+    def hub_packages(self):
+        return [package for package in ("dirtyPlugins", self.program_package()) if package]
 
     def gql(self, query, variables=None, timeout=120):
         request = urllib.request.Request(self.url + "/graphql", json.dumps({"query": query, "variables": variables or {}}).encode(),
@@ -214,9 +225,10 @@ class Stash:
         self.gql("mutation($sources:[PackageSourceInput!]){configureGeneral(input:{pluginPackageSources:$sources}){pluginPackageSources{url}}}",
                  {"sources": [{"name": "Go hub probe", "url": self.source_url, "local_path": ""}]})
 
-    def install(self, mutation="installPackages", package="dirtyPlugins"):
+    def install(self, mutation="installPackages", packages=None):
+        """The hub with its program, as after its page has asked for one, unless other packages are named."""
         self.gql("mutation($packages:[PackageSpecInput!]!){" + mutation + "(type:Plugin,packages:$packages)}",
-                 {"packages": [{"id": package, "sourceURL": self.source_url}]})
+                 {"packages": [{"id": package, "sourceURL": self.source_url} for package in packages or self.hub_packages()]})
         wait_for(lambda: not self.gql("{jobQueue{id}}")["jobQueue"])
         self.gql("mutation{reloadPlugins}")
         return {item["package_id"]: item["version"] for item in self.gql("{installedPackages(type:Plugin){package_id version}}")["installedPackages"]}
@@ -312,9 +324,6 @@ class LocalStash(Stash):
     def modes(self):
         return {}
 
-    def files(self):
-        return sorted(path.relative_to(self.plugin_dir).as_posix() for path in self.plugin_dir.rglob("*") if path.is_file())
-
     def exists(self, name):
         return (self.plugin_dir / name).exists()
 
@@ -368,10 +377,10 @@ class UnixStash(LocalStash):
         return os.path.realpath(path)
 
     def executable(self):
-        return str(self.plugin_dir / "bin" / ("dirty-plugins-hub-" + "-".join(self.platform)))
+        return str(self.plugin_dir.parent / self.program_package() / self.source.hub)
 
     def modes(self):
-        return {name: oct((self.plugin_dir / name).stat().st_mode & 0o777)[2:] for name in self.files()}
+        return {path: oct(os.stat(path).st_mode & 0o777)[2:] for path in (str(self.plugin_dir / self.source.hub), self.executable())}
 
     def lookalike(self, place, label):
         # Unix runs the launcher under the command's name, so the stray copy is a launcher.
@@ -397,8 +406,8 @@ class UnixStash(LocalStash):
             os.symlink(real_uname, uname)
 
         cases = [
-            ("a missing binary gets the launcher's reinstall guidance", lambda: binary.rename(str(binary) + ".off"),
-             lambda: Path(str(binary) + ".off").rename(binary), "is missing"),
+            ("a missing program names its package for the page to install", lambda: binary.rename(str(binary) + ".off"),
+             lambda: Path(str(binary) + ".off").rename(binary), "(" + self.program_package() + ")"),
             ("a binary without execute permission gets chmod guidance", lambda: binary.chmod(0o644), lambda: binary.chmod(0o755),
              "not executable"),
             ("an unsupported CPU names the system and the supported list", fake_uname, real, " riscv64"),
@@ -473,17 +482,14 @@ class DockerStash(Stash):
         return True
 
     def executable(self):
-        return self.plugin_dir + "/bin/dirty-plugins-hub-" + "-".join(self.platform)
+        return self.plugins + "/" + self.program_package() + "/" + self.source.hub
 
     def norm(self, path):
         return path
 
     def modes(self):
-        listing = self.root_sh("find \"" + self.plugin_dir + "\" -type f -exec stat -c '%a %n' {} +")
-        return {line.split(" ", 1)[1][len(self.plugin_dir) + 1:]: line.split(" ", 1)[0] for line in listing.splitlines()}
-
-    def files(self):
-        return sorted(self.modes())
+        listing = self.root_sh("stat -c '%a %n' \"" + self.plugin_dir + "/" + self.source.hub + "\" \"" + self.executable() + "\"")
+        return {line.split(" ", 1)[1]: line.split(" ", 1)[0] for line in listing.splitlines()}
 
     def exists(self, name):
         return self.root_sh("[ -e \"" + self.plugin_dir + "/" + name + "\" ] && echo yes || echo no").strip() == "yes"
@@ -501,7 +507,8 @@ class DockerStash(Stash):
     def failure_modes(self):
         binary, launcher = self.executable(), self.plugin_dir + "/" + self.source.hub
         cases = [
-            ("a missing binary gets the launcher's reinstall guidance", "mv '{b}' '{b}.off'", "mv '{b}.off' '{b}'", "is missing"),
+            ("a missing program names its package for the page to install", "mv '{b}' '{b}.off'", "mv '{b}.off' '{b}'",
+             "(" + self.program_package() + ")"),
             ("a binary without execute permission gets chmod guidance", "chmod -x '{b}'", "chmod +x '{b}'", "not executable"),
             ("an unsupported CPU names the system and the supported list",
              "printf '#!/bin/sh\\n[ \"$1\" = -m ] && echo riscv64 || /bin/uname \"$@\"\\n' > /opt/probe/bin/uname && chmod 755 /opt/probe/bin/uname",
@@ -534,11 +541,16 @@ def scenario(stash, source):
                      json.dumps(result, ensure_ascii=False))
 
     started = time.perf_counter()
-    go_files = source.publish("go-1")
+    packages = source.publish("go-1")
     build_seconds = time.perf_counter() - started
+    program = stash.program_package()
     started = time.perf_counter()
     installed = stash.install()
     install_seconds = time.perf_counter() - started
+    if program:
+        check("this system's program installs as a package of its own", installed.get(program) == "go-1", str(installed))
+        listed = [plugin["id"] for plugin in stash.gql("{plugins{id}}")["plugins"]]
+        check("Stash does not take the program for a plugin", listed == ["dirtyPlugins"], str(listed))
     check("the hub installs from the package source", installed.get("dirtyPlugins") == "go-1", str(installed))
     probe("go-1", "Stash launches the packaged Go hub (" + "/".join(expected_platform) + ")")
     saved = stash.op("setSettings", pluginId="dirtyPlugins", settings={"probe": "first save \u00fc"})
@@ -546,7 +558,7 @@ def scenario(stash, source):
     grid_data = '{"session": {"seed": 9007199254740993}, "label": "ü &<>"}'
     grid = stash.op("gridSave", rows=2, columns=3, name="Saved grid", data=grid_data, backendVersion=2)
     layout = stash.op("layoutSave", screens=1, name="Saved layout", data='{"layout": {}}', backendVersion=2)
-    installed = stash.install(package="dirtyTasks")
+    installed = stash.install(packages=["dirtyTasks"])
     check("a sibling installs independently", "dirtyTasks" in installed, str(installed))
     probe("go-1", "the sibling reaches the same executable with its own identity", "dirtyTasks")
     stash.gql("mutation{setPluginsEnabled(enabledMap:{dirtyPlugins:false,dirtyTasks:true})}")
@@ -561,14 +573,15 @@ def scenario(stash, source):
     check("a sibling cannot dispatch a hub write", "Unsupported DirtyTasks operation mode" in failure, failure)
     call_ms = stash.timed("getSettings", pluginId="dirtyPlugins")
     report("INFO", "median getSettings through Stash: %.0f ms" % call_ms)
-    report("INFO", "ZIP size with five binaries %.1f MB; install job %.1f s (builds %.0f s)"
-           % (source.size / 1048576, install_seconds, build_seconds))
-    report("INFO", "installed hub size %.1f MiB" % (sum(len(data) for data, _ in go_files.values()) / 1048576))
+    report("INFO", "ZIP sizes %s MiB; install job %.1f s (builds %.0f s)"
+           % (" + ".join("%.1f" % (source.sizes[package] / 1048576) for package in stash.hub_packages()), install_seconds, build_seconds))
+    report("INFO", "installed size %.1f MiB"
+           % (sum(len(data) for package in stash.hub_packages() for data, _ in packages[package].values()) / 1048576))
     snapshot = stash.op("getAllSettings")
     check("the hub reads the installed settings definition", "dirtyPlugins" in snapshot["settingsDefinitions"])
     check("the hub advertises its backend version", snapshot["backendVersions"]["dirtyPlugins"] == 2)
     for plugin in ("dirtyStats", "multiscreen"):
-        installed = stash.install(package=plugin)
+        installed = stash.install(packages=[plugin])
         check(plugin + " installs from staging as a frontend package", plugin in installed, str(installed))
     reopened = stash.op("gridGet", id=grid["id"], backendVersion=2)
     layouts = stash.op("layoutList", backendVersion=2)["layouts"]
@@ -602,19 +615,27 @@ def scenario(stash, source):
     def executable_bits(step):
         modes = stash.modes()
         if modes:
-            wanted = [name for name, (_, mode) in go_files.items() if mode == 0o755 and not name.endswith(".exe")]
-            check("launcher and binaries are executable after " + step, all(int(modes.get(name, "0"), 8) & 0o111 == 0o111 for name in wanted),
-                  ", ".join(modes.get(name, "missing") + " " + name for name in wanted))
+            check("launcher and program are executable after " + step, all(int(mode, 8) & 0o111 == 0o111 for mode in modes.values()),
+                  ", ".join(mode + " " + path for path, mode in modes.items()))
 
     executable_bits("install")
-    installed = stash.install(package="dirtyRank")
+    installed = stash.install(packages=["dirtyRank"])
     check("another sibling installs independently", "dirtyRank" in installed, str(installed))
     pair = dict(caller="dirtyRank", categoryId="appearance", cohort="FEMALE", leftId="2", rightId="1",
                 verdictId="go-install", backendVersion=1)
     recorded = stash.op("record", **pair, score=2, leftLevel=4)
     check("DirtyRank fits a levelled verdict in Stash", recorded["verdict"] == ["1", "2", -2, 0]
           and recorded["left"]["pool"]["rating"] > recorded["right"]["pool"]["rating"])
-    go_files = source.publish("go-2")
+    source.publish("go-2")
+    if program:
+        # Only the hub is updated: its launcher asks for the newer program, and an older hub accepts a newer one.
+        stash.install("updatePackages", ["dirtyPlugins"])
+        failure = stash.failure("probe")
+        check("an updated hub asks for its newer program", "needs a newer program" in failure and "(" + program + ")" in failure, failure)
+        stash.install("uninstallPackages", [program])
+        failure = stash.failure("probe", caller="dirtyTasks")
+        check("a sibling's call names the missing program too", "still needs its program" in failure and "(" + program + ")" in failure, failure)
+        stash.install(packages=[program])
     installed = stash.install("updatePackages")
     check("Stash replaced the idle executable without a reinstall", installed.get("dirtyPlugins") == "go-2", str(installed))
     probe("go-2", "a Go to Go update replaces the installed build")
@@ -637,7 +658,7 @@ def scenario(stash, source):
                 answered = stash.op("probe")
                 outcome = "the packaged hub answered" if answered.get("version") == "go-2" else "the stray copy answered: " + json.dumps(answered)
             except Exception as error:
-                outcome = "the stray copy refused" if "stray dirty-plugins-hub" in str(error) or "package is incomplete" in str(error) else "error: " + str(error)
+                outcome = "the stray copy refused" if "stray dirty-plugins-hub" in str(error) else "error: " + str(error)
             report("INFO", "Stash resolves ./dirty-plugins-hub in its " + place + " first: " + str(outcome != "the packaged hub answered").lower())
             check("a stray hub in Stash's " + place + " never answers for the package", outcome in ("the packaged hub answered", "the stray copy refused"), outcome)
         finally:

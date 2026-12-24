@@ -2,6 +2,15 @@
 
 Newest first. Each GitHub Release of DirtyPlugins uses the entry that names its version.
 
+- **DirtyPlugins 1.2.2:** the download is 5.6 MB instead of 26.9 MB.
+  - Stash stops a download after 10 seconds, so the large package could fail on a slower connection.
+  - On Linux and macOS, refresh the Stash page once after this update. DirtyPlugins then installs the server program for
+    your computer by itself, a second download of about 5 MB. Until then, Dirty tasks and actions after a Scan do not
+    run.
+  - Stash lists four new packages, such as **DirtyPlugins for Linux (ARM)**. You never need to select one.
+  - If you install plugins by hand on Linux or macOS, add the package for your system too. See
+    [Manual installation](../../README.md#manual-installation).
+
 - **DirtyPlugins 1.2.1:** DirtyStats can compare your library with StashDB.
   - The server program asks StashDB for the DirtyStats 1.2.1 statistics that need it, with the API key you set in Stash. The
     key never reaches the browser.

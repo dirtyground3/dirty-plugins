@@ -21,7 +21,7 @@ a shared SQLite database, and is installed automatically as a dependency.
 | [DirtyFileExtractor](plugins/DirtyFileExtractor/) | Copies selected scene or image files and extracts selected markers as precisely bounded MP4 clips without changing the originals. | 1.2.0 |
 | [DirtyTasks](plugins/DirtyTasks/) | Organizes files, creates additional encoded versions on the same scene, updates scene tags and performer details with independent action triggers, and backs up library data. | 1.2.0 |
 | [DirtyCaptions](plugins/DirtyCaptions/) | Displays embedded text subtitles and filters scenes by embedded caption tracks without separate subtitle files or video re-encoding. | 1.2.0 |
-| [DirtyPlugins](plugins/DirtyPlugins/) | Required shared runtime, settings hub, suite theme, and database owner. Installed automatically. | 1.2.1 |
+| [DirtyPlugins](plugins/DirtyPlugins/) | Required shared runtime, settings hub, suite theme, and database owner. Installed automatically. | 1.2.2 |
 
 ## Shared look and settings
 
@@ -314,13 +314,17 @@ The recommended installation method is the published package source.
 3. Reload the available plugin packages.
 4. Install any of **DirtyStats**, **DirtyRank**, **DirtyMultiscreen**,
    **DirtyFileExtractor**, **DirtyTasks**, or **DirtyCaptions**.
-5. Reload the Stash page after installation or an update.
+5. Reload the Stash page after installation or an update. On Linux and macOS,
+   DirtyPlugins then installs the server program for that computer by itself,
+   which takes a few seconds the first time.
 
 The source URL must end in `index.yml`; the GitHub repository URL is not a
 Stash package source. **DirtyPlugins** is pulled in automatically when a plugin
 declares it as a dependency—there is normally no need to install the hub
 separately. On its own it adds only a link to the settings page: if that link is
-all you see, install one of the plugins above too.
+all you see, install one of the plugins above too. The packages named
+**DirtyPlugins for Linux** or **Mac** hold that server program; you never need to
+select one.
 
 To try changes before they are released, add the release-candidate source
 instead and install from it:
@@ -361,26 +365,35 @@ own tab there.
 ## Manual installation
 
 1. Download the desired plugin ZIP and `dirtyPlugins.zip` from the package
-   source. Contributors can instead run `npm ci` and `npm run build`, then use
+   source. On Linux and macOS, also download the server program for your system:
+
+   | System | Package |
+   | --- | --- |
+   | Linux, Intel or AMD | `program-dirtyPlugins-linux-amd64.zip` |
+   | Linux, ARM | `program-dirtyPlugins-linux-arm64.zip` |
+   | Mac, Apple silicon | `program-dirtyPlugins-darwin-arm64.zip` |
+   | Mac, Intel | `program-dirtyPlugins-darwin-amd64.zip` |
+
+   Contributors can instead run `npm ci` and `npm run build`, then use
    the complete staged directories from `.build/plugins/`.
-2. Extract each ZIP into its plugin ID directory (`dirtyPlugins`, `dirtyRank`,
-   `dirtyTasks`, etc.) under the Stash plugin directory:
+2. Extract each ZIP into a directory with its name (`dirtyPlugins`, `dirtyRank`,
+   `program-dirtyPlugins-linux-amd64`, etc.) under the Stash plugin directory:
 
    - Windows: `%USERPROFILE%\.stash\plugins`
    - Linux/macOS: `~/.stash/plugins`
    - Docker: the plugins directory mounted inside the Stash container
 
-3. Keep every package file, including the programs under `dirtyPlugins/bin` and
-   the licenses. Name the hub's folder exactly `dirtyPlugins`, beside the others:
-   they run its program. On Linux and macOS, unzip with a tool that keeps file
-   permissions, or run `chmod +x dirty-plugins-hub bin/*` in that folder.
+3. Keep every package file, including the licenses, and keep the directory names
+   exact and side by side: the plugins find each other by them. On Linux and
+   macOS, unzip with a tool that keeps file permissions, or run
+   `chmod +x dirtyPlugins/dirty-plugins-hub program-dirtyPlugins-*/dirty-plugins-hub`.
    For staged local installs, copy the complete directory's contents into the
    corresponding plugin ID directory. Raw repository source requires a build.
 4. In Stash, open **Settings → Plugins** and select **Reload Plugins**.
 5. Refresh the Stash browser page.
 
-DirtyPlugins includes the server program every plugin uses, for Windows on
-x64 and for Linux and macOS on x64 and ARM64. Nothing else needs installing.
+The server program every plugin uses runs on Windows on x64 and on Linux and
+macOS on x64 and ARM64. Nothing else needs installing.
 DirtyFileExtractor uses Stash's configured FFmpeg executable, and DirtyTasks encoding needs Stash 0.31.1 or newer
 with FFmpeg and FFprobe.
 DirtyCaptions requires Stash 0.31.1 or newer with FFmpeg and ffprobe on the server.
@@ -392,6 +405,10 @@ updates. Runtime SQLite databases, WAL files, and backups are excluded from
 plugin packages, so ordinary package updates do not replace them. Back up the
 shared database with **Create backup** in the DirtyPlugins **General** tab
 before major manual changes.
+
+On Linux and macOS the server program is an entry of its own, such as
+**DirtyPlugins for Linux (ARM)**. Update it with the others; if you miss it,
+DirtyPlugins updates it when a Stash page opens.
 
 When you update from a version before 1.2.0, update DirtyPlugins and every other
 installed Dirty plugin together, then hard-refresh the Stash tab (Ctrl+F5).
@@ -618,11 +635,12 @@ that loads when a Stats page opens; no other plugin or the hub loads a chart
 library. `npm run typecheck` runs the strict TypeScript check.
 
 Server code is one Go program, `dirty-plugins-hub`, built from
-`native/dirtyplugins/`. Only DirtyPlugins ships it: a release build compiles
-`dirty-plugins-hub.exe` for Windows and four programs under `bin/`, which the
-`dirty-plugins-hub` shell launcher picks from on Linux and macOS. The other
-manifests run `../dirtyPlugins/dirty-plugins-hub`, and the program recognizes the
-calling plugin by the folder Stash reports. No process stays running between calls.
+`native/dirtyplugins/`. The DirtyPlugins package holds `dirty-plugins-hub.exe` for
+Windows and a shell launcher for Linux and macOS. Each of those systems has a
+package of its own, `program-dirtyPlugins-<os>-<arch>`, which the DirtyPlugins page
+installs when the launcher asks for it. The other manifests run
+`../dirtyPlugins/dirty-plugins-hub`, and the program recognizes the calling plugin by
+the folder Stash reports. No process stays running between calls.
 
 Settings shown in Stash (labels, descriptions, defaults, bounds and options) and
 constants shared by browser and backend are authored once in `schemas/`; the build
@@ -642,7 +660,7 @@ source directories are not installable: they contain no compiled bundle.
 Node, Go and development dependencies are needed by contributors only; Stash users
 install the same ZIP packages without build tooling. Install files are derived
 from each manifest (its script and stylesheets) plus the README, license, the
-hub's programs and the few extra files named in `scripts/plugin-registry.json`; source,
+Windows program and launcher and the few extra files named in `scripts/plugin-registry.json`; source,
 tests, databases, and runtime data are never staged.
 
 Builds retain the previous output in `.build/plugins.previous` until staging
@@ -776,7 +794,11 @@ main/
 ├── multiscreen.zip
 ├── dirtyRank.zip
 ├── dirtyStats.zip
-└── dirtyTasks.zip
+├── dirtyTasks.zip
+├── program-dirtyPlugins-darwin-amd64.zip
+├── program-dirtyPlugins-darwin-arm64.zip
+├── program-dirtyPlugins-linux-amd64.zip
+└── program-dirtyPlugins-linux-arm64.zip
 prerelease/
 └── (the same files)
 ```

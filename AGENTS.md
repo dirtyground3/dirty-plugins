@@ -108,7 +108,7 @@ ui:
   source or installed plugins.
 - Install files are derived from the manifest: the manifest itself, its
   `ui.javascript` and `ui.css` entries, the registry's `chunks` and `extraFiles`,
-  the hub's Go programs, launcher and license list, the generated
+  the hub's Windows program, launcher, program version and license list, the generated
   `settings-definition.json` for manifests with settings, `README.md` and
   `LICENSE`. `scripts/plugin-registry.json` holds only what cannot be derived
   (`directory`, `id`, `entry`, `chunks`, `generatedImports`,
@@ -188,8 +188,12 @@ ui:
 
 ## Go conventions
 
-- `native/dirtyplugins/` builds one program, `dirty-plugins-hub`, that only
-  DirtyPlugins ships. Its manifest runs `./dirty-plugins-hub`; every other
+- `native/dirtyplugins/` builds one program, `dirty-plugins-hub`. DirtyPlugins ships
+  the Windows one and a launcher; every other system's is a package without a
+  manifest, `program-dirtyPlugins-<os>-<arch>` (`PROGRAM_PACKAGES` in
+  `scripts/build-lib.cjs`), staged beside the plugins. The launcher names the one it
+  lacks or has too old and `src/program.ts` has Stash install it. Stash stops a
+  download after 10 seconds, so keep every ZIP small. DirtyPlugins' manifest runs `./dirty-plugins-hub`; every other
   manifest with a backend runs `../dirtyPlugins/dirty-plugins-hub`, both with
   `interface: raw`. The build rejects any other command. Nothing on the server
   may need an installed runtime.
@@ -205,6 +209,9 @@ ui:
   started/finished/failed with the mode and duration and writes one JSON
   envelope. Backends the browser polls (Captions, DirtyTasks) log only failures.
   Never expose private paths in an error the browser shows.
+- `scripts/build-hub.mjs` holds only the Go build. It, `scripts/zip_package.py` and the
+  Go module without its launcher decide the date of the program packages, so nothing
+  else offers them again.
 - `CGO_ENABLED=0` for all five targets. A new module needs the same case as any
   dependency (see Dependencies); the build lists its license automatically.
 - The `hubprobe` build tag adds operations only `tests/go_hub_install_probe.py` uses.

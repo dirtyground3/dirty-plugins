@@ -38,16 +38,32 @@ for (const plugin of lib.registry) {
     );
   }
 }
-// The hub ships a program for every system, the launcher that picks one and the licenses of what they contain.
+// The hub ships the Windows program and the launcher for other systems, whose programs are packages of their own.
 const launcher = fs.readFileSync(runtimePath("DirtyPlugins", lib.HUB_PROGRAM), "utf8");
 assert(launcher.startsWith("#!/bin/sh\n") && !launcher.includes("\r"));
-for (const { os, file } of lib.HUB_TARGETS) {
-  const magic = fs.readFileSync(runtimePath("DirtyPlugins", file)).subarray(0, 4).toString("latin1");
-  assert(magic.startsWith({ windows: "MZ", linux: "\x7fELF", darwin: "\xcf\xfa\xed\xfe" }[os]), file);
+const magic = file => fs.readFileSync(file).subarray(0, 4).toString("latin1");
+assert(magic(runtimePath("DirtyPlugins", lib.HUB_WINDOWS_PROGRAM)).startsWith("MZ"));
+const programVersion = fs.readFileSync(runtimePath("DirtyPlugins", lib.PROGRAM_VERSION), "utf8");
+assert.match(programVersion, /^\d+\n$/);
+assert.deepEqual(
+  fs.readdirSync(lib.pluginsRoot).sort(),
+  [...lib.registry.map(plugin => plugin.directory), ...lib.PROGRAM_PACKAGES.map(item => item.id)].sort(),
+);
+const licensed = [runtimePath("DirtyPlugins", lib.HUB_LICENSES)];
+for (const { id, os } of lib.PROGRAM_PACKAGES) {
+  const directory = path.join(lib.pluginsRoot, id);
+  assert.deepEqual(files(directory), [...lib.PROGRAM_FILES].sort(), id + " stages exactly its install files");
+  assert.equal(magic(path.join(directory, lib.HUB_PROGRAM)), { linux: "\x7fELF", darwin: "\xcf\xfa\xed\xfe" }[os], id);
+  assert.equal(
+    fs.readFileSync(path.join(directory, "version"), "utf8"),
+    programVersion,
+    "the hub accepts its programs",
+  );
+  licensed.push(path.join(directory, lib.HUB_LICENSES));
 }
-const licenses = fs.readFileSync(runtimePath("DirtyPlugins", lib.HUB_LICENSES), "utf8");
-for (const name of ["The Go standard library", "golang.org/x/sys", "modernc.org/sqlite"])
-  assert(licenses.includes("=== " + name + " "), name + " license");
+for (const file of licensed)
+  for (const name of ["The Go standard library", "golang.org/x/sys", "modernc.org/sqlite"])
+    assert(fs.readFileSync(file, "utf8").includes("=== " + name + " "), file + ": " + name + " license");
 // Encoding outputs are ordinary scene files: the only served assets are the compiled settings panel.
 assert.deepEqual(lib.readManifest(lib.pluginFor("DirtyTasks"), runtimePath("DirtyTasks")).ui.assets, { "/": "assets" });
 assert.deepEqual(fs.readdirSync(runtimePath("DirtyTasks", "assets")), ["dirtyTasksPanel.js"]);
@@ -79,6 +95,11 @@ function fails(pattern, message) {
   assert.notEqual(result.status, 0, message);
   assert.match(result.stderr, pattern);
   assert.deepEqual(snapshot(output), before, "a failed build leaves every previous install file intact");
+}
+function programs() {
+  return JSON.parse(
+    run("-e", "console.log(JSON.stringify(require('./scripts/build-lib.cjs').programMetadata()))").stdout,
+  );
 }
 function identity(directory) {
   return run(
@@ -163,6 +184,7 @@ try {
   git("add", "plugins/DirtyRank/src/index.tsx", "plugins/DirtyPlugins/src/shared");
   commit("2020-01-01T00:00:00Z", "initial source");
   const identities = lib.registry.map(plugin => identity(plugin.directory));
+  const firstPrograms = programs();
   fs.appendFileSync(path.join(fixture, "plugins/DirtyPlugins/src/shared/values.ts"), "\n// Shared fixture edit\n");
   git("add", "plugins/DirtyPlugins/src/shared/values.ts");
   const sharedCommit = commit("2020-01-02T00:00:00Z", "shared source");
@@ -176,6 +198,7 @@ try {
   );
   assert(metadata.identity.startsWith(sharedCommit + "-"));
   assert.equal(metadata.date, "2020-01-02 00:00:00");
+  assert.deepEqual(programs(), firstPrograms, "a change to the interface never offers the programs again");
 
   // Only the hub package depends on the Go module; its tests, test data and local builds
   // never count, neither in the content hash nor the update date.
@@ -190,7 +213,20 @@ try {
   write("native/dirtyplugins/go.sum", "fixture");
   assert.notEqual(identity("DirtyPlugins"), sharedIdentities[hubIndex]);
   assert.equal(identity("DirtyRank"), metadata.identity);
-  fs.rmSync(path.join(fixture, "native/dirtyplugins/go.sum"));
+  git("add", "native/dirtyplugins/go.sum");
+  const programCommit = commit("2020-01-03T00:00:00Z", "Go module");
+  const goPrograms = programs();
+  assert(goPrograms.identity.startsWith(programCommit + "-"));
+  assert.equal(goPrograms.version, Date.UTC(2020, 0, 3) / 1000);
+  // The launcher ships with the hub, so it updates the hub alone.
+  const hubBeforeLauncher = identity("DirtyPlugins");
+  fs.appendFileSync(path.join(fixture, launcherPath), "# Fixture edit\n");
+  git("add", launcherPath);
+  commit("2020-01-03T00:00:00Z", "Launcher");
+  assert.deepEqual(programs(), goPrograms);
+  assert.notEqual(identity("DirtyPlugins"), hubBeforeLauncher);
+  git("rm", "--quiet", "native/dirtyplugins/go.sum");
+  commit("2020-01-03T00:00:00Z", "Go module restored");
 
   // The hub's grid validation and the player use the same Multiscreen schema.
   const multiscreenSchemaPath = "schemas/multiscreen.settings.json";

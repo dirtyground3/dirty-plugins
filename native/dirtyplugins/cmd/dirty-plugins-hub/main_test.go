@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -38,12 +37,11 @@ func TestCallerRouting(t *testing.T) {
 	t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", "")
 	parent := filepath.Join(t.TempDir(), "source ü", "nested")
 	root := filepath.Join(parent, hubID)
-	bin := root
-	if runtime.GOOS != "windows" {
-		bin = filepath.Join(root, "bin")
-	}
-	if err := os.MkdirAll(bin, 0755); err != nil {
-		t.Fatal(err)
+	bin := programDir(parent)
+	for _, dir := range []string{root, bin} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Chdir(parent)
 	exe := filepath.Join(bin, "dirty-plugins-hub")

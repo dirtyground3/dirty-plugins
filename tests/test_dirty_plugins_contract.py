@@ -5,7 +5,6 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
-import shutil
 import sqlite3
 import subprocess
 import sys
@@ -13,7 +12,7 @@ import tempfile
 import threading
 import unittest
 
-from plugin_paths import hub_program
+from plugin_paths import install_program
 
 
 DEFINITION = {"pluginId": "dirtyRank", "sections": [], "label": "Écran 🎬"}
@@ -55,10 +54,7 @@ class Backend:
         self.hub = base / "plug ins ü" / "dirtyPlugins"
         self.hub.mkdir(parents=True)
         self.database = self.hub / "dirty_plugins.sqlite3"
-        binary = self.hub / ("hub.exe" if os.name == "nt" else "bin/hub")
-        binary.parent.mkdir(exist_ok=True)
-        shutil.copy(hub_program(), binary)
-        self.command = [str(binary)]
+        self.command = [str(install_program(self.hub.parent))]
         package = self.hub.parent / "dirtyRank"
         package.mkdir(parents=True)
         (package / "settings-definition.json").write_text(json.dumps(DEFINITION), encoding="utf-8")

@@ -2,11 +2,10 @@
 
 One fake HTTP server is both Stash and the stash-box.
 """
-from plugin_paths import hub_program
+from plugin_paths import install_program
 import copy
 import json
 import os
-import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -122,12 +121,10 @@ class Backend:
     def __init__(self, base, stash):
         plugins = base / "plugins"
         self.hub = plugins / "dirtyPlugins"
-        binary = self.hub / ("hub.exe" if os.name == "nt" else "bin/hub")
-        binary.parent.mkdir(parents=True)
-        shutil.copy(hub_program(), binary)
+        self.hub.mkdir(parents=True)
         self.folder = plugins / "dirtyTasks"
         self.folder.mkdir(parents=True)
-        self.command = [str(binary)]
+        self.command = [str(install_program(plugins))]
         self.database = base / "shared.sqlite3"
         self.stash = stash
 

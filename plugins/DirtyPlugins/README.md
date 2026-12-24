@@ -17,8 +17,9 @@ use; pre-1.0 developer-build APIs such as the HTM `react.html` tag are gone.
 DirtyTasks uses this hub for its rule settings, native scene-filter editor,
 run journals, and attachment progress. Encoding refresh scans are
 identified through the shared backend so they do not trigger another automatic
-organization or encoding run. The package also holds the server program every Dirty plugin runs,
-`dirty-plugins-hub`, built from the Go module in `native/dirtyplugins/`. Keep this
+organization or encoding run. The package also provides the server program every Dirty plugin runs,
+`dirty-plugins-hub`, built from the Go module in `native/dirtyplugins/`. It holds the
+Windows one; on Linux and macOS the page installs the package for that system. Keep this
 folder named `dirtyPlugins`, beside the other plugins, so they can find it.
 `THIRD-PARTY-LICENSES.txt` lists the licenses of the code it contains.
 For DirtyStats it also asks StashDB, with the API key set in Stash; the

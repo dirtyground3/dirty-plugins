@@ -3,13 +3,12 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
-import shutil
 import sqlite3
 import subprocess
 import tempfile
 import unittest
 
-from plugin_paths import hub_program
+from plugin_paths import install_program
 
 
 class RankBackend:
@@ -21,10 +20,7 @@ class RankBackend:
         hub.mkdir()
         self.rank = rank
         self.database = hub / "dirty_plugins.sqlite3"
-        binary = hub / ("hub.exe" if os.name == "nt" else "bin/hub")
-        binary.parent.mkdir(exist_ok=True)
-        shutil.copy2(hub_program(), binary)
-        self.command = [str(binary)]
+        self.command = [str(install_program(self.home))]
 
     def run(self, **args):
         env = os.environ.copy()

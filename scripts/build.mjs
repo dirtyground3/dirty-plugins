@@ -1,11 +1,10 @@
-import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import * as esbuild from "esbuild";
 import YAML from "yaml";
+import { buildPrograms } from "./build-hub.mjs";
 import lib from "./build-lib.cjs";
 import { manifestSettings, settingsDefinition, writeGenerated } from "./generate-settings.mjs";
 
@@ -16,10 +15,12 @@ const {
   registry,
   FORBIDDEN_INSTALL_FILE,
   HUB_ID,
-  HUB_LICENSES,
   HUB_PROGRAM,
-  HUB_TARGETS,
+  HUB_WINDOWS_PROGRAM,
+  LAUNCHER,
   NATIVE_MODULE,
+  PROGRAM_PACKAGES,
+  PROGRAM_VERSION,
   SETTINGS_DEFINITION_FILE,
   pluginDirectory,
   installPath,
@@ -29,6 +30,7 @@ const {
   nativeFiles,
   installFiles,
   compileOptions,
+  programMetadata,
 } = lib;
 // Architecture rules for plugin source; the hub owns transport and capture detection.
 const SOURCE_RULES = [
@@ -169,45 +171,27 @@ function boundaries(plugin) {
   };
 }
 
-const run = promisify(execFile);
-
-/** The Go programs of the hub: every system in a release, only this one in a development build. */
-async function buildHub(destination, mode) {
+/**
+ * The hub's Windows program, and every other system's as a package beside the plugins. A development
+ * build makes only this system's.
+ */
+async function stagePrograms(staging, hubDirectory, mode) {
   const system = process.platform === "win32" ? "windows" : process.platform;
   const cpu = process.arch === "x64" || system === "windows" ? "amd64" : process.arch;
-  const targets = HUB_TARGETS.filter(({ os, arch }) => mode === "release" || (os === system && arch === cpu));
-  const module = path.join(root, NATIVE_MODULE);
-  const go = async (args, { os, arch } = {}) => {
-    const env = { ...process.env, CGO_ENABLED: "0", ...(os && { GOOS: os, GOARCH: arch }) };
-    try {
-      return (await run("go", args, { cwd: module, env, maxBuffer: 1 << 26 })).stdout.trim();
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-      throw new Error("Building DirtyPlugins needs Go on PATH; " + NATIVE_MODULE + "/go.mod names the version.");
-    }
-  };
-  const modules = new Map();
-  await Promise.all(
-    targets.map(async target => {
-      const output = path.join(destination, target.file);
-      const flags = ["-trimpath", "-buildvcs=false", "-ldflags=-s -w -buildid="];
-      await go(["build", ...flags, "-o", output, "./cmd/" + HUB_PROGRAM], target);
-      fs.chmodSync(output, 0o755);
-      const format = "{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}\t{{.Dir}}{{end}}{{end}}";
-      const listed = await go(["list", "-deps", "-f", format, "./cmd/" + HUB_PROGRAM], target);
-      for (const line of listed.split(/\r?\n/).filter(Boolean)) modules.set(...line.split("\t"));
-    }),
-  );
-  const [version, goroot] = (await go(["env", "GOVERSION", "GOROOT"])).split(/\r?\n/);
-  const licenses = [["The Go standard library " + version, goroot], ...[...modules].sort()].map(([name, directory]) => {
-    const files = fs.readdirSync(directory).filter(file => /^(licen[cs]e|copying|notice|patents)/i.test(file));
-    if (!files.length) throw new Error("No license file in " + name);
-    const texts = files.map(file => fs.readFileSync(path.join(directory, file), "utf8").replace(/\r\n/g, "\n").trim());
-    return "=== " + name + " ===\n\n" + texts.join("\n\n") + "\n";
-  });
-  fs.writeFileSync(path.join(destination, HUB_LICENSES), licenses.join("\n"));
-  const launcher = path.join(destination, HUB_PROGRAM);
-  fs.copyFileSync(path.join(module, "launcher", HUB_PROGRAM), launcher);
+  const targets = [
+    { os: "windows", arch: "amd64", output: path.join(hubDirectory, HUB_WINDOWS_PROGRAM) },
+    ...PROGRAM_PACKAGES.map(item => ({ ...item, output: path.join(staging, item.id, HUB_PROGRAM) })),
+  ].filter(({ os, arch }) => mode === "release" || (os === system && arch === cpu));
+  for (const { output } of targets) fs.mkdirSync(path.dirname(output), { recursive: true });
+  await buildPrograms(targets);
+  const version = programMetadata().version + "\n";
+  for (const { id } of targets.filter(target => target.id)) {
+    fs.writeFileSync(path.join(staging, id, "version"), version);
+    fs.copyFileSync(path.join(hubDirectory, "LICENSE"), path.join(staging, id, "LICENSE"));
+  }
+  fs.writeFileSync(path.join(hubDirectory, PROGRAM_VERSION), version);
+  const launcher = path.join(hubDirectory, HUB_PROGRAM);
+  fs.copyFileSync(path.join(root, LAUNCHER), launcher);
   fs.chmodSync(launcher, 0o755);
 }
 
@@ -245,7 +229,7 @@ export async function buildPlugins(mode = "release") {
         fs.writeFileSync(output, settingsDefinition(plugin.id, manifest.version, schema));
       else fs.copyFileSync(installPath(pluginDirectory(plugin), file), output);
     }
-    if (plugin.id === HUB_ID) await buildHub(destination, mode);
+    if (plugin.id === HUB_ID) await stagePrograms(staging, destination, mode);
     // Chunks first: the entry imports each one by its content hash.
     const hashes = {};
     for (const [source, output] of Object.entries(plugin.chunks || {})) {

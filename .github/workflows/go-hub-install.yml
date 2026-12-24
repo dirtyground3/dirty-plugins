@@ -94,8 +94,10 @@ jobs:
           spctl --status || true
           arch=$(uname -m); [ "$arch" = x86_64 ] && arch=amd64
           plugin="$RUNNER_TEMP/quarantine/dirtyPlugins"
-          mkdir -p "$plugin/bin"
-          hub="$plugin/bin/dirty-plugins-hub-darwin-$arch"
+          program="$RUNNER_TEMP/quarantine/program-dirtyPlugins-darwin-$arch"
+          mkdir -p "$plugin" "$program"
+          cp "$GITHUB_WORKSPACE/.build/plugins/DirtyPlugins/dirtyPlugins.yml" "$plugin/"
+          hub="$program/dirty-plugins-hub"
           CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" go build -trimpath -ldflags "-s -w -buildid=" -o "$hub" ./cmd/dirty-plugins-hub
           cp launcher/dirty-plugins-hub "$plugin/dirty-plugins-hub"
           chmod 755 "$plugin/dirty-plugins-hub" "$hub"

@@ -1,7 +1,7 @@
 # The DirtyPlugins server program
 
 Every server operation, task and hook of the seven plugins runs in one Go
-program, `dirty-plugins-hub`, that only DirtyPlugins ships. Users install
+program, `dirty-plugins-hub`, that DirtyPlugins ships or installs. Users install
 DirtyPlugins and choose each other plugin individually. FFmpeg and ffprobe do
 the media work. [AGENTS.md](../AGENTS.md#go-conventions) has the coding rules.
 
@@ -31,9 +31,23 @@ candidate is installed there.
 
 ## Packaging and launch
 
-- The hub's universal ZIP holds the Windows x64 `dirty-plugins-hub.exe`, a POSIX
-  launcher `dirty-plugins-hub` and four binaries under `bin/` for Linux and macOS
-  on amd64 and arm64. Nothing is downloaded at runtime.
+- The hub's ZIP holds the Windows x64 `dirty-plugins-hub.exe` and a POSIX launcher
+  `dirty-plugins-hub`. Linux and macOS on amd64 and arm64 each have a package of
+  their own, `program-dirtyPlugins-<os>-<arch>`, installed beside the hub. Stash gives a
+  download 10 seconds in total
+  ([manager.go](https://github.com/stashapp/stash/blob/v0.32.0/internal/manager/manager.go#L162-L169)),
+  and one ZIP with every program needed about 22 Mbit/s.
+- Stash cannot pick a package by system. When its program is missing or older than
+  the hub's `program-version`, the launcher refuses and names the package in
+  parentheses. The page ([program.ts](../plugins/DirtyPlugins/src/program.ts)) has Stash
+  install it from the hub's source, once per page load, and repeats the call. It
+  waits for a package job already under way first. A newer program than the hub's
+  runs.
+- After a first install or the update to 1.2.2, tasks and hooks on Linux and macOS
+  fail until a page has opened. Updating everything later covers both packages.
+- The program packages have no manifest, so Stash does not list them as plugins. It
+  sorts packages by ID; the `program-` prefix keeps them below the plugins. `version`
+  is the last file of the ZIP, so the launcher never runs a half-written program.
 - The hub's manifest runs `./dirty-plugins-hub`, the others
   `../dirtyPlugins/dirty-plugins-hub`. Stash joins that to the calling plugin's
   folder ([config.go](https://github.com/stashapp/stash/blob/v0.32.0/pkg/plugin/config.go#L280-L306)),
@@ -41,7 +55,7 @@ candidate is installed there.
   folders named by installed ID, including the exact spelling `dirtyPlugins`.
 - Stash looks for the command in its own working directory and on its PATH
   before the plugin folder. The program and the launcher refuse to run from
-  anywhere but the hub's folder, so a stray copy cannot shadow an update. An
+  anywhere but their own folders, so a stray copy cannot shadow an update. An
   unrelated program with the same name would still run; only Stash can fix that.
 - Windows cannot replace a running executable: an update during a call removes
   the hub until it is reinstalled. Settings survive and the page shows how to
