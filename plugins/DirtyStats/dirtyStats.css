@@ -312,10 +312,36 @@
   margin-top: .75rem;
 }
 
-@media (min-width: 1200px) {
-  .dirty-stats-performers .dirty-stats-performer-column {
-    flex: 0 0 20%;
-    max-width: 20%;
+/* Up to five cards per row, by the room there is rather than by the window: a dialog is narrower than its page. */
+.dirty-stats-performers > .row {
+  --dirty-stats-card-gap: 1rem;
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(max(16rem, (100% - 4 * var(--dirty-stats-card-gap)) / 5), 1fr)
+  );
+  gap: var(--dirty-stats-card-gap);
+  margin: 0 0 1rem;
+}
+
+.dirty-stats-performer-column {
+  min-width: 0;
+}
+
+/* Stash gives its cards a margin and a fixed width, which would run over the next card. */
+#root .dirty-stats-performers .performer-card,
+.dirty-stats-performers .performer-card.card {
+  width: 100%;
+  margin: 0;
+}
+
+.dirty-stats-performers .performer-card-image {
+  min-width: 0;
+}
+
+@media (max-width: 576px) {
+  .dirty-stats-performers > .row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -417,7 +443,7 @@
   position: absolute;
   z-index: 2;
   top: .35rem;
-  right: 1.1rem;
+  right: .35rem;
   padding: .12rem .36rem;
   border: 1px solid var(--dirty-stats-muted);
   border-radius: 999px;
@@ -2024,6 +2050,8 @@ button.dirty-stats-plays-day:focus-visible {
   align-items: flex-end;
   gap: 1rem;
   height: 460px;
+  overflow-x: auto;
+  scrollbar-width: none;
   border-bottom: 3px solid var(--dirty-stats-primary);
 }
 
@@ -2596,8 +2624,6 @@ button.dirty-stats-plays-day:focus-visible {
   }
   .dirty-stats-hl-skyline {
     height: 360px;
-    overflow-x: auto;
-    scrollbar-width: none;
   }
   .dirty-stats-hl-again {
     min-height: 300px;
@@ -3204,6 +3230,57 @@ button.dirty-stats-plays-day:focus-visible {
   #dirty-stats-rewind .dirty-stats-rewind-lists p {
     font-size: 1rem;
     line-height: 1.5;
+  }
+}
+
+/* A phone on its side: everything clear of the bar at the top. */
+@media (max-height: 480px) {
+  .dirty-stats-rewind-slide,
+  .is-months .dirty-stats-rewind-slide {
+    gap: .6rem;
+    padding-top: 4rem;
+    padding-bottom: 1rem;
+  }
+  #dirty-stats-rewind .is-cover h2 {
+    font-size: min(39vw, 50vh);
+  }
+  #dirty-stats-rewind .is-plays h2 {
+    font-size: min(29vw, 34vh);
+  }
+  #dirty-stats-rewind dl {
+    margin-top: .4rem;
+  }
+  #dirty-stats-rewind .is-months h2,
+  #dirty-stats-rewind .is-scene h2 {
+    font-size: min(9vw, 13vh);
+  }
+  .is-performers .dirty-stats-rewind-slide {
+    flex-direction: row;
+    align-items: center;
+    padding: 0 1.4rem 0 0;
+  }
+  .is-performers .dirty-stats-rewind-star {
+    flex: 0 0 38%;
+  }
+  .is-performers .dirty-stats-rewind-slide > div {
+    flex: 1 1 0;
+    padding: 3.4rem 0 0 1.4rem;
+  }
+  #dirty-stats-rewind .is-performers h2 {
+    margin: .3rem 0;
+    font-size: min(9.5vw, 14vh);
+  }
+  #dirty-stats-rewind .is-performers ol {
+    max-width: 320px;
+    margin-top: .7rem;
+    font-size: .8rem;
+  }
+  #dirty-stats-rewind .is-themes ol {
+    display: block;
+  }
+  .is-themes li:nth-child(n) {
+    flex-direction: row;
+    font-size: min(5.8vw, 11vh);
   }
 }
 

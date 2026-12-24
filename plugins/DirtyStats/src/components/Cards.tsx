@@ -83,15 +83,9 @@ function CardList(props: CardListProps) {
 }
 
 /** Stash's performer card, marked when the performer has died. */
-export function PerformerCard(props: { performer: StatsPerformer; deceased: boolean; className?: string }) {
+export function PerformerCard(props: { performer: StatsPerformer; deceased: boolean }) {
   return (
-    <div
-      className={
-        (props.className ? props.className + " " : "") +
-        "dirty-stats-performer-column" +
-        (props.deceased ? " is-deceased" : "")
-      }
-    >
+    <div className={"dirty-stats-performer-column" + (props.deceased ? " is-deceased" : "")}>
       {props.deceased ? <span className="dirty-stats-memorial-label">In memoriam</span> : null}
       <api.components.PerformerCard performer={props.performer} />
     </div>
@@ -131,12 +125,7 @@ export function PerformerCards(props: PerformerCardsProps): R.ReactElement | nul
       clearLabel={props.clearLabel || "Show all countries"}
     >
       {orderedCards(query.data?.findPerformers?.performers || [], cards.pageIds).map(performer => (
-        <PerformerCard
-          key={performer.id}
-          performer={performer}
-          deceased={deceased.has(String(performer.id))}
-          className="col-6 col-md-4 col-lg-3 mb-3"
-        />
+        <PerformerCard key={performer.id} performer={performer} deceased={deceased.has(String(performer.id))} />
       ))}
     </CardList>
   );

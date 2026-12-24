@@ -33,6 +33,8 @@ function Section(props: { title: string; note: string; className?: string; child
   );
 }
 
+const playWord = (count: number) => (count === 1 ? "play" : "plays");
+
 /** The scene of the month over its own picture, with who is in it and when it was played. */
 function Hero(props: { card: Highlight }) {
   const { card } = props;
@@ -56,10 +58,10 @@ function Hero(props: { card: Highlight }) {
         </div>
         <div className="dirty-stats-hl-figures">
           <span>
-            <strong>{formatCount(card.recent.plays)}</strong> plays this month
+            <strong>{formatCount(card.recent.plays)}</strong> {playWord(card.recent.plays)} this month
           </span>
           <span>
-            <strong>{formatCount(card.ever.plays)}</strong> plays in total
+            <strong>{formatCount(card.ever.plays)}</strong> {playWord(card.ever.plays)} in total
           </span>
           {card.ever.os ? (
             <span>
@@ -161,7 +163,11 @@ export function HighlightsPage(props: UnfilteredPageProps): R.ReactElement | nul
                 <CardLink key={card.id} card={card}>
                   <b>
                     {formatCount(card.recent.plays)}
-                    <small>{card.recent.os ? " plays · " + formatCount(card.recent.os) + " O" : " plays"}</small>
+                    <small>
+                      {" " +
+                        playWord(card.recent.plays) +
+                        (card.recent.os ? " · " + formatCount(card.recent.os) + " O" : "")}
+                    </small>
                   </b>
                   <span
                     className="dirty-stats-hl-star"

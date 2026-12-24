@@ -2,6 +2,12 @@
 
 Newest first. Each GitHub Release of DirtyStats uses the entry that names its version.
 
+- **DirtyStats 1.2.2:** layout fixes.
+  - Performer cards no longer overlap or run out of the popup that opens when you click a chart, nor below the charts in
+    narrower windows.
+  - **Performers of the month** in **Highlights** scrolls sideways where not everyone fits.
+  - **Rewind** fits a phone held sideways.
+
 - **DirtyStats 1.2.1:** new statistics, a yearly rewind and a new default dashboard.
   - **Highlights** shows your top scenes and performers, forgotten favorites, the best new arrivals and your all-time top
     ten. Rankings use plays and the O count. Its widget covers the last week, month or year.
