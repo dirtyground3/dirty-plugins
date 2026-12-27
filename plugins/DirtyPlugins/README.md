@@ -1,9 +1,9 @@
 # DirtyPlugins
 
-DirtyPlugins provides the shared runtime and settings page used by plugins in
+DirtyPlugins provides the shared runtime and settings used by plugins in
 this repository. It is installed automatically as a dependency when a Dirty
-plugin is installed from the package source; on its own it adds only a settings
-link.
+plugin is installed from the package source; on its own it adds only a section
+to Stash's **Settings**.
 
 The hub is written as TypeScript modules and focused TSX components under
 `src/`. Contributors must build first and install from
@@ -97,10 +97,10 @@ controls without loading private data or media.
 The **General** tab selects one theme for suite-owned UI across all Dirty
 plugins and provides a **Create backup** action for the shared database. The
 backup is saved beside `dirty_plugins.sqlite3` in the installed DirtyPlugins
-folder. Native Stash cards and players continue to use the host theme.
-`DirtyPlugins.theme.defaultKey` is `classic` (Midnight). An existing DirtyStats
+folder. Stash's own pages keep the host theme unless DirtyUI is installed.
+`DirtyPlugins.theme.defaultKey` is `destijl-dark` (De Stijl Dark). An existing DirtyStats
 theme remains effective until a suite theme is saved; unknown values display
-Midnight without rewriting storage. `DirtyPlugins.theme.subscribe` signals
+De Stijl Dark without rewriting storage. `DirtyPlugins.theme.subscribe` signals
 changes to Stats charts, and `currentKey` exposes the resolved choice.
 `DirtyPlugins.theme.readRole(root, property)` reads effective CSS variables
 without inspecting stylesheet rules, so external Stash theme stylesheets are
@@ -127,15 +127,16 @@ hooks. Runtime database and WAL files are excluded from plugin packages and
 remain in the installed DirtyPlugins directory across ordinary updates.
 
 The database is also the authoritative settings store for DirtyFileExtractor,
-DirtyMultiscreen, DirtyTasks, DirtyRank, DirtyStats, and DirtyCaptions.
+DirtyMultiscreen, DirtyTasks, DirtyRank, DirtyStats, DirtyCaptions, and DirtyUI.
 The Stash manifests retain setting definitions so the shared hub can render
 typed controls, but Stash's plugin
 configuration values are not read or written by Dirty plugins.
 
 Managed settings tabs include General, DirtyFileExtractor, DirtyMultiscreen,
-DirtyTasks, DirtyRank, DirtyStats, and DirtyCaptions. DirtyRank uses
+DirtyTasks, DirtyRank, DirtyStats, DirtyCaptions, and DirtyUI. DirtyRank uses
 a custom hub panel for its boxes, categories, Glicko-2 parameters, and guarded data
-tools; DirtyTasks uses one for its rules, previews, and runs.
+tools; DirtyTasks uses one for its rules, previews, and runs, and DirtyUI one for its
+looks and card previews.
 
 DirtyCaptions uses standard autosaving controls for embedded-caption loading,
 automatic display, preferred language, caption-index maintenance, and optional
@@ -157,8 +158,9 @@ the fields they replace. DirtyMultiscreen uses it to show the buttons on its scr
 See the [DirtyCaptions guide](../DirtyCaptions/README.md) for filtering, playback and format
 support.
 
-Open the page from the Dirty Plugins settings button in the Stash header or
-from a managed plugin's card under **Settings → Plugins**. Each installed
+The settings are the **Dirty Plugins** section of Stash's **Settings**. The Dirty
+Plugins button in the Stash header opens it too, and so does a managed plugin's
+card under **Settings → Plugins**. Each installed
 plugin has its own tab, and the link from its card opens that tab directly.
 On Stash's main Plugins page, the Dirty plugin setting cards are kept together
 in a stable shared-hub-first order without changing other plugins' order.
@@ -167,7 +169,9 @@ after a control changes. Pending or invalid values remain visibly marked and
 are protected by confirmation when the page is closed, refreshed, or left
 through an in-app link. DirtyTasks deliberately keeps its explicit preview and
 confirmation workflow because its strategy can move and rename files.
-The direct URL is `/plugins/dirty-plugins`.
+The direct URL is `/plugins/dirty-plugins`, which leads to the section. Stash
+opens only its own sections by address, so this one uses the address of
+**Interface** and names the plugin: `/settings?tab=interface&plugin=dirtyPlugins`.
 
 When Nav Hub is active, enable **Group Dirty Plugins in Nav Hub** on the
 **General** tab to move visible Dirty Plugins buttons into its **Plugins**

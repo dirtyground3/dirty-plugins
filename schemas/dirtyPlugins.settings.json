@@ -4,11 +4,11 @@
       "type": "STRING",
       "displayName": "Suite theme",
       "description": "Choose the appearance shared by all Dirty Plugins. Native Stash cards and players keep their Stash theme.",
-      "default": "classic",
+      "default": "destijl-dark",
       "options": [
         {
           "value": "classic",
-          "label": "Midnight (original)"
+          "label": "Midnight"
         },
         {
           "value": "candy",
@@ -32,7 +32,7 @@
         },
         {
           "value": "destijl-dark",
-          "label": "De Stijl Dark"
+          "label": "De Stijl Dark (recommended)"
         },
         {
           "value": "stockstash",

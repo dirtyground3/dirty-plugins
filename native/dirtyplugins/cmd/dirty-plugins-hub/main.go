@@ -106,15 +106,16 @@ func serve(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, worke
 
 	if err == nil {
 		mode = cmp.Or(request.Mode, backends[from.id].defaultMode)
+		// Both lines only help to find a call that is slow or hangs.
 		if !from.quiet(mode) {
-			protocol.Log(stderr, 'i', from.id+" backend started: mode="+mode)
+			protocol.Log(stderr, 'd', from.id+" backend started: mode="+mode)
 		}
 		var output any
 		output, err = run(mode, request, from)
 		if err == nil {
 			if err = protocol.WriteOutput(stdout, output); err == nil {
 				if !from.quiet(mode) {
-					protocol.Log(stderr, 'i', fmt.Sprintf("%s backend finished: mode=%s in %dms", from.id, mode, time.Since(started).Milliseconds()))
+					protocol.Log(stderr, 'd', fmt.Sprintf("%s backend finished: mode=%s in %dms", from.id, mode, time.Since(started).Milliseconds()))
 				}
 				if exit := backends[from.id].exitCode; exit != nil {
 					return exit(output)

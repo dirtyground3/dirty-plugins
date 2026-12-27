@@ -1,6 +1,6 @@
 # The DirtyPlugins server program
 
-Every server operation, task and hook of the seven plugins runs in one Go
+Every server operation, task and hook of the plugins runs in one Go
 program, `dirty-plugins-hub`, that DirtyPlugins ships or installs. Users install
 DirtyPlugins and choose each other plugin individually. FFmpeg and ffprobe do
 the media work. [AGENTS.md](../AGENTS.md#go-conventions) has the coding rules.

@@ -19,6 +19,25 @@ export interface QueryResult<T> {
   loading: boolean;
   error?: Error;
 }
+/** One open query of Stash's data client. */
+export interface StashQuery {
+  queryName?: string;
+  query: { definitions: Array<{ selectionSet: { selections: Array<{ name?: { value: string } }> } }> };
+  variables?: Record<string, any>;
+  getCurrentResult(): { data?: Record<string, any>; loading: boolean };
+}
+export interface StashClient {
+  getObservableQueries(include: "active"): Map<string, StashQuery>;
+  query(options: { query: unknown; variables: unknown }): Promise<{ data: Record<string, any> }>;
+  cache: {
+    identify(item: Record<string, any>): string | undefined;
+    /** Changes stored answers, in which an item is a reference such as `{ __ref: "Scene:1" }`. */
+    modify(options: { fields: Record<string, (stored: any, details: { storeFieldName: string }) => unknown> }): boolean;
+    policies: {
+      getStoreFieldName(options: { typename: string; fieldName: string; field: unknown; variables: unknown }): string;
+    };
+  };
+}
 export interface Host {
   React: typeof R;
   ReactDOM: { createPortal(children: R.ReactNode, container: Element): R.ReactPortal };
@@ -33,15 +52,18 @@ export interface Host {
       Link: NativeComponent;
       NavLink: NativeComponent;
       MemoryRouter: NativeComponent;
+      Redirect: NativeComponent;
       Prompt: NativeComponent;
       useHistory(): {
         push(path: string): void;
         replace(location: string | { pathname: string; search: string }): void;
       };
-      useLocation(): { pathname: string; search: string };
+      useLocation(): { pathname: string; search: string; key?: string };
     };
     Bootstrap: Record<string, any>;
-    Intl: { useIntl(): { messages?: Record<string, string> } };
+    Intl: {
+      useIntl(): { locale: string; messages?: Record<string, string>; formatMessage(message: { id: string }): string };
+    };
     ReactFontAwesome?: { FontAwesomeIcon: R.ComponentType<{ icon: unknown }> };
     FontAwesomeSolid?: Record<string, unknown>;
   };
@@ -49,9 +71,13 @@ export interface Host {
   loadableComponents?: Record<string, unknown>;
   utils: {
     loadComponents(components: unknown[]): Promise<unknown>;
-    StashService: { useFindScene<T = unknown>(id: string): QueryResult<T> };
+    StashService: { useFindScene<T = unknown>(id: string): QueryResult<T>; getClient(): StashClient };
   };
   GQL: {
+    useConfigurationQuery(): QueryResult<{
+      configuration?: { ui?: Record<string, any>; interface?: { showStudioAsText?: boolean } };
+    }>;
+    usePerformerUpdateMutation(): [(options: { variables: Record<string, unknown> }) => Promise<unknown>];
     useJobsSubscribeSubscription(): { data?: { jobsSubscribe?: StashJobEvent } };
     useFindPerformersQuery<T = unknown>(options: QueryOptions): QueryResult<T>;
     useFindScenesQuery<T = unknown>(options: QueryOptions): QueryResult<T>;

@@ -57,11 +57,11 @@ theme stylesheet from another origin. Stats' category palettes and ECharts
 options stay in Stats. Chart presentation reads CSS roles when options are
 built; literal white and black remain available for data outlines and labels.
 The General settings tab stores `visualTheme` for all suite-owned surfaces.
-`DirtyPlugins.theme.defaultKey` is `classic` (Midnight). Without a saved suite
-theme, or with an unknown value, the suite displays Midnight without rewriting
-storage. `theme.currentKey` and `theme.subscribe` let chart adapters react to a
+`DirtyPlugins.theme.defaultKey` is `destijl-dark` (De Stijl Dark). Without a saved
+suite theme, or with an unknown value, the suite displays De Stijl Dark without
+rewriting storage. `theme.currentKey` and `theme.subscribe` let chart adapters react to a
 change. The selected class sits on the document root, including portals;
-native Stash cards and players keep their host theme.
+only DirtyUI applies it to Stash's own pages.
 
 The hub uses a few `#root`-scoped `!important` declarations for suite-owned
 buttons, fields, and settings tabs. They counter later Stash theme rules so
@@ -108,9 +108,12 @@ and `leaderboards`, with one set for each suite theme, and follows a theme
 change. The artwork lives in `components/NavIcon.tsx`, so a plugin only names its
 icon and a new theme adds a complete set there. Colours are literal because
 Stash's navbar keeps the host theme: check them against that navbar, not the suite
-surfaces. Every icon sits in a 20px box. Retro Arcade sprites draw at 16px so their
-pixels stay at a whole-number scale. A Stash theme that sizes navbar icons itself,
-as Refract does at 14px, wins: do not override it.
+surfaces. De Stijl's icons have no border and no ground of their own, so their
+lines take the bar's text colour. The drawing helpers and palettes are in
+`src/shared/iconArt.tsx`, which DirtyUI's icons for Stash's menu pages use too.
+Every icon sits in a 20px box. Retro Arcade sprites draw at 16px so their pixels
+stay at a whole-number scale. A Stash theme that sizes navbar icons itself, as
+Refract does at 14px, wins: do not override it.
 
 ## Dialogs and native content
 

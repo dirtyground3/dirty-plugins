@@ -1,45 +1,43 @@
 import { React } from "../runtime";
 import { theme } from "../theme";
+import {
+  AMBER,
+  AQUA,
+  Art,
+  block,
+  CORAL,
+  CREAM,
+  DENIM,
+  dot,
+  glossy,
+  INK,
+  inked,
+  LEMON,
+  LILAC,
+  line,
+  LINE_COLORS,
+  PINK,
+  solid,
+  sparkle,
+  sprite,
+  STIJL_BLUE,
+  STIJL_GREY,
+  STIJL_NEUTRAL,
+  STIJL_RED,
+  SUGAR,
+  TEAL,
+} from "../shared/iconArt";
 import type * as R from "react";
 
 export type NavIconName = "hub" | "stats" | "multiscreen" | "battles" | "leaderboards";
 type IconSet = Record<NavIconName, () => R.JSX.Element>;
 
-function Art(props: { view?: string; children: R.ReactNode }) {
-  return <svg viewBox={props.view || "0 0 24 24"}>{props.children}</svg>;
-}
-
-function line(d: string, color: string, width = 2) {
-  return <path d={d} fill="none" stroke={color} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" />;
-}
-
-function solid(d: string, color: string) {
-  return <path d={d} fill={color} />;
-}
-
-function dot(x: number, y: number, r: number, color: string) {
-  return <circle cx={x} cy={y} r={r} fill={color} />;
-}
-
-function block(x: number, y: number, width: number, height: number, color: string, rx?: number) {
-  return <rect x={x} y={y} width={width} height={height} rx={rx} fill={color} />;
-}
-
 function mirrored(children: R.ReactNode) {
   return <g transform="translate(24 0) scale(-1 1)">{children}</g>;
 }
 
-function sparkle(x: number, y: number, r: number, color: string) {
-  const k = r * 0.15;
-  return solid(
-    `M${x} ${y - r}Q${x + k} ${y - k} ${x + r} ${y}Q${x + k} ${y + k} ${x} ${y + r}` +
-      `Q${x - k} ${y + k} ${x - r} ${y}Q${x - k} ${y - k} ${x} ${y - r}Z`,
-    color,
-  );
-}
-
 /** Midnight and Tropical Punch share these shapes; Tropical gives each part its own colour. */
-function lineSet(first: string, second: string, third: string, star: string): IconSet {
+function lineSet([first, second, third, star]: readonly string[]): IconSet {
   const ring = (x: number, y: number, color: string) => (
     <circle cx={x} cy={y} r={2.7} fill="none" stroke={color} strokeWidth={2} />
   );
@@ -92,21 +90,6 @@ function lineSet(first: string, second: string, third: string, star: string): Ic
       </Art>
     ),
   };
-}
-
-const PINK = "#ff82cb",
-  AQUA = "#7ee7e7",
-  LEMON = "#ffd166",
-  LILAC = "#b894ff",
-  SUGAR = "#fff5fc";
-
-function glossy(x: number, y: number, r: number, color: string) {
-  return (
-    <g>
-      {dot(x, y, r, color)}
-      {dot(x - r * 0.34, y - r * 0.36, r * 0.24, "#fff")}
-    </g>
-  );
 }
 
 function candySquare(x: number, y: number, color: string) {
@@ -173,38 +156,11 @@ const candySet: IconSet = {
   ),
 };
 
-const SPRITE_COLORS: Record<string, string> = {
-  C: "#2de2e6",
-  Y: "#f9f871",
-  R: "#ff3864",
-  W: "#f7f0ff",
-  K: "#171128",
-};
-
-/** Sixteen rows of sixteen colour letters. Each colour becomes one path of whole-pixel runs. */
-function sprite(rows: string[]) {
-  const runs: Record<string, string> = {};
-  rows.forEach((row, y) => {
-    for (let x = 0; x < row.length; ) {
-      const color = row[x];
-      let width = 1;
-      while (row[x + width] === color) width++;
-      if (color !== ".") runs[color] = (runs[color] || "") + `M${x} ${y}h${width}v1h-${width}z`;
-      x += width;
-    }
-  });
-  return (
-    <svg className="dirty-ui-nav-sprite" viewBox="0 0 16 16" shapeRendering="crispEdges">
-      {Object.keys(runs).map(color => (
-        <path key={color} d={runs[color]} fill={SPRITE_COLORS[color]} />
-      ))}
-    </svg>
-  );
-}
+const arcade = (rows: string[]) => sprite(rows, "dirty-ui-nav-sprite");
 
 const arcadeSet: IconSet = {
   hub: () =>
-    sprite([
+    arcade([
       "................",
       "......RRRR......",
       ".....RWWRRR.....",
@@ -223,7 +179,7 @@ const arcadeSet: IconSet = {
       "................",
     ]),
   stats: () =>
-    sprite([
+    arcade([
       ".........YY.....",
       ".....CCC.YYYY...",
       "...CCCCC.YYYYY..",
@@ -242,7 +198,7 @@ const arcadeSet: IconSet = {
       ".....RRRRR......",
     ]),
   multiscreen: () =>
-    sprite([
+    arcade([
       "CCCCCCC..RRRRRRR",
       "CKKKKKC..RKKKKKR",
       "CKKKKKC..RKKKKKR",
@@ -261,7 +217,7 @@ const arcadeSet: IconSet = {
       "YYYYYYY..WWWWWWW",
     ]),
   battles: () =>
-    sprite([
+    arcade([
       "CC............RR",
       "CCC..........RRR",
       ".CCC........RRR.",
@@ -280,7 +236,7 @@ const arcadeSet: IconSet = {
       "YY............YY",
     ]),
   leaderboards: () =>
-    sprite([
+    arcade([
       "................",
       "...YYYYYYYYYY...",
       ".YYYYYYYYYYYYYY.",
@@ -299,17 +255,6 @@ const arcadeSet: IconSet = {
       "................",
     ]),
 };
-
-const INK = "#3b3440",
-  CREAM = "#fffaf0",
-  TEAL = "#0b7274",
-  AMBER = "#f2b134",
-  CORAL = "#e76f51",
-  DENIM = "#5c7cba";
-
-function inked(d: string, color: string, width = 1.1) {
-  return <path d={d} fill={color} stroke={INK} strokeWidth={width} strokeLinejoin="round" />;
-}
 
 function polaroid(x: number, y: number, angle: number, color: string) {
   return (
@@ -384,19 +329,9 @@ const paperSet: IconSet = {
   ),
 };
 
-const STIJL_RED = "#dc5e5f",
-  STIJL_BLUE = "#5b9acf",
-  STIJL_GREY = "#dcdcdc",
-  STIJL_CHARCOAL = "#282828";
-
 interface StijlColors {
-  /** Frame and rules of the square icons. */
-  frame: string;
-  ground: string;
   /** The neutral block among the red and blue ones. */
   neutral: string;
-  /** Outline of the swords and cup, which have no ground of their own. */
-  outline: string;
   red: string;
   blue: string;
 }
@@ -412,50 +347,40 @@ function stijlSword(blade: string) {
   );
 }
 
-function stijlSet(colors: StijlColors): IconSet {
-  const { frame, ground, neutral, outline, red, blue } = colors;
-  const square = (children: R.ReactNode) => (
-    <Art view="2 2 20 20">
-      {block(2, 2, 20, 20, frame, 0.3)}
-      {block(3, 3, 18, 18, ground)}
-      {children}
-    </Art>
-  );
+/** Lines have the menu bar's text colour: with De Stijl that bar is light under DirtyUI and dark without it. */
+function stijlSet({ neutral, red, blue }: StijlColors): IconSet {
+  const view = "2 2 20 20";
   return {
-    hub: () =>
-      square(
-        <React.Fragment>
-          {block(5, 6.6, 14, 0.9, frame)}
-          {block(5, 11.55, 14, 0.9, frame)}
-          {block(5, 16.5, 14, 0.9, frame)}
-          {block(7, 5.25, 3.6, 3.6, STIJL_RED)}
-          {block(13.2, 10.2, 3.6, 3.6, STIJL_BLUE)}
-          {block(9.4, 15.15, 3.6, 3.6, neutral)}
-        </React.Fragment>,
-      ),
-    stats: () =>
-      square(
-        <React.Fragment>
-          {block(5, 5, 0.9, 14.5, frame)}
-          {block(5, 18.6, 14.5, 0.9, frame)}
-          {dot(10, 13, 3.6, STIJL_RED)}
-          {dot(16, 8.2, 2.6, STIJL_BLUE)}
-          {dot(16.5, 15, 1.8, neutral)}
-        </React.Fragment>,
-      ),
+    hub: () => (
+      <Art view={view}>
+        {block(2, 4.6, 20, 1.1, "currentColor")}
+        {block(2, 11.45, 20, 1.1, "currentColor")}
+        {block(2, 18.3, 20, 1.1, "currentColor")}
+        {block(4.4, 2.6, 5, 5, STIJL_RED)}
+        {block(14.2, 9.5, 5, 5, STIJL_BLUE)}
+        {block(8, 16.4, 5, 5, neutral)}
+      </Art>
+    ),
+    stats: () => (
+      <Art view={view}>
+        {block(2.4, 2.4, 1.2, 19.2, "currentColor")}
+        {block(2.4, 20.4, 19.2, 1.2, "currentColor")}
+        {dot(9.8, 13.6, 4.6, STIJL_RED)}
+        {dot(17.8, 6.6, 3.3, STIJL_BLUE)}
+        {dot(18, 16, 2.3, neutral)}
+      </Art>
+    ),
     multiscreen: () => (
-      <Art view="0 0 18.24 18.24">
-        {block(0, 0, 18.24, 18.24, frame)}
-        {block(1, 1, 16.24, 16.24, ground)}
-        {block(2.4, 2.4, 5.88, 5.88, STIJL_RED)}
-        {block(9.96, 2.4, 5.88, 5.88, neutral)}
-        {block(2.4, 9.96, 5.88, 5.88, neutral)}
-        {block(9.96, 9.96, 5.88, 5.88, STIJL_BLUE)}
+      <Art view={view}>
+        {block(2, 2, 9.2, 9.2, STIJL_RED)}
+        {block(12.8, 2, 9.2, 9.2, neutral)}
+        {block(2, 12.8, 9.2, 9.2, neutral)}
+        {block(12.8, 12.8, 9.2, 9.2, STIJL_BLUE)}
       </Art>
     ),
     battles: () => (
       <Art>
-        <g fill="none" stroke={outline} strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round">
+        <g fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round">
           {stijlSword(red)}
           {mirrored(stijlSword(blue))}
         </g>
@@ -463,7 +388,7 @@ function stijlSet(colors: StijlColors): IconSet {
     ),
     leaderboards: () => (
       <Art>
-        <g fill="none" stroke={outline} strokeWidth={1.8}>
+        <g fill="none" stroke="currentColor" strokeWidth={1.8}>
           <path d="M7 5H4v2c0 2 1 3 4 4" stroke={red} />
           <path d="M17 5h3v2c0 2-1 3-4 4" stroke={blue} />
           <path d="M7 3h10v6c0 3-2 5-5 5s-5-2-5-5V3z" fill={blue} />
@@ -533,24 +458,18 @@ const stockSet: IconSet = {
 
 /** Keyed by suite theme. Colours are literal because Stash's navbar keeps the host theme. */
 const ICON_SETS: Record<string, IconSet> = {
-  classic: lineSet("#54d5ca", "#54d5ca", "#54d5ca", "#f3c779"),
+  classic: lineSet(LINE_COLORS.classic),
   candy: candySet,
-  tropical: lineSet("#65e8ca", "#5fbdea", "#ff7f6e", "#ffd166"),
+  tropical: lineSet(LINE_COLORS.tropical),
   arcade: arcadeSet,
   paper: paperSet,
   destijl: stijlSet({
-    frame: STIJL_CHARCOAL,
-    ground: "#f2f2f2",
-    neutral: "#c8c8c8",
-    outline: "#f2f2f2",
+    neutral: STIJL_NEUTRAL,
     red: "#ee9293",
     blue: "#a4c8e4",
   }),
   "destijl-dark": stijlSet({
-    frame: STIJL_GREY,
-    ground: STIJL_CHARCOAL,
     neutral: STIJL_GREY,
-    outline: STIJL_GREY,
     red: STIJL_RED,
     blue: STIJL_BLUE,
   }),

@@ -3,7 +3,7 @@ import { captureEnabled, captureUrl } from "./capture";
 import * as controls from "./components/Controls";
 import { Dialog } from "./components/Dialog";
 import * as navigation from "./components/Navigation";
-import { DirtyPluginsRoute } from "./components/Route";
+import { DirtyPluginsRoute, HOST_PANEL, SettingsSection } from "./components/SettingsSection";
 import { NativeSceneFilter, SceneFilterEditor, sceneListPatch } from "./components/SceneFilter";
 import * as settings from "./components/Settings";
 import { SettingsLink, SettingsNavLink } from "./components/SettingsLink";
@@ -91,6 +91,12 @@ if (api && !window.DirtyPlugins) {
       <React.Fragment>
         {args.pop() as ReactNode}
         <SettingsNavLink />
+      </React.Fragment>
+    ));
+    PluginApi.patch.after(HOST_PANEL, (...args) => (
+      <React.Fragment>
+        {args.pop() as ReactNode}
+        <SettingsSection />
       </React.Fragment>
     ));
     PluginApi.register.route(ROUTE_PATH, DirtyPluginsRoute);

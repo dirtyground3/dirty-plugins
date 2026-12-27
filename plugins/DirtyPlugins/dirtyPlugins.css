@@ -1755,7 +1755,40 @@ body.dirty-ui-modal-open {
   margin-bottom: 0.4rem;
 }
 
-.dirty-plugins-page-header p,
+/* The Dirty Plugins section of Stash's settings, in the place of the section whose address it borrows. */
+#settings-container > .tab-content:has(> .dirty-plugins-section > *) {
+  max-width: 72rem;
+}
+
+#settings-container > .tab-content:has(> .dirty-plugins-section > *) > .tab-pane {
+  display: none;
+}
+
+#settings-menu-container .nav:has(.dirty-plugins-menu-link.active) .nav-link.active:not(.dirty-plugins-menu-link) {
+  background: none;
+  color: inherit;
+}
+
+.dirty-plugins-section {
+  scroll-margin-top: 1rem;
+}
+
+.dirty-plugins-section > .dirty-plugins-page {
+  background: none;
+  /* Room to scroll past the menu on a phone before the settings have loaded. */
+  min-height: 100vh;
+  padding: 0 0 4rem;
+}
+
+.dirty-plugins-section .dirty-plugins-page-header {
+  margin-bottom: 0.5rem;
+}
+
+/* As large as the headings of Stash's own sections. */
+.dirty-plugins-section .dirty-plugins-page-header h1 {
+  font-size: 2rem;
+}
+
 .dirty-plugins-card-header p {
   color: var(--dirty-ui-muted);
   margin: 0;

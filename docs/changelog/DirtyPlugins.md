@@ -2,6 +2,14 @@
 
 Newest first. Each GitHub Release of DirtyPlugins uses the entry that names its version.
 
+- **DirtyPlugins 1.2.3:** settings inside Stash's own Settings, and a new default theme.
+  - The settings of all Dirty plugins are now the **Dirty Plugins** section of Stash's **Settings**, with a tab for each
+    plugin. The button in the header opens it, and existing links still work.
+  - **De Stijl Dark** is the new default theme. If you never chose a theme, yours changes from Midnight to De Stijl Dark.
+    To go back, choose **Midnight** as the **Suite theme** in the **General** tab.
+  - The De Stijl header icons no longer have a frame.
+  - Stash's log is quieter: the lines for each call to the server program appear only at the log level **Debug**.
+
 - **DirtyPlugins 1.2.2:** the download is 5.6 MB instead of 26.9 MB.
   - Stash stops a download after 10 seconds, so the large package could fail on a slower connection.
   - On Linux and macOS, refresh the Stash page once after this update. DirtyPlugins then installs the server program for

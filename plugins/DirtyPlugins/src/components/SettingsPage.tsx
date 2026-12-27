@@ -105,7 +105,8 @@ function useLeaveProtection(hasUnsavedChanges: boolean) {
   }, [hasUnsavedChanges]);
 }
 
-export function DirtyPluginsRoute() {
+/** Every Dirty plugin's settings, one tab each. */
+export function SettingsPage() {
   const navHubAvailable = useNavHubAvailable();
   const [snapshot, setSnapshot] = React.useState<Snapshot | null>(null);
   const [drafts, setDrafts] = React.useState<Drafts>({});
@@ -387,7 +388,6 @@ export function DirtyPluginsRoute() {
     >
       <header className="dirty-plugins-page-header">
         <h1>Dirty Plugins</h1>
-        <p>Settings are shown only for Dirty plugins installed in this Stash instance.</p>
         <div className="dirty-plugins-unsaved" role="status">
           {hasUnsavedChanges ? "Unsaved changes" : ""}
         </div>

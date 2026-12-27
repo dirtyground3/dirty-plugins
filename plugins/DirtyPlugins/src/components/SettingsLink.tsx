@@ -3,9 +3,24 @@ import { onSettingsChanged } from "../shared/settingsChanged";
 import { MANAGED_PLUGIN_IDS, ROUTE_PATH } from "../constants";
 import { PluginApi, React } from "../runtime";
 import { settingsRoute } from "../settings";
+import { sectionOpen } from "../shared/settingsSection";
 import { coerceBoolean } from "../shared/values";
 import { getPluginSettings } from "../transport";
+import type { NativeProps } from "../types";
 import { NavAction, NavIcon } from "./Navigation";
+
+/** Lit in the section of Stash's settings, where the button's own address leads. */
+function SectionLink(props: NativeProps) {
+  const { NavLink } = PluginApi.libraries.ReactRouterDOM;
+  return (
+    <NavLink
+      {...props}
+      isActive={(match: unknown, location: { pathname: string; search: string }) =>
+        Boolean(match) || sectionOpen(location)
+      }
+    />
+  );
+}
 
 /** Header button to the hub settings; appended after every plugin's button and hidden by `showSettingsInMenu`. */
 export function SettingsNavLink() {
@@ -29,9 +44,8 @@ export function SettingsNavLink() {
   if (!visible) return null;
   return (
     <NavAction
-      as={PluginApi.libraries.ReactRouterDOM.NavLink}
+      as={SectionLink}
       className="dirty-plugins-nav"
-      exact={true}
       to={ROUTE_PATH}
       label="Dirty Plugins settings"
       icon={<NavIcon name="hub" />}
