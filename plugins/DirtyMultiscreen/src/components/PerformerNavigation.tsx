@@ -1,6 +1,7 @@
 import { DirtyPlugins, React } from "../runtime";
 import type { Performer } from "../types";
 import { icon } from "./Controls";
+import { carryPerformer } from "./Drops";
 
 function PerformerNextButton({
   performer,
@@ -25,24 +26,34 @@ function PerformerNextButton({
     .join("")
     .toLocaleUpperCase();
   return (
-    <DirtyPlugins.react.Button
-      className="ms-button ms-performer-next"
-      ariaLabel={`Next scene featuring ${name} for screen ${screenIndex + 1}`}
-      title={`Next scene featuring ${name}. Wraps at the end and leaves other screens playing.`}
-      disabled={busy}
-      onClick={() => onNext(performer.id)}
-    >
-      {!capture && image && failedImage !== image ? (
-        <img className="ms-performer-image" alt="" loading="lazy" src={image} onError={() => setFailedImage(image)} />
-      ) : (
-        <span className="ms-performer-placeholder" aria-hidden="true">
-          {capture ? "◇" : initials}
+    // The wrapper is dragged because the shared button takes no drag handlers.
+    <span className="ms-performer-drag" draggable={true} onDragStart={event => carryPerformer(event, performer.id)}>
+      <DirtyPlugins.react.Button
+        className="ms-button ms-performer-next"
+        ariaLabel={`Next scene featuring ${name} for screen ${screenIndex + 1}`}
+        title={`Next scene featuring ${name}. Wraps at the end and leaves other screens playing. Drag to a screen to play all their scenes there.`}
+        disabled={busy}
+        onClick={() => onNext(performer.id)}
+      >
+        {!capture && image && failedImage !== image ? (
+          <img
+            className="ms-performer-image"
+            alt=""
+            draggable={false}
+            loading="lazy"
+            src={image}
+            onError={() => setFailedImage(image)}
+          />
+        ) : (
+          <span className="ms-performer-placeholder" aria-hidden="true">
+            {capture ? "◇" : initials}
+          </span>
+        )}
+        <span className="ms-performer-next-mark" aria-hidden="true">
+          <DirtyPlugins.react.Glyph icon={icon("next")} fallback="›" />
         </span>
-      )}
-      <span className="ms-performer-next-mark" aria-hidden="true">
-        <DirtyPlugins.react.Glyph icon={icon("next")} fallback="›" />
-      </span>
-    </DirtyPlugins.react.Button>
+      </DirtyPlugins.react.Button>
+    </span>
   );
 }
 

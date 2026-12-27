@@ -54,6 +54,7 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   - A **scene** plays at once and brings the list it was shown in as the screen's queue, so
     Previous/Next follow that list. A scene without a list plays in the screen's current queue, or
     in the session's queue on a new screen, and a **marker** starts its scene at the marker.
+  - A screen's **performer buttons** can be dragged to another screen too, for all that performer's scenes.
   - Any link to these works, not only cards. Both tabs must open Stash at the same address.
   - Drag a card by its picture or title. While cards are selected, dragging over cards selects them, as Stash does.
 - Drag a screen's picture with the mouse, or its scene button (the first at its top left), to a Multiscreen open in

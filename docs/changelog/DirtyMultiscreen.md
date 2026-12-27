@@ -2,6 +2,10 @@
 
 Newest first. Each GitHub Release of DirtyMultiscreen uses the entry that names its version.
 
+- **DirtyMultiscreen 1.2.2:** drag a performer from one screen to another.
+  - Drag a performer button at the top of a screen onto any screen to play all that performer's scenes there. The arrows
+    open them on a new screen, as with a card from another Stash tab.
+
 - **DirtyMultiscreen 1.2.1:** screens keep their places when a scene changes.
   - With **Fit videos** on, a screen that plays a video of another shape changes size but stays where it is. Before,
     a small difference in shape could move several screens.

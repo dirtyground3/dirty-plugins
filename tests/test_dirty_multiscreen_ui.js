@@ -6975,7 +6975,11 @@ async function droppedLinks() {
   for (let step = 0; step < 10; step++) await next(0);
   assert.deepEqual(ids(), ["110", "2"]);
   assert.equal(await drop(0, "/performers/7", null), "Play on screen 1", "anywhere on a screen plays it there");
-  await drop(1, "/performers/7");
+  // A screen's performer button is dragged like that performer's card.
+  const portrait = browserDrag();
+  h.nodes(node => node.props?.className === "ms-performer-drag")[0].props.onDragStart(portrait);
+  assert.equal(portrait.data.get("text/uri-list"), "http://localhost:9999/performers/7");
+  assert.equal(await portrait.drop(h, 1), "Play on screen 2");
   assert.deepEqual(ids(), ["100", "101"], "a second screen starts on a scene that is not already playing");
 
   // A scene from a list plays at once and goes on through that list, from its own place in it.

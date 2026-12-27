@@ -31,6 +31,11 @@ export function letCardsDrag(event: DragEvent) {
     event.stopPropagation();
 }
 
+/** Drags a performer like their card in Stash, so a screen it is dropped on plays all their scenes. */
+export function carryPerformer(event: R.DragEvent, performerId: string) {
+  event.dataTransfer.setData(LINK, new URL(`/performers/${performerId}`, window.location.origin).href);
+}
+
 /** A link dropped between the screens would open in this tab and end the session. Text fields still take one. */
 export function refuseLink(event: R.DragEvent) {
   if (event.defaultPrevented || !carriesLink(event) || (event.target as Element).closest?.("input, textarea")) return;

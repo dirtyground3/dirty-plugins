@@ -708,6 +708,10 @@
   max-width: 100%;
 }
 
+.ms-performer-drag {
+  display: flex;
+}
+
 /* A round portrait the size of the header buttons, with the next mark on its corner. Hub themes that give buttons a
    block shadow and a press offset, such as De Stijl, would make it look larger than the buttons beside it. */
 #root .ms-pane-header .ms-performer-next.dirty-ui-button {
