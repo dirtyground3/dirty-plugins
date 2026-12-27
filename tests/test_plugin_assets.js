@@ -9,6 +9,7 @@ const { scriptPaths } = require("./load_plugin_scripts");
 const entries = {
   DirtyCaptions: "dirtyCaptions.js",
   DirtyTasks: "dirtyTasks.js",
+  DirtyUI: "dirtyUI.js",
   DirtyFileExtractor: "extractScenes.js",
   DirtyMultiscreen: "multiscreen.js",
   DirtyPlugins: "dirtyPlugins.js",

@@ -61,7 +61,8 @@
       "dirtyTasks",
       "dirtyRank",
       "dirtyStats",
-      "dirtyCaptions"
+      "dirtyCaptions",
+      "dirtyUI"
     ]
   }
 }

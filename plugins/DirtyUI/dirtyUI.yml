@@ -1,0 +1,11 @@
+name: DirtyUI
+description: Colours Stash's own pages with the Dirty Plugins theme and adds a theme menu and performer names, without replacing any page.
+version: 0.1.0
+ui:
+  requires:
+    - dirtyPlugins
+  javascript:
+    - dirtyUI.js
+  css:
+    - stash-colors.css
+    - dirtyUI.css

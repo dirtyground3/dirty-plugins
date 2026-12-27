@@ -45,7 +45,7 @@ func TestCallerRouting(t *testing.T) {
 	}
 	t.Chdir(parent)
 	exe := filepath.Join(bin, "dirty-plugins-hub")
-	for _, id := range []string{"dirtyStats", "dirtyTasks", "dirtyCaptions", "dirtyRank", "extractScenes", "multiscreen"} {
+	for _, id := range []string{"dirtyStats", "dirtyTasks", "dirtyCaptions", "dirtyRank", "extractScenes", "multiscreen", "dirtyUI"} {
 		if err := os.Mkdir(id, 0755); err != nil {
 			t.Fatal(err)
 		}

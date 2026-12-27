@@ -2,4 +2,4 @@
 
 package hub
 
-var managedIDs = []string{"dirtyPlugins", "extractScenes", "multiscreen", "dirtyTasks", "dirtyRank", "dirtyStats", "dirtyCaptions"}
+var managedIDs = []string{"dirtyPlugins", "extractScenes", "multiscreen", "dirtyTasks", "dirtyRank", "dirtyStats", "dirtyCaptions", "dirtyUI"}

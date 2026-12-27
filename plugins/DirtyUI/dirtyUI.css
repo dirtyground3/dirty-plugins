@@ -1,0 +1,178 @@
+/* DirtyUI's roles, filled from the suite theme. stash-colors.css paints Stash with them. */
+:root {
+  --dui-bg: var(--dirty-theme-bg);
+  --dui-sunken: color-mix(in srgb, var(--dirty-theme-bg) 90%, #000);
+  --dui-panel: var(--dirty-theme-panel);
+  --dui-raised: color-mix(in srgb, var(--dirty-theme-panel-alt) 90%, var(--dirty-theme-text));
+  --dui-raised-hover: color-mix(in srgb, var(--dirty-theme-panel-alt) 80%, var(--dirty-theme-text));
+  --dui-stripe: color-mix(in srgb, var(--dirty-theme-text) 4%, transparent);
+  --dui-field: color-mix(in srgb, var(--dirty-theme-text) 7%, transparent);
+  --dui-hover: color-mix(in srgb, var(--dirty-theme-text) 10%, transparent);
+  --dui-pressed: color-mix(in srgb, var(--dirty-theme-text) 20%, transparent);
+  --dui-line: color-mix(in srgb, var(--dirty-theme-text) 15%, transparent);
+  --dui-text: var(--dirty-theme-text);
+  --dui-muted: var(--dirty-theme-muted);
+  --dui-faint: color-mix(in srgb, var(--dirty-theme-muted) 70%, transparent);
+  --dui-link: var(--dirty-theme-primary);
+  --dui-link-hover: var(--dirty-theme-primary-strong);
+  --dui-accent: var(--dirty-theme-primary);
+  --dui-accent-hover: var(--dirty-theme-primary-strong);
+  --dui-accent-soft: color-mix(in srgb, var(--dui-accent) 40%, transparent);
+  --dui-on-accent: var(--dirty-theme-on-accent);
+  --dui-chip: color-mix(in srgb, var(--dirty-theme-primary) 20%, var(--dirty-theme-panel-alt));
+  --dui-on-chip: var(--dirty-theme-text);
+  --dui-danger: var(--dirty-ui-danger);
+  --dui-success: var(--dirty-ui-success);
+  --dui-warning: var(--dirty-ui-warning);
+  --dui-radius: var(--dirty-theme-radius);
+  --dui-control-radius: var(--dirty-theme-button-radius);
+  --dui-card-shadow: 0 0 0 1px var(--dui-line);
+  --dui-popup-shadow: var(--dirty-ui-shadow);
+}
+
+/* De Stijl fills its controls with the blue block colour; its primary is an ink for text. */
+.dirty-ui-theme-destijl,
+.dirty-ui-theme-destijl-dark {
+  --dui-line: var(--dirty-ui-border-soft);
+  --dui-accent: var(--dirty-theme-secondary);
+  --dui-accent-hover: color-mix(in srgb, var(--dirty-theme-secondary) 80%, #fff);
+}
+
+/* StockStash is Stash's own look: the values its stylesheet has. */
+.dirty-ui-theme-stockstash {
+  --dui-line: var(--dirty-ui-border-soft);
+  --dui-sunken: #192127;
+  --dui-raised: #394b59;
+  --dui-raised-hover: #2a3742;
+  --dui-field: rgba(16, 22, 26, 0.3);
+  --dui-hover: rgba(138, 155, 168, 0.15);
+  --dui-pressed: rgba(138, 155, 168, 0.3);
+  --dui-link: #48aff0;
+  --dui-link-hover: #48aff0;
+  --dui-accent: #137cbd;
+  --dui-accent-hover: #10659a;
+  --dui-on-accent: #fff;
+  --dui-chip: #bfccd6;
+  --dui-on-chip: #182026;
+}
+
+/* Page and header */
+body {
+  background-attachment: fixed;
+  background-image: none;
+}
+
+.dirty-ui-theme-arcade body {
+  font-family: var(--dirty-theme-font);
+}
+
+.top-nav.navbar.bg-dark,
+.top-nav .navbar-collapse.bg-dark {
+  background-color: var(--dui-panel) !important;
+}
+
+.top-nav.navbar {
+  box-shadow: 0 1px 0 var(--dui-line);
+}
+
+/* Shapes: corners inside button groups keep Bootstrap's own rules. */
+.btn,
+.form-control,
+.text-input,
+.input-control,
+.custom-select {
+  border-radius: var(--dui-control-radius);
+}
+
+.card,
+.modal-content,
+.popover,
+div.dropdown-menu,
+div.react-select__menu {
+  border-radius: var(--dui-radius);
+}
+
+.card:not(.dirty-ui-panel) {
+  box-shadow: var(--dui-card-shadow);
+}
+
+.modal-content,
+.popover,
+div.dropdown-menu,
+div.react-select__menu {
+  border: 1px solid var(--dui-line);
+  box-shadow: var(--dui-popup-shadow);
+}
+
+.modal-content,
+.grid-card {
+  overflow: hidden;
+}
+
+/* Cards answer the pointer. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .grid-card {
+    transition: box-shadow 140ms ease, transform 140ms ease;
+  }
+
+  .grid-card:hover {
+    box-shadow: 0 0 0 1px var(--dui-accent), var(--dui-popup-shadow);
+    transform: translateY(-2px);
+  }
+}
+
+.tag-item {
+  border-radius: var(--dui-control-radius);
+}
+
+:focus-visible {
+  outline: 2px solid var(--dirty-ui-focus);
+  outline-offset: 2px;
+}
+
+/* Additions */
+.dui-card-performers {
+  color: var(--dui-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dui-card-performers a {
+  color: var(--dui-link);
+}
+
+/* In the header the menu's button looks like Stash's icon buttons beside it. */
+#root .top-nav .dui-theme-menu .dirty-ui-action-menu-toggle {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--dui-text) !important;
+}
+
+#root .top-nav .dui-theme-menu .dirty-ui-action-menu-toggle:hover,
+#root .top-nav .dui-theme-menu.show .dirty-ui-action-menu-toggle {
+  background: var(--dui-hover) !important;
+}
+
+.dui-theme-menu .dirty-ui-action-menu-toggle::after {
+  display: none;
+}
+
+.dui-theme-option[aria-current]::after {
+  content: "✓";
+  float: right;
+  margin-left: 1rem;
+}
+
+.react-select__control div.react-select__placeholder {
+  color: var(--dui-muted);
+}
+
+/* Other plugins: these tag panels write white text for Stash's dark pages, so light themes keep them dark. */
+:is(.dirty-ui-theme-paper, .dirty-ui-theme-destijl)
+  :is(.details-tags-overhaul, .edit-tags-overhaul, .performer-tags-overhaul) {
+  background: #2b2d31;
+  border-radius: var(--dui-radius);
+  padding: 0.75rem;
+}

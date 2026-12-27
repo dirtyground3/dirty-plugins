@@ -23,7 +23,7 @@ function alerts(h) {
   return notices;
 }
 
-test("the six sibling entries share one recovery notice when the hub is missing", () => {
+test("the sibling entries share one recovery notice when the hub is missing", () => {
   const h = createHubHarness();
   const notices = alerts(h);
   for (const name of [
@@ -31,6 +31,7 @@ test("the six sibling entries share one recovery notice when the hub is missing"
     "DirtyStats",
     "DirtyRank",
     "DirtyTasks",
+    "DirtyUI",
     "DirtyFileExtractor",
     "DirtyCaptions",
   ]) {
