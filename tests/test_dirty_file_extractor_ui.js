@@ -78,6 +78,7 @@ const deferred = () => {
     h.observers.every(observer => observer.disconnected),
     "unmounted actions release their observers",
   );
+  assert.equal(h.widths.size, 0);
   assert.ok([...h.window.handlers.values()].every(set => !set.size));
   assert.equal(h.toolbar.style.minWidth, "");
 

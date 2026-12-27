@@ -80,6 +80,7 @@ function createExtractorHarness(options = {}) {
     notifications = [],
     writes = [],
     observers = [],
+    widths = new Set(),
     errors = [];
   let owner,
     fieldAction,
@@ -97,7 +98,9 @@ function createExtractorHarness(options = {}) {
   toggle.clicks = 0;
   toggle.click = () => toggle.clicks++;
   root.clientWidth = 1200;
-  toolbar.getBoundingClientRect = () => ({ width: 760 });
+  toolbar.getBoundingClientRect = () => {
+    throw new Error("Measuring the toolbar at every change of a list lays out the whole page");
+  };
   toolbar.querySelector = () => (toolbar.classList.contains("has-selection") ? toggle : null);
   root.querySelector = selector =>
     selector === ".filtered-list-toolbar" ? toolbar : toolbar.classList.contains("has-selection") ? toggle : null;
@@ -176,6 +179,18 @@ function createExtractorHarness(options = {}) {
         this.disconnected = true;
       }
     },
+    ResizeObserver: class {
+      constructor(callback) {
+        this.callback = callback;
+      }
+      observe(target) {
+        widths.add(this);
+        this.callback([{ target, borderBoxSize: [{ inlineSize: 760 }] }]);
+      }
+      disconnect() {
+        widths.delete(this);
+      }
+    },
   });
   require("./shared_runtime").installRegistration(window, { error: (...args) => errors.push(args) });
   // The hub's real folder picker, over this harness's DOM, GraphQL and dialog fakes.
@@ -223,6 +238,7 @@ function createExtractorHarness(options = {}) {
     errors,
     notifications,
     observers,
+    widths,
     document,
     load,
     flush,

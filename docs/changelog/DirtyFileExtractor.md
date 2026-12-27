@@ -2,6 +2,9 @@
 
 Newest first. Each GitHub Release of DirtyFileExtractor uses the entry that names its version.
 
+- **DirtyFileExtractor 1.2.1:** long lists scroll more smoothly. The plugin no longer measures the page each time a list
+  changes.
+
 - **DirtyFileExtractor 1.2.0:** no Python needed.
   - Python is no longer needed. DirtyPlugins now includes the program that does the
     server work, for Windows, Linux and macOS.

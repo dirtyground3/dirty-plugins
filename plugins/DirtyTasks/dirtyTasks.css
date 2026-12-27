@@ -328,7 +328,7 @@
   color: var(--dirty-ui-on-warning);
 }
 
-.dirty-tasks-organization-notes > div + div {
+.dirty-tasks-organization-notes > div:not(:first-child) {
   margin-top: 0.35rem;
 }
 
@@ -377,7 +377,7 @@
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem 1rem;
   min-height: 2.9rem; margin: 0; padding-block: .25rem;
 }
-.dirty-tasks-encoding-rows > * + * { border-top: 1px solid var(--dirty-ui-border-soft); }
+.dirty-tasks-encoding-rows > :where(:not(:first-child)) { border-top: 1px solid var(--dirty-ui-border-soft); }
 .dirty-ui-row-editor.dirty-tasks-encoding-rows { padding-block: 0 .25rem; border-top: 1px solid var(--dirty-ui-border-soft); }
 .dirty-tasks-encoding-rows label { font-size: 1rem; font-weight: normal; }
 .dirty-tasks-encoding-rows .dirty-ui-field-error, .dirty-tasks-encoding-rows > p { grid-column: 1 / -1; }

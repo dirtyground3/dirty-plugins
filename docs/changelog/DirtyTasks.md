@@ -2,6 +2,9 @@
 
 Newest first. Each GitHub Release of DirtyTasks uses the entry that names its version.
 
+- **DirtyTasks 1.2.1:** long lists of scenes and performers load faster. Two of the plugin's style rules made the browser
+  work through every card again when more were added. Nothing looks different.
+
 - **DirtyTasks 1.2.0:** no Python needed, automatic tasks without an open tab, encoding profiles, video repair and parallel encoding.
   - Python is no longer needed. DirtyPlugins now includes the program that does the
     server work, for Windows, Linux and macOS.

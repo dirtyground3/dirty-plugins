@@ -56,7 +56,7 @@ mount the host export directory into the container, then enter that container
 path in the plugin setting. The mounted directory must be writable by the user
 running Stash.
 
-Use **Browse…** beside **Destination folder** on the shared settings page to navigate directories exposed
+Use **Browse…** beside **Destination folder** in the plugin's settings to navigate directories exposed
 by the Stash server and save the selected path. The standard **Edit** button is
 still available for entering a path manually. In Docker, the picker shows the
 container filesystem rather than host-only paths.

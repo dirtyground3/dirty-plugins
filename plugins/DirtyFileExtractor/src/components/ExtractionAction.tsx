@@ -16,11 +16,20 @@ export function ExtractionAction({ selection, controller }: ActionProps) {
   React.useEffect(() => {
     const root = anchor.current?.parentElement;
     if (!root) return;
+    // Told by the browser: measuring at every change of the list would lay out the whole page each time.
+    const width = new ResizeObserver(entries => {
+      const { borderBoxSize, target } = entries[entries.length - 1];
+      if (!target.classList.contains("has-selection")) normalToolbarWidth.current = borderBoxSize[0].inlineSize;
+    });
     function syncToolbar() {
       const toolbar = root!.querySelector<HTMLElement>(".filtered-list-toolbar");
       if (currentToolbar.current && currentToolbar.current !== toolbar) {
         currentToolbar.current.style.minWidth = "";
         currentToolbar.current.style.justifyContent = "";
+      }
+      if (currentToolbar.current !== toolbar) {
+        width.disconnect();
+        if (toolbar) width.observe(toolbar);
       }
       currentToolbar.current = toolbar;
       if (toolbar?.classList.contains("has-selection")) {
@@ -31,7 +40,6 @@ export function ExtractionAction({ selection, controller }: ActionProps) {
       } else if (toolbar) {
         toolbar.style.minWidth = "";
         toolbar.style.justifyContent = "";
-        normalToolbarWidth.current = toolbar.getBoundingClientRect().width;
       }
       const toggle = toolbar?.querySelector<HTMLButtonElement>(
         '.list-operations.dropdown button[aria-haspopup="true"][aria-expanded="true"]',
@@ -54,6 +62,7 @@ export function ExtractionAction({ selection, controller }: ActionProps) {
     window.addEventListener("resize", syncToolbar);
     return () => {
       observer.disconnect();
+      width.disconnect();
       window.removeEventListener("resize", syncToolbar);
       if (currentToolbar.current) {
         currentToolbar.current.style.minWidth = "";
