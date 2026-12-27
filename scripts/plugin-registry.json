@@ -76,8 +76,12 @@
     "directory": "DirtyUI",
     "id": "dirtyUI",
     "entry": "dirtyUI.js",
+    "chunks": {
+      "src/SettingsPanel.tsx": "assets/dirtyUISettings.js"
+    },
     "generatedImports": [
-      "dirtyPlugins"
+      "dirtyPlugins",
+      "dirtyUI"
     ]
   }
 ]

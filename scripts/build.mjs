@@ -38,6 +38,9 @@ const SOURCE_RULES = [
   [/["'`](docsCapture|censorMedia)["'`]/, "read documentation capture mode through DirtyPlugins.captureEnabled"],
 ];
 
+/** Stash loads every style sheet on every page, where such a rule has whole lists of cards styled again. */
+const SIBLING_OF_ANYTHING = /[+~]\s*\*|\bdiv\s*[+~]\s*div\b/;
+
 /** Checks the manifest and returns the plugin's install files. */
 function validatePlugin(plugin, manifest, schemas, settings) {
   const fail = message => {
@@ -81,6 +84,8 @@ function validatePlugin(plugin, manifest, schemas, settings) {
     )
       continue;
     if (!fs.statSync(source, { throwIfNoEntry: false })?.isFile()) fail("missing install file " + file);
+    if (file.endsWith(".css") && SIBLING_OF_ANYTHING.test(fs.readFileSync(source, "utf8")))
+      fail(file + ": a rule for any element after another slows every page; use :not(:first-child)");
     const relative = path.relative(fs.realpathSync(pluginDirectory(plugin)), fs.realpathSync(source));
     if (relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative))
       fail("install source resolves outside the plugin: " + file);

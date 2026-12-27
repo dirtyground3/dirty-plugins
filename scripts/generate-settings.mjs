@@ -47,8 +47,10 @@ export function validateSchema(pluginId, schema) {
     if (!isObject(setting)) where("must be an object");
     for (const key of Object.keys(setting)) if (!SETTING_KEYS.includes(key)) where("has unknown key " + key);
     if (!TYPES.includes(setting.type)) where("needs a type of " + TYPES.join(", "));
+    // Only the settings page shows descriptions, and a hidden setting never reaches it.
     for (const key of ["displayName", "description"])
-      if (typeof setting[key] !== "string" || !setting[key].trim()) where("needs " + key);
+      if (key === "displayName" || !setting.hidden || setting[key] !== undefined)
+        if (typeof setting[key] !== "string" || !setting[key].trim()) where("needs " + key);
     const numeric = ["integer", "min", "max", "step"].filter(key => setting[key] !== undefined);
     if (setting.type !== "NUMBER" && numeric.length) where("uses " + numeric.join(", ") + " without type NUMBER");
     if (setting.integer !== undefined && typeof setting.integer !== "boolean") where("integer must be true or false");
@@ -158,6 +160,7 @@ export function loadSchema(pluginId) {
 export function settingsTables(schema) {
   const tables = {
     order: [],
+    labels: {},
     defaults: {},
     limits: {},
     options: {},
@@ -170,6 +173,7 @@ export function settingsTables(schema) {
   };
   for (const [name, setting] of Object.entries(schema.settings)) {
     tables.order.push(name);
+    tables.labels[name] = setting.displayName;
     if (setting.default !== undefined) tables.defaults[name] = setting.default;
     const limits = {};
     for (const key of ["min", "max", "step"]) if (setting[key] !== undefined) limits[key] = setting[key];
@@ -220,7 +224,18 @@ export function typescriptModule(pluginId, schema) {
   const tables = settingsTables(schema);
   return (
     header(pluginId, "//") +
-    ["order", "defaults", "limits", "options", "integers", "sections", "disabledWhen", "placeholders", "constants"]
+    [
+      "order",
+      "labels",
+      "defaults",
+      "limits",
+      "options",
+      "integers",
+      "sections",
+      "disabledWhen",
+      "placeholders",
+      "constants",
+    ]
       .map(name => "export const " + name + " = " + JSON.stringify(tables[name], null, 2) + ";\n")
       .join("")
   );

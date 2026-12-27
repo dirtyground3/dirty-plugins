@@ -1,0 +1,18 @@
+# DirtyUI release notes
+
+Newest first. Each GitHub Release of DirtyUI uses the entry that names its version.
+
+- **DirtyUI 1.0.0:** a new look for Stash's own pages, which stay the pages you know.
+  - Stash's pages, menus and dialogs take the colours of your Dirty Plugins theme. A button in the header switches the
+    theme from any page.
+  - Pick a look for the cards with one click: **Clean**, **Only pictures**, **Detailed** or **Like Stash**. **Fine-tune**
+    has every single choice, and your own look is kept when you try another.
+  - Arrange scene and performer cards yourself: click anything on the card in the preview to move it, change its size or
+    hide it. What shows while you point at a card can be different.
+  - **Masonry** gives every picture its own shape, without gaps. You choose how many columns there are at most.
+  - Lists load more as you scroll and stay fast, and going back returns to the card you left.
+  - The menu bar can show icons, names or both, in your order, with its own choice for phones. The filter bar can sit in
+    it.
+  - On phones the bar above a list is one row with buttons large enough for a finger.
+  - Studios and tags have compact cards.
+  - To keep Stash's colours, or those of another theme plugin, choose them under **Fine-tune → Pages**.

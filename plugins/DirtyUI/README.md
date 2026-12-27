@@ -1,15 +1,46 @@
 # DirtyUI
 
-DirtyUI gives Stash's own pages the look of the Dirty Plugins theme. It keeps every page Stash draws:
-it changes colours and shapes and adds a few small things, and removes nothing.
+DirtyUI gives Stash's own pages the look of your Dirty Plugins theme and lets you arrange cards, the menu bar and the
+filter bar. It keeps every page Stash draws. The other Dirty plugins do not need it.
+
+Install **DirtyUI** from the [package source](../../README.md#installation-from-stash), then refresh the Stash page. Its
+settings are in **Settings → Dirty Plugins → DirtyUI** and save automatically.
 
 ## Features
 
+### Theme
+
 - Stash's pages, menus and dialogs use the theme you choose for Dirty Plugins. **StockStash** keeps Stash's own colours.
 - **Theme** in the header switches the theme from any page.
-- Scene cards show the performers' names.
+- Stash's menu pages have icons that match the theme.
+- **Fine-tune → Pages** leaves the colours to Stash or another theme plugin. DirtyUI then only arranges cards and bars.
+
+### Cards
+
+- Pick a look with one click: **Clean**, **Only pictures**, **Detailed** or **Like Stash**. A look changes the cards, but
+  not the number of columns or which rating they show. Once you change something the cards have **Yours**, which is kept
+  while you try the others.
+- **Fine-tune** has a tab for all cards, one for scenes and one for performers. Click anything on the card in the preview
+  to move it, change its size or hide it, and choose **Hover** for what shows while you point at a card.
+- **Masonry** gives every picture its own shape, without gaps; **Rows** gives all cards the same one. The number of columns
+  is the most there are: a narrow window has fewer.
+- Studios and tags have compact cards. A tag without a picture is only its name and counts.
+
+### Lists
+
+- Lists load more as you scroll, and going back returns to the card you left.
+- The filter bar stands above the list or in the menu bar, where it has room. Hide or reorder its tools and the filters
+  beside the list.
+- On phones the bar is one row; its arrow opens the other tools.
+
+### Menu bar
+
+- Pages show icons, names or both. Click an entry in the settings to hide it, drag it to move it.
+- Phones, and any window narrower than 1200 pixels, can have their own.
 
 ## How it works
+
+DirtyUI adds to Stash's components and styles them; it replaces none.
 
 `stash-colors.css` repeats Stash's own colour rules with theme colours. After a Stash update, regenerate it from a
 running Stash and review the colours it lists as unmapped:
@@ -18,7 +49,8 @@ running Stash and review the colours it lists as unmapped:
 node plugins/DirtyUI/generate-colors.mjs http://localhost:9999
 ```
 
-`dirtyUI.css` holds the handwritten part: the colour roles, shapes and the additions.
+The other stylesheets are handwritten: `dirtyUI.css` for colour roles and shapes, `display.css` for cards and the menu
+bar, and `filters.css` for lists.
 
 ## License
 

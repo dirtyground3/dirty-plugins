@@ -20,6 +20,7 @@ async function main() {
     "dirtyRank",
     "dirtyStats",
     "dirtyTasks",
+    "dirtyUI",
     "extractScenes",
     "multiscreen",
   ]);
@@ -67,7 +68,7 @@ async function main() {
     );
     // Prose defaults in descriptions cannot drift from the schema.
     for (const [name, setting] of Object.entries(schema.settings)) {
-      const text = setting.description;
+      const text = setting.description || "";
       const label = id + "." + name;
       const stated = text.match(/Defaults to (-?[0-9.]*[0-9]|true|false)\b/);
       if (stated) assert.equal(String(setting.default), stated[1], label + " description states its default");
@@ -108,6 +109,12 @@ async function main() {
   assert.equal(generator.validateSchema("example", hidden), hidden);
   assert.deepEqual(Object.keys(generator.manifestSettings(hidden)), ["flag"]);
   assert.deepEqual(generator.settingsTables(hidden).order, ["count", "flag"]);
+  assert.deepEqual(generator.settingsTables(hidden).labels, { count: "Count", flag: "Flag" });
+  // No page shows a hidden setting's description, so only a visible one needs it.
+  const { description: _description, ...undescribed } = valid.settings.count;
+  const { validateSchema } = generator;
+  assert.doesNotThrow(() => validateSchema("example", { settings: { count: { ...undescribed, hidden: true } } }));
+  assert.throws(() => validateSchema("example", { settings: { count: undescribed } }), /needs description/);
   assert.deepEqual(generator.settingsTables(hidden).limits, { count: { min: 1, max: 4 } });
   const { default: _default, ...optionalCount } = valid.settings.count;
   const optional = { settings: { count: { ...optionalCount, placeholder: "Automatic" } } };

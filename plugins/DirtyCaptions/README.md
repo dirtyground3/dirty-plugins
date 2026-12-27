@@ -18,8 +18,7 @@ MP4 `mov_text` captions.
    off** there.
 
 Automatic display is enabled initially. To change it, open **Settings →
-Plugins**, expand **DirtyCaptions**, and follow **Open Dirty Plugins settings**.
-The **DirtyCaptions** tab also lets you choose a preferred language. Its direct
+Dirty Plugins**. The **DirtyCaptions** tab also lets you choose a preferred language. Its direct
 route on your Stash server is `/plugins/dirty-plugins?plugin=dirtyCaptions`.
 
 ## Playback
@@ -191,7 +190,7 @@ browser-native fullscreen on mobile depends on its text-track support.
 
 | Symptom | What to check |
 | --- | --- |
-| DirtyCaptions is missing from the shared settings page | Install or update DirtyPlugins, reload plugins, and hard-refresh the browser. |
+| DirtyCaptions is missing from the Dirty Plugins settings | Install or update DirtyPlugins, reload plugins, and hard-refresh the browser. |
 | No embedded entry appears in the CC menu | Check that DirtyCaptions is enabled in Stash, **Load embedded captions** is on, and the file contains a supported, nonempty text subtitle track. Stash's Troubleshooting mode disables plugin JavaScript. |
 | Captions are available but do not appear automatically | Check **Show captions automatically**, then select the embedded track manually. An external caption already showing keeps priority. Subtitles appear only during their timed dialogue; the first line may begin well after the video starts. |
 | Caption loading is slow or times out | FFmpeg reads through the media container. Check server storage access, particularly network drives. Reopening the scene repeats extraction. |

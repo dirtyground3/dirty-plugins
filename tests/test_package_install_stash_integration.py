@@ -69,7 +69,7 @@ def main():
         for package_id, item in available.items():
             requires = [entry["package_id"] for entry in item["requires"] or []]
             assert requires == (["dirtyPlugins"] if package_id in public else []), (package_id, requires)
-        print("PASS: package source lists all seven plugins, then the system programs; each public plugin requires DirtyPlugins", flush=True)
+        print("PASS: package source lists all plugins, then the system programs; each public plugin requires DirtyPlugins", flush=True)
 
         # installPackages installs exactly the listed IDs; like Stash's UI, add each declared requirement.
         requested = list(public)
@@ -108,7 +108,7 @@ def main():
             with urllib.request.urlopen(fixture.url + "/plugin/" + plugin["id"] + "/javascript") as response:
                 served = response.read()
             assert served == runtime_path(plugin["directory"], plugin["entry"]).read_bytes() + b"\n", plugin["id"]
-        print("PASS: all seven load at their manifest versions and serve their staged release bundles"
+        print("PASS: all load at their manifest versions and serve their staged release bundles"
               + (" (enabled after install: " + ", ".join(disabled) + ")" if disabled else ""), flush=True)
 
         settings = fixture.operation("dirtyPlugins", "getAllSettings")

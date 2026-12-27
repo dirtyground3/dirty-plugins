@@ -1,0 +1,2137 @@
+/*
+ * What cards and the menu bar show, and how. The settings are one attribute on <html>, such as
+ * data-dui="sceneDate:false cardRating:badge …". A rule here exists only for a value that differs
+ * from Stash's own look, so without the attribute Stash looks like itself.
+ *
+ * Pages hold hundreds of cards, and pointing at one restyles it. So rules for cards end in a class and do
+ * without :has(), which made that ten times slower; what a card holds is told by classes instead.
+ */
+
+/* All cards */
+[data-dui~="cardCorners:square"] .grid-card {
+  border-radius: 0;
+}
+
+[data-dui~="cardCorners:small"] .grid-card {
+  border-radius: 0.5rem;
+}
+
+[data-dui~="cardCorners:large"] .grid-card {
+  border-radius: 1.25rem;
+}
+
+/* Only in a grid, whose cards Stash gives a width; other cards have a place of their own. */
+.grid-card[style*="width"] {
+  margin: calc(var(--dui-cardRowGap, 10) * 0.5px) calc(var(--dui-cardGap, 10) * 0.5px);
+}
+
+[data-dui~="cardOutline:false"] .grid-card {
+  box-shadow: none;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :is([data-dui~="cardHover:lift"], [data-dui~="cardHover:zoom"]) .grid-card {
+    transition: transform 140ms ease;
+  }
+
+  :is([data-dui~="cardHover:lift"], [data-dui~="cardHover:zoom"]) .grid-card:hover {
+    box-shadow: 0 0 0 1px var(--dui-accent), var(--dui-popup-shadow);
+  }
+
+  [data-dui~="cardHover:lift"] .grid-card:hover {
+    transform: translateY(-2px);
+  }
+
+  [data-dui~="cardHover:zoom"] .grid-card .thumbnail-section > a:first-child {
+    display: block;
+    overflow: hidden;
+  }
+
+  [data-dui~="cardHover:zoom"] .grid-card .thumbnail-section > a:first-child > :first-child {
+    transition: transform 200ms ease;
+  }
+
+  [data-dui~="cardHover:zoom"] .grid-card:hover .thumbnail-section > a:first-child > :first-child {
+    transform: scale(1.06);
+  }
+}
+
+/* Titles and names */
+:root {
+  --dui-title: var(--dui-text);
+  --dui-title-on-picture: #fff;
+  --dui-title-font: "Segoe UI Variable Display", "SF Pro Display", system-ui, "Segoe UI", Roboto, sans-serif;
+  --dui-title-weight: 600;
+}
+
+[data-dui~="cardTitleFont:theme"],
+[data-dui~="pageColors:stash"][data-dui~="cardTitleFont:clean"] {
+  --dui-title-font: var(--dui-theme-font, inherit);
+}
+
+[data-dui~="cardTitleFont:rounded"] {
+  --dui-title-font: ui-rounded, "Arial Rounded MT Bold", Quicksand, Nunito, "Trebuchet MS", sans-serif;
+}
+
+[data-dui~="cardTitleFont:serif"] {
+  --dui-title-font: "Iowan Old Style", "Sitka Heading", Palatino, Georgia, serif;
+}
+
+[data-dui~="cardTitleFont:narrow"] {
+  --dui-title-font: "Bahnschrift SemiCondensed", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", sans-serif;
+}
+
+[data-dui~="cardTitleFont:mono"] {
+  --dui-title-font: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+}
+
+[data-dui~="cardTitleWeight:regular"] {
+  --dui-title-weight: 400;
+}
+
+[data-dui~="cardTitleWeight:bold"] {
+  --dui-title-weight: 700;
+}
+
+[data-dui~="cardTitleColor:accent"] {
+  --dui-title: var(--dui-theme-title);
+  --dui-title-on-picture: var(--dui-theme-title-on-picture, var(--dui-theme-title));
+}
+
+[data-dui~="cardTitleColor:grey"] {
+  --dui-title: var(--dui-muted);
+  --dui-title-on-picture: #c9cdd2;
+}
+
+[data-dui~="cardTitleColor:custom"] {
+  --dui-title: var(--dui-cardTitleCustom);
+  --dui-title-on-picture: var(--dui-cardTitleCustom);
+}
+
+[data-dui~="cardTitleShadow:soft"] {
+  --dui-text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+[data-dui~="cardTitleShadow:strong"] {
+  --dui-text-shadow: 0 0 2px rgba(0, 0, 0, 0.8), 0 1px 3px rgba(0, 0, 0, 0.8), 0 0 8px rgba(0, 0, 0, 0.5);
+}
+
+[data-dui~="cardTitleShadow:light"] {
+  --dui-text-shadow: 0 0 2px rgba(255, 255, 255, 0.8), 0 0 7px rgba(255, 255, 255, 0.7);
+}
+
+/* Everything written on a picture has the same shadow: DirtyUI's texts and those Stash puts there. */
+.dui-areas,
+.dui-rating:not(.rating-banner),
+.grid-card :is(.scene-specs-overlay, .scene-interactive-speed-overlay, .studio-overlay a) {
+  text-shadow: var(--dui-text-shadow, none);
+}
+
+.grid-card :is(.card-section-title, .dui-title, .dui-card-performers) {
+  font-family: var(--dui-title-font);
+}
+
+.grid-card :is(.card-section .card-section-title, a.dui-title) {
+  color: var(--dui-title);
+  font-weight: var(--dui-title-weight);
+}
+
+[data-dui~="cardTextSize:small"] .grid-card .card-section {
+  font-size: 0.8rem;
+}
+
+[data-dui~="cardTextSize:small"] .grid-card .card-section-title {
+  font-size: 1rem;
+}
+
+[data-dui~="cardTextSize:large"] .grid-card .card-section {
+  font-size: 1.1rem;
+}
+
+[data-dui~="cardTextSize:large"] .grid-card .card-section-title {
+  font-size: 1.45rem;
+}
+
+[data-dui~="cardTextAlign:center"] .grid-card .card-section {
+  text-align: center;
+}
+
+[data-dui~="cardTextAlign:center"] .grid-card .card-section-title {
+  justify-content: center;
+}
+
+[data-dui~="cardRating:badge"] .grid-card .rating-banner {
+  border-radius: var(--dui-control-radius);
+  font-size: 0.75rem;
+  left: 0.5rem;
+  letter-spacing: 0;
+  line-height: 1.4;
+  padding: 0.1rem 0.45rem;
+  top: 0.5rem;
+  transform: none;
+}
+
+/* The select box has its place under a rating in the corner, so neither moves for the other. */
+[data-dui~="cardRating:badge"] .grid-card .card-controls,
+[data-dui~="sceneRatingBy:own"]:not([data-dui~="cardRating:ribbon"]) .scene-card .card-controls,
+[data-dui~="performerRatingBy:own"]:not([data-dui~="cardRating:ribbon"]) .performer-card .card-controls {
+  top: 2.4rem;
+}
+
+[data-dui~="sceneRatingBy:own"][data-dui~="cardRating:ring"] .scene-card .card-controls,
+[data-dui~="performerRatingBy:own"][data-dui~="cardRating:ring"] .performer-card .card-controls {
+  top: 3.3rem;
+}
+
+[data-dui~="sceneRating:false"] .grid-card.scene-card .card-controls,
+[data-dui~="performerRating:false"] .grid-card.performer-card .card-controls {
+  top: 0.7rem;
+}
+
+/* Selected cards */
+:is([data-dui~="cardSelected:border"], [data-dui~="cardSelected:both"], [data-dui~="cardSelected:shade"]) .dui-selected::after {
+  border: 3px solid var(--dui-accent);
+  border-radius: inherit;
+  /* A dark edge keeps the border in sight on a picture of its colour. */
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5);
+  content: "";
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: 5;
+}
+
+[data-dui~="cardSelected:shade"] .dui-selected::after {
+  background: color-mix(in srgb, var(--dui-accent) 40%, transparent);
+  border-width: 0;
+  box-shadow: none;
+}
+
+/* These looks have no box: holding a card selects it, so a held finger must not mark text or open a link's menu. */
+:is([data-dui~="cardSelected:border"], [data-dui~="cardSelected:shade"]) .grid-card .card-check {
+  display: none;
+}
+
+@media (hover: none), (pointer: coarse) {
+  :is([data-dui~="cardSelected:border"], [data-dui~="cardSelected:shade"]) .grid-card {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+}
+
+/* Switched off it still marks what is selected, which a click on another card adds to. */
+[data-dui~="sceneSelect:false"] .scene-card .card-check:not(:checked),
+[data-dui~="performerSelect:false"] .performer-card .card-check:not(:checked) {
+  display: none;
+}
+
+[data-dui~="cardLabels:true"] .grid-card:hover :is(.dui-rating, .rating-banner, .scene-specs-overlay) {
+  opacity: 1;
+}
+
+[data-dui~="cardLabels:true"] .grid-card:hover .studio-overlay {
+  opacity: 0.75;
+}
+
+@media (hover: hover) {
+  .grid-card .card-popovers {
+    transition: opacity 140ms ease;
+  }
+
+  /* Counts wait for the pointer, except on an arranged card, which has two states of its own. */
+  .grid-card:not(:hover, :focus-within, .dui-own) .card-popovers,
+  .grid-card:not(:hover, :focus-within) > hr {
+    opacity: 0;
+  }
+}
+
+/* The line above the counts belongs to them, so a card whose counts are all hidden has none. */
+.scene-card > hr,
+.performer-card > hr {
+  display: none;
+}
+
+.grid-card:is(.scene-card, .performer-card) > .card-popovers > * {
+  padding-top: 5px;
+  position: static;
+}
+
+.grid-card:is(.scene-card, .performer-card) > .card-popovers > *::before {
+  border-top: 1px solid var(--dui-line);
+  content: "";
+  inset: 0 0 auto;
+  position: absolute;
+}
+
+/* Text on the picture: both share the card's first row, and the text lets the pointer through. */
+[data-dui~="sceneText:picture"] .grid-card.scene-card,
+[data-dui~="performerText:picture"] .grid-card.performer-card {
+  align-content: start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+:is([data-dui~="sceneText:picture"] .grid-card.scene-card, [data-dui~="performerText:picture"] .grid-card.performer-card)
+  > :is(.thumbnail-section, .card-section) {
+  grid-area: 1 / 1;
+}
+
+:is([data-dui~="sceneText:picture"] .grid-card.scene-card, [data-dui~="performerText:picture"] .grid-card.performer-card)
+  > .card-section {
+  align-self: end;
+  background: linear-gradient(
+    transparent,
+    rgba(0, 0, 0, calc(var(--dui-shade) * 0.007)) 2rem,
+    rgba(0, 0, 0, calc(var(--dui-shade) * 0.01))
+  );
+  /* The margin leaves the text out of the card's height: only the picture sets it, and longer text is cut. */
+  margin-top: -100rem;
+  max-height: 100%;
+  overflow: hidden;
+  padding-bottom: 0.6rem;
+  padding-top: 2rem;
+  pointer-events: none;
+  text-shadow: var(--dui-text-shadow, none);
+  z-index: 2;
+}
+
+:is([data-dui~="sceneText:picture"] .grid-card.scene-card, [data-dui~="performerText:picture"] .grid-card.performer-card)
+  > .card-section
+  a {
+  pointer-events: auto;
+}
+
+:is([data-dui~="sceneText:picture"] .grid-card.scene-card, [data-dui~="performerText:picture"] .grid-card.performer-card)
+  > .card-section {
+  color: #fff;
+}
+
+:is([data-dui~="sceneText:picture"] .grid-card.scene-card, [data-dui~="performerText:picture"] .grid-card.performer-card)
+  > .card-section
+  :is(a, div, span, h5) {
+  color: inherit;
+}
+
+:is([data-dui~="sceneText:picture"] .grid-card.scene-card, [data-dui~="performerText:picture"] .grid-card.performer-card)
+  > .card-section
+  :is(.card-section-title, .dui-card-performers) {
+  color: var(--dui-title-on-picture);
+}
+
+/* The space under the counts goes with them, so a card without any ends with its picture. */
+:is([data-dui~="sceneText:picture"] .grid-card.scene-card, [data-dui~="performerText:picture"] .grid-card.performer-card)
+  > .card-popovers {
+  margin-bottom: 0;
+}
+
+:is([data-dui~="sceneText:picture"] .grid-card.scene-card, [data-dui~="performerText:picture"] .grid-card.performer-card)
+  > .card-popovers
+  > * {
+  margin-bottom: 10px;
+}
+
+[data-dui~="performerText:picture"] .grid-card.performer-card {
+  padding-bottom: 0;
+}
+
+/* There the counts open inside the picture, under the text, so the card keeps its size.
+   Closed they stay laid out: Stash places the lists that open from them by where they are. */
+@media (hover: hover) {
+  :is(
+    [data-dui~="sceneText:picture"] .grid-card.scene-card,
+    [data-dui~="performerText:picture"] .grid-card.performer-card
+  ) {
+    grid-template-rows: 1fr auto;
+  }
+
+  :is(
+    [data-dui~="sceneText:picture"] .grid-card.scene-card,
+    [data-dui~="performerText:picture"] .grid-card.performer-card
+  )
+    > .thumbnail-section {
+    grid-row: 1 / 3;
+  }
+
+  :is(
+    [data-dui~="sceneText:picture"] .grid-card.scene-card,
+    [data-dui~="performerText:picture"] .grid-card.performer-card
+  )
+    > .card-popovers {
+    background: var(--dui-panel);
+    grid-area: 2 / 1;
+    z-index: 2;
+  }
+
+  :is(
+    [data-dui~="sceneText:picture"] .grid-card.scene-card,
+    [data-dui~="performerText:picture"] .grid-card.performer-card
+  ):not(:hover, :focus-within)
+    > .card-popovers {
+    height: 0;
+    overflow: hidden;
+  }
+}
+
+/* Ratings: DirtyUI's own, for a field or a style that Stash's banner cannot show */
+[data-dui~="sceneRatingBy:own"] .scene-card .rating-banner:not(.dui-rating),
+[data-dui~="performerRatingBy:own"] .performer-card .rating-banner:not(.dui-rating) {
+  display: none;
+}
+
+.dui-rating {
+  --dui-rate-ink: var(--dui-rate-colour);
+  --dui-rate-start: var(--dui-rate-from);
+}
+
+[data-dui~="cardRatingColor:theme"] .dui-rating {
+  --dui-rate-ink: var(--dui-accent);
+  --dui-rate-start: color-mix(in srgb, var(--dui-accent) 60%, #fff);
+}
+
+:root:not([data-dui~="cardRatingColor:stash"], [data-dui~="cardRatingColor:theme"]) .dui-rating.rating-banner:not(.dui-rating-count) {
+  background: var(--dui-rate-colour);
+  color: var(--dui-rate-on);
+  text-shadow: none;
+}
+
+.dui-rating:not(.rating-banner) {
+  color: #fff;
+  font-weight: 700;
+  left: 0.5rem;
+  line-height: 1.3;
+  pointer-events: none;
+  position: absolute;
+  top: 0.5rem;
+  transition: opacity 0.5s;
+  z-index: 1;
+}
+
+.grid-card:hover .dui-rating {
+  opacity: 0;
+}
+
+[data-dui~="cardRatingColor:theme"] .dui-rating.rating-banner {
+  background: var(--dui-accent);
+  color: var(--dui-on-accent);
+}
+
+.dui-rating-number:not(.rating-banner) {
+  color: var(--dui-rate-ink);
+  font-size: 1.35rem;
+}
+
+.dui-rating-number.dui-rating-count {
+  color: #fff;
+}
+
+.dui-rating-stars > span {
+  background: linear-gradient(90deg, var(--dui-rate-start), var(--dui-rate-ink) calc(var(--dui-rate) * 1%), rgba(255, 255, 255, 0.35) 0);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.9));
+  font-size: 1.15rem;
+  letter-spacing: 0.05em;
+  line-height: 1;
+  text-shadow: none;
+}
+
+.dui-rating-ring:not(.rating-banner) {
+  background: conic-gradient(var(--dui-rate-start), var(--dui-rate-ink) calc(var(--dui-rate) * 1%), rgba(255, 255, 255, 0.25) 0);
+  border-radius: 50%;
+  display: grid;
+  font-size: 0.8rem;
+  height: 2.4rem;
+  padding: 0.22rem;
+  width: 2.4rem;
+}
+
+.dui-rating-ring > span {
+  align-items: center;
+  background: rgba(0, 0, 0, 0.78);
+  border-radius: 50%;
+  display: flex;
+  justify-content: center;
+}
+
+.dui-rating-bar:not(.rating-banner) {
+  align-items: center;
+  display: flex;
+  font-size: 0.8rem;
+  gap: 0.4rem;
+}
+
+.dui-rating-bar::before {
+  background: linear-gradient(90deg, var(--dui-rate-start), var(--dui-rate-ink) calc(var(--dui-rate) * 1%), rgba(255, 255, 255, 0.35) 0);
+  border-radius: 999px;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.8);
+  content: "";
+  height: 0.4rem;
+  width: 4.5rem;
+}
+
+/* Favourites */
+.grid-card :is(.favorite-button, .dui-favorite) svg {
+  zoom: calc(var(--dui-cardFavoriteSize, 100) * 1%);
+}
+
+[data-dui~="cardFavoriteColor:gold"] {
+  --dui-favorite: #ffc83d;
+}
+
+[data-dui~="cardFavoriteColor:pink"] {
+  --dui-favorite: #ff4fa3;
+}
+
+[data-dui~="cardFavoriteColor:green"] {
+  --dui-favorite: #3ddc84;
+}
+
+[data-dui~="cardFavoriteColor:white"] {
+  --dui-favorite: #fff;
+}
+
+[data-dui~="cardFavoriteColor:theme"] {
+  --dui-favorite: var(--dui-accent);
+}
+
+[data-dui] :is(.grid-card, .name-icons) button.favorite-button.favorite {
+  color: var(--dui-favorite, #ff7373) !important;
+}
+
+[data-dui~="cardFavoriteOff:always"] .grid-card button.btn.favorite-button.not-favorite {
+  opacity: 1;
+}
+
+[data-dui~="cardFavoriteIcon:none"] .grid-card .favorite-button {
+  display: none;
+}
+
+:is([data-dui~="cardFavoriteMark:border"], [data-dui~="cardFavoriteMark:glow"]) .dui-favorite-card::before {
+  border: 2px solid var(--dui-favorite, #ff7373);
+  border-radius: inherit;
+  content: "";
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: 4;
+}
+
+[data-dui~="cardFavoriteMark:glow"] .dui-favorite-card::before {
+  border-width: 0;
+  box-shadow: inset 0 0 1.4rem 0.2rem var(--dui-favorite, #ff7373);
+}
+
+/* The user's own arrangement: DirtyUI's places on Stash's card, each part in one of them */
+.dui-own .rating-banner:not(.dui-rating),
+.dui-own .scene-specs-overlay,
+.dui-own .studio-overlay,
+.dui-own .favorite-button,
+.dui-own .performer-card__country-flag,
+.dui-own > .card-section > a,
+/* The link around Stash's own flag, which the keyboard would still reach. */
+.dui-own > .thumbnail-section > a[href*="?c="],
+.dui-part > hr {
+  display: none;
+}
+
+.dui-own.performer-card {
+  padding-bottom: 0;
+}
+
+.dui-own :is(.scene-card-preview, .scene-card__description) {
+  margin-bottom: 0;
+}
+
+/* Only what another plugin added is still to be shown. */
+.dui-extra > :is(.scene-card__details, .performer-card__age, .dui-card-facts, .dui-card-performers) {
+  display: none;
+}
+
+.dui-own .performer-card-image {
+  display: block;
+}
+
+/* Without any text below, the card ends with its picture. */
+.dui-own > .card-section {
+  min-height: 0;
+  padding: 0;
+}
+
+.dui-area-below.dui-area-filled {
+  padding: 0.5rem 0.625rem 0.6rem;
+}
+
+.dui-extra > * {
+  margin: 0 0.625rem;
+}
+
+.dui-areas,
+.dui-row {
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.dui-areas {
+  color: #fff;
+  flex-direction: column;
+  inset: 0;
+  overflow: hidden;
+  position: absolute;
+  z-index: 2;
+}
+
+.dui-row {
+  align-items: flex-start;
+  gap: 0.5rem;
+  max-height: 100%;
+  min-height: 0;
+  padding: 0.5rem;
+}
+
+/* Text that does not fit loses its end, not its beginning. */
+.dui-row-bottom {
+  align-items: safe flex-end;
+  overflow: hidden;
+}
+
+.dui-part:is([data-part="sceneResolution"], [data-part="sceneDuration"], [data-part="sceneFileSize"]) {
+  letter-spacing: -0.03rem;
+}
+
+.dui-part[data-part="sceneResolution"] {
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.dui-row-text {
+  background: linear-gradient(
+    to var(--dui-shade-end, bottom),
+    transparent,
+    rgba(0, 0, 0, calc(var(--dui-shade) * 0.007)) 2rem,
+    rgba(0, 0, 0, calc(var(--dui-shade) * 0.01))
+  );
+}
+
+.dui-row-text-bottom {
+  padding-top: 2rem;
+}
+
+.dui-row-text-top {
+  --dui-shade-end: top;
+
+  padding-bottom: 2rem;
+}
+
+.dui-area {
+  min-width: 0;
+}
+
+/* A long title makes room for a logo or a label beside it, not the other way round. */
+.dui-row > .dui-area-labels {
+  flex-shrink: 0;
+  max-width: 50%;
+}
+
+/* Neither does it cut off a rating. */
+.dui-row > .dui-area-rating {
+  min-width: min-content;
+}
+
+/* Something in the middle is in the middle of the picture, whatever stands beside it. */
+.dui-row-middle > .dui-area:first-child,
+.dui-row-middle > .dui-area:last-child {
+  flex: 1 1 0;
+  min-width: min-content;
+}
+
+/* It gives way before anything beside it is cut off. */
+.dui-row-middle > .dui-area:is(.dui-area-top, .dui-area-bottom) {
+  flex-shrink: 1;
+}
+
+/* Places with a width of their own, and more if what they hold needs it; the one in the middle has the rest. */
+.dui-row-sized > .dui-area:is(:first-child, :last-child) {
+  flex: 0 1 auto;
+}
+
+.dui-row-sized > .dui-area.dui-area-sized {
+  max-width: none;
+  min-width: min-content;
+}
+
+/* A title without spaces, such as the name of a file, would push everything else off the card. */
+:is(.dui-area-sized, .dui-area-rating) > .dui-part:is([data-part="sceneTitle"], [data-part="performerName"]) {
+  min-width: 4.5rem;
+  overflow-wrap: anywhere;
+}
+
+.dui-part[data-part="sceneFilePath"] {
+  overflow-wrap: anywhere;
+}
+
+.dui-area-top,
+.dui-area-bottom {
+  margin: 0 auto;
+  text-align: center;
+}
+
+.dui-area-top-right,
+.dui-area-bottom-right {
+  margin-left: auto;
+  text-align: right;
+}
+
+.dui-row-sized > .dui-area:is(.dui-area-top, .dui-area-bottom) {
+  flex: 1 1 0;
+  margin: 0;
+}
+
+.dui-row-sized > .dui-area-labels:is(.dui-area-top, .dui-area-bottom) {
+  min-width: min-content;
+}
+
+.dui-part {
+  display: inline-block;
+  max-width: 100%;
+  /* Not "anywhere": beside a long title a label would become a column of single letters. */
+  overflow-wrap: break-word;
+  vertical-align: middle;
+}
+
+.dui-part:not(:last-child) {
+  margin-right: 0.45rem;
+}
+
+.dui-part.dui-part-blank {
+  display: contents;
+}
+
+.dui-part-ghost {
+  visibility: hidden !important;
+}
+
+.dui-part-wide {
+  display: block;
+  margin-right: 0 !important;
+}
+
+.dui-part :is(a, button, .performer-card__age) {
+  pointer-events: auto;
+}
+
+.dui-own .dui-title {
+  font-size: 1.15rem;
+  overflow: hidden;
+}
+
+.scene-card .dui-title,
+.dui-own .dui-description {
+  -webkit-box-orient: vertical;
+  display: -webkit-box;
+  -webkit-line-clamp: var(--dui-sceneTitleLines, 2);
+}
+
+.dui-own .dui-description {
+  overflow: hidden;
+}
+
+[data-dui~="cardTextSize:small"] .dui-own :is(.dui-areas, .card-section) {
+  font-size: 0.8rem;
+}
+
+[data-dui~="cardTextSize:small"] .dui-own .dui-title {
+  font-size: 1rem;
+}
+
+[data-dui~="cardTextSize:large"] .dui-own :is(.dui-areas, .card-section) {
+  font-size: 1.1rem;
+}
+
+[data-dui~="cardTextSize:large"] .dui-own .dui-title {
+  font-size: 1.45rem;
+}
+
+.dui-areas :is(.dui-card-performers, .dui-card-performers a, .performer-disambiguation, .dui-studio) {
+  color: inherit;
+}
+
+.grid-card .dui-areas a.dui-title {
+  color: var(--dui-title-on-picture);
+}
+
+.dui-studio img {
+  height: 1.6rem;
+  max-width: 6rem;
+  object-fit: contain;
+}
+
+.dui-own .dui-part .fi {
+  aspect-ratio: 3 / 2;
+  bottom: auto;
+  display: inline-block;
+  height: auto;
+  line-height: 0;
+  min-height: 0;
+  position: static;
+}
+
+.dui-favorite {
+  background: none;
+  border: 0;
+  color: var(--dui-favorite, #ff7373);
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.9));
+  font-size: 1.4rem;
+  line-height: 1;
+  padding: 0;
+}
+
+.dui-favorite-off {
+  color: #fff;
+  opacity: 0.45;
+}
+
+/* As on Stash's cards, the way to add a favourite shows while pointing at the card. */
+@media (hover: hover) {
+  [data-dui~="cardFavoriteOff:hover"] .grid-card:not(:hover, :focus-within, .dui-preview-own > *) .dui-favorite-off {
+    opacity: 0;
+  }
+}
+
+.dui-own .card-popovers {
+  background: none;
+  margin: 0;
+}
+
+.dui-areas .card-popovers .btn {
+  color: #fff;
+}
+
+/* A row of performer pictures shrinks together, until they are too small to tell anything. */
+[data-dui~="scenePerformerStyle:pictures"] .dui-areas .dui-card-performers {
+  display: flex;
+}
+
+[data-dui~="scenePerformerStyle:pictures"] .dui-areas .dui-card-performers a {
+  min-width: 1rem;
+}
+
+[data-dui~="scenePerformerStyle:pictures"] .dui-areas .dui-card-performers img {
+  margin-right: 0;
+  max-width: calc(100% - 0.2rem);
+}
+
+.dui-areas .dui-card-performers img {
+  aspect-ratio: 1;
+  height: auto;
+}
+
+.dui-part > .dui-rating-bar::before {
+  min-width: 0;
+}
+
+/* In a place the rating stands with the others; only a ribbon still crosses its corner. */
+.dui-own .grid-card:hover .dui-rating,
+.dui-own:hover .dui-rating {
+  opacity: 1;
+}
+
+.dui-part > .dui-rating,
+.dui-part > .dui-rating:not(.rating-banner) {
+  left: auto;
+  position: static;
+  /* "Rating: 4" stays on one line, however little room there is. */
+  white-space: nowrap;
+}
+
+.dui-part > .dui-rating.rating-banner {
+  border-radius: var(--dui-control-radius);
+  font-size: 0.75rem;
+  letter-spacing: 0;
+  line-height: 1.4;
+  padding: 0.1rem 0.45rem;
+  text-shadow: none;
+  transform: none;
+}
+
+:is(.dui-area-top-left, .dui-area-top-right) .dui-part > .dui-rating-ribbon {
+  border-radius: 0;
+  font-size: 1rem;
+  left: -48px;
+  letter-spacing: 1px;
+  line-height: 1.6rem;
+  padding: 6px 45px;
+  position: absolute;
+  top: 14px;
+  transform: rotate(-36deg);
+}
+
+.dui-area-top-right .dui-part > .dui-rating-ribbon {
+  left: auto;
+  right: -48px;
+  transform: rotate(36deg);
+}
+
+/* As a part, the select box always has its room; only its look waits for the pointer. */
+.dui-own .card-check {
+  display: none;
+}
+
+.dui-check {
+  accent-color: var(--dui-accent);
+  cursor: pointer;
+  display: block;
+  height: 1.2rem;
+  margin: 0;
+  opacity: 0;
+  pointer-events: auto;
+  position: relative;
+  transition: opacity 200ms ease;
+  width: 1.2rem;
+  /* Above a ribbon in its corner. */
+  z-index: 1;
+}
+
+.grid-card:hover .dui-check,
+.dui-check:checked,
+.dui-check:focus-visible {
+  opacity: 0.85;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .dui-check:not(:checked) {
+    opacity: 0.4;
+  }
+}
+
+.dui-preview-own .dui-check {
+  opacity: 0.85;
+}
+
+.dui-preview-rest .dui-check:not(:checked) {
+  opacity: 0.4 !important;
+}
+
+.grid-card.scene-card {
+  --dui-shade: var(--dui-sceneShade, 80);
+}
+
+.grid-card.performer-card {
+  --dui-shade: var(--dui-performerShade, 80);
+}
+
+[data-dui~="sceneText:picture"] .grid-card.scene-card :is(.scene-card-preview, .scene-card__details) {
+  margin-bottom: 0;
+}
+
+[data-dui~="sceneText:picture"] .grid-card.scene-card .progress-bar {
+  bottom: 0;
+  z-index: 3;
+}
+
+[data-dui~="sceneText:picture"] .grid-card.scene-card .scene-specs-overlay {
+  bottom: auto;
+  top: 0.5rem;
+}
+
+[data-dui~="sceneText:picture"] .grid-card.scene-card .studio-overlay {
+  top: 2.2rem;
+}
+
+/* A description would cover the picture, so it waits for the pointer. */
+@media (hover: hover) {
+  [data-dui~="sceneText:picture"] .grid-card.scene-card:not(:hover, :focus-within) .scene-card__description {
+    display: none;
+  }
+}
+
+/* While a scene's video plays nothing is written over it; an arranged card has its own hover state for that. */
+@media (hover: hover) {
+  [data-dui~="sceneText:picture"] .grid-card.scene-card > .card-section {
+    transition: opacity 200ms ease;
+  }
+
+  /* The buttons are those other plugins put on the picture. */
+  [data-dui~="scenePreview:clean"][data-dui~="sceneVideo:true"] .scene-card:hover:not(.dui-preview-own > *) > button,
+  [data-dui~="scenePreview:clean"][data-dui~="sceneVideo:true"] .scene-card:hover:not(.dui-preview-own > *) > .thumbnail-section > button,
+  [data-dui~="scenePreview:clean"][data-dui~="sceneVideo:true"] .scene-card:hover:not(.dui-preview-own > *) :is(.rating-banner, .dui-rating):not(.dui-part *),
+  [data-dui~="scenePreview:clean"][data-dui~="sceneVideo:true"] .scene-card:hover:not(.dui-preview-own > *) .scene-specs-overlay,
+  [data-dui~="scenePreview:clean"][data-dui~="sceneVideo:true"] .scene-card:hover:not(.dui-preview-own > *) .studio-overlay,
+  [data-dui~="scenePreview:clean"][data-dui~="sceneVideo:true"] .scene-card:hover:not(.dui-preview-own > *) .scene-interactive-speed-overlay,
+  [data-dui~="scenePreview:clean"][data-dui~="sceneVideo:true"][data-dui~="sceneText:picture"] .scene-card:hover > .card-section {
+    opacity: 0 !important;
+    pointer-events: none;
+    visibility: hidden;
+  }
+}
+
+/* The two states of an arranged card. Both are laid out all the time: Stash places the lists that open from counts by
+   where those are. The keyboard brings up the second one too, see keys.ts. */
+.dui-states {
+  display: grid;
+}
+
+.dui-states > .dui-area {
+  grid-area: 1 / 1;
+}
+
+.dui-pointed,
+.dui-idle {
+  visibility: hidden;
+}
+
+@media (hover: hover) {
+  .dui-part-fresh {
+    transition: opacity 160ms ease;
+  }
+
+  .dui-pointed .dui-part-fresh {
+    opacity: 0;
+  }
+
+  .dui-own:is(:hover, [data-dui-keys]) .dui-rest {
+    visibility: hidden;
+  }
+
+  .dui-own:is(:hover, [data-dui-keys]) .dui-pointed {
+    visibility: visible;
+  }
+
+  .dui-own:is(:hover, [data-dui-keys]) .dui-rest .dui-part-fresh {
+    opacity: 0;
+  }
+
+  .dui-own:is(:hover, [data-dui-keys]) .dui-pointed .dui-part-fresh {
+    opacity: 1;
+  }
+}
+
+/* On the way back to a list, until the cards that were on the screen are there again. */
+[data-dui-returning] .item-list-container .row {
+  opacity: 0;
+}
+
+/* A part of another size grows from the one it had: the state that is not seen has it in the other one's size. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .dui-part-grows {
+    transform-origin: left top;
+    transition: transform 160ms ease;
+  }
+
+  .dui-pointed .dui-part-grows,
+  .dui-own:is(:hover, [data-dui-keys]) .dui-rest .dui-part-grows {
+    transform: scale(var(--dui-from));
+  }
+
+  .dui-own:is(:hover, [data-dui-keys]) .dui-pointed .dui-part-grows {
+    transform: none;
+  }
+
+  [data-dui~="cardTextAlign:center"] .dui-area-below > .dui-part-grows {
+    transform-origin: top;
+  }
+}
+
+[data-dui~="performerText:picture"] .grid-card.performer-card .fi {
+  bottom: auto;
+  top: 3rem;
+}
+
+[data-dui~="performerText:picture"] .grid-card.performer-card .performer-card-image {
+  display: block;
+}
+
+/* Scene card */
+[data-dui~="sceneShape:classic"] .grid-card .scene-card-preview {
+  aspect-ratio: 4 / 3;
+}
+
+[data-dui~="sceneShape:square"] .grid-card .scene-card-preview {
+  aspect-ratio: 1;
+}
+
+[data-dui~="sceneShape:tall"] .grid-card .scene-card-preview {
+  aspect-ratio: 2 / 3;
+}
+
+[data-dui~="sceneFit:whole"] .grid-card .scene-card-preview :is(.scene-card-preview-image, .scene-card-preview-video) {
+  background: #000;
+  object-fit: contain;
+  object-position: center;
+}
+
+.scene-card .card-section-title .TruncatedText {
+  -webkit-line-clamp: var(--dui-sceneTitleLines, 2) !important;
+}
+
+.scene-card .scene-card__description {
+  -webkit-line-clamp: var(--dui-sceneDescriptionLines, 3) !important;
+}
+
+[data-dui~="sceneStudio:false"] .grid-card.scene-card .studio-overlay,
+[data-dui~="sceneRating:false"] .grid-card.scene-card .rating-banner:not(.dui-part *),
+[data-dui~="sceneResolution:false"] .grid-card.scene-card .overlay-resolution,
+[data-dui~="sceneDuration:false"] .grid-card.scene-card .overlay-duration,
+[data-dui~="sceneProgress:false"] .grid-card.scene-card .progress-bar,
+[data-dui~="sceneHeatmap:false"] .grid-card.scene-card .interactive-heatmap,
+[data-dui~="sceneSpeed:false"] .grid-card.scene-card .scene-interactive-speed-overlay,
+[data-dui~="sceneVideo:false"] .grid-card.scene-card .scene-card-preview-video,
+[data-dui~="sceneScrubber:false"] .grid-card.scene-card .preview-scrubber,
+[data-dui~="sceneTitle:false"] .grid-card.scene-card .card-section-title,
+:is([data-dui~="sceneDate:year"], [data-dui~="sceneDate:none"]) .grid-card.scene-card .scene-card__date,
+[data-dui~="sceneDescription:false"] .grid-card.scene-card .scene-card__description:not(.dui-part *),
+:is([data-dui~="sceneTags:false"] .grid-card.scene-card .card-popovers:not(.dui-part *), .scene-card .dui-part:not([data-counts~="sceneTags"]) > .card-popovers) > .tag-count,
+:is([data-dui~="scenePerformerCount:false"] .grid-card.scene-card .card-popovers:not(.dui-part *), .scene-card .dui-part:not([data-counts~="scenePerformerCount"]) > .card-popovers) > .performer-count,
+:is([data-dui~="sceneGroups:false"] .grid-card.scene-card .card-popovers:not(.dui-part *), .scene-card .dui-part:not([data-counts~="sceneGroups"]) > .card-popovers) > .group-count,
+:is([data-dui~="sceneMarkers:false"] .grid-card.scene-card .card-popovers:not(.dui-part *), .scene-card .dui-part:not([data-counts~="sceneMarkers"]) > .card-popovers) > .marker-count,
+:is([data-dui~="sceneGalleries:false"] .grid-card.scene-card .card-popovers:not(.dui-part *), .scene-card .dui-part:not([data-counts~="sceneGalleries"]) > .card-popovers) > .gallery-count,
+:is([data-dui~="sceneOrganized:false"] .grid-card.scene-card .card-popovers:not(.dui-part *), .scene-card .dui-part:not([data-counts~="sceneOrganized"]) > .card-popovers) > .organized,
+:is([data-dui~="sceneOCount:false"] .grid-card.scene-card .card-popovers:not(.dui-part *), .scene-card .dui-part:not([data-counts~="sceneOCount"]) > .card-popovers) > [data-action="o-counter"] {
+  display: none;
+}
+
+[data-dui~="sceneFileSize:true"] .grid-card.scene-card .overlay-filesize {
+  display: inline;
+}
+
+[data-dui~="sceneFilePath:true"] .grid-card.scene-card .file-path,
+[data-dui~="sceneCopies:true"] .grid-card.scene-card .other-copies:not(.dui-part *),
+.dui-part[data-counts~="sceneCopies"] .other-copies {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+/* Performer card */
+[data-dui~="performerShape:slim"] {
+  --dui-performer-shape: 9 / 16;
+}
+
+[data-dui~="performerShape:classic"] {
+  --dui-performer-shape: 3 / 4;
+}
+
+[data-dui~="performerShape:portrait"] {
+  --dui-performer-shape: 4 / 5;
+}
+
+:is([data-dui~="performerShape:square"], [data-dui~="performerShape:round"]) {
+  --dui-performer-shape: 1;
+}
+
+[data-dui~="performerShape:wide"] {
+  --dui-performer-shape: 4 / 3;
+}
+
+[data-dui~="performerShape:custom"] {
+  --dui-performer-shape: 100 / var(--dui-performerShapeHeight, 150);
+}
+
+.performer-card .performer-card-image {
+  aspect-ratio: var(--dui-performer-shape, 2 / 3);
+  height: auto;
+}
+
+:is([data-dui~="performerShape:round"], [data-dui~="performerShape:oval"]) .performer-card .performer-card-image {
+  border-radius: 50%;
+  padding: 0.75rem;
+}
+
+/* Half a circle on top, however tall the picture is. */
+[data-dui~="performerShape:arch"] .performer-card .performer-card-image {
+  border-radius: 50% 50% 0 0 / 33.34% 33.34% 0 0;
+}
+
+[data-dui~="performerShape:custom"] .performer-card .performer-card-image {
+  border-radius: calc(var(--dui-performerShapeCorners, 0) * 0.5%);
+}
+
+/*
+ * Masonry: each picture has its own shape and the cards stand in columns (src/masonry.ts), wide ones in several.
+ */
+.dui-masonry {
+  position: relative;
+}
+
+.dui-masonry > * {
+  content-visibility: visible !important;
+  margin: 0 !important;
+  position: absolute;
+  width: var(--dui-brick) !important;
+}
+
+:is(.dui-masonry, [data-dui~="sceneView:masonry"] .dui-preview-cards) > .scene-card .scene-card-preview {
+  aspect-ratio: auto;
+}
+
+/* The picture fills the place that has its shape, whatever is chosen for the video. */
+:is(.dui-masonry, [data-dui~="sceneView:masonry"] .dui-preview-cards) > .scene-card img.scene-card-preview-image {
+  object-fit: cover;
+}
+
+:is(.dui-masonry, [data-dui~="performerView:masonry"] .dui-preview-cards) > .performer-card .performer-card-image {
+  aspect-ratio: auto 2 / 3;
+  border-radius: calc(var(--dui-performerShapeCorners, 0) * 0.5%);
+  min-width: 0;
+  padding: 0;
+}
+
+/* A low picture has little room: what stands at its bottom stays whole, and the text above it comes closer. */
+:is(.dui-masonry > .grid-card, [data-dui~="performerView:masonry"] .dui-preview-cards > .performer-card, [data-dui~="sceneView:masonry"] .dui-preview-cards > .scene-card) .dui-row-bottom {
+  flex-shrink: 0;
+}
+
+:is(.dui-masonry > .grid-card, [data-dui~="performerView:masonry"] .dui-preview-cards > .performer-card, [data-dui~="sceneView:masonry"] .dui-preview-cards > .scene-card) .dui-row-text-top {
+  margin-bottom: -1.5rem;
+}
+
+[data-dui~="performerFavorite:false"] .performer-card .favorite-button,
+[data-dui~="performerRating:false"] .performer-card .rating-banner:not(.dui-part *),
+[data-dui~="performerFlag:false"] .performer-card .performer-card__country-flag,
+[data-dui~="performerName:false"] .performer-card .performer-name:not(.dui-part *),
+[data-dui~="performerDisambiguation:false"] .performer-card .performer-disambiguation,
+[data-dui~="performerGender:false"] .performer-card .gender-icon:not(.dui-part *),
+[data-dui~="performerAge:false"] .performer-card .performer-card__age:not(.dui-part *),
+:is([data-dui~="performerScenes:false"] .performer-card .card-popovers:not(.dui-part *), .performer-card .dui-part:not([data-counts~="performerScenes"]) > .card-popovers) > .scene-count,
+:is([data-dui~="performerGroups:false"] .performer-card .card-popovers:not(.dui-part *), .performer-card .dui-part:not([data-counts~="performerGroups"]) > .card-popovers) > .group-count,
+:is([data-dui~="performerImages:false"] .performer-card .card-popovers:not(.dui-part *), .performer-card .dui-part:not([data-counts~="performerImages"]) > .card-popovers) > .image-count,
+:is([data-dui~="performerGalleries:false"] .performer-card .card-popovers:not(.dui-part *), .performer-card .dui-part:not([data-counts~="performerGalleries"]) > .card-popovers) > .gallery-count,
+:is([data-dui~="performerTags:false"] .performer-card .card-popovers:not(.dui-part *), .performer-card .dui-part:not([data-counts~="performerTags"]) > .card-popovers) > div:not([class]):has(> .tag-count),
+:is([data-dui~="performerOCount:false"] .performer-card .card-popovers:not(.dui-part *), .performer-card .dui-part:not([data-counts~="performerOCount"]) > .card-popovers) > [data-action="o-counter"] {
+  display: none !important;
+}
+
+/*
+ * Studios and tags: the logo in the shape of a scene's picture, the name below it, and the counts over the logo while
+ * the card is pointed at. A tag without a picture of its own needs no place for one.
+ */
+[data-dui~="cardOthers:clean"] .grid-card:is(.studio-card, .tag-card) {
+  align-content: start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+}
+
+[data-dui~="cardOthers:clean"] .grid-card:is(.studio-card, .tag-card) :is(.studio-card-header, .tag-card-header) {
+  aspect-ratio: 16 / 9;
+  background: color-mix(in srgb, var(--dui-text) 4%, transparent);
+  display: block;
+  height: auto;
+  line-height: 0;
+}
+
+[data-dui~="cardOthers:clean"] .grid-card:is(.studio-card, .tag-card) :is(.studio-card-image, .tag-card-image) {
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+  width: 100%;
+}
+
+[data-dui~="cardOthers:clean"] .grid-card .studio-card-image {
+  padding: 9% 12%;
+}
+
+[data-dui~="cardOthers:clean"] .grid-card:is(.studio-card, .tag-card) > .card-section {
+  min-height: 0;
+  padding: 0.55rem 0.7rem 0.65rem;
+}
+
+[data-dui~="cardOthers:clean"] .grid-card:is(.studio-card, .tag-card) > .card-section .card-section-title {
+  margin: 0;
+}
+
+[data-dui~="cardOthers:clean"] .grid-card:is(.studio-card, .tag-card) > .card-section > :not(a) {
+  color: var(--dui-muted);
+  font-size: 0.85rem;
+  margin: 0.15rem 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-dui~="cardOthers:clean"] .grid-card:is(.studio-card, .tag-card) > hr {
+  display: none;
+}
+
+[data-dui~="cardOthers:clean"] .grid-card:is(.studio-card, .tag-card) > .card-popovers {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  margin: 0;
+  padding: 0 0.35rem 0.35rem;
+}
+
+@media (hover: hover) {
+  [data-dui~="cardOthers:clean"] .grid-card:is(.studio-card, .tag-card):not(.dui-bare-tag) > .thumbnail-section {
+    grid-area: 1 / 1;
+  }
+
+  [data-dui~="cardOthers:clean"] .grid-card:is(.studio-card, .tag-card):not(.dui-bare-tag) > .card-popovers {
+    align-self: end;
+    background: color-mix(in srgb, var(--dui-panel) 88%, transparent);
+    grid-area: 1 / 1;
+    padding: 0.15rem 0.35rem;
+    z-index: 2;
+  }
+}
+
+/* The name of a tag, and its counts beside it: all there is to it, so nothing waits for the pointer. */
+[data-dui~="cardOthers:clean"] .grid-card.dui-bare-tag {
+  align-content: center;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+[data-dui~="cardOthers:clean"] .grid-card.dui-bare-tag > .thumbnail-section {
+  position: static;
+}
+
+[data-dui~="cardOthers:clean"] .grid-card.dui-bare-tag > .thumbnail-section > .tag-card-header {
+  display: none;
+}
+
+[data-dui~="cardOthers:clean"] .grid-card.dui-bare-tag > .card-section {
+  grid-column: 1;
+}
+
+[data-dui~="cardOthers:clean"] .grid-card.dui-bare-tag > .card-popovers {
+  color: var(--dui-muted);
+  grid-column: 2;
+  opacity: 1;
+  /* Beside them is the place of the favourite's icon. */
+  padding: 0 2.75rem 0 0;
+}
+
+[data-dui~="cardOthers:clean"] .grid-card.dui-bare-tag .favorite-button {
+  bottom: auto;
+  padding: 0.4rem;
+  right: 0.4rem;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+[data-dui~="cardOthers:clean"] .grid-card.dui-bare-tag button.btn.favorite-button svg.fa-icon {
+  display: block;
+  height: 1.2rem;
+  margin: 0;
+  width: 1.2rem;
+}
+
+:is([data-dui~="cardSelected:box"], [data-dui~="cardSelected:both"])[data-dui~="cardOthers:clean"] .grid-card.dui-bare-tag > .card-section {
+  padding-left: 2.4rem;
+}
+
+/* DirtyUI's own texts */
+.dui-card-performers,
+.dui-card-facts {
+  color: var(--dui-muted);
+}
+
+.dui-card-performers {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dui-card-performers a {
+  color: var(--dui-link);
+}
+
+.dui-card-performers img {
+  border-radius: 50%;
+  height: 1.75rem;
+  margin: 0.1rem 0.25rem 0.1rem 0;
+  object-fit: cover;
+  object-position: top;
+  width: 1.75rem;
+}
+
+.dui-card-facts {
+  overflow-wrap: anywhere;
+}
+
+.performer-card .dui-card-facts {
+  margin-bottom: 0.35rem;
+}
+
+.dui-tags {
+  --dui-tag-height: 1.35rem;
+
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0.2rem 0;
+}
+
+/* Only whole lines, and never half a tag. */
+.dui-tags-cut {
+  max-height: calc(var(--dui-cardTagLines) * (var(--dui-tag-height) + 0.25rem) - 0.25rem);
+  overflow: hidden;
+}
+
+.dui-tag {
+  background: var(--dui-chip);
+  border-radius: 999px;
+  color: var(--dui-on-chip);
+  font-size: 0.75rem;
+  height: var(--dui-tag-height);
+  line-height: var(--dui-tag-height);
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0 0.5rem;
+  text-overflow: ellipsis;
+  text-shadow: none;
+  white-space: nowrap;
+}
+
+.dui-tag:hover {
+  background: var(--dui-accent);
+  color: var(--dui-on-accent);
+  text-decoration: none;
+}
+
+[data-dui~="cardTextAlign:center"] .dui-tags {
+  justify-content: center;
+}
+
+/* A page of its own is never the current one, though a plugin may copy the look of an entry that is. */
+.top-nav .navbar-nav > .nav-link > a.btn.active[target="_blank"]:not(:hover) {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--dui-text) !important;
+}
+
+.top-nav :is(.navbar-nav, .navbar-buttons) :is(svg, img):not(.dirty-ui-nav-icon *),
+.top-nav .dirty-ui-nav-icon {
+  zoom: calc(var(--dui-menuIconSize, 100) * 1%);
+}
+
+.top-nav .navbar-buttons {
+  align-items: center;
+}
+
+/*
+ * As large as the Dirty Plugins buttons, in a line no higher than Stash's icons of 14 pixels need, so every entry
+ * keeps one height. On a narrow page Stash's own rules size them with the rest.
+ */
+@media (min-width: 1200px) {
+  .top-nav .dui-page-icon {
+    height: 20px;
+    margin-block: -3px !important;
+    vertical-align: -0.125em;
+    width: 20px;
+  }
+
+  /* Sixteen pixels stay a whole number of pixels, which keeps their edges sharp. */
+  .top-nav .dui-page-icon[shape-rendering="crispEdges"] {
+    height: 16px;
+    margin-block: -1px !important;
+    width: 16px;
+  }
+}
+
+/* The gear turns while Stash works on a task, as Stash's own does. */
+@media (prefers-reduced-motion: no-preference) {
+  .dui-turning .dui-gear {
+    animation: dui-turn 2s linear infinite;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+}
+
+@keyframes dui-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Phones, once their menu is their own */
+@media (max-width: 1199.98px) {
+  [data-dui~="menuPhone:true"] .top-nav {
+    --dui-menuIconSize: var(--dui-menuPhoneIconSize);
+  }
+
+  [data-dui~="menuPhone:true"][data-dui~="menuPhoneStyle:names"] .top-nav .navbar-nav > .nav-link > a > svg,
+  [data-dui~="menuPhone:true"][data-dui~="menuPhoneStyle:icons"] .top-nav .navbar-nav > .nav-link > a > span {
+    display: none !important;
+  }
+}
+
+/* Buttons that do not fit beside the logo are in Stash's folded menu instead, which shows them on phones. */
+@media (max-width: 1199.98px) {
+  /* This bar grows with its icons and would cover the top of the page. */
+  .top-nav .navbar-buttons :is(svg, img):not(.dirty-ui-nav-icon *),
+  .top-nav .navbar-buttons .dirty-ui-nav-icon {
+    zoom: min(var(--dui-menuIconSize, 100) * 1%, 150%);
+  }
+
+  .top-nav[data-dui-crowded] .navbar-buttons > :is(.nav-utility, :has(.nav-utility)) {
+    display: none !important;
+  }
+
+  .top-nav[data-dui-crowded] .navbar-collapse .navbar-nav:last-child {
+    display: flex;
+    min-height: 3rem;
+  }
+}
+
+/* Menu bar. Below this width Stash folds the pages into its own menu, which keeps its look. */
+@media (min-width: 1200px) {
+  /* Entries that do not fit wrap to a second row, which shows when the More button opens it. */
+  .top-nav .navbar-collapse,
+  .top-nav .navbar-collapse > .navbar-nav:first-child {
+    min-width: 0;
+  }
+
+  .top-nav .navbar-collapse > .navbar-nav:first-child {
+    align-content: flex-start;
+    flex-wrap: wrap;
+    position: relative;
+  }
+
+  .top-nav .navbar-buttons {
+    flex-shrink: 0;
+  }
+
+  .top-nav .navbar-nav[data-dui-folded] {
+    height: var(--dui-menu-row);
+    isolation: isolate;
+    justify-content: flex-start;
+    padding-right: 3rem;
+    row-gap: 0.5rem;
+  }
+
+  .top-nav .navbar-nav[data-dui-folded]:not(:has(> .dui-menu-more[aria-expanded="true"])) > [data-dui-below] {
+    visibility: hidden;
+  }
+
+  .top-nav .navbar-nav:has(> .dui-menu-more[aria-expanded="true"])::before {
+    background: var(--dui-panel);
+    border: 1px solid var(--dui-line);
+    border-radius: 0 0 var(--dui-control-radius) var(--dui-control-radius);
+    box-shadow: 0 0.75rem 1.5rem rgba(0, 0, 0, 0.35);
+    content: "";
+    height: calc(var(--dui-menu-rest) + 0.75rem);
+    inset: calc(100% + 0.1rem) 0 auto -0.5rem;
+    position: absolute;
+    z-index: -1;
+  }
+
+  .top-nav .dui-menu-more:not([hidden]) {
+    align-items: center;
+    display: flex;
+    height: var(--dui-menu-row);
+    position: absolute;
+    right: 0;
+    top: 0;
+  }
+
+  /* The current page may be one of those behind the button. */
+  .top-nav .navbar-nav[data-dui-folded]:has(> [data-dui-below] .active) > .dui-menu-more {
+    color: var(--dui-link);
+  }
+
+  [data-dui~="menuStyle:names"] .top-nav .navbar-nav > .nav-link > a > svg {
+    display: none !important;
+  }
+
+  [data-dui~="menuStyle:icons"] .top-nav .donate > span {
+    display: none !important;
+  }
+
+  /* The name becomes a label under the icon while pointing at it. */
+  [data-dui~="menuStyle:icons"] .top-nav .navbar-nav > .nav-link > a {
+    position: relative;
+  }
+
+  [data-dui~="menuStyle:icons"] .top-nav .navbar-nav > .nav-link > a > svg {
+    margin-inline: 0 !important;
+  }
+
+  [data-dui~="menuStyle:icons"] .top-nav .navbar-nav > .nav-link > a > span {
+    background: var(--dui-panel);
+    border: 1px solid var(--dui-line);
+    border-radius: var(--dui-control-radius);
+    color: var(--dui-text);
+    left: 50%;
+    opacity: 0;
+    padding: 0.15rem 0.5rem;
+    pointer-events: none;
+    position: absolute;
+    top: calc(100% + 0.35rem);
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+
+  [data-dui~="menuStyle:icons"] .top-nav .navbar-nav > .nav-link > a:is(:hover, :focus-visible) > span {
+    opacity: 1;
+  }
+
+  [data-dui~="menuAlign:center"] .top-nav .navbar-collapse > .navbar-nav:first-child {
+    margin: 0 auto;
+  }
+
+  [data-dui~="menuAlign:spread"] .top-nav .navbar-collapse > .navbar-nav:first-child {
+    flex: 1;
+    justify-content: space-evenly;
+  }
+
+  [data-dui~="menuSize:compact"] .top-nav .navbar-nav > .nav-link > a {
+    font-size: 0.875rem;
+    padding: 0.25rem 0.35rem !important;
+  }
+
+  :is([data-dui~="menuActive:underline"], [data-dui~="menuActive:text"])
+    .top-nav .navbar-nav > .nav-link > a.btn.active:not(:disabled):not(.disabled) {
+    background: transparent;
+    border-color: transparent;
+    color: var(--dui-link);
+  }
+
+  [data-dui~="menuActive:underline"] .top-nav .navbar-nav > .nav-link > a.btn.active:not(:disabled):not(.disabled) {
+    border-radius: 0;
+    box-shadow: inset 0 -2px var(--dui-accent);
+    color: var(--dui-text);
+  }
+
+  /* Blurring what is behind the bar takes from the smoothness of a playing video. */
+  [data-dui~="menuBackground:glass"] body:not(:has(.video-js)) .top-nav.navbar.bg-dark {
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    background-color: color-mix(in srgb, var(--dui-panel) 65%, transparent) !important;
+  }
+
+  [data-dui~="menuBackground:glass"] .top-nav .navbar-collapse.bg-dark {
+    background-color: transparent !important;
+  }
+}
+
+/* The settings panel */
+.dui-devices {
+  margin-top: 1rem;
+}
+
+/* Whole looks to pick from, above everything that can be changed one by one. */
+.dui-looks {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+}
+
+.dui-look {
+  background: color-mix(in srgb, var(--dui-text) 5%, transparent);
+  border: 2px solid transparent;
+  border-radius: var(--dui-card-radius, 0.5rem);
+  color: var(--dui-text);
+  font-weight: 600;
+  padding: 0.75rem 0.75rem 0.6rem;
+  text-align: center;
+}
+
+.dui-look:hover {
+  background: color-mix(in srgb, var(--dui-text) 10%, transparent);
+}
+
+.dui-look[aria-pressed="true"] {
+  border-color: var(--dui-accent);
+}
+
+.dui-look > svg {
+  display: block;
+  margin-bottom: 0.5rem;
+  width: 100%;
+}
+
+.dui-look[aria-pressed="true"] > svg {
+  color: var(--dui-link);
+}
+
+.dui-fine-tune {
+  background: transparent;
+  border: 0;
+  color: var(--dui-text);
+  font-weight: 600;
+  margin-top: 1rem;
+  padding: 0.5rem 0;
+}
+
+.dui-fine-tune > svg {
+  color: var(--dui-muted);
+  margin-left: 0.5rem;
+  transition: transform 140ms ease;
+}
+
+.dui-fine-tune[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+
+/* Which state of the cards the preview shows, and the choices beside it are for. */
+.dui-preview-states {
+  justify-self: start;
+}
+
+/* Stash's list inside the settings: what it fixes to the window stays in this frame. */
+.dui-filter-preview {
+  border: 1px solid var(--dui-line);
+  border-radius: var(--dui-control-radius);
+  height: 24rem;
+  overflow: hidden;
+  position: relative;
+  transform: translateZ(0);
+}
+
+.dui-filter-preview-page {
+  --dui-bar-top: 0px;
+
+  height: 100%;
+  overflow: auto;
+  zoom: 0.75;
+}
+
+.dui-filter-preview .sidebar {
+  height: 100%;
+  top: 0;
+}
+.dui-settings-panel {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.dui-settings-sections {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+  min-width: 0;
+}
+
+.dui-choices {
+  display: grid;
+  gap: 0.9rem 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+}
+
+.dui-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.dui-chip {
+  background: var(--dui-chip);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: var(--dui-on-chip);
+  font-size: 0.925rem;
+  line-height: 1.4;
+  padding: 0.35rem 0.95rem;
+}
+
+/* What a card shows can be taken away right there. */
+.dui-chips-shown > .dui-chip[aria-pressed="true"]::after {
+  content: "×";
+  margin-left: 0.45rem;
+  opacity: 0.6;
+}
+
+.dui-chip.dui-chip-more {
+  background: transparent;
+  border-color: var(--dui-accent);
+  color: var(--dui-text);
+}
+
+.dui-chips-title {
+  color: var(--dui-muted);
+  font-size: 0.875rem;
+  margin: 0.75rem 0 0.35rem;
+}
+
+.dui-chips + .dui-chips {
+  margin-top: 0.75rem;
+}
+
+.dui-entry-icon {
+  display: inline-block;
+  height: 1em;
+  margin-right: 0.45rem;
+  vertical-align: -0.125em;
+  width: 1em;
+}
+
+/* The copy keeps its drawing but not the size and place it has in the bar. */
+.dui-entry-icon > * {
+  display: block !important;
+  height: 100% !important;
+  margin: 0 !important;
+  object-fit: contain;
+  width: 100% !important;
+}
+
+.dui-chip[aria-pressed="false"] .dui-entry-icon {
+  opacity: 0.55;
+}
+
+.dui-chip[aria-pressed="false"] {
+  background: transparent;
+  border-color: var(--dui-line);
+  color: color-mix(in srgb, var(--dui-muted) 70%, var(--dui-text));
+}
+
+.dui-chip:hover {
+  border-color: var(--dui-accent);
+}
+
+/* A chip whose text is chosen from a list, such as a date. */
+select.dui-chip {
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 0.95rem center, right 0.65rem center;
+  background-repeat: no-repeat;
+  background-size: 0.3rem 0.3rem;
+  cursor: pointer;
+  padding-right: 1.6rem;
+}
+
+select.dui-chip[data-value="none"] {
+  background-color: transparent;
+  border-color: var(--dui-line);
+  color: color-mix(in srgb, var(--dui-muted) 70%, var(--dui-text));
+}
+
+select.dui-chip > option {
+  background: var(--dui-panel);
+  color: var(--dui-text);
+}
+
+/* Sideways a finger moves the entry, up and down it still scrolls the page. */
+.dui-entry:not(.dui-entry-fixed) {
+  cursor: grab;
+  padding-left: 0.55rem;
+  touch-action: pan-y;
+}
+
+.dui-entry:not(.dui-entry-fixed)::before {
+  content: "⠿";
+  display: inline-block;
+  margin-right: 0.4rem;
+  opacity: 0.5;
+}
+
+.dui-entry:not(.dui-entry-fixed):hover::before {
+  opacity: 1;
+}
+
+.dui-entry-moving {
+  background: var(--dui-accent);
+  border-color: var(--dui-accent);
+  box-shadow: 0 0.3rem 0.8rem rgba(0, 0, 0, 0.45);
+  color: var(--dui-on-accent);
+  transform: scale(1.06);
+}
+
+.dui-dragging * {
+  cursor: grabbing !important;
+}
+
+.dui-choices input.dui-slider {
+  accent-color: var(--dui-accent);
+  display: block;
+  height: 2.2rem;
+  margin: 0;
+  width: 100%;
+}
+
+.dui-slider:disabled {
+  opacity: 0.45;
+}
+
+.dui-preview {
+  align-content: start;
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.dui-preview-pick {
+  align-items: center;
+  display: flex;
+  gap: 0.4rem;
+  margin-bottom: 0.4rem;
+}
+
+.dui-preview-pick > :nth-last-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Smaller than on a page, so that several cards and the space between them are in view. */
+.dui-preview-cards {
+  display: grid;
+  gap: calc(var(--dui-cardRowGap) * 1px) calc(var(--dui-cardGap) * 1px);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  zoom: 0.7;
+}
+
+.dui-preview-performer > .dui-preview-cards {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.dui-preview-cards > .card.grid-card {
+  margin: 0;
+  width: auto;
+}
+
+.dui-preview-cards .performer-card-image {
+  min-width: 0;
+}
+
+.dui-preview-cards .card-popovers {
+  pointer-events: none;
+}
+
+.dui-preview-arrange {
+  align-items: center;
+  display: flex;
+  gap: 0.75rem;
+  justify-content: space-between;
+  margin-top: 0.5rem;
+}
+
+.dui-preview-arrange > :only-child {
+  margin-left: auto;
+}
+
+/* Large enough to aim at a place. */
+.dui-preview-cards.dui-preview-own {
+  grid-template-columns: minmax(0, 1fr);
+  zoom: 1;
+}
+
+.dui-preview-performer > .dui-preview-cards.dui-preview-own {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Its parts stay in view to be taken hold of, so nothing plays behind them, and other plugins' buttons stay away. */
+.dui-preview-own :is(.scene-card-preview-video, .preview-scrubber),
+.dui-preview-own > .grid-card > button,
+.dui-preview-own > .grid-card > .thumbnail-section > button,
+.dui-preview-own > .grid-card:nth-child(n + 3) {
+  display: none;
+}
+
+/* Under the looks: two scenes above each other are about as high as the performers beside them. */
+.dui-glance .dui-preview-cards {
+  align-items: start;
+}
+
+@media (min-width: 768px) {
+  .dui-glance .dui-preview-own > .grid-card.performer-card:nth-child(3) {
+    display: block;
+  }
+
+  .dui-glance {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 9fr);
+  }
+
+  .dui-glance > .dui-preview-states {
+    grid-column: 1 / -1;
+  }
+
+  .dui-glance .dui-preview-scene > .dui-preview-cards.dui-preview-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dui-glance .dui-preview-performer > .dui-preview-cards.dui-preview-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* One card to arrange, as large as there is room for. */
+.dui-preview-performer > .dui-preview-own.dui-preview-edit {
+  grid-template-columns: minmax(0, 17rem);
+  justify-content: center;
+}
+
+.dui-preview-edit,
+.dui-preview-edit [data-part],
+.dui-preview-edit [data-part] * {
+  -webkit-user-drag: none;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.dui-preview-edit [data-part] {
+  outline-offset: 2px;
+  touch-action: none;
+}
+
+.dui-preview-edit [data-part]:hover {
+  outline: 1px dashed var(--dui-accent);
+}
+
+/* A part with nothing to show on this card is there by its name. */
+.dui-part[data-label]::before {
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px dashed var(--dui-accent);
+  border-radius: 999px;
+  color: #fff;
+  content: attr(data-label);
+  display: inline-block;
+  font-size: 0.75rem;
+  padding: 0 0.5rem;
+  white-space: nowrap;
+}
+
+.dui-part-held {
+  opacity: 0.35;
+}
+
+/* While a part is held the places fill the card, the empty ones too, so that there is much to aim at. */
+.dui-arranging .dui-areas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.dui-arranging .dui-row {
+  align-items: stretch;
+  background: none;
+  display: grid;
+  gap: 0.25rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-height: none;
+  padding: 0.15rem 0.25rem !important;
+}
+
+.dui-arranging .dui-own > .card-section {
+  display: block;
+  padding: 0.25rem;
+}
+
+.dui-arranging .dui-own [data-area] {
+  background: rgba(0, 0, 0, 0.45);
+  border: 2px dashed color-mix(in srgb, var(--dui-accent) 75%, transparent);
+  border-radius: var(--dui-control-radius);
+  margin: 0;
+  max-width: none !important;
+  min-height: 3.5rem;
+  min-width: 0;
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.dui-arranging .dui-own [data-area][data-drop] {
+  background: color-mix(in srgb, var(--dui-accent) 55%, transparent);
+  border-style: solid;
+}
+
+.dui-arranging [data-part][data-drop] {
+  box-shadow: -3px 0 var(--dui-text);
+}
+
+.dui-drag-label {
+  background: var(--dui-accent);
+  border-radius: 999px;
+  color: var(--dui-on-accent);
+  font-size: 0.875rem;
+  left: 0;
+  padding: 0.2rem 0.7rem;
+  pointer-events: none;
+  position: fixed;
+  top: 0;
+  z-index: 2000;
+}
+
+/* Everything about the part that was clicked: a small card with its places, and its choices beside that. */
+.dui-part-editor {
+  align-items: start;
+  background: var(--dui-panel);
+  border: 1px solid var(--dui-line);
+  border-radius: var(--dui-control-radius);
+  display: grid;
+  gap: 0.75rem 1rem;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  margin-top: 0.6rem;
+  padding: 0.75rem;
+}
+
+.dui-part-title {
+  align-items: center;
+  display: flex;
+  gap: 0.4rem;
+  grid-column: 1 / -1;
+}
+
+.dui-part-title > strong {
+  flex: 1;
+  font-size: 1.05rem;
+}
+
+.dui-part-editor > .dui-choices {
+  gap: 0.6rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dui-tight {
+  color: var(--dui-text);
+}
+
+.dui-places {
+  display: grid;
+  gap: 0.25rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.dui-place {
+  background: var(--dui-chip);
+  border: 1px solid var(--dui-line);
+  border-radius: 0.25rem;
+  height: 2.75rem;
+  padding: 0;
+}
+
+/* The text under the picture. */
+.dui-place:last-child {
+  grid-column: 1 / -1;
+  height: 1.75rem;
+  margin-top: 0.2rem;
+}
+
+.dui-place:hover {
+  border-color: var(--dui-accent);
+}
+
+.dui-place[aria-pressed="true"] {
+  background: var(--dui-accent);
+  border-color: var(--dui-accent);
+}
+
+.dui-preview-capture :is(img, video, .card-section, .dui-areas) {
+  filter: blur(14px);
+}
+
+@media (min-width: 1200px) {
+  /* Beside the choices, the preview stays in view under the menu bar. */
+  .dui-settings-beside {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 45%);
+  }
+
+  .dui-preview {
+    align-self: start;
+    position: sticky;
+    top: 4rem;
+  }
+}
+
+/* On Stash's Interface page the panel keeps its own spacing. */
+.setting-section.dui-interface-settings .card > .card-body {
+  padding: 1rem;
+}
+
+.dui-color {
+  cursor: pointer;
+  padding: 0.2rem;
+}

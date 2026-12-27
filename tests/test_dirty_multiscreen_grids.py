@@ -281,7 +281,7 @@ class SavedGridTests(unittest.TestCase):
         code, envelope = result.returncode, json.loads(result.stdout)
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(envelope["output"])["name"], "Protocol")
-        self.assertIn(b"backend finished: mode=gridSave", result.stderr)
+        self.assertIn(b"\x01d\x02dirtyPlugins backend finished: mode=gridSave", result.stderr)
         # The player repeats its autosave while it plays, so Stash's log hears of it only when it fails.
         result = self.request({"mode": "gridRecent", "name": "Autosave", "rows": 1, "columns": 2, "data": DATA, "keep": 5})
         code, envelope = result.returncode, json.loads(result.stdout)

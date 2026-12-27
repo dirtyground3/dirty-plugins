@@ -3,7 +3,8 @@
 Dirty Plugins is a collection of integrated plugins for
 [Stash](https://stashapp.cc/). The suite adds a statistics dashboard, safe
 media extraction, multiscreen playback, performer ranking, preview-first file
-organization, rule-based additional encodes, and embedded text subtitles.
+organization, rule-based additional encodes, embedded text subtitles, and a new
+look for Stash's own pages.
 
 All plugins share the **DirtyPlugins** runtime and settings hub. The hub
 keeps their interfaces consistent, stores settings and high-frequency data in
@@ -17,23 +18,25 @@ a shared SQLite database, and is installed automatically as a dependency.
 | --- | --- | ---: |
 | [DirtyStats](plugins/DirtyStats/) | A customizable dashboard and a page for every statistic: highlights, a yearly rewind, play activity, growth, ages, ratings, studios, tags and cast connections, plus comparisons with StashDB. | 1.2.3 |
 | [DirtyRank](plugins/DirtyRank/) | Ranks performers in boxes chosen by Stash filters through category battles: one editable verdict from -3 to 3 per pair, ratings fitted to every verdict, battles ordered by the information they add, Gauntlet mode and leaderboards. | 1.2.0 |
-| [DirtyMultiscreen](plugins/DirtyMultiscreen/) | Plays scenes or markers in a configurable, immersive multi-pane grid. | 1.2.1 |
-| [DirtyFileExtractor](plugins/DirtyFileExtractor/) | Copies selected scene or image files and extracts selected markers as precisely bounded MP4 clips without changing the originals. | 1.2.0 |
-| [DirtyTasks](plugins/DirtyTasks/) | Organizes files, creates additional encoded versions on the same scene, updates scene tags and performer details with independent action triggers, and backs up library data. | 1.2.0 |
+| [DirtyMultiscreen](plugins/DirtyMultiscreen/) | Plays scenes or markers in a configurable, immersive multi-pane grid. | 1.2.2 |
+| [DirtyFileExtractor](plugins/DirtyFileExtractor/) | Copies selected scene or image files and extracts selected markers as precisely bounded MP4 clips without changing the originals. | 1.2.1 |
+| [DirtyTasks](plugins/DirtyTasks/) | Organizes files, creates additional encoded versions on the same scene, updates scene tags and performer details with independent action triggers, and backs up library data. | 1.2.1 |
 | [DirtyCaptions](plugins/DirtyCaptions/) | Displays embedded text subtitles and filters scenes by embedded caption tracks without separate subtitle files or video re-encoding. | 1.2.0 |
-| [DirtyPlugins](plugins/DirtyPlugins/) | Required shared runtime, settings hub, suite theme, and database owner. Installed automatically. | 1.2.2 |
+| [DirtyUI](plugins/DirtyUI/) | Gives Stash's own pages the suite theme, with cards, a menu bar and a filter bar you can arrange. | 1.0.0 |
+| [DirtyPlugins](plugins/DirtyPlugins/) | Required shared runtime, settings hub, suite theme, and database owner. Installed automatically. | 1.2.3 |
 
 ## Shared look and settings
 
 Every plugin uses the same rounded controls, aligned selects and actions,
 visible focus, and pending/saving/saved/error feedback. Choose one **Suite
-theme** in the DirtyPlugins **General** tab: Midnight (the default), Retro
-Arcade, Candy Pop, Tropical Punch, Paper Picnic, De Stijl, De Stijl Dark, or
+theme** in the DirtyPlugins **General** tab: De Stijl Dark (the default),
+Midnight, Retro Arcade, Candy Pop, Tropical Punch, Paper Picnic, De Stijl, or
 StockStash. It styles all suite-owned surfaces and sets the plugins' navigation
-icons; native Stash cards, filters, and players keep the host theme. The same tab creates a backup of the shared database.
+icons; Stash's own pages keep their theme unless you install **DirtyUI**. The same tab creates a backup of the shared database.
 
-A settings button in the Stash header, after every other Dirty plugin button,
-opens this page. Turn off **Show settings in the Stash header** in the
+The settings of every plugin are in the **Dirty Plugins** section of Stash's
+**Settings**. A button in the Stash header, after every other Dirty plugin
+button, opens it. Turn off **Show settings in the Stash header** in the
 **General** tab to hide it.
 
 When Nav Hub is active, the **General** tab also offers **Group Dirty Plugins
@@ -300,6 +303,23 @@ setup, supported formats, and troubleshooting.
 Playback options, automatic index maintenance, and the caption index status
 with **Refresh caption index** and **Reprobe all files**.
 
+### DirtyUI
+
+- Stash's pages, menus and dialogs take the colours and shapes of the suite
+  theme. A button in the header switches the theme from any page.
+- Four looks for the cards to pick with one click: **Clean**, **Only pictures**,
+  **Detailed** and **Like Stash**. **Fine-tune** opens every single choice.
+- Scene and performer cards you arrange yourself in a preview, with other things
+  on them while you point at one.
+- **Masonry** or rows, with the number of columns you choose, infinite scrolling,
+  and a way back to the card you left.
+- A menu bar with icons, names or both, in your order, also separately for
+  phones, and a filter bar above the list or in the menu bar.
+- It keeps every page Stash draws. Install it only if you want Stash itself to
+  change; the other plugins do not need it.
+
+See the [DirtyUI guide](plugins/DirtyUI/README.md).
+
 ## Installation from Stash
 
 The recommended installation method is the published package source.
@@ -313,7 +333,7 @@ The recommended installation method is the published package source.
 
 3. Reload the available plugin packages.
 4. Install any of **DirtyStats**, **DirtyRank**, **DirtyMultiscreen**,
-   **DirtyFileExtractor**, **DirtyTasks**, or **DirtyCaptions**.
+   **DirtyFileExtractor**, **DirtyTasks**, **DirtyCaptions**, or **DirtyUI**.
 5. Reload the Stash page after installation or an update. On Linux and macOS,
    DirtyPlugins then installs the server program for that computer by itself,
    which takes a few seconds the first time.
@@ -321,8 +341,8 @@ The recommended installation method is the published package source.
 The source URL must end in `index.yml`; the GitHub repository URL is not a
 Stash package source. **DirtyPlugins** is pulled in automatically when a plugin
 declares it as a dependency—there is normally no need to install the hub
-separately. On its own it adds only a link to the settings page: if that link is
-all you see, install one of the plugins above too. The packages named
+separately. On its own it adds only its section in Stash's **Settings**: if that
+is all you see, install one of the plugins above too. The packages named
 **DirtyPlugins for Linux** or **Mac** hold that server program; you never need to
 select one.
 
@@ -339,9 +359,8 @@ version.
 
 ### Initial configuration
 
-Open **Settings → Plugins**, expand an installed Dirty plugin, and select its
-link to the shared Dirty Plugins settings page. Each installed plugin has its
-own tab there.
+Open **Settings → Dirty Plugins** in Stash. Each installed plugin has its own
+tab there.
 
 - **General:** choose the suite theme and create database backups.
 - **DirtyStats:** open the bubble chart icon in the utility navigation and
@@ -361,6 +380,7 @@ own tab there.
   then **Preview** before the first run.
 - **DirtyCaptions:** open a scene and use its native **CC** menu. Set a preferred
   language or turn off automatic caption display in its settings tab.
+- **DirtyUI:** pick a look for the cards; **Fine-tune** has the rest.
 
 ## Manual installation
 
@@ -502,7 +522,7 @@ appears in Stash's own log with a `[Plugin / DirtyPlugins]`,
 `[Plugin / DirtyCaptions]`, or
 `[Plugin / DirtyFileExtractor]` prefix.
 
-DirtyPlugins, DirtyRank, DirtyStats and DirtyFileExtractor log a
+At the log level `Debug`, DirtyPlugins, DirtyRank, DirtyStats and DirtyFileExtractor log a
 `backend started: mode=<operation>` line and a
 `backend finished: mode=<operation> in <N>ms` line for every call. A `started`
 line with no matching `finished` line identifies a backend call that hung.
@@ -516,8 +536,8 @@ browser receives only a generic message when a tool error could contain a
 private path. Its browser log records player registration and loaded track
 counts without including subtitle text.
 
-To see these, keep plugins enabled and set **Settings → General → Log level** to
-`Debug` (or at least `Info`), then open **Settings → Logs**. This is separate
+To see all of these, keep plugins enabled and set **Settings → General → Log level** to
+`Debug`, then open **Settings → Logs**. This is separate
 from the browser-console log above. Note that Stash does not log the plugin
 asset requests themselves; to see whether the server is slow to return a
 `/plugin/<id>/javascript` bundle, use the browser's **Network** tab and watch
@@ -591,7 +611,8 @@ plugins/
 ├── DirtyMultiscreen/    # multiscreen playback UI
 ├── DirtyRank/           # battle and leaderboard UI
 ├── DirtyStats/          # dashboard, statistics and visualizations
-└── DirtyTasks/          # organization, additional encodes and tag updates
+├── DirtyTasks/          # organization, additional encodes and tag updates
+└── DirtyUI/             # theme, cards, menu bar and filter bar for Stash's own pages
 native/dirtyplugins/     # Go module of the server program all plugins share
 tests/                   # JavaScript and Python suites, opt-in Stash fixtures
 scripts/                 # staged build, settings generator and plugin registry
@@ -795,6 +816,7 @@ main/
 ├── dirtyRank.zip
 ├── dirtyStats.zip
 ├── dirtyTasks.zip
+├── dirtyUI.zip
 ├── program-dirtyPlugins-darwin-amd64.zip
 ├── program-dirtyPlugins-darwin-arm64.zip
 ├── program-dirtyPlugins-linux-amd64.zip
@@ -814,6 +836,7 @@ Each plugin keeps its release notes, newest first, in its own changelog:
 - [DirtyTasks](docs/changelog/DirtyTasks.md), which also holds the notes of
   DirtyTidy and DirtyCompactor, the plugins it replaced
 - [DirtyCaptions](docs/changelog/DirtyCaptions.md)
+- [DirtyUI](docs/changelog/DirtyUI.md)
 - [DirtyPlugins](docs/changelog/DirtyPlugins.md)
 
 The same notes appear on each plugin version's
@@ -821,7 +844,8 @@ The same notes appear on each plugin version's
 
 ## License
 
-This repository and its plugins are distributed under the [MIT License](LICENSE):
+This repository and its plugins, except DirtyUI, are distributed under the
+[MIT License](LICENSE):
 
 - [DirtyPlugins](plugins/DirtyPlugins/LICENSE)
 - [DirtyCaptions](plugins/DirtyCaptions/LICENSE)
@@ -830,3 +854,6 @@ This repository and its plugins are distributed under the [MIT License](LICENSE)
 - [DirtyRank](plugins/DirtyRank/LICENSE)
 - [DirtyStats](plugins/DirtyStats/LICENSE)
 - [DirtyTasks](plugins/DirtyTasks/LICENSE)
+
+[DirtyUI](plugins/DirtyUI/LICENSE) is distributed under the AGPL-3.0, as Stash
+is, because its colour rules come from Stash's stylesheet.

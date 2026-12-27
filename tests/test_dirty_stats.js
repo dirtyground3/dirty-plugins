@@ -159,7 +159,7 @@ renderedMap.setOption({ ...realOriginOption, series: [{ ...realOriginOption.seri
 assert.equal(renderedMap.getOption().series[0].zoom, 3, "incremental map updates preserve real ECharts zoom");
 assert.deepEqual(renderedMap.getOption().series[0].center, [12, 24]);
 renderedMap.dispose();
-assert.equal(a.statsSettings.visualTheme, "classic", "fresh installs use the hub's Midnight default");
+assert.equal(a.statsSettings.visualTheme, "classic", "without a stored theme Stats has the hub's");
 assert.deepEqual(JSON.parse(JSON.stringify(a.constellationGender("TRANSGENDER_FEMALE"))), {
   key: "TRANSGENDER_FEMALE",
   label: "Transgender female",

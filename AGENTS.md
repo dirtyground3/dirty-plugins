@@ -19,7 +19,8 @@ plugins/
 ├── DirtyMultiscreen/    # multiscreen playback UI
 ├── DirtyRank/           # battle/leaderboard UI
 ├── DirtyStats/          # statistics/visualization UI
-└── DirtyTasks/          # file organization, additive encoding and tag updates
+├── DirtyTasks/          # file organization, additive encoding and tag updates
+└── DirtyUI/             # theme, cards, menu bar and filter bar for Stash's own pages (AGPL-3.0)
 native/dirtyplugins/     # Go module of the one server program, dirty-plugins-hub
 tests/                   # Node test suites, Python unittest and opt-in Stash fixtures
 scripts/                 # staged build, settings generator and plugin registry
@@ -100,7 +101,7 @@ ui:
 
 ## JavaScript and TypeScript conventions
 
-- Run `npm run build` to stage all seven plugins under `.build/plugins/`. The
+- Run `npm run build` to stage all eight plugins under `.build/plugins/`. The
   build stages into `.build/staging`, renames the previous output to a backup,
   and promotes staging. Failed promotion restores the previous output; if a
   file lock also prevents restoration, `.build/plugins.previous` retains it
@@ -216,6 +217,20 @@ ui:
   dependency (see Dependencies); the build lists its license automatically.
 - The `hubprobe` build tag adds operations only `tests/go_hub_install_probe.py` uses.
 - Python runs only tests and the ZIP packaging script, never plugin code.
+
+## DirtyUI conventions
+
+- Change Stash's parts only through `patch.before` and `patch.after`, never
+  `patch.instead`: the pages stay Stash's. Options switch styles on Stash's own
+  elements through `data-dui` on the root; render only what Stash does not show.
+- A style rule exists only for a value that differs from Stash's own look. No
+  `:has()` in rules for cards, and no rule for any element after another in any
+  plugin's CSS: both make the browser restyle whole lists.
+- A setting's name starts with its tab (`card`, `scene`, `performer`, `menu`,
+  `filter` or `page`), or its section never shows.
+- `stash-colors.css` is generated from Stash's stylesheet by
+  `generate-colors.mjs`. That is why DirtyUI is AGPL-3.0; do not copy its code
+  into the MIT plugins.
 
 ## Settings and data
 
@@ -341,7 +356,7 @@ Installed directories are the plugin IDs (not the repo directory names):
 `DirtyPlugins`→`dirtyPlugins`, `DirtyFileExtractor`→`extractScenes`,
 `DirtyMultiscreen`→`multiscreen`, `DirtyRank`→`dirtyRank`,
 `DirtyStats`→`dirtyStats`, `DirtyTasks`→`dirtyTasks`,
-`DirtyCaptions`→`dirtyCaptions`.
+`DirtyCaptions`→`dirtyCaptions`, `DirtyUI`→`dirtyUI`.
 
 
 DirtyCaptions keeps subtitle payloads in memory: its backend converts through

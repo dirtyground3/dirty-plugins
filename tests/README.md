@@ -118,7 +118,7 @@ Rebuild after changing plugin source, schemas or scripts: tests read
   databases, for quicker realistic checks while porting. It copies through
   SQLite's read-only backup API, redirects every stored absolute path below a
   folder that does not exist (so file operations fail instead of touching real
-  media), pauses DirtyTasks automation, serves all seven staged
+  media), pauses DirtyTasks automation, serves all staged
   plugins without generated files or images, and deletes the copy on exit:
   `python -B tests/library_copy_fixture.py --binary /path/to/stash`. Stop it
   with Ctrl+C or `--stop-file <path>`. Anything that writes files stays on the
@@ -129,7 +129,7 @@ Rebuild after changing plugin source, schemas or scripts: tests read
   `test_dirty_plugins_ui.js` loads the DirtyPlugins and DirtyTasks bundles to check
   dirty reports, before-unload protection and rejected tab navigation.
 - `test_dirty_plugins_stash_integration.py` extends the controlled Stash fixture
-  to all seven plugins and verifies the exact hub bundle (and its TSX maps with `--development`).
+  to all plugins and verifies the exact hub bundle (and its TSX maps with `--development`).
 - Extractor's `test_dirty_file_extractor.js` imports typed selection and queue
   modules; `test_dirty_file_extractor_ui.js` renders its
   compiled TSX through `extractor_harness.js` and exercises the real picker DOM,
@@ -279,7 +279,7 @@ invalidation policy using the same evaluator; other categories remain warm in bo
 It reports seven-sample medians after two warm-ups for one and three cached categories.
 
 After `./build_site.sh _site/main`, run `npm run test:packages` to verify all
-seven ZIPs, their root manifests, staged bytes, dependencies, source/build
+ZIPs, their root manifests, staged bytes, dependencies, source/build
 identities, and checksums, and that the hub ZIP holds every program with
 its Unix permissions and no ZIP holds source or tooling. This check reads existing package output and does
 not rebuild it. CI runs it before uploading the Pages artifact.

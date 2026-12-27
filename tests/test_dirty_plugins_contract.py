@@ -106,7 +106,9 @@ class HubContract(unittest.TestCase):
         self.assertNotIn("private-setting", log)
         self.assertNotIn("private-api-key", log)
         self.assertNotIn("private-cookie", log)
-        self.assertIn("\x01e\x02" if error else "\x01i\x02", log)
+        # Stash shows its log from Info on, so a call that went well stays out of it.
+        self.assertIn("\x01e\x02" if error else "\x01d\x02", log)
+        self.assertNotIn("\x01i\x02", log)
         envelope = json.loads(result.stdout.decode("ascii"))
         self.assertEqual(list(envelope), ["error" if error else "output"])
         after = snapshot(backend.database)

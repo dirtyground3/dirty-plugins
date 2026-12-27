@@ -68,7 +68,7 @@ async function main() {
   assert.equal(typeof h.window.DirtyPlugins.registerPlugin, "function", "the published hub is the registration guard");
   assert.deepEqual(
     h.patches.map(item => item.name),
-    ["SceneList", "PluginSettings", "MainNavBar.UtilityItems"],
+    ["SceneList", "PluginSettings", "MainNavBar.UtilityItems", "SettingsInterfacePanel"],
   );
   const before = [h.patches.length, h.registrations.length, h.requests.length];
   h.load();

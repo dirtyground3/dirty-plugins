@@ -4,57 +4,81 @@ const assert = require("node:assert/strict");
 const vm = require("node:vm");
 
 const noop = () => {};
-const classes = new Set();
-const requests = [];
-const saved = { dirtyPlugins: { visualTheme: "arcade" }, dirtyStats: { visualTheme: "candy" } };
-const revisions = { dirtyPlugins: 0, dirtyStats: 1 };
-const fetch = (_url, options) => {
-  const args = JSON.parse(options.body).variables.args;
-  requests.push(args);
-  let output;
-  if (args.mode === "getAllSettings") {
-    output = { settings: saved, pluginRevisions: revisions };
-  } else if (args.mode === "setSettings") {
-    saved[args.pluginId] = args.settings;
-    output = { revision: ++revisions[args.pluginId] };
-  } else if (args.mode === "backupDatabase") {
-    output = { path: "backup.sqlite3" };
-  } else {
-    throw new Error(`Unexpected operation: ${args.mode}`);
-  }
-  return Promise.resolve({
-    ok: true,
-    json: () => Promise.resolve({ data: { runPluginOperation: JSON.stringify(output) } }),
+
+/** The hub in a page of its own, with these settings stored. */
+function start(saved) {
+  const classes = new Set();
+  const requests = [];
+  const revisions = { dirtyPlugins: 0, dirtyStats: 1 };
+  const fetch = (_url, options) => {
+    const args = JSON.parse(options.body).variables.args;
+    requests.push(args);
+    let output;
+    if (args.mode === "getAllSettings") {
+      output = { settings: saved, pluginRevisions: revisions };
+    } else if (args.mode === "setSettings") {
+      saved[args.pluginId] = args.settings;
+      output = { revision: ++revisions[args.pluginId] };
+    } else if (args.mode === "backupDatabase") {
+      output = { path: "backup.sqlite3" };
+    } else {
+      throw new Error(`Unexpected operation: ${args.mode}`);
+    }
+    return Promise.resolve({
+      ok: true,
+      json: () => Promise.resolve({ data: { runPluginOperation: JSON.stringify(output) } }),
+    });
+  };
+  const React = {
+    createElement: noop,
+    useRef: noop,
+    useEffect: noop,
+    useState: noop,
+    useMemo: noop,
+    useCallback: noop,
+  };
+  const window = {
+    PluginApi: {
+      React,
+      libraries: { ReactRouterDOM: { Link: "a" } },
+      patch: { instead: noop },
+      register: { route: noop },
+      components: {},
+      utils: {},
+    },
+    addEventListener: noop,
+    location: { pathname: "/plugins/dirty-plugins" },
+  };
+  const document = {
+    currentScript: null,
+    addEventListener: noop,
+    documentElement: { classList: { add: key => classes.add(key), remove: key => classes.delete(key) } },
+  };
+  vm.runInNewContext(require("./load_plugin_scripts").sourceFor("DirtyPlugins"), {
+    window,
+    document,
+    fetch,
+    console: { info: noop, warn: noop, error: noop },
+    URLSearchParams,
   });
-};
-const React = { createElement: noop, useRef: noop, useEffect: noop, useState: noop, useMemo: noop, useCallback: noop };
-const window = {
-  PluginApi: {
-    React,
-    libraries: { ReactRouterDOM: { Link: "a" } },
-    patch: { instead: noop },
-    register: { route: noop },
-    components: {},
-    utils: {},
-  },
-  addEventListener: noop,
-  location: { pathname: "/plugins/dirty-plugins" },
-};
-const document = {
-  currentScript: null,
-  addEventListener: noop,
-  documentElement: { classList: { add: key => classes.add(key), remove: key => classes.delete(key) } },
-};
-vm.runInNewContext(require("./load_plugin_scripts").sourceFor("DirtyPlugins"), {
-  window,
-  document,
-  fetch,
-  console: { info: noop, warn: noop, error: noop },
-  URLSearchParams,
-});
+  return { hub: window.DirtyPlugins, classes, requests };
+}
 
 (async () => {
-  const hub = window.DirtyPlugins;
+  // A new user starts with De Stijl Dark. Who chose Midnight keeps it, and a name nobody knows is not a choice.
+  for (const [stored, shown] of [
+    [{}, "destijl-dark"],
+    [{ dirtyPlugins: { visualTheme: "classic" } }, "classic"],
+    [{ dirtyPlugins: { visualTheme: "formal" } }, "destijl-dark"],
+  ]) {
+    const { hub, classes, requests } = start(stored);
+    await hub.theme.ready;
+    assert.deepEqual([hub.theme.currentKey, ...classes], [shown, "dirty-ui-theme-" + shown]);
+    assert(!requests.some(item => item.mode === "setSettings"), "showing a theme stores nothing");
+  }
+
+  const saved = { dirtyPlugins: { visualTheme: "arcade" }, dirtyStats: { visualTheme: "candy" } };
+  const { hub, classes, requests } = start(saved);
   await hub.theme.ready;
   assert.equal(hub.theme.currentKey, "arcade", "the stored suite theme applies without a write");
   assert(classes.has("dirty-ui-theme-arcade"));

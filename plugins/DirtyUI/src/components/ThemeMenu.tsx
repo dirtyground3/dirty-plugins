@@ -1,5 +1,6 @@
 import { options } from "@generated/dirtyPlugins.settings";
 import { hub, PluginApi, React, ui } from "../runtime";
+import { useTheme } from "../theme";
 
 const HUB_ID = "dirtyPlugins";
 
@@ -17,8 +18,7 @@ async function chooseTheme(visualTheme: string) {
 
 /** Header button that switches the theme from any page. */
 export function ThemeMenu() {
-  const [current, setCurrent] = React.useState(hub.theme.currentKey);
-  React.useEffect(() => hub.theme.subscribe(setCurrent), []);
+  const current = useTheme();
   const Icon = PluginApi.libraries.ReactFontAwesome?.FontAwesomeIcon;
   const palette = PluginApi.libraries.FontAwesomeSolid?.faPalette;
   return (

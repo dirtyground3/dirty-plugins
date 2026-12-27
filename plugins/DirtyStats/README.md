@@ -37,12 +37,12 @@ Widget settings share responsive columns: labeled controls and filters align
 together, with checkboxes on separate aligned rows. Small widgets wrap the
 same layout into fewer columns.
 
-The suite has eight visual themes. **Midnight** is the fresh-install default;
-**Retro Arcade**, **Candy Pop**, **Tropical Punch**, light **Paper Picnic**, **De Stijl**, **De Stijl Dark**, and **StockStash**
+The suite has eight visual themes. **De Stijl Dark** is the default;
+**Midnight**, **Retro Arcade**, **Candy Pop**, **Tropical Punch**, light **Paper Picnic**, **De Stijl**, and **StockStash**
 give DirtyStats pages, dashboard cards, controls, calendars, Tag DNA, and charts
 their own colors and character. Select the theme in the **General** tab of
 DirtyPlugins settings. It applies to all Dirty plugins and saves automatically.
-Unknown values display Midnight.
+Unknown values display De Stijl Dark.
 
 Filter selection opens in a dedicated responsive dialog so native filter
 dropdowns have room to expand. The dialog becomes full-screen on narrow

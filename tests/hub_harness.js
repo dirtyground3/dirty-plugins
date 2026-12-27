@@ -98,9 +98,16 @@ function createHubHarness(options = {}) {
   const PluginApi = (window.PluginApi = {
     React,
     GQL: { useJobsSubscribeSubscription: () => ({ data: null }) },
+    ReactDOM: { createPortal: (children, container) => React.createElement("portal", { container }, children) },
     components: {},
     libraries: {
-      ReactRouterDOM: { Link: "a", NavLink: "a", MemoryRouter: "memory-router" },
+      ReactRouterDOM: {
+        Link: "a",
+        NavLink: "a",
+        MemoryRouter: "memory-router",
+        Redirect: "redirect",
+        useLocation: () => window.location,
+      },
       Bootstrap: {
         Dropdown: Object.assign(
           function Dropdown(props) {

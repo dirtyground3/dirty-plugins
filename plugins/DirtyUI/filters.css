@@ -1,0 +1,915 @@
+/* Filters: the bar above a list, and those beside it */
+.dui-filter-sections {
+  display: flex;
+  flex-direction: column;
+}
+
+.dui-filter-sections .sidebar-section .collapse-header {
+  border-top: 0;
+}
+
+.filtered-list-toolbar > .btn-group > .filter-button {
+  flex: 0 0 auto;
+}
+
+[data-dui~="filterAlign:left"] .filtered-list-toolbar:not(.has-selection, [role="dialog"] *) {
+  justify-content: flex-start;
+}
+
+[data-dui~="filterAlign:right"] .filtered-list-toolbar:not(.has-selection, [role="dialog"] *) {
+  justify-content: flex-end;
+}
+
+[data-dui~="filterAlign:spread"] .filtered-list-toolbar:not(.has-selection, [role="dialog"] *) {
+  justify-content: space-between;
+}
+
+[data-dui~="filterSize:compact"] {
+  --dui-bar-size: 0.85;
+}
+
+[data-dui~="filterSize:large"] {
+  --dui-bar-size: 1.2;
+}
+
+.filtered-list-toolbar:not(.has-selection, [role="dialog"] *) {
+  zoom: var(--dui-bar-size, 1);
+}
+
+:is([data-dui~="filterBar:panel"], [data-dui~="filterBar:glass"]) .filtered-list-toolbar:not(.has-selection, [role="dialog"] *) {
+  background-color: var(--dui-panel);
+  border-radius: var(--dui-control-radius);
+  margin-bottom: 0.5rem;
+  margin-top: 0;
+  padding: 0.5rem;
+  /* Its menus open above the cards. */
+  position: relative;
+  z-index: 9;
+}
+
+[data-dui~="filterBar:glass"] .filtered-list-toolbar:not(.has-selection, [role="dialog"] *) {
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  background-color: color-mix(in srgb, var(--dui-panel) 65%, transparent);
+}
+
+/* Below the menu bar, and on a detail page below its own bar too, as Stash does for a selection. */
+@media (min-width: 576px) {
+  [data-dui~="filterSticky:true"] .filtered-list-toolbar:not(.has-selection, [role="dialog"] *) {
+    margin-left: 0;
+    margin-right: 0;
+    padding-left: 40px;
+    position: sticky;
+    top: calc(var(--dui-bar-top, 48.75px) / var(--dui-bar-size, 1));
+    /* Under the button that opens the sidebar, which stays at the start of the bar. */
+    z-index: 9;
+  }
+
+  .detail-body {
+    --dui-bar-top: 98.75px;
+  }
+}
+
+/*
+ * Pages follow each other without buttons. Cards out of view are not laid out until they come close, or not built.
+ * The first one always is, for the others have its height until then.
+ */
+[data-dui~="filterEndless:true"] .item-list-container .pagination,
+[data-dui~="filterEndless:true"] .item-list-container .pagination-footer-container {
+  display: none;
+}
+
+[data-dui~="filterEndless:true"][data-dui~="filterLazy:false"] .item-list-container .grid-card[style*="width"]:not(:first-child) {
+  contain-intrinsic-height: auto var(--dui-card-height, 300px);
+  content-visibility: auto;
+}
+
+/* The place of a card that is not built, because it is far from the window. */
+.dui-later {
+  background: var(--dui-panel);
+  border-radius: var(--dui-card-radius);
+  height: var(--dui-card-height);
+  margin: var(--dui-card-margin);
+  width: var(--dui-card-width);
+}
+
+.dui-endless {
+  color: var(--dui-muted);
+  min-height: 2.5rem;
+  padding: 0.5rem;
+  text-align: center;
+}
+
+[data-dui~="filterSidebar:false"] .sidebar-pane.hide-sidebar .sidebar-toggle-button-container,
+[data-dui~="filterTags:false"] .item-list-container .filter-tags,
+[data-dui~="filterCount:false"] .item-list-container .paginationIndex,
+[data-dui~="filterPages:false"] .item-list-container .pagination-index-container .pagination {
+  display: none;
+}
+
+/* Better controls: one look for the bar, the sidebar, their menus and the filter window. */
+:root {
+  --dui-f-radius: 0.5rem;
+  --dui-f-bg: color-mix(in srgb, var(--dui-text) 8%, transparent);
+  --dui-f-hover: color-mix(in srgb, var(--dui-text) 12%, transparent);
+  --dui-f-line: transparent;
+  --dui-f-mark: color-mix(in srgb, var(--dui-accent) 30%, transparent);
+  --dui-f-on-mark: var(--dui-text);
+  --dui-f-strong: var(--dui-accent);
+  --dui-f-on-strong: var(--dui-on-accent);
+  --dui-f-lens: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='6.7' cy='6.7' r='4.7'/%3E%3Cpath d='m10.4 10.4 4 4'/%3E%3C/svg%3E");
+  --dui-f-edge: 40px;
+  --dui-f-height: 2.25rem;
+}
+
+[data-dui~="filterShape:theme"] {
+  --dui-f-radius: var(--dui-control-radius);
+}
+
+[data-dui~="filterShape:square"] {
+  --dui-f-radius: 0px;
+}
+
+[data-dui~="filterShape:round"] {
+  --dui-f-radius: 1.15rem;
+}
+
+[data-dui~="filterStyle:outline"] {
+  --dui-f-bg: transparent;
+  --dui-f-line: color-mix(in srgb, var(--dui-text) 25%, transparent);
+}
+
+[data-dui~="filterStyle:plain"] {
+  --dui-f-bg: transparent;
+}
+
+[data-dui~="filterColor:text"] {
+  --dui-f-mark: color-mix(in srgb, var(--dui-text) 20%, transparent);
+  --dui-f-strong: var(--dui-text);
+  --dui-f-on-strong: var(--dui-bg);
+}
+
+/* Without the button that opens the sidebar the bar can start where the cards do. */
+[data-dui~="filterSidebar:false"] {
+  --dui-f-edge: 5px;
+}
+
+[data-dui~="filterSidebar:false"] .sidebar-pane:not(.hide-sidebar) {
+  --dui-f-edge: 40px;
+}
+
+:root:not([data-dui~="filterStyle:stash"]) {
+  /* The bar: groups of buttons are one shape, and what is on is filled inside it. */
+  .filtered-list-toolbar:not([role="dialog"] *) {
+    gap: 0.5rem 0.6rem;
+  }
+
+  .filtered-list-toolbar:not(.has-selection) :is(.saved-filter-dropdown, .filter-button)::after {
+    display: none;
+  }
+
+  .filtered-list-toolbar > :is(.btn-group, .list-operations > .btn-group, .sort-by-select),
+  .filtered-list-toolbar > .list-operations > .btn-group,
+  .item-list-container .pagination.btn-group {
+    background: var(--dui-f-bg);
+    border-radius: var(--dui-f-radius);
+    box-shadow: inset 0 0 0 1px var(--dui-f-line);
+    padding: 2px;
+  }
+
+  .filtered-list-toolbar .btn-secondary:not(select, .dropdown-menu *),
+  .item-list-container .pagination .btn-secondary {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: calc(var(--dui-f-radius) - 2px) !important;
+    box-shadow: none;
+    color: var(--dui-text);
+    display: inline-flex;
+    height: calc(var(--dui-f-height) - 4px);
+    justify-content: center;
+    margin: 0;
+    min-width: 2.2rem;
+    padding: 0 0.65rem;
+  }
+
+  .filtered-list-toolbar .btn-secondary:not(select, .dropdown-menu *):hover,
+  .filtered-list-toolbar .show > .btn-secondary.dropdown-toggle,
+  .item-list-container .pagination .btn-secondary:not(:disabled):hover {
+    background: var(--dui-f-hover);
+  }
+
+  .filtered-list-toolbar .btn-secondary.active:not(.dropdown-menu *) {
+    background: var(--dui-f-mark);
+    color: var(--dui-f-on-mark);
+  }
+
+  /* Buttons that stand alone: those of other plugins, and Stash's once their order was changed. */
+  .filtered-list-toolbar > .btn-secondary,
+  &[data-dui~="filterTools:own"] .filtered-list-toolbar > .btn-group:has(> .filter-button) > :is(.filter-button, .saved-filter-dropdown) {
+    background: var(--dui-f-bg);
+    border-radius: var(--dui-f-radius) !important;
+    box-shadow: inset 0 0 0 1px var(--dui-f-line);
+    height: var(--dui-f-height);
+  }
+
+  .filtered-list-toolbar .filter-button .badge {
+    background: var(--dui-f-strong);
+    border-radius: 1rem;
+    color: var(--dui-f-on-strong);
+    font-size: 0.65rem;
+    min-width: 1.05rem;
+    right: 0;
+    top: -0.15rem;
+  }
+
+  .filtered-list-toolbar .page-size-selector .form-control,
+  .filtered-list-toolbar .clearable-text-field,
+  .sidebar :is(.clearable-text-field, .saved-filter-search-input),
+  .edit-filter-dialog :is(.clearable-text-field, .search-input, .modal-body .form-control, .react-select__control) {
+    background-color: var(--dui-f-bg) !important;
+    border: 0 !important;
+    border-radius: var(--dui-f-radius);
+    box-shadow: inset 0 0 0 1px var(--dui-f-line);
+    color: var(--dui-text) !important;
+    min-height: var(--dui-f-height);
+  }
+
+  &[data-dui~="filterStyle:plain"] :is(.filtered-list-toolbar, .sidebar, .edit-filter-dialog) .form-control {
+    box-shadow: inset 0 -1px var(--dui-line);
+  }
+
+  :is(.filtered-list-toolbar, .sidebar, .edit-filter-dialog) .form-control:focus {
+    box-shadow: inset 0 0 0 2px var(--dui-f-strong);
+  }
+
+  :is(.filtered-list-toolbar, .sidebar, .edit-filter-dialog) .form-control::placeholder {
+    color: var(--dui-muted);
+  }
+
+  :is(.filtered-list-toolbar, .sidebar, .edit-filter-dialog, .dropdown-menu) .clearable-text-field-clear {
+    background: transparent;
+    color: var(--dui-muted);
+  }
+
+  /* A magnifier says what the field is for without its text. */
+  .filtered-list-toolbar > .search-term-input,
+  .sidebar .search-term-input {
+    margin: 0;
+  }
+
+  .filtered-list-toolbar > .search-term-input {
+    width: var(--dui-f-search, 15rem);
+  }
+
+  :is(.filtered-list-toolbar, .sidebar-search-container) > .search-term-input::before {
+    background: var(--dui-muted);
+    content: "";
+    height: 0.9rem;
+    left: 0.75rem;
+    -webkit-mask: var(--dui-f-lens) center / contain no-repeat;
+    mask: var(--dui-f-lens) center / contain no-repeat;
+    pointer-events: none;
+    position: absolute;
+    top: calc(50% - 0.45rem);
+    width: 0.9rem;
+    z-index: 4;
+  }
+
+  :is(.filtered-list-toolbar, .sidebar-search-container) > .search-term-input .clearable-text-field {
+    padding-left: 2.1rem;
+  }
+
+  .filtered-list-toolbar .page-size-selector .form-control {
+    padding-left: 0.75rem;
+  }
+
+  .filtered-list-toolbar .selected-items-info {
+    border-color: var(--dui-line);
+    border-radius: var(--dui-f-radius);
+  }
+
+  .item-list-container .pagination.btn-group {
+    margin-left: auto;
+    margin-right: auto;
+    width: fit-content;
+  }
+
+  /* Over the cards the pages need a ground of their own. */
+  .item-list-container .pagination-footer .pagination.btn-group {
+    background: color-mix(in srgb, var(--dui-text) 12%, var(--dui-panel));
+  }
+
+  @media (max-width: 575.98px) {
+    .filtered-list-toolbar > .search-term-input {
+      flex: 1 1 100%;
+    }
+  }
+
+  /* Menus */
+  .item-list-container .dropdown-menu {
+    background-color: var(--dui-raised);
+    border: 1px solid var(--dui-line);
+    border-radius: calc(var(--dui-f-radius) + 0.15rem);
+    margin-top: 0.35rem;
+    padding: 0.3rem;
+  }
+
+  .item-list-container .dropdown-menu .dropdown-item {
+    border-radius: var(--dui-f-radius);
+    min-height: 2rem;
+    padding: 0.3rem 0.7rem;
+  }
+
+  .item-list-container .dropdown-menu .dropdown-item:is(:hover, :focus) {
+    background: var(--dui-f-hover);
+  }
+
+  .item-list-container .dropdown-menu .dropdown-item.active {
+    background: var(--dui-f-mark);
+    color: var(--dui-f-on-mark);
+  }
+
+  .item-list-container .sort-by-select .dropdown-menu {
+    max-height: min(26rem, 70vh);
+  }
+
+  .item-list-container .sort-by-select .sort-by-filter-container {
+    border: 0;
+    /* It stays while the menu scrolls, up to the menu's edge. */
+    box-shadow: 0 -0.3rem var(--dui-raised);
+    padding: 0 0 0.3rem;
+  }
+
+  .item-list-container .sort-by-select .clearable-text-field {
+    background-color: var(--dui-f-hover);
+    border-radius: var(--dui-f-radius);
+  }
+
+  /* Filters in use */
+  .filter-tags .tag-item {
+    align-items: center;
+    background: var(--dui-f-mark);
+    border-radius: var(--dui-f-radius);
+    color: var(--dui-f-on-mark);
+    display: inline-flex;
+    font-size: 0.8rem;
+    font-weight: 500;
+    gap: 0.35rem;
+    line-height: 1;
+    margin: 0.1rem 0.4rem 0.1rem 0;
+    padding: 0.4rem 0.4rem 0.4rem 0.75rem;
+  }
+
+  .filter-tags .tag-item .btn {
+    background: transparent;
+    border: 0;
+    border-radius: 50%;
+    color: inherit;
+    line-height: 1;
+    margin: 0;
+    opacity: 0.7;
+    padding: 0.15rem 0.3rem;
+  }
+
+  .filter-tags .tag-item .btn:hover {
+    background: var(--dui-f-hover);
+    opacity: 1;
+  }
+
+  &[data-dui~="filterChips:grey"] .filter-tags .tag-item {
+    background: var(--dui-f-hover);
+    color: var(--dui-text);
+  }
+
+  &[data-dui~="filterChips:outline"] .filter-tags .tag-item {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--dui-f-strong);
+    color: var(--dui-text);
+  }
+
+  /* The sidebar */
+  .sidebar-pane .sidebar {
+    border-right-color: var(--dui-line);
+  }
+
+  .sidebar .sidebar-search-container {
+    gap: 0.4rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .sidebar .sidebar-section,
+  .sidebar .sidebar-section .collapse-header {
+    border: 0;
+  }
+
+  .sidebar .sidebar-section {
+    margin-bottom: 0.15rem;
+  }
+
+  .sidebar .sidebar-section .collapse-header {
+    padding: 0;
+  }
+
+  .sidebar .sidebar-section .collapse-button {
+    align-items: center;
+    border-radius: var(--dui-f-radius);
+    color: var(--dui-text);
+    display: flex;
+    flex-direction: row-reverse;
+    font-size: 0.9rem;
+    font-weight: 600;
+    justify-content: space-between;
+    padding: 0.5rem 0.6rem;
+  }
+
+  .sidebar .sidebar-section .collapse-button:hover {
+    background: var(--dui-f-bg);
+  }
+
+  .sidebar .sidebar-section .collapse-button .fa-icon {
+    color: var(--dui-muted);
+    font-size: 0.75rem;
+    margin: 0;
+  }
+
+  .sidebar .sidebar-section :is(.collapse, .collapsing) {
+    padding: 0.2rem 0 0.5rem;
+  }
+
+  .sidebar .no-icon-margin {
+    margin-left: 0.6rem;
+  }
+
+  .sidebar :is(.sidebar-list-filter, .folder-filter, .sidebar-saved-filter-list-container) li {
+    margin-bottom: 1px;
+  }
+
+  .sidebar :is(.sidebar-list-filter, .folder-filter, .sidebar-saved-filter-list-container) li a {
+    border-radius: var(--dui-f-radius);
+    padding: 0 0.6rem;
+  }
+
+  .sidebar :is(.sidebar-list-filter, .folder-filter, .sidebar-saved-filter-list-container) li a:is(:hover, :focus-visible) {
+    background: var(--dui-f-hover);
+  }
+
+  .sidebar :is(.sidebar-list-filter, .folder-filter) .selected-object a {
+    background: var(--dui-f-mark);
+    color: var(--dui-f-on-mark);
+  }
+
+  .sidebar :is(.sidebar-list-filter, .folder-filter) .excluded-object a {
+    background: color-mix(in srgb, var(--dui-danger) 25%, transparent);
+  }
+
+  .sidebar .modifier-object {
+    font-style: normal;
+  }
+
+  &[data-dui~="filterGroups:lines"] .sidebar .sidebar-section {
+    border-bottom: 1px solid var(--dui-line);
+    margin-bottom: 0;
+    padding: 0.15rem 0;
+  }
+
+  &[data-dui~="filterGroups:boxes"] .sidebar .sidebar-section {
+    background: var(--dui-f-bg);
+    border-radius: var(--dui-f-radius);
+    box-shadow: inset 0 0 0 1px var(--dui-f-line);
+    margin-bottom: 0.5rem;
+    padding: 0.15rem;
+  }
+
+  &[data-dui~="filterGroups:boxes"] .sidebar .sidebar-section :is(.collapse, .collapsing) {
+    padding: 0.2rem 0.35rem 0.35rem;
+  }
+
+  .sidebar-toggle-button-container .sidebar-toggle-button {
+    background: var(--dui-f-bg);
+    border: 0;
+    border-radius: 0 var(--dui-f-radius) var(--dui-f-radius) 0;
+    height: var(--dui-f-height);
+    opacity: 0.8;
+  }
+
+  /* The filter window */
+  .edit-filter-dialog .modal-content {
+    border-radius: calc(var(--dui-f-radius) + 0.4rem);
+  }
+
+  .edit-filter-dialog .modal-header {
+    border: 0;
+    font-size: 1.1rem;
+    font-weight: 600;
+    padding: 1rem 1.25rem 0.5rem;
+  }
+
+  .edit-filter-dialog .search-term-row {
+    margin: 0 1.25rem 0.75rem;
+  }
+
+  .edit-filter-dialog .criterion-list {
+    padding: 0 0.75rem;
+  }
+
+  .edit-filter-dialog .criterion-list .card {
+    background: transparent;
+    border: 0;
+    border-radius: var(--dui-f-radius);
+    margin: 0 0 1px;
+  }
+
+  .edit-filter-dialog .criterion-list .card:has(> .collapse.show, > .collapsing) {
+    background: var(--dui-f-bg);
+    box-shadow: inset 0 0 0 1px var(--dui-f-line);
+    margin-bottom: 0.4rem;
+  }
+
+  .edit-filter-dialog .criterion-list .card .filter-item-header {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: var(--dui-f-radius);
+    padding: 0.6rem 0.75rem;
+  }
+
+  .edit-filter-dialog .criterion-list .card .filter-item-header:hover {
+    background: var(--dui-f-hover);
+  }
+
+  .edit-filter-dialog .criterion-list .pin-criterion-button {
+    color: var(--dui-muted);
+  }
+
+  .edit-filter-dialog .criterion-list .filter-item-header:not(:hover, :focus-within) .pin-criterion-button {
+    opacity: 0.45;
+  }
+
+  .modifier-options {
+    gap: 0.35rem;
+    justify-content: flex-start;
+  }
+
+  .modifier-options .modifier-option {
+    background: var(--dui-f-hover);
+    border-radius: var(--dui-f-radius);
+    color: var(--dui-text);
+    font-size: 0.85rem;
+    font-weight: 500;
+    margin: 0;
+    padding: 0.45rem 0.75rem;
+  }
+
+  .modifier-options .modifier-option.selected {
+    background: var(--dui-f-strong);
+    color: var(--dui-f-on-strong);
+  }
+
+  .edit-filter-dialog .form-check {
+    padding-bottom: 0.15rem;
+    padding-top: 0.15rem;
+  }
+
+  .edit-filter-dialog .form-check-input,
+  .sidebar .form-check-input {
+    accent-color: var(--dui-f-strong);
+  }
+
+  .edit-filter-dialog .filter-tags {
+    border: 0;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    padding: 0.5rem 1.25rem 0;
+  }
+
+  .edit-filter-dialog .modal-footer {
+    border-top: 1px solid var(--dui-line);
+    padding: 0.75rem 1rem;
+  }
+
+  .edit-filter-dialog .modal-footer .btn {
+    border: 0;
+    border-radius: var(--dui-f-radius);
+    min-height: var(--dui-f-height);
+    padding: 0 1rem;
+  }
+
+  .edit-filter-dialog .modal-footer .btn-secondary {
+    background: var(--dui-f-hover);
+  }
+
+  .edit-filter-dialog .modal-footer .btn-primary {
+    background: var(--dui-f-strong);
+    color: var(--dui-f-on-strong);
+  }
+}
+
+[data-dui~="filterSearch:wide"] {
+  --dui-f-search: 24rem;
+}
+
+[data-dui~="filterSearch:fill"] .filtered-list-toolbar:not(.has-selection, [role="dialog"] *) > .search-term-input {
+  flex: 1 1 15rem;
+}
+
+/* What is said below the bar stands where the bar does. */
+@media (min-width: 576px) {
+  .sidebar-pane .filtered-list-toolbar:not(.has-selection, [role="dialog"] *) {
+    margin-left: var(--dui-f-edge);
+    margin-right: 5px;
+  }
+
+  [data-dui~="filterAlign:left"] .item-list-container :is(.filter-tags, .pagination-index-container) {
+    justify-content: flex-start;
+    padding-left: var(--dui-f-edge);
+    text-align: left;
+  }
+
+  [data-dui~="filterAlign:left"] .item-list-container .pagination-index-container .pagination.btn-group {
+    margin-left: 0;
+  }
+
+  [data-dui~="filterAlign:right"] .item-list-container .pagination-index-container .pagination.btn-group {
+    margin-right: 0;
+  }
+
+  [data-dui~="filterAlign:right"] .item-list-container :is(.filter-tags, .pagination-index-container) {
+    justify-content: flex-end;
+    padding-right: 5px;
+    text-align: right;
+  }
+
+  :is([data-dui~="filterAlign:left"], [data-dui~="filterAlign:right"]) .item-list-container .paginationIndex {
+    justify-content: inherit;
+    margin: 0 0 10px;
+    text-align: inherit;
+    width: auto;
+  }
+
+  [data-dui~="filterWindow:wide"] .edit-filter-dialog .modal-dialog {
+    max-width: min(44rem, calc(100vw - 2rem));
+  }
+
+  [data-dui~="filterWindow:large"] .edit-filter-dialog .modal-dialog {
+    max-width: min(60rem, calc(100vw - 2rem));
+  }
+
+  :is([data-dui~="filterWindow:wide"], [data-dui~="filterWindow:large"]) .edit-filter-dialog .modal-body {
+    max-height: calc(100vh - 13rem);
+  }
+}
+
+/* Stash repeats the width of its sidebar wherever something makes room for it. */
+@media (min-width: 768px) {
+  .sidebar-pane .sidebar {
+    flex-basis: calc(var(--dui-filterWidth, 250) * 1px);
+    width: calc(var(--dui-filterWidth, 250) * 1px);
+  }
+
+  .item-list-container .sidebar-pane.hide-sidebar .sidebar {
+    margin-left: calc(var(--dui-filterWidth, 250) * -1px);
+  }
+
+  .sidebar-pane:not(.hide-sidebar) .sidebar + div {
+    width: calc(100% - var(--dui-filterWidth, 250) * 1px);
+  }
+
+  .item-list-container:not(.detail-body *) .sidebar-pane:not(.hide-sidebar) > .sidebar + div {
+    margin-left: calc(var(--dui-filterWidth, 250) * 1px - 15px);
+  }
+
+  .detail-body .sidebar-pane.hide-sidebar .sidebar {
+    left: calc(var(--dui-filterWidth, 250) * -1px);
+    margin-left: calc(var(--dui-filterWidth, 250) * -1px - 15px);
+  }
+}
+
+@media (min-width: 1800px) {
+  [data-dui~="filterAlign:center"] .sidebar-pane:not(.hide-sidebar) :is(.filtered-list-toolbar:not(.has-selection), .filter-tags, .pagination-index-container),
+  .sidebar-pane:not(.hide-sidebar) .pagination-footer-container {
+    margin-left: calc(var(--dui-filterWidth, 250) * -1px);
+    margin-right: 0;
+  }
+
+  :is([data-dui~="filterAlign:left"], [data-dui~="filterAlign:right"], [data-dui~="filterAlign:spread"])
+    .sidebar-pane:not(.hide-sidebar)
+    :is(.filter-tags, .pagination-index-container) {
+    margin-left: 0;
+  }
+}
+
+/* In the menu bar: over the part of it that is free, which filterPlace.ts measures. */
+[data-dui-filters] .main > .item-list-container .filtered-list-toolbar:not([role="dialog"] *) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: none;
+  border-radius: 0;
+  flex-wrap: nowrap;
+  height: calc(var(--dui-filters-height) / var(--dui-bar-size, 1));
+  left: calc(var(--dui-filters-left) / var(--dui-bar-size, 1));
+  margin: 0;
+  padding: 0;
+  position: fixed;
+  right: calc(var(--dui-filters-right) / var(--dui-bar-size, 1));
+  width: auto;
+  /* The menu bar has 1030, and windows start at 1040. */
+  z-index: 1031;
+  zoom: var(--dui-bar-size, 1);
+}
+
+[data-dui-filters~="top"] .main > .item-list-container .filtered-list-toolbar {
+  bottom: auto;
+  top: 0;
+}
+
+[data-dui-filters~="bottom"] .main > .item-list-container .filtered-list-toolbar {
+  bottom: 0;
+  top: auto;
+}
+
+/* Too wide for a phone, it is swiped sideways. */
+[data-dui-filters~="swiped"] .main > .item-list-container .filtered-list-toolbar:not([role="dialog"] *) {
+  justify-content: flex-start;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+/* The only menu inside the bar, which would be cut off there. */
+[data-dui-filters~="swiped"] .main > .item-list-container .sort-by-select > .dropdown-menu.show {
+  --dui-beside-bar: calc(var(--dui-filters-height) / var(--dui-bar-size, 1) + 0.5rem);
+
+  inset: var(--dui-beside-bar) 0.5rem auto !important;
+  max-height: 70vh;
+  max-width: 24rem;
+  overflow-y: auto;
+  position: fixed !important;
+  transform: none !important;
+}
+
+[data-dui-filters="bottom swiped"] .main > .item-list-container .sort-by-select > .dropdown-menu.show {
+  inset: auto 0.5rem var(--dui-beside-bar) !important;
+}
+
+[data-dui-filters] .main > .item-list-container .filtered-list-toolbar > * {
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+}
+
+[data-dui-filters] .main > .item-list-container .filtered-list-toolbar > .search-term-input {
+  flex-shrink: 1;
+  min-width: 9rem;
+}
+
+/* The field itself would otherwise keep its width and run under the next buttons. */
+[data-dui-filters] .main > .item-list-container .search-term-input > .clearable-text-field {
+  min-width: 0;
+}
+
+/* Stash shows the label of the saved filters above their button, which is outside the window here. */
+[data-dui-filters~="top"] > body > #filter-tooltip {
+  translate: 0 calc(100% + 2.5rem);
+}
+
+[data-dui-filters~="top"] > body > #filter-tooltip > .arrow {
+  bottom: auto;
+  scale: 1 -1;
+  top: 0;
+}
+
+/* On every page, so the entries do not move from one to the next. */
+@media (min-width: 1200px) {
+  [data-dui~="menuFilters:menu"] .top-nav .navbar-collapse > .navbar-nav:first-child {
+    flex: 0 1 auto;
+    justify-content: flex-start;
+    margin: 0;
+  }
+}
+
+/* A chosen number of columns leaves Stash's slider for the size of cards nothing to do. */
+[data-dui-columns] .zoom-slider-container {
+  display: none;
+}
+
+/*
+ * On phones the bar above a list is one row: the search, the filters and a button that opens the rest below them
+ * (components/MoreTools.tsx). Everything in it is large enough for a finger. In the menu bar it is swiped instead.
+ */
+.dui-more-tools {
+  display: none !important;
+}
+
+@media (max-width: 767.98px) {
+  :root:not([data-dui-filters]) .filtered-list-toolbar:not(.has-selection, [role="dialog"] *) {
+    --dui-f-height: 44px;
+    --dui-f-space: 0.5rem;
+
+    flex-wrap: wrap;
+    gap: var(--dui-f-space);
+
+    /* What is opened starts a row of its own. */
+    &::after {
+      content: "";
+      flex: 0 0 100%;
+      margin-top: calc(var(--dui-f-space) * -1);
+      order: -1000;
+    }
+
+    /* Its two buttons take places of their own: the filters stay, the saved ones go with the rest. */
+    > .btn-group:has(> .filter-button) {
+      display: contents;
+    }
+
+    > .search-term-input {
+      flex: 1 1 8rem;
+      margin: 0;
+      min-width: 0;
+      order: -1003;
+    }
+
+    /* A smaller text makes some phones enlarge the page while it is typed. */
+    > .search-term-input .clearable-text-field {
+      font-size: 16px;
+      min-height: var(--dui-f-height);
+      width: 100%;
+    }
+
+    .filter-button {
+      order: -1002;
+    }
+
+    > .dui-more-tools {
+      display: inline-flex !important;
+      order: -1001;
+    }
+
+    &:not([data-dui-open]) > :not(.search-term-input, .dui-more-tools, .btn-group:has(> .filter-button)),
+    &:not([data-dui-open]) .saved-filter-dropdown {
+      display: none;
+    }
+
+    .btn-secondary:not(select, .dropdown-menu *) {
+      align-items: center;
+      flex: 0 0 auto;
+      height: var(--dui-f-height);
+      justify-content: center;
+      margin: 0;
+      min-width: var(--dui-f-height);
+    }
+
+    .page-size-selector .form-control {
+      min-height: var(--dui-f-height);
+    }
+
+    .dropdown-menu .dropdown-item {
+      align-items: center;
+      display: flex;
+      min-height: var(--dui-f-height);
+    }
+
+    .dui-more-tools > svg {
+      transition: transform 140ms ease;
+    }
+
+    &[data-dui-open] .dui-more-tools > svg {
+      transform: rotate(180deg);
+    }
+  }
+
+  /* What can be done with the selected cards, in one row too: the view can be changed before or after. */
+  .filtered-list-toolbar.has-selection:not([role="dialog"] *) {
+    > [class="btn-group"] {
+      display: none;
+    }
+
+    .btn:not(.dropdown-menu *, .dui-more-tools) {
+      align-items: center;
+      display: inline-flex;
+      height: 44px;
+      justify-content: center;
+      min-width: 44px;
+    }
+  }
+
+  /* Stash leaves room on both sides for the button that opens the sidebar. */
+  :root:not([data-dui-filters]) .sidebar-pane.hide-sidebar .filtered-list-toolbar:not(.has-selection, [role="dialog"] *) {
+    margin-left: max(0px, var(--dui-f-edge) - 5px);
+    margin-right: 0;
+    padding-left: 0;
+  }
+
+  :root:not([data-dui-filters], [data-dui~="filterStyle:stash"]) .filtered-list-toolbar:not(.has-selection, [role="dialog"] *) {
+    > :is(.btn-group, .list-operations > .btn-group, .sort-by-select),
+    > .list-operations > .btn-group {
+      padding: 0;
+    }
+
+    > .btn-group > :is(.filter-button, .saved-filter-dropdown),
+    > .dui-more-tools {
+      background: var(--dui-f-bg);
+      border-radius: var(--dui-f-radius) !important;
+      box-shadow: inset 0 0 0 1px var(--dui-f-line);
+    }
+  }
+}

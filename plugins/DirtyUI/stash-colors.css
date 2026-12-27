@@ -1,4 +1,5 @@
 /* Generated from Stash v0.32.1 by generate-colors.mjs; do not edit. Stash is licensed under AGPL-3.0. */
+:where(:root:not([data-dui~="pageColors:stash"])) {
 body{color:#212529;background-color:var(--dui-bg)}
 a{color:var(--dui-link);background-color:transparent}
 a:hover{color:var(--dui-link)}
@@ -423,8 +424,6 @@ input[type=range]::-ms-fill-upper{background-color:var(--dui-accent);border-colo
 input[type=range]::-ms-thumb{background-color:var(--dui-raised);border-color:var(--dui-line);box-shadow:0 0 #000}
 input[type=range]:focus::-ms-fill-lower{background-color:var(--dui-accent)}
 input[type=range]:focus::-ms-fill-upper{background-color:var(--dui-accent)}
-::selection{background-color:#cce2ff;color:var(--dui-on-chip)}
-textarea::selection,input::selection{background-color:#64646466;color:var(--dui-on-chip)}
 body ::-webkit-scrollbar-track{background-color:var(--dui-stripe)}
 body ::-webkit-scrollbar-thumb{background-color:var(--dui-pressed)}
 body ::-webkit-scrollbar-thumb:window-inactive{background-color:#00000026}
@@ -744,3 +743,4 @@ div.react-select__menu .react-select__option--is-focused,div.react-select__menu 
 .no-focus:focus{background-color:inherit;border-color:inherit;box-shadow:inherit}
 select{background-color:transparent}
 .troubleshooting-mode-overlay{border-color:#db3737}
+}

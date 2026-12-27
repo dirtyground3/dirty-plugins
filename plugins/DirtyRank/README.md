@@ -370,7 +370,7 @@ Install DirtyRank from the Dirty Plugins package source, or copy the
 staged DirtyRank and DirtyPlugins directories into the Stash plugins directory as
 `dirtyRank` and `dirtyPlugins`, then reload plugins.
 
-Open **Settings → Plugins → DirtyRank → Open Dirty Plugins settings** to choose
+Open **Settings → Dirty Plugins → DirtyRank** to choose
 the default box and configure categories. Under **Boxes**, name each box and
 use **Edit filter** to choose its performers with Stash's filter controls or a
 gender preset. Use

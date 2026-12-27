@@ -121,7 +121,7 @@ const hub = window.DirtyPlugins;
 const ui = hub.react;
 assert(hub && ui, "the shared hub should expose the pilot components");
 assert.equal(ui.html, undefined, "the pre-1.0 HTM tag was removed; plugins render TSX");
-assert.equal(hub.theme.defaultKey, "classic", "the hub owns the suite's default visual theme");
+assert.equal(hub.theme.defaultKey, "destijl-dark", "the hub owns the suite's default visual theme");
 
 const titleObservers = [];
 window.MutationObserver = class {

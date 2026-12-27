@@ -124,6 +124,11 @@ function walk(node, visit) {
     }
   }
 
+  for (const name of ["hub", "stats", "battles", "leaderboards"]) {
+    // Stash's menu bar is dark and DirtyUI's is light in De Stijl; the icons have no ground of their own.
+    assert(art.destijl[name].includes("currentColor"), `De Stijl ${name} has lines in the bar's text colour`);
+  }
+
   await hub.configurePlugin("dirtyPlugins", { visualTheme: "classic" });
   hub.react.NavIcon({ name: "hub" });
   assert.equal(stateValue, "classic");

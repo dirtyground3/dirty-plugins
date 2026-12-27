@@ -1,4 +1,4 @@
-"""Opt-in hub checks with all seven staged plugins in an isolated Stash, never port 9999."""
+"""Opt-in hub checks with all staged plugins in an isolated Stash, never port 9999."""
 
 from stash_fixture import REGISTRY, open_fixture, parse_arguments, serve, verify_served_bundle
 from test_dirty_tasks_stash_integration import exercise, verify_frontend

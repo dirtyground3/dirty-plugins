@@ -9,9 +9,10 @@ import { fileURLToPath } from "node:url";
 
 const OUTPUT = path.join(path.dirname(fileURLToPath(import.meta.url)), "stash-colors.css");
 
-/** Rules that keep Stash's colours: the player, calendar, flags, image filter sliders and unused Bootstrap parts. */
+/** Rules that keep Stash's colours: the player, calendar, flags, image filter sliders and unused Bootstrap parts.
+ * A colour for selected text would be worked out for every element of a page, which shows when it is large. */
 const SKIPPED =
-  /\.(vjs|video-js|fi-|fi\b|flag-icon|react-datepicker|slick|fa-|svg-inline|carousel|jumbotron|list-group|navbar-light|alert-|table-(primary|secondary|success|info|warning|danger|light)|(contrast|saturation|brightness|hue-rotate|white-balance|red|green|blue|gamma|warmth|rotate|scale|blur|aspect-ratio)-slider|rating-(banner|\d))|@page/;
+  /\.(vjs|video-js|fi-|fi\b|flag-icon|react-datepicker|slick|fa-|svg-inline|carousel|jumbotron|list-group|navbar-light|alert-|table-(primary|secondary|success|info|warning|danger|light)|(contrast|saturation|brightness|hue-rotate|white-balance|red|green|blue|gamma|warmth|rotate|scale|blur|aspect-ratio)-slider|rating-(banner|\d))|@page|::selection/;
 /** Text drawn on pictures stays white. */
 const ON_PICTURES = /wall-item|GalleryWallCard|scrubber|text-white|Lightbox|scene-specs|studio-overlay/;
 /** Bootstrap's white fields and menus, which Stash darkens only in some places. */
@@ -264,7 +265,10 @@ const rules = layer(stylesheet.replace(/\/\*[\s\S]*?\*\//g, ""));
 fs.writeFileSync(
   OUTPUT,
   `/* Generated from Stash ${version} by generate-colors.mjs; do not edit. Stash is licensed under AGPL-3.0. */\n` +
-    rules,
+    // The gate weighs nothing, so each rule keeps the weight it has in Stash's own stylesheet.
+    ':where(:root:not([data-dui~="pageColors:stash"])) {\n' +
+    rules +
+    "}\n",
 );
 console.log(`${rules.split("\n").length - 1} rules, ${rules.length} bytes from Stash ${version}`);
 for (const [name, selectors] of [...unmapped].sort((a, b) => b[1].length - a[1].length))

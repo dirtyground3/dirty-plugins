@@ -190,7 +190,7 @@ def main():
         missing = str(fixture.root / "missing")
         paths = [file["path"] for scene in library["findScenes"]["scenes"] for file in scene["files"]]
         assert all(path.startswith(missing) for path in paths) and not Path(missing).exists()
-        print("PASS: seven staged plugins enabled and served; {} scenes, {} performers; media paths point to a "
+        print("PASS: all staged plugins enabled and served; {} scenes, {} performers; media paths point to a "
               "missing folder".format(library["findScenes"]["count"], library["findPerformers"]["count"]), flush=True)
         print("UI " + fixture.url, flush=True)
         while not args.stop_file or not args.stop_file.exists():

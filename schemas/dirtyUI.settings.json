@@ -1,0 +1,2025 @@
+{
+  "settings": {
+    "cardGap": {
+      "type": "NUMBER",
+      "displayName": "Space between columns",
+      "default": 2,
+      "integer": true,
+      "min": 0,
+      "max": 40,
+      "step": 2,
+      "hidden": true
+    },
+    "cardRowGap": {
+      "type": "NUMBER",
+      "displayName": "Space between rows",
+      "default": 2,
+      "integer": true,
+      "min": 0,
+      "max": 40,
+      "step": 2,
+      "hidden": true
+    },
+    "cardCorners": {
+      "type": "STRING",
+      "displayName": "Corners",
+      "default": "small",
+      "options": [
+        {
+          "value": "theme",
+          "label": "Like the theme"
+        },
+        {
+          "value": "square",
+          "label": "Square"
+        },
+        {
+          "value": "small",
+          "label": "Rounded"
+        },
+        {
+          "value": "large",
+          "label": "Very round"
+        }
+      ],
+      "hidden": true
+    },
+    "cardHover": {
+      "type": "STRING",
+      "displayName": "When pointing at a card",
+      "default": "zoom",
+      "options": [
+        {
+          "value": "lift",
+          "label": "Lift it"
+        },
+        {
+          "value": "zoom",
+          "label": "Zoom its picture"
+        },
+        {
+          "value": "none",
+          "label": "Do nothing"
+        }
+      ],
+      "hidden": true
+    },
+    "cardRating": {
+      "type": "STRING",
+      "displayName": "Rating",
+      "default": "ring",
+      "options": [
+        {
+          "value": "ribbon",
+          "label": "Ribbon"
+        },
+        {
+          "value": "badge",
+          "label": "Badge"
+        },
+        {
+          "value": "number",
+          "label": "Number"
+        },
+        {
+          "value": "stars",
+          "label": "Stars"
+        },
+        {
+          "value": "ring",
+          "label": "Ring"
+        },
+        {
+          "value": "bar",
+          "label": "Bar"
+        }
+      ],
+      "hidden": true
+    },
+    "cardRatingScale": {
+      "type": "STRING",
+      "displayName": "Rating scale",
+      "default": "hundred",
+      "options": [
+        {
+          "value": "stash",
+          "label": "Like Stash"
+        },
+        {
+          "value": "five",
+          "label": "Out of 5"
+        },
+        {
+          "value": "ten",
+          "label": "Out of 10"
+        },
+        {
+          "value": "hundred",
+          "label": "Out of 100"
+        }
+      ],
+      "hidden": true
+    },
+    "cardRatingColor": {
+      "type": "STRING",
+      "displayName": "Rating colour",
+      "default": "theme",
+      "options": [
+        {
+          "value": "stash",
+          "label": "Stash's red"
+        },
+        {
+          "value": "value",
+          "label": "Cold to hot"
+        },
+        {
+          "value": "traffic",
+          "label": "Red to green"
+        },
+        {
+          "value": "sunset",
+          "label": "Yellow to purple"
+        },
+        {
+          "value": "medal",
+          "label": "Bronze to gold"
+        },
+        {
+          "value": "theme",
+          "label": "Like the theme"
+        }
+      ],
+      "hidden": true
+    },
+    "cardSelected": {
+      "type": "STRING",
+      "displayName": "Selected cards",
+      "default": "border",
+      "options": [
+        {
+          "value": "box",
+          "label": "Ticked box"
+        },
+        {
+          "value": "border",
+          "label": "Border"
+        },
+        {
+          "value": "both",
+          "label": "Border and box"
+        },
+        {
+          "value": "shade",
+          "label": "Coloured shade"
+        }
+      ],
+      "hidden": true
+    },
+    "cardOthers": {
+      "type": "STRING",
+      "displayName": "Studio and tag cards",
+      "default": "clean",
+      "options": [
+        { "value": "clean", "label": "Clean" },
+        { "value": "stash", "label": "Like Stash" }
+      ],
+      "hidden": true
+    },
+    "cardOwnLook": {
+      "type": "STRING",
+      "displayName": "Your look",
+      "default": "",
+      "hidden": true
+    },
+    "cardTitleFont": {
+      "type": "STRING",
+      "displayName": "Title font",
+      "default": "theme",
+      "options": [
+        {
+          "value": "clean",
+          "label": "Clean"
+        },
+        {
+          "value": "theme",
+          "label": "Like the theme"
+        },
+        {
+          "value": "rounded",
+          "label": "Rounded"
+        },
+        {
+          "value": "serif",
+          "label": "Book"
+        },
+        {
+          "value": "narrow",
+          "label": "Narrow"
+        },
+        {
+          "value": "mono",
+          "label": "Typewriter"
+        }
+      ],
+      "hidden": true
+    },
+    "cardTitleColor": {
+      "type": "STRING",
+      "displayName": "Title colour",
+      "default": "accent",
+      "options": [
+        {
+          "value": "text",
+          "label": "Like other text"
+        },
+        {
+          "value": "accent",
+          "label": "Theme colour"
+        },
+        {
+          "value": "grey",
+          "label": "Grey"
+        },
+        {
+          "value": "custom",
+          "label": "Your own"
+        }
+      ],
+      "hidden": true
+    },
+    "cardTitleCustom": {
+      "type": "STRING",
+      "displayName": "Your colour",
+      "default": "#c5ddf1",
+      "hidden": true
+    },
+    "cardTitleWeight": {
+      "type": "STRING",
+      "displayName": "Title weight",
+      "default": "medium",
+      "options": [
+        {
+          "value": "regular",
+          "label": "Light"
+        },
+        {
+          "value": "medium",
+          "label": "Medium"
+        },
+        {
+          "value": "bold",
+          "label": "Bold"
+        }
+      ],
+      "hidden": true
+    },
+    "cardTitleShadow": {
+      "type": "STRING",
+      "displayName": "Text shadow on pictures",
+      "default": "strong",
+      "options": [
+        {
+          "value": "none",
+          "label": "None"
+        },
+        {
+          "value": "soft",
+          "label": "Soft"
+        },
+        {
+          "value": "strong",
+          "label": "Strong"
+        },
+        {
+          "value": "light",
+          "label": "Light glow"
+        }
+      ],
+      "hidden": true
+    },
+    "cardTextSize": {
+      "type": "STRING",
+      "displayName": "Text size",
+      "default": "standard",
+      "options": [
+        {
+          "value": "small",
+          "label": "Small"
+        },
+        {
+          "value": "standard",
+          "label": "Standard"
+        },
+        {
+          "value": "large",
+          "label": "Large"
+        }
+      ],
+      "hidden": true
+    },
+    "cardTextAlign": {
+      "type": "STRING",
+      "displayName": "Text position",
+      "default": "left",
+      "options": [
+        {
+          "value": "left",
+          "label": "Left"
+        },
+        {
+          "value": "center",
+          "label": "Centred"
+        }
+      ],
+      "hidden": true
+    },
+    "cardTagLines": {
+      "type": "NUMBER",
+      "displayName": "Tag names",
+      "default": 1,
+      "options": [
+        {
+          "value": 1,
+          "label": "1 line"
+        },
+        {
+          "value": 2,
+          "label": "2 lines"
+        },
+        {
+          "value": 3,
+          "label": "3 lines"
+        },
+        {
+          "value": 0,
+          "label": "All"
+        }
+      ],
+      "hidden": true
+    },
+    "cardFavoriteIcon": {
+      "type": "STRING",
+      "displayName": "Icon",
+      "default": "faFire",
+      "options": [
+        {
+          "value": "faHeart",
+          "label": "Heart"
+        },
+        {
+          "value": "faStar",
+          "label": "Star"
+        },
+        {
+          "value": "faBookmark",
+          "label": "Bookmark"
+        },
+        {
+          "value": "faThumbsUp",
+          "label": "Thumbs up"
+        },
+        {
+          "value": "faCrown",
+          "label": "Crown"
+        },
+        {
+          "value": "faFire",
+          "label": "Flame"
+        },
+        {
+          "value": "none",
+          "label": "None"
+        }
+      ],
+      "hidden": true
+    },
+    "cardFavoriteColor": {
+      "type": "STRING",
+      "displayName": "Colour",
+      "default": "theme",
+      "options": [
+        {
+          "value": "red",
+          "label": "Red"
+        },
+        {
+          "value": "pink",
+          "label": "Pink"
+        },
+        {
+          "value": "gold",
+          "label": "Gold"
+        },
+        {
+          "value": "green",
+          "label": "Green"
+        },
+        {
+          "value": "white",
+          "label": "White"
+        },
+        {
+          "value": "theme",
+          "label": "Like the theme"
+        }
+      ],
+      "hidden": true
+    },
+    "cardFavoriteOff": {
+      "type": "STRING",
+      "displayName": "On cards that are no favourite",
+      "default": "hover",
+      "options": [
+        {
+          "value": "hover",
+          "label": "When pointing at the card"
+        },
+        {
+          "value": "always",
+          "label": "Always, faint"
+        }
+      ],
+      "hidden": true
+    },
+    "cardFavoriteMark": {
+      "type": "STRING",
+      "displayName": "Around a favourite performer",
+      "default": "none",
+      "options": [
+        {
+          "value": "none",
+          "label": "Nothing"
+        },
+        {
+          "value": "border",
+          "label": "Border"
+        },
+        {
+          "value": "glow",
+          "label": "Glow"
+        }
+      ],
+      "hidden": true
+    },
+    "cardFavoriteSize": {
+      "type": "NUMBER",
+      "displayName": "Icon size",
+      "default": 100,
+      "min": 50,
+      "max": 250,
+      "step": 10,
+      "hidden": true
+    },
+    "cardOutline": {
+      "type": "BOOLEAN",
+      "displayName": "Outline",
+      "default": false,
+      "hidden": true
+    },
+    "cardLabels": {
+      "type": "BOOLEAN",
+      "displayName": "Picture labels while pointing",
+      "default": false,
+      "hidden": true
+    },
+    "sceneView": {
+      "type": "STRING",
+      "displayName": "View",
+      "default": "masonry",
+      "options": [
+        {
+          "value": "rows",
+          "label": "Rows"
+        },
+        {
+          "value": "masonry",
+          "label": "Masonry"
+        }
+      ],
+      "hidden": true
+    },
+    "sceneColumns": {
+      "type": "STRING",
+      "displayName": "Columns",
+      "default": "4",
+      "options": [
+        {
+          "value": "stash",
+          "label": "Like Stash"
+        },
+        {
+          "value": "2",
+          "label": "2 columns"
+        },
+        {
+          "value": "3",
+          "label": "3 columns"
+        },
+        {
+          "value": "4",
+          "label": "4 columns"
+        },
+        {
+          "value": "5",
+          "label": "5 columns"
+        },
+        {
+          "value": "6",
+          "label": "6 columns"
+        },
+        {
+          "value": "7",
+          "label": "7 columns"
+        },
+        {
+          "value": "8",
+          "label": "8 columns"
+        },
+        {
+          "value": "9",
+          "label": "9 columns"
+        },
+        {
+          "value": "10",
+          "label": "10 columns"
+        },
+        {
+          "value": "11",
+          "label": "11 columns"
+        },
+        {
+          "value": "12",
+          "label": "12 columns"
+        }
+      ],
+      "hidden": true
+    },
+    "sceneText": {
+      "type": "STRING",
+      "displayName": "Text",
+      "default": "own",
+      "options": [
+        {
+          "value": "below",
+          "label": "Below the picture"
+        },
+        {
+          "value": "picture",
+          "label": "On the picture"
+        },
+        {
+          "value": "own",
+          "label": "My arrangement"
+        }
+      ],
+      "hidden": true
+    },
+    "sceneLayout": {
+      "type": "STRING",
+      "displayName": "Arrangement",
+      "default": "top-left:20 scenePlays sceneSelect scenePerformers:120\ntop sceneDescription sceneStudio\ntop-right:20 sceneResolution sceneFileSize sceneDate\nbottom-left sceneDuration sceneTitle\nbottom-right sceneCounts sceneRating:140\nbelow sceneStudioName sceneCode sceneDirector sceneCodec sceneFrameRate sceneBitRate sceneFilePath sceneTagNames",
+      "hidden": true
+    },
+    "sceneHoverLayout": {
+      "type": "STRING",
+      "displayName": "Hover",
+      "default": "top-left:28 sceneSelect\ntop-right:18\nbottom-left:10\nbottom-right:90 sceneDuration sceneCounts\ncounts",
+      "hidden": true
+    },
+    "sceneShade": {
+      "type": "NUMBER",
+      "displayName": "Shade behind the text",
+      "default": 0,
+      "integer": true,
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "disabledWhen": {
+        "setting": "sceneText",
+        "value": "below"
+      },
+      "hidden": true
+    },
+    "sceneShape": {
+      "type": "STRING",
+      "displayName": "Picture shape",
+      "default": "wide",
+      "options": [
+        {
+          "value": "wide",
+          "label": "Wide (16:9)"
+        },
+        {
+          "value": "classic",
+          "label": "Classic (4:3)"
+        },
+        {
+          "value": "square",
+          "label": "Square"
+        },
+        {
+          "value": "tall",
+          "label": "Tall (2:3)"
+        }
+      ],
+      "hidden": true
+    },
+    "sceneFit": {
+      "type": "STRING",
+      "displayName": "Picture size",
+      "default": "fill",
+      "options": [
+        {
+          "value": "fill",
+          "label": "Fill the space"
+        },
+        {
+          "value": "whole",
+          "label": "Show the whole picture"
+        }
+      ],
+      "hidden": true
+    },
+    "sceneRatingField": {
+      "type": "STRING",
+      "displayName": "Rating shows",
+      "default": "rating",
+      "hidden": true
+    },
+    "scenePreview": {
+      "type": "STRING",
+      "displayName": "While the video plays",
+      "default": "clean",
+      "options": [
+        {
+          "value": "clean",
+          "label": "Only the video"
+        },
+        {
+          "value": "text",
+          "label": "Keep the text"
+        }
+      ],
+      "hidden": true
+    },
+    "scenePerformerStyle": {
+      "type": "STRING",
+      "displayName": "Performers",
+      "default": "pictures",
+      "options": [
+        {
+          "value": "names",
+          "label": "Names"
+        },
+        {
+          "value": "pictures",
+          "label": "Pictures"
+        },
+        {
+          "value": "both",
+          "label": "Pictures and names"
+        }
+      ],
+      "hidden": true
+    },
+    "sceneTitleLines": {
+      "type": "NUMBER",
+      "displayName": "Title length",
+      "default": 1,
+      "options": [
+        {
+          "value": 1,
+          "label": "1 line"
+        },
+        {
+          "value": 2,
+          "label": "2 lines"
+        },
+        {
+          "value": 3,
+          "label": "3 lines"
+        }
+      ],
+      "hidden": true
+    },
+    "sceneDescriptionLines": {
+      "type": "NUMBER",
+      "displayName": "Description length",
+      "default": 1,
+      "options": [
+        {
+          "value": 1,
+          "label": "1 line"
+        },
+        {
+          "value": 2,
+          "label": "2 lines"
+        },
+        {
+          "value": 3,
+          "label": "3 lines"
+        },
+        {
+          "value": 5,
+          "label": "5 lines"
+        }
+      ],
+      "hidden": true
+    },
+    "sceneStudio": {
+      "type": "BOOLEAN",
+      "displayName": "Studio logo",
+      "default": true,
+      "hidden": true
+    },
+    "sceneRating": {
+      "type": "BOOLEAN",
+      "displayName": "Rating",
+      "default": true,
+      "hidden": true
+    },
+    "sceneSelect": {
+      "type": "BOOLEAN",
+      "displayName": "Select box",
+      "default": true,
+      "hidden": true
+    },
+    "sceneResolution": {
+      "type": "BOOLEAN",
+      "displayName": "Resolution",
+      "default": false,
+      "hidden": true
+    },
+    "sceneDuration": {
+      "type": "BOOLEAN",
+      "displayName": "Duration",
+      "default": false,
+      "hidden": true
+    },
+    "sceneFileSize": {
+      "type": "BOOLEAN",
+      "displayName": "File size",
+      "default": false,
+      "hidden": true
+    },
+    "sceneProgress": {
+      "type": "BOOLEAN",
+      "displayName": "Watched part",
+      "default": false,
+      "hidden": true
+    },
+    "sceneHeatmap": {
+      "type": "BOOLEAN",
+      "displayName": "Interactive heatmap",
+      "default": true,
+      "hidden": true
+    },
+    "sceneSpeed": {
+      "type": "BOOLEAN",
+      "displayName": "Interactive speed",
+      "default": true,
+      "hidden": true
+    },
+    "sceneVideo": {
+      "type": "BOOLEAN",
+      "displayName": "Moving preview",
+      "default": true,
+      "hidden": true
+    },
+    "sceneScrubber": {
+      "type": "BOOLEAN",
+      "displayName": "Preview slider",
+      "default": true,
+      "hidden": true
+    },
+    "sceneTitle": {
+      "type": "BOOLEAN",
+      "displayName": "Title",
+      "default": true,
+      "hidden": true
+    },
+    "scenePerformers": {
+      "type": "BOOLEAN",
+      "displayName": "Performers",
+      "default": true,
+      "hidden": true
+    },
+    "sceneTagNames": {
+      "type": "BOOLEAN",
+      "displayName": "Tag names",
+      "default": false,
+      "hidden": true
+    },
+    "sceneDate": {
+      "type": "STRING",
+      "displayName": "Date",
+      "default": "year",
+      "options": [
+        {
+          "value": "full",
+          "label": "Date"
+        },
+        {
+          "value": "year",
+          "label": "Year"
+        },
+        {
+          "value": "none",
+          "label": "No date"
+        }
+      ],
+      "hidden": true
+    },
+    "sceneDescription": {
+      "type": "BOOLEAN",
+      "displayName": "Description",
+      "default": false,
+      "hidden": true
+    },
+    "sceneStudioName": {
+      "type": "BOOLEAN",
+      "displayName": "Studio name",
+      "default": false,
+      "hidden": true
+    },
+    "sceneCode": {
+      "type": "BOOLEAN",
+      "displayName": "Studio code",
+      "default": false,
+      "hidden": true
+    },
+    "sceneDirector": {
+      "type": "BOOLEAN",
+      "displayName": "Director",
+      "default": false,
+      "hidden": true
+    },
+    "scenePlays": {
+      "type": "BOOLEAN",
+      "displayName": "Play count",
+      "default": false,
+      "hidden": true
+    },
+    "sceneCodec": {
+      "type": "BOOLEAN",
+      "displayName": "Video format",
+      "default": false,
+      "hidden": true
+    },
+    "sceneFrameRate": {
+      "type": "BOOLEAN",
+      "displayName": "Frame rate",
+      "default": false,
+      "hidden": true
+    },
+    "sceneBitRate": {
+      "type": "BOOLEAN",
+      "displayName": "Bit rate",
+      "default": false,
+      "hidden": true
+    },
+    "sceneFilePath": {
+      "type": "BOOLEAN",
+      "displayName": "File path",
+      "default": false,
+      "hidden": true
+    },
+    "sceneTags": {
+      "type": "BOOLEAN",
+      "displayName": "Tags",
+      "default": false,
+      "hidden": true
+    },
+    "scenePerformerCount": {
+      "type": "BOOLEAN",
+      "displayName": "Performer count",
+      "default": false,
+      "hidden": true
+    },
+    "sceneGroups": {
+      "type": "BOOLEAN",
+      "displayName": "Groups",
+      "default": false,
+      "hidden": true
+    },
+    "sceneMarkers": {
+      "type": "BOOLEAN",
+      "displayName": "Markers",
+      "default": false,
+      "hidden": true
+    },
+    "sceneOCount": {
+      "type": "BOOLEAN",
+      "displayName": "O count",
+      "default": false,
+      "hidden": true
+    },
+    "sceneGalleries": {
+      "type": "BOOLEAN",
+      "displayName": "Galleries",
+      "default": false,
+      "hidden": true
+    },
+    "sceneOrganized": {
+      "type": "BOOLEAN",
+      "displayName": "Organized",
+      "default": false,
+      "hidden": true
+    },
+    "sceneCopies": {
+      "type": "BOOLEAN",
+      "displayName": "Other copies",
+      "default": false,
+      "hidden": true
+    },
+    "performerView": {
+      "type": "STRING",
+      "displayName": "View",
+      "default": "masonry",
+      "options": [
+        {
+          "value": "rows",
+          "label": "Rows"
+        },
+        {
+          "value": "masonry",
+          "label": "Masonry"
+        }
+      ],
+      "hidden": true
+    },
+    "performerColumns": {
+      "type": "STRING",
+      "displayName": "Columns",
+      "default": "5",
+      "options": [
+        {
+          "value": "stash",
+          "label": "Like Stash"
+        },
+        {
+          "value": "2",
+          "label": "2 columns"
+        },
+        {
+          "value": "3",
+          "label": "3 columns"
+        },
+        {
+          "value": "4",
+          "label": "4 columns"
+        },
+        {
+          "value": "5",
+          "label": "5 columns"
+        },
+        {
+          "value": "6",
+          "label": "6 columns"
+        },
+        {
+          "value": "7",
+          "label": "7 columns"
+        },
+        {
+          "value": "8",
+          "label": "8 columns"
+        },
+        {
+          "value": "9",
+          "label": "9 columns"
+        },
+        {
+          "value": "10",
+          "label": "10 columns"
+        },
+        {
+          "value": "11",
+          "label": "11 columns"
+        },
+        {
+          "value": "12",
+          "label": "12 columns"
+        }
+      ],
+      "hidden": true
+    },
+    "performerText": {
+      "type": "STRING",
+      "displayName": "Text",
+      "default": "own",
+      "options": [
+        {
+          "value": "below",
+          "label": "Below the picture"
+        },
+        {
+          "value": "picture",
+          "label": "On the picture"
+        },
+        {
+          "value": "own",
+          "label": "My arrangement"
+        }
+      ],
+      "hidden": true
+    },
+    "performerLayout": {
+      "type": "STRING",
+      "displayName": "Arrangement",
+      "default": "top-left:20 performerSelect performerFlag:80\ntop performerName\ntop-right performerFavorite\nbottom-left performerCounts\nbottom performerAge\nbottom-right performerRating:150\nbelow performerGender performerCountry performerBirthdate performerHeight performerWeight performerMeasurements performerHair performerEyes performerEthnicity performerCareer performerAliases performerTagNames",
+      "hidden": true
+    },
+    "performerHoverLayout": {
+      "type": "STRING",
+      "displayName": "Hover",
+      "default": "top-left:20 performerSelect performerFlag\ntop performerName\ntop-right:20 performerFavorite\nbottom-left performerCounts\nbottom performerAge\nbottom-right performerRating\ncounts performerScenes",
+      "hidden": true
+    },
+    "performerShade": {
+      "type": "NUMBER",
+      "displayName": "Shade behind the text",
+      "default": 0,
+      "integer": true,
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "disabledWhen": {
+        "setting": "performerText",
+        "value": "below"
+      },
+      "hidden": true
+    },
+    "performerShape": {
+      "type": "STRING",
+      "displayName": "Picture shape",
+      "default": "custom",
+      "options": [
+        {
+          "value": "tall",
+          "label": "Tall (2:3)"
+        },
+        {
+          "value": "slim",
+          "label": "Slim (9:16)"
+        },
+        {
+          "value": "classic",
+          "label": "Classic (3:4)"
+        },
+        {
+          "value": "portrait",
+          "label": "Portrait (4:5)"
+        },
+        {
+          "value": "square",
+          "label": "Square"
+        },
+        {
+          "value": "wide",
+          "label": "Wide (4:3)"
+        },
+        {
+          "value": "round",
+          "label": "Round"
+        },
+        {
+          "value": "oval",
+          "label": "Oval"
+        },
+        {
+          "value": "arch",
+          "label": "Arch"
+        },
+        {
+          "value": "custom",
+          "label": "My own"
+        }
+      ],
+      "hidden": true
+    },
+    "performerShapeHeight": {
+      "type": "NUMBER",
+      "displayName": "Height",
+      "default": 170,
+      "integer": true,
+      "min": 50,
+      "max": 250,
+      "step": 5,
+      "hidden": true
+    },
+    "performerShapeCorners": {
+      "type": "NUMBER",
+      "displayName": "Round corners",
+      "default": 5,
+      "integer": true,
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "hidden": true
+    },
+    "performerRatingField": {
+      "type": "STRING",
+      "displayName": "Rating shows",
+      "default": "rating",
+      "hidden": true
+    },
+    "performerFavorite": {
+      "type": "BOOLEAN",
+      "displayName": "Favourite heart",
+      "default": false,
+      "hidden": true
+    },
+    "performerRating": {
+      "type": "BOOLEAN",
+      "displayName": "Rating",
+      "default": true,
+      "hidden": true
+    },
+    "performerSelect": {
+      "type": "BOOLEAN",
+      "displayName": "Select box",
+      "default": true,
+      "hidden": true
+    },
+    "performerFlag": {
+      "type": "BOOLEAN",
+      "displayName": "Country flag",
+      "default": false,
+      "hidden": true
+    },
+    "performerName": {
+      "type": "BOOLEAN",
+      "displayName": "Name",
+      "default": true,
+      "hidden": true
+    },
+    "performerDisambiguation": {
+      "type": "BOOLEAN",
+      "displayName": "Disambiguation",
+      "default": false,
+      "hidden": true
+    },
+    "performerGender": {
+      "type": "BOOLEAN",
+      "displayName": "Gender",
+      "default": false,
+      "hidden": true
+    },
+    "performerAge": {
+      "type": "BOOLEAN",
+      "displayName": "Age",
+      "default": false,
+      "hidden": true
+    },
+    "performerCountry": {
+      "type": "BOOLEAN",
+      "displayName": "Country",
+      "default": false,
+      "hidden": true
+    },
+    "performerBirthdate": {
+      "type": "STRING",
+      "displayName": "Birthdate",
+      "default": "none",
+      "options": [
+        {
+          "value": "full",
+          "label": "Birthdate"
+        },
+        {
+          "value": "year",
+          "label": "Birth year"
+        },
+        {
+          "value": "none",
+          "label": "No birthdate"
+        }
+      ],
+      "hidden": true
+    },
+    "performerHeight": {
+      "type": "BOOLEAN",
+      "displayName": "Height",
+      "default": false,
+      "hidden": true
+    },
+    "performerWeight": {
+      "type": "BOOLEAN",
+      "displayName": "Weight",
+      "default": false,
+      "hidden": true
+    },
+    "performerMeasurements": {
+      "type": "BOOLEAN",
+      "displayName": "Measurements",
+      "default": false,
+      "hidden": true
+    },
+    "performerHair": {
+      "type": "BOOLEAN",
+      "displayName": "Hair colour",
+      "default": false,
+      "hidden": true
+    },
+    "performerEyes": {
+      "type": "BOOLEAN",
+      "displayName": "Eye colour",
+      "default": false,
+      "hidden": true
+    },
+    "performerEthnicity": {
+      "type": "BOOLEAN",
+      "displayName": "Ethnicity",
+      "default": false,
+      "hidden": true
+    },
+    "performerCareer": {
+      "type": "BOOLEAN",
+      "displayName": "Career",
+      "default": false,
+      "hidden": true
+    },
+    "performerAliases": {
+      "type": "BOOLEAN",
+      "displayName": "Aliases",
+      "default": false,
+      "hidden": true
+    },
+    "performerTagNames": {
+      "type": "BOOLEAN",
+      "displayName": "Tag names",
+      "default": false,
+      "hidden": true
+    },
+    "performerScenes": {
+      "type": "BOOLEAN",
+      "displayName": "Scenes",
+      "default": false,
+      "hidden": true
+    },
+    "performerGroups": {
+      "type": "BOOLEAN",
+      "displayName": "Groups",
+      "default": false,
+      "hidden": true
+    },
+    "performerImages": {
+      "type": "BOOLEAN",
+      "displayName": "Images",
+      "default": false,
+      "hidden": true
+    },
+    "performerGalleries": {
+      "type": "BOOLEAN",
+      "displayName": "Galleries",
+      "default": false,
+      "hidden": true
+    },
+    "performerTags": {
+      "type": "BOOLEAN",
+      "displayName": "Tags",
+      "default": false,
+      "hidden": true
+    },
+    "performerOCount": {
+      "type": "BOOLEAN",
+      "displayName": "O count",
+      "default": false,
+      "hidden": true
+    },
+    "menuStyle": {
+      "type": "STRING",
+      "displayName": "Pages",
+      "default": "icons",
+      "options": [
+        {
+          "value": "both",
+          "label": "Icons and names"
+        },
+        {
+          "value": "icons",
+          "label": "Icons"
+        },
+        {
+          "value": "names",
+          "label": "Names"
+        }
+      ],
+      "hidden": true
+    },
+    "menuIcons": {
+      "type": "STRING",
+      "displayName": "Page icons",
+      "default": "theme",
+      "options": [
+        {
+          "value": "theme",
+          "label": "From the theme"
+        },
+        {
+          "value": "stash",
+          "label": "Stash's own"
+        }
+      ],
+      "hidden": true
+    },
+    "menuAlign": {
+      "type": "STRING",
+      "displayName": "Position",
+      "default": "left",
+      "options": [
+        {
+          "value": "left",
+          "label": "Left"
+        },
+        {
+          "value": "center",
+          "label": "Centre"
+        },
+        {
+          "value": "spread",
+          "label": "Spread out"
+        }
+      ],
+      "hidden": true
+    },
+    "menuSize": {
+      "type": "STRING",
+      "displayName": "Size",
+      "default": "standard",
+      "options": [
+        {
+          "value": "compact",
+          "label": "Compact"
+        },
+        {
+          "value": "standard",
+          "label": "Standard"
+        }
+      ],
+      "hidden": true
+    },
+    "menuIconSize": {
+      "type": "NUMBER",
+      "displayName": "Icon size",
+      "default": 140,
+      "integer": true,
+      "min": 60,
+      "max": 250,
+      "step": 10,
+      "hidden": true
+    },
+    "menuActive": {
+      "type": "STRING",
+      "displayName": "Current page",
+      "default": "filled",
+      "options": [
+        {
+          "value": "filled",
+          "label": "Filled"
+        },
+        {
+          "value": "underline",
+          "label": "Underlined"
+        },
+        {
+          "value": "text",
+          "label": "Coloured text"
+        }
+      ],
+      "hidden": true
+    },
+    "menuBackground": {
+      "type": "STRING",
+      "displayName": "Background",
+      "default": "glass",
+      "options": [
+        {
+          "value": "solid",
+          "label": "Solid"
+        },
+        {
+          "value": "glass",
+          "label": "Frosted glass"
+        }
+      ],
+      "hidden": true
+    },
+    "menuFilters": {
+      "type": "STRING",
+      "displayName": "Place",
+      "default": "menu",
+      "options": [
+        {
+          "value": "list",
+          "label": "Above the list"
+        },
+        {
+          "value": "menu",
+          "label": "In the menu bar"
+        }
+      ],
+      "hidden": true
+    },
+    "menuHidden": {
+      "type": "STRING",
+      "displayName": "Hidden entries",
+      "default": "",
+      "hidden": true
+    },
+    "menuOrder": {
+      "type": "STRING",
+      "displayName": "Order of the entries",
+      "default": "[href=\"/scenes\"]\n[href=\"/performers\"]\n[href=\"/studios\"]\n[href=\"/scenes/markers\"]\n[href=\"/tags\"]\n#scene-discovery-nav-container\n[data-action=\"new\"]\n#dui-theme-menu\n[href=\"https://opencollective.com/stashapp\"]\n[title=\"Help\"]\n[href=\"/plugins/multiscreen\"]\n[href=\"/plugins/dirty-rank\"]\n[href=\"/plugins/dirty-rank-leaderboards\"]\n[href=\"/plugins/dirty-plugins\"]\n[href=\"/stats\"]\n[href=\"/settings\"]",
+      "hidden": true
+    },
+    "menuPhone": {
+      "type": "BOOLEAN",
+      "displayName": "Its own menu on phones",
+      "default": true,
+      "hidden": true
+    },
+    "menuPhoneFilters": {
+      "type": "STRING",
+      "displayName": "Place",
+      "default": "list",
+      "options": [
+        {
+          "value": "list",
+          "label": "Above the list"
+        },
+        {
+          "value": "menu",
+          "label": "In the menu bar"
+        }
+      ],
+      "hidden": true
+    },
+    "menuPhoneStyle": {
+      "type": "STRING",
+      "displayName": "Pages",
+      "default": "icons",
+      "options": [
+        {
+          "value": "both",
+          "label": "Icons and names"
+        },
+        {
+          "value": "icons",
+          "label": "Icons"
+        },
+        {
+          "value": "names",
+          "label": "Names"
+        }
+      ],
+      "hidden": true
+    },
+    "menuPhoneIconSize": {
+      "type": "NUMBER",
+      "displayName": "Icon size",
+      "default": 100,
+      "integer": true,
+      "min": 60,
+      "max": 250,
+      "step": 10,
+      "hidden": true
+    },
+    "menuPhoneHidden": {
+      "type": "STRING",
+      "displayName": "Hidden entries",
+      "default": "",
+      "hidden": true
+    },
+    "menuPhoneOrder": {
+      "type": "STRING",
+      "displayName": "Order of the entries",
+      "default": "[href=\"/scenes\"]\n[href=\"/performers\"]\n[href=\"/studios\"]\n[href=\"/scenes/markers\"]\n#scene-discovery-nav-container\n[href=\"/tags\"]\n[data-action=\"new\"]\n#dui-theme-menu\n[href=\"https://opencollective.com/stashapp\"]\n[title=\"Help\"]\n[href=\"/plugins/multiscreen\"]\n[href=\"/plugins/dirty-rank\"]\n[href=\"/plugins/dirty-rank-leaderboards\"]\n[href=\"/plugins/dirty-plugins\"]\n[href=\"/stats\"]\n[href=\"/settings\"]",
+      "hidden": true
+    },
+    "filterAlign": {
+      "type": "STRING",
+      "displayName": "Position",
+      "default": "center",
+      "options": [
+        {
+          "value": "center",
+          "label": "Centre"
+        },
+        {
+          "value": "left",
+          "label": "Left"
+        },
+        {
+          "value": "right",
+          "label": "Right"
+        },
+        {
+          "value": "spread",
+          "label": "Spread out"
+        }
+      ],
+      "hidden": true
+    },
+    "filterSize": {
+      "type": "STRING",
+      "displayName": "Size",
+      "default": "standard",
+      "options": [
+        {
+          "value": "compact",
+          "label": "Compact"
+        },
+        {
+          "value": "standard",
+          "label": "Standard"
+        },
+        {
+          "value": "large",
+          "label": "Large"
+        }
+      ],
+      "hidden": true
+    },
+    "filterBar": {
+      "type": "STRING",
+      "displayName": "Background",
+      "default": "page",
+      "options": [
+        {
+          "value": "page",
+          "label": "Like the page"
+        },
+        {
+          "value": "panel",
+          "label": "Panel"
+        },
+        {
+          "value": "glass",
+          "label": "Glass"
+        }
+      ],
+      "hidden": true
+    },
+    "filterStyle": {
+      "type": "STRING",
+      "displayName": "Buttons",
+      "default": "soft",
+      "options": [
+        {
+          "value": "soft",
+          "label": "Soft"
+        },
+        {
+          "value": "outline",
+          "label": "Outlined"
+        },
+        {
+          "value": "plain",
+          "label": "No background"
+        },
+        {
+          "value": "stash",
+          "label": "Like Stash"
+        }
+      ],
+      "hidden": true
+    },
+    "filterShape": {
+      "type": "STRING",
+      "displayName": "Corners",
+      "default": "round",
+      "options": [
+        {
+          "value": "soft",
+          "label": "Rounded"
+        },
+        {
+          "value": "round",
+          "label": "Round"
+        },
+        {
+          "value": "square",
+          "label": "Square"
+        },
+        {
+          "value": "theme",
+          "label": "Like the theme"
+        }
+      ],
+      "hidden": true
+    },
+    "filterColor": {
+      "type": "STRING",
+      "displayName": "Highlight",
+      "default": "accent",
+      "options": [
+        {
+          "value": "accent",
+          "label": "Theme colour"
+        },
+        {
+          "value": "text",
+          "label": "Black and white"
+        }
+      ],
+      "hidden": true
+    },
+    "filterSearch": {
+      "type": "STRING",
+      "displayName": "Search field",
+      "default": "wide",
+      "options": [
+        {
+          "value": "standard",
+          "label": "Standard"
+        },
+        {
+          "value": "wide",
+          "label": "Wide"
+        },
+        {
+          "value": "fill",
+          "label": "As wide as possible"
+        }
+      ],
+      "hidden": true
+    },
+    "filterChips": {
+      "type": "STRING",
+      "displayName": "Filters in use",
+      "default": "grey",
+      "options": [
+        {
+          "value": "colour",
+          "label": "Coloured"
+        },
+        {
+          "value": "grey",
+          "label": "Grey"
+        },
+        {
+          "value": "outline",
+          "label": "Outlined"
+        }
+      ],
+      "hidden": true
+    },
+    "filterWindow": {
+      "type": "STRING",
+      "displayName": "Filter window",
+      "default": "standard",
+      "options": [
+        {
+          "value": "standard",
+          "label": "Standard"
+        },
+        {
+          "value": "wide",
+          "label": "Wide"
+        },
+        {
+          "value": "large",
+          "label": "Large"
+        }
+      ],
+      "hidden": true
+    },
+    "filterEndless": {
+      "type": "BOOLEAN",
+      "displayName": "Infinite scrolling",
+      "default": true,
+      "hidden": true
+    },
+    "filterLazy": {
+      "type": "BOOLEAN",
+      "displayName": "Lazy loading",
+      "default": true,
+      "hidden": true
+    },
+    "filterSticky": {
+      "type": "BOOLEAN",
+      "displayName": "Stays in view",
+      "default": true,
+      "hidden": true
+    },
+    "filterSidebar": {
+      "type": "BOOLEAN",
+      "displayName": "Sidebar button",
+      "default": false,
+      "hidden": true
+    },
+    "filterTags": {
+      "type": "BOOLEAN",
+      "displayName": "Filters in use",
+      "default": false,
+      "hidden": true
+    },
+    "filterCount": {
+      "type": "BOOLEAN",
+      "displayName": "Number of results",
+      "default": false,
+      "hidden": true
+    },
+    "filterPages": {
+      "type": "BOOLEAN",
+      "displayName": "Pages above",
+      "default": false,
+      "hidden": true
+    },
+    "filterToolHidden": {
+      "type": "STRING",
+      "displayName": "Hidden tools",
+      "default": ".page-size-selector\n.zoom-slider-container",
+      "hidden": true
+    },
+    "filterToolOrder": {
+      "type": "STRING",
+      "displayName": "Order of tools",
+      "default": "",
+      "hidden": true
+    },
+    "filterGroups": {
+      "type": "STRING",
+      "displayName": "Filters",
+      "default": "lines",
+      "options": [
+        {
+          "value": "plain",
+          "label": "Plain"
+        },
+        {
+          "value": "lines",
+          "label": "Lines between"
+        },
+        {
+          "value": "boxes",
+          "label": "In boxes"
+        }
+      ],
+      "hidden": true
+    },
+    "filterWidth": {
+      "type": "NUMBER",
+      "displayName": "Width",
+      "default": 250,
+      "min": 220,
+      "max": 420,
+      "step": 10,
+      "hidden": true
+    },
+    "filterSectionHidden": {
+      "type": "STRING",
+      "displayName": "Hidden sidebar filters",
+      "default": "",
+      "hidden": true
+    },
+    "filterSectionOrder": {
+      "type": "STRING",
+      "displayName": "Order of sidebar filters",
+      "default": "",
+      "hidden": true
+    },
+    "pageColors": {
+      "type": "STRING",
+      "displayName": "Colours",
+      "default": "theme",
+      "options": [
+        {
+          "value": "theme",
+          "label": "Dirty Plugins theme"
+        },
+        {
+          "value": "stash",
+          "label": "Stash or another theme plugin"
+        }
+      ],
+      "hidden": true
+    }
+  },
+  "sections": [
+    {
+      "title": "Look",
+      "settings": [
+        "cardGap",
+        "cardRowGap",
+        "cardCorners",
+        "cardHover",
+        "cardRating",
+        "cardRatingScale",
+        "cardRatingColor",
+        "cardSelected",
+        "cardOthers",
+        "cardOwnLook"
+      ]
+    },
+    {
+      "title": "Titles and text",
+      "settings": [
+        "cardTitleFont",
+        "cardTitleColor",
+        "cardTitleCustom",
+        "cardTitleWeight",
+        "cardTitleShadow",
+        "cardTextSize",
+        "cardTextAlign",
+        "cardTagLines"
+      ]
+    },
+    {
+      "title": "Favourites",
+      "settings": ["cardFavoriteIcon", "cardFavoriteColor", "cardFavoriteOff", "cardFavoriteMark", "cardFavoriteSize"]
+    },
+    {
+      "title": "Show",
+      "settings": ["cardOutline", "cardLabels"]
+    },
+    {
+      "title": "Look",
+      "settings": [
+        "sceneView",
+        "sceneColumns",
+        "sceneText",
+        "sceneLayout",
+        "sceneHoverLayout",
+        "sceneShade",
+        "sceneShape",
+        "sceneFit",
+        "sceneRatingField",
+        "scenePreview",
+        "scenePerformerStyle",
+        "sceneTitleLines",
+        "sceneDescriptionLines"
+      ]
+    },
+    {
+      "title": "On the picture",
+      "settings": [
+        "sceneStudio",
+        "sceneRating",
+        "sceneSelect",
+        "sceneResolution",
+        "sceneDuration",
+        "sceneFileSize",
+        "sceneProgress",
+        "sceneHeatmap",
+        "sceneSpeed",
+        "sceneVideo",
+        "sceneScrubber"
+      ]
+    },
+    {
+      "title": "Text",
+      "settings": [
+        "sceneTitle",
+        "scenePerformers",
+        "sceneTagNames",
+        "sceneDate",
+        "sceneDescription",
+        "sceneStudioName",
+        "sceneCode",
+        "sceneDirector",
+        "scenePlays",
+        "sceneCodec",
+        "sceneFrameRate",
+        "sceneBitRate",
+        "sceneFilePath"
+      ]
+    },
+    {
+      "title": "Counts",
+      "settings": [
+        "sceneTags",
+        "scenePerformerCount",
+        "sceneGroups",
+        "sceneMarkers",
+        "sceneOCount",
+        "sceneGalleries",
+        "sceneOrganized",
+        "sceneCopies"
+      ]
+    },
+    {
+      "title": "Look",
+      "settings": [
+        "performerView",
+        "performerColumns",
+        "performerText",
+        "performerLayout",
+        "performerHoverLayout",
+        "performerShade",
+        "performerShape",
+        "performerShapeHeight",
+        "performerShapeCorners",
+        "performerRatingField"
+      ]
+    },
+    {
+      "title": "On the picture",
+      "settings": ["performerFavorite", "performerRating", "performerSelect", "performerFlag"]
+    },
+    {
+      "title": "Text",
+      "settings": [
+        "performerName",
+        "performerDisambiguation",
+        "performerGender",
+        "performerAge",
+        "performerCountry",
+        "performerBirthdate",
+        "performerHeight",
+        "performerWeight",
+        "performerMeasurements",
+        "performerHair",
+        "performerEyes",
+        "performerEthnicity",
+        "performerCareer",
+        "performerAliases",
+        "performerTagNames"
+      ]
+    },
+    {
+      "title": "Counts",
+      "settings": [
+        "performerScenes",
+        "performerGroups",
+        "performerImages",
+        "performerGalleries",
+        "performerTags",
+        "performerOCount"
+      ]
+    },
+    {
+      "title": "Look",
+      "settings": ["menuStyle", "menuIcons", "menuAlign", "menuSize", "menuIconSize", "menuActive", "menuBackground"]
+    },
+    {
+      "title": "Filter bar",
+      "settings": ["menuFilters"]
+    },
+    {
+      "title": "Entries",
+      "settings": ["menuHidden", "menuOrder"]
+    },
+    {
+      "title": "Phone",
+      "settings": ["menuPhone"]
+    },
+    {
+      "title": "Filter bar",
+      "settings": ["menuPhoneFilters"]
+    },
+    {
+      "title": "Look",
+      "settings": ["menuPhoneStyle", "menuPhoneIconSize"]
+    },
+    {
+      "title": "Entries",
+      "settings": ["menuPhoneHidden", "menuPhoneOrder"]
+    },
+    {
+      "title": "Look",
+      "settings": [
+        "filterAlign",
+        "filterSize",
+        "filterBar",
+        "filterStyle",
+        "filterShape",
+        "filterColor",
+        "filterSearch",
+        "filterChips",
+        "filterWindow"
+      ]
+    },
+    {
+      "title": "Show",
+      "settings": [
+        "filterEndless",
+        "filterLazy",
+        "filterSticky",
+        "filterSidebar",
+        "filterTags",
+        "filterCount",
+        "filterPages"
+      ]
+    },
+    {
+      "title": "Toolbar",
+      "settings": ["filterToolHidden", "filterToolOrder"]
+    },
+    {
+      "title": "Sidebar look",
+      "settings": ["filterGroups", "filterWidth"]
+    },
+    {
+      "title": "Sidebar filters",
+      "settings": ["filterSectionHidden", "filterSectionOrder"]
+    },
+    {
+      "title": "Look",
+      "settings": ["pageColors"]
+    }
+  ]
+}

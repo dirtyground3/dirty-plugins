@@ -6,15 +6,15 @@
       "budget": 15360
     },
     "DirtyFileExtractor": {
-      "measured": 4468,
-      "budget": 5120
+      "measured": 5189,
+      "budget": 5632
     },
     "DirtyMultiscreen": {
       "measured": 154643,
       "budget": 162816
     },
     "DirtyPlugins": {
-      "measured": 69777,
+      "measured": 68598,
       "budget": 73728
     },
     "DirtyRank": {
@@ -46,8 +46,14 @@
       }
     },
     "DirtyUI": {
-      "measured": 2916,
-      "budget": 3072
+      "measured": 69351,
+      "budget": 73728,
+      "chunks": {
+        "assets/dirtyUISettings.js": {
+          "measured": 58565,
+          "budget": 62464
+        }
+      }
     }
   }
 }
