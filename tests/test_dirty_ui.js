@@ -379,6 +379,39 @@ test("each ready look is one the cards can have, and is known again", () => {
     if (LOOK_NAMES.includes(name) && !apart.includes(name)) assert.equal(stash[name], value, name);
 });
 
+test("whatever text is stored as a card's arrangement, every part has one place and saving keeps it", () => {
+  const { AREAS, isSide, readLayout, startLayout, writeLayout } = runSource("DirtyUI", "src/layout.ts", {});
+  // Node has no fuzzing of its own. FUZZ_SEED=<number> tries other texts than the ones every run checks.
+  let state = Number(process.env.FUZZ_SEED) || 1;
+  const random = below => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return Math.floor((state / 2 ** 32) * below);
+  };
+  const one = values => values[random(values.length)];
+  const numbers = ["", ":", ":0", ":100", ":150", ":45", ":95", ":-7", ":0.4", ":1e999", ":0x64", ":NaN", ":33:9"];
+  for (let run = 0; run < 3000; run++) {
+    const kind = one(["scene", "performer"]);
+    const start = startLayout(kind);
+    const parts = AREAS.flatMap(area => [...start[area]]);
+    const words = [...parts, ...AREAS, "", "constructor", "__proto__", "widths", "sizes", "\r", "\u2028", "👩"];
+    const line = () => one([...AREAS, one(words)]) + one(numbers) + " ".repeat(random(3));
+    const entries = () => Array.from({ length: random(8) }, () => one(words) + one(numbers)).join(" ");
+    const stored = Array.from({ length: random(10) }, () => line() + entries()).join("\n");
+    const layout = readLayout(kind, stored);
+    const placed = AREAS.flatMap(area => [...layout[area]]);
+    const about = JSON.stringify(stored);
+    assert.equal([...placed].sort().join(" "), [...parts].sort().join(" "), about);
+    for (const [part, size] of Object.entries(layout.sizes))
+      assert.ok(parts.includes(part) && size >= 50 && size <= 300 && size !== 100, about);
+    for (const [area, width] of Object.entries(layout.widths))
+      assert.ok(isSide(area) && width >= 10 && width <= 90, about);
+    for (const row of ["top", "bottom"])
+      assert.ok((layout.widths[row + "-left"] || 0) + (layout.widths[row + "-right"] || 0) <= 100, about);
+    const saved = writeLayout(layout);
+    assert.equal(writeLayout(readLayout(kind, saved)), saved, about);
+  }
+});
+
 test("a ready look changes only the cards, and the user's own look comes back as it was", () => {
   const { LOOKS, lookOf, pickLook, ownLook, hasOwnLook, displayFrom } = looks();
   const own = displayFrom({

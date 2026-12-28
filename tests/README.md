@@ -37,6 +37,13 @@ directly. Helper files must use a different filename prefix.
 The Python suites and fixtures drive the staged program as Stash does: one request
 on stdin, one JSON answer. The database, Multiscreen grids, Rank, file organization
 and stash-box sources each have a suite; `go test` covers the parts below them.
+
+Each plugin has a fuzz test: a rule that holds for any input. The Go ones (`fuzz_test.go`) check only
+their examples in `go test`. To look for new failures, name one and its package:
+`go -C native/dirtyplugins test ./internal/tasks -run "^$" -fuzz FuzzOrganizedNames -fuzztime 1m`. Go
+saves an input that breaks the rule under `testdata/fuzz`; commit it with the fix. DirtyUI's is in
+`test_dirty_ui.js`, where `FUZZ_SEED` picks other random texts.
+
 `python -B tests/go_hub_install_probe.py --binary <stash-executable>` installs
 the hub, its program and its siblings in a disposable Stash and updates between builds. Use
 `--docker linux/amd64 --user 65534:65534` for Stash's Linux image as an
