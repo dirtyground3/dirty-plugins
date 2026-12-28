@@ -159,6 +159,9 @@ func makePlan(ctx context.Context, items []item, opt options, result *extraction
 		folder := opt.root
 		if opt.folders {
 			title := truncate(cleanName(item.title), 120)
+			if title != "" && !filepath.IsLocal(title) {
+				title = "" // Windows keeps names such as NUL for devices
+			}
 			folder = filepath.Join(folder, cmp.Or(title, item.folderKind+"-"+item.folderID))
 		}
 		missing := func(reason string) {
