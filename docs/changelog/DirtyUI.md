@@ -2,6 +2,15 @@
 
 Newest first. Each GitHub Release of DirtyUI uses the entry that names its version.
 
+- **DirtyUI 1.0.1:** tables that load as you scroll, labels that stay in view, and faster Masonry.
+  - In table mode, infinite scrolling loads the next page when you come near the last row. Before, it loaded the whole
+    list by itself.
+  - The labels of the buttons in the filter bar are no longer cut off when it is in the menu bar. On every page, labels
+    and small windows open on the other side of their button where there is no room.
+  - Masonry knows the shape of a picture sooner, so a horizontal one rarely starts out as a vertical one. One that
+    arrives late gets its full width until you scroll.
+  - A performer or scene picture that you replaced gets a place for its new shape.
+
 - **DirtyUI 1.0.0:** a new look for Stash's own pages, which stay the pages you know.
   - Stash's pages, menus and dialogs take the colours of your Dirty Plugins theme. A button in the header switches the
     theme from any page.
