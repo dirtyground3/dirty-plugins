@@ -1,7 +1,10 @@
 # Dirty Plugins
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dirtyground3/dirty-plugins/badge)](https://scorecard.dev/viewer/?uri=github.com/dirtyground3/dirty-plugins)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18913/badge)](https://www.bestpractices.dev/projects/18913)
 [![CodeQL](https://github.com/dirtyground3/dirty-plugins/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/dirtyground3/dirty-plugins/actions/workflows/codeql.yml)
+[![Tests](https://img.shields.io/github/actions/workflow/status/dirtyground3/dirty-plugins/deploy.yml?branch=main&label=tests)](https://github.com/dirtyground3/dirty-plugins/actions/workflows/deploy.yml)
+[![License: MIT, and AGPL-3.0 for DirtyUI](https://img.shields.io/badge/license-MIT%20%7C%20AGPL--3.0%20(DirtyUI)-blue)](#license)
 
 Dirty Plugins is a collection of integrated plugins for
 [Stash](https://stashapp.cc/). The suite adds a statistics dashboard, safe
@@ -462,6 +465,27 @@ Standard settings save automatically after a short debounce and serialized
 writes prevent an older request from overwriting a newer value. DirtyTasks organization is
 the intentional exception: file-moving and renaming strategies require a fresh
 preview and confirmation.
+
+## Reporting bugs and suggesting improvements
+
+Use [GitHub Issues](https://github.com/dirtyground3/dirty-plugins/issues) for both.
+
+For a bug, include:
+
+- the plugin and its version, your Stash version, your browser and your
+  operating system
+- the steps that show the problem, and what you expected instead
+- any messages from the [browser log](#debugging-plugin-activity) or
+  [Stash's log](#server-side-logs)
+
+For an improvement, describe what you want to do and what gets in the way today.
+
+Issues are public. Leave out private paths, API keys, and titles or pictures
+from your library; made-up examples are enough. Report security problems
+privately, as [SECURITY.md](SECURITY.md) describes.
+
+To contribute a change, follow [AGENTS.md](AGENTS.md) and open a pull request to
+the `prerelease` branch.
 
 ## Debugging plugin activity
 
