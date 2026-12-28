@@ -625,7 +625,7 @@ schemas/                 # authored settings metadata shared by manifests, TS an
 .build/plugins/          # generated installable output (ignored)
 build_site.sh            # packages staged plugins for GitHub Pages
 .github/workflows/       # deploy.yml publishes main and prerelease; release.yml releases prerelease;
-                         # go-hub-install.yml checks the Go hub install on macOS and Linux;
+                         # go-hub-install.yml, run by hand, checks the Go hub install on macOS and Linux;
                          # codeql.yml scans the code for security problems; scorecard.yml
                          # publishes the score behind the README badge
 .github/dependabot.yml   # monthly dependency updates, as pull requests to prerelease

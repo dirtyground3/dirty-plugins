@@ -1,14 +1,10 @@
 name: Go hub install check
 
 # The hub on real macOS and Linux (docs/dirtyplugins-server.md): Stash's own release binary
-# installs and updates the Go hub probe from a local package source. Runs beside
-# deploy.yml for pushes to prerelease and main, or by hand; it never builds or deploys the
-# package source.
+# installs and updates the Go hub probe from a local package source. Runs by hand only, after
+# a change to the launcher, the packaging or how the program is installed:
+# gh workflow run go-hub-install.yml --ref prerelease
 on:
-  push:
-    branches:
-      - main
-      - prerelease
   workflow_dispatch:
 
 permissions: {}

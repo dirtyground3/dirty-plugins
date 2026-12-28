@@ -29,7 +29,7 @@ types/                   # the only global TypeScript declarations
 .build/plugins/          # ignored installable output, never authored source
 build_site.sh            # packages staged plugins for GitHub Pages
 .github/workflows/       # deploy.yml publishes main and prerelease; release.yml releases prerelease;
-                         # go-hub-install.yml checks the Go hub install on macOS and Linux;
+                         # go-hub-install.yml, run by hand, checks the Go hub install on macOS and Linux;
                          # codeql.yml scans the code for security problems; scorecard.yml
                          # publishes the score behind the README badge
 .github/dependabot.yml   # monthly dependency updates, as pull requests to prerelease
@@ -220,6 +220,9 @@ ui:
 - `CGO_ENABLED=0` for all five targets. A new module needs the same case as any
   dependency (see Dependencies); the build lists its license automatically.
 - The `hubprobe` build tag adds operations only `tests/go_hub_install_probe.py` uses.
+- Every build compiles the program for all five targets. Start the `Go hub install check`
+  workflow by hand only after changing the launcher, the packaging or how the program is
+  installed; no release waits for it otherwise.
 - Python runs only tests and the ZIP packaging script, never plugin code.
 
 ## DirtyUI conventions
