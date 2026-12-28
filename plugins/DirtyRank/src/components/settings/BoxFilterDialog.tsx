@@ -64,9 +64,7 @@ export function BoxFilterDialog(props: {
       allowNativePopup={true}
       onClose={props.onClose}
     >
-      <div className="dirty-rank-filter-dialog-heading">
-        <h2>{"Performers in " + props.box.name}</h2>
-      </div>
+      <h2>{"Performers in " + props.box.name}</h2>
       <div className="dirty-rank-box-presets dirty-ui-control-row" role="group" aria-label="Gender presets">
         <span>Presets</span>
         {BOX_PRESETS.map(preset => (
@@ -90,14 +88,19 @@ export function BoxFilterDialog(props: {
       ) : documentationCapture() ? (
         <p role="note">Native filter results are hidden while capturing documentation.</p>
       ) : (
-        <MemoryRouter
-          key={start.version}
-          initialEntries={[{ pathname: "/performers", search: "?" + start.filter.query }]}
-        >
-          <PluginApi.components.FilteredPerformerList alterQuery={true} extraCriteria={{ dirtyRankBoxFilter: owner }} />
-        </MemoryRouter>
+        <div className="dirty-ui-native-filter">
+          <MemoryRouter
+            key={start.version}
+            initialEntries={[{ pathname: "/performers", search: "?" + start.filter.query }]}
+          >
+            <PluginApi.components.FilteredPerformerList
+              alterQuery={true}
+              extraCriteria={{ dirtyRankBoxFilter: owner }}
+            />
+          </MemoryRouter>
+        </div>
       )}
-      <p className="dirty-rank-box-selection" role="status" aria-live="polite">
+      <p role="status" aria-live="polite">
         {"Selection: " + boxFilterLabel(selection)}
       </p>
       <div className="dirty-ui-control-row">

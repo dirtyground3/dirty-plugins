@@ -1,6 +1,5 @@
 /* Suite palette lives in DirtyPlugins; Stats maps it to chart-specific roles. */
 .dirty-stats-page,
-.dirty-stats-performer-overlay,
 .dirty-stats-dashboard-dialog-backdrop {
   --dirty-stats-bg: var(--dirty-theme-bg);
   --dirty-stats-panel: var(--dirty-theme-panel);
@@ -162,68 +161,6 @@
 }
 
 /* Integrated performer filter dialog and native filter compatibility. */
-.dirty-stats-performer-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: var(--dirty-ui-layer-integrated-dialog-raised);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
-}
-
-.dirty-stats-performer-backdrop {
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, .65);
-}
-
-.dirty-stats-performer-dialog {
-  position: relative;
-  width: min(100%, 1000px);
-  max-height: 90vh;
-  overflow: auto;
-  background: var(--dirty-stats-page-background);
-  color: var(--dirty-stats-text);
-  border: 1px solid var(--dirty-ui-border);
-  border-radius: var(--dirty-stats-radius);
-  padding: 1rem;
-}
-
-/* Stash generates these native filter controls; keep layout overrides inside our dialog. */
-#dirty-stats-performer-dialog .filtered-list-toolbar {
-  position: static !important;
-  width: 100% !important;
-  height: auto !important;
-  flex-wrap: wrap !important;
-  transform: none !important;
-  justify-content: flex-start !important;
-  gap: .5rem;
-}
-
-#dirty-stats-performer-dialog .sort-by-select,
-#dirty-stats-performer-dialog .page-size-selector,
-#dirty-stats-performer-dialog .stash-view-wrap {
-  display: none !important;
-}
-
-#dirty-stats-performer-dialog .filtered-list-toolbar > .search-term-input {
-  display: flex !important;
-  flex: 1 1 240px;
-  max-width: none !important;
-}
-
-.dirty-stats-performer-dialog .pagination-index-container,
-.dirty-stats-performer-dialog .pagination-footer-container,
-.dirty-stats-performer-dialog .list-operations,
-.dirty-stats-performer-dialog .stash-view-wrap,
-.dirty-stats-performer-dialog .zoom-slider-container,
-.dirty-stats-performer-dialog .page-size-selector,
-.dirty-stats-performer-dialog .sort-by-select,
-.dirty-stats-performer-dialog .filtered-list-toolbar > .btn-group:not(:has(.filter-button)) {
-  display: none !important;
-}
-
 /* Stash caps its toolbar at 42px; a wrapped mobile row needs its own height. */
 #root .dirty-stats-page.dirty-stats-native-filters .filtered-list-toolbar {
   flex-wrap: wrap !important;
@@ -649,7 +586,7 @@
   display: flex;
   justify-content: flex-end;
   gap: .5rem;
-  margin-top: .75rem;
+  margin-top: 1rem;
 }
 
 .dirty-stats-dashboard-dialog-backdrop {
@@ -666,13 +603,17 @@
 
 .dirty-stats-dashboard-filter-dialog {
   width: min(1120px, 100%);
-  min-height: 430px;
   padding: 1rem;
   border: 1px solid var(--dirty-ui-border);
   border-radius: var(--dirty-stats-radius);
   background: var(--dirty-stats-page-background);
   color: var(--dirty-stats-text);
   box-shadow: 0 1.25rem 3rem rgba(0, 0, 0, .48);
+}
+
+/* Room for the cards while they load. */
+.dirty-stats-dashboard-filter-dialog[aria-labelledby="dirty-stats-selection-dialog"] {
+  min-height: 430px;
 }
 
 .dirty-stats-dashboard-dialog-header {
@@ -690,20 +631,6 @@
   font-size: 1.25rem;
 }
 
-.dirty-stats-dashboard-native-filter {
-  min-height: 110px;
-  padding: .5rem;
-  overflow: hidden;
-  border: 1px solid var(--dirty-ui-border);
-  border-radius: var(--dirty-ui-radius-small);
-  background: rgba(0, 0, 0, .12);
-}
-
-.dirty-stats-dashboard-filter-dialog .dirty-stats-dashboard-native-filter {
-  min-height: 250px;
-  overflow: visible;
-}
-
 .dirty-stats-capture-filter {
   display: grid;
   place-items: center;
@@ -711,14 +638,6 @@
   padding: 1rem;
   color: var(--dirty-ui-muted);
   text-align: center;
-}
-
-.dirty-stats-dashboard-native-filter .pagination-index-container, .dirty-stats-dashboard-native-filter .pagination-footer-container {
-  display: none;
-}
-
-.dirty-stats-dashboard-native-filter .item-list-container {
-  min-height: 0;
 }
 
 .dirty-stats-dashboard-grid {

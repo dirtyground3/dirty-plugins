@@ -2465,7 +2465,7 @@ async function verifyLeaderboardDisplays() {
   assert.strictEqual(find(tree, node => node.type === LeaderboardPodium).props.topCount, 3);
   const header = find(
     tree,
-    node => node.type === "header" && node.props.className.includes("dirty-rank-leaderboards-header"),
+    node => node.type === "header" && node.props.className?.includes("dirty-rank-leaderboards-header"),
   );
   assert.deepStrictEqual(
     header.children[1].children

@@ -122,9 +122,12 @@ labelled-by heading. `ui.manageDialog` applies the same initial focus, Tab
 loop, Escape handling, stacked scroll lock, and focus return to DOM-created
 dialogs such as FileExtractor's folder picker. Both APIs accept
 `allowNativePopup` when Stash filters open a nested modal outside the dialog.
-Use `.dirty-ui-native-filter-overlay` and `.dirty-ui-native-filter-dialog`
-when showing Stash's native filter toolbar in a suite dialog; these keep the
-filter controls while hiding the host's separate results and pagination.
+Wrap Stash's filtered list in `.dirty-ui-native-filter` when a dialog uses it only
+for its filter: that keeps the search, saved filters and filter button and hides
+the list's other tools. Add `.dirty-ui-native-filter-sort` where the order counts.
+Give the list an `extraCriteria` key that starts with `dirty`, so DirtyUI does not
+read on in it. `.dirty-ui-native-filter-overlay` and
+`.dirty-ui-native-filter-dialog` are the window for it.
 The integrated Stats dialogs use the `--dirty-ui-layer-integrated-dialog`
 levels (1030/1040) so native popups can rise above them. The standalone picker
 uses `--dirty-ui-layer-standalone-dialog` (12000); toast messages use 12050.

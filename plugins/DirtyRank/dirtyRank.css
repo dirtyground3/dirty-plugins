@@ -865,28 +865,8 @@
   width: 100%;
 }
 
-.dirty-rank-filter-dialog-heading {
-  align-items: center;
-  display: flex;
-  gap: 1rem;
-  justify-content: space-between;
-}
-
-.dirty-rank-filter-dialog-heading h2 {
-  font-size: 1.15rem;
-  margin: 0;
-}
-
-/* Stash themes can inset this native pane independently of the box selector. */
-#dirty-rank-performer-filter-dialog .sidebar-pane-content,
-#dirty-rank-box-filter-dialog .sidebar-pane-content {
-  padding-left: 0 !important;
-  padding-right: 0 !important;
-}
-
 .dirty-rank-box-presets {
   align-items: center;
-  margin: 0.75rem 0;
 }
 
 .dirty-rank-box-presets > span,
@@ -894,10 +874,6 @@
 .dirty-rank-box-count {
   color: var(--dirty-ui-muted);
   font-size: 0.85rem;
-}
-
-.dirty-rank-box-selection {
-  margin: 0.75rem 0;
 }
 
 .dirty-rank-box-filter {

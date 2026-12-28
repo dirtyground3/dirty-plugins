@@ -37,7 +37,7 @@ export function DashboardFilterChooser(props: FilterChooserProps): R.ReactElemen
   }, [props.entity, docsCapture]);
   if (docsCapture)
     return (
-      <div className="dirty-stats-dashboard-native-filter dirty-stats-capture-filter" role="note">
+      <div className="dirty-stats-capture-filter" role="note">
         Native filter results are hidden while capturing documentation.
       </div>
     );
@@ -45,8 +45,10 @@ export function DashboardFilterChooser(props: FilterChooserProps): R.ReactElemen
   if (!ready) return <State title={"Loading " + props.entity + " filters…"} />;
   const FilteredList =
     props.entity === "performers" ? api.components.FilteredPerformerList : api.components.FilteredSceneList;
+  // The widget with performer cards shows them in the order chosen here.
+  const sorted = props.entity === "performers" ? " dirty-ui-native-filter-sort" : "";
   return (
-    <div className="dirty-stats-dashboard-native-filter dirty-stats-native-filters">
+    <div className={"dirty-ui-native-filter" + sorted}>
       <FilteredList
         key={props.filterKey}
         view={props.entity}

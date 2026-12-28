@@ -1506,7 +1506,9 @@ async function testNativeRouteLoading() {
   stateIndex = 0;
   const controls = selector.children[1].type();
   const dialog = controls.children[1];
-  const router = dialog.children.at(-1);
+  const filterBar = dialog.children.at(-1);
+  assert.equal(filterBar.props.className, "dirty-ui-native-filter", "only the filter controls of the list show");
+  const router = filterBar.children[0];
   assert.equal(router.type, "MemoryRouter", "performer filters use isolated native URL state");
   assert.equal(
     router.props.initialEntries[0].search,

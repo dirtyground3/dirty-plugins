@@ -113,16 +113,8 @@ export function AgePerformerControls(): R.ReactElement | null {
       <hub.react.Dialog
         open={open}
         id="dirty-stats-performer-dialog"
-        backdropClassName="dirty-stats-performer-overlay"
-        backdrop={
-          <div
-            className="dirty-stats-performer-backdrop"
-            onClick={() => {
-              setOpen(false);
-            }}
-          />
-        }
-        className="dirty-stats-performer-dialog dirty-stats-page dirty-stats-native-filters"
+        backdropClassName="dirty-ui-native-filter-overlay"
+        className="dirty-ui-native-filter-dialog dirty-ui-panel"
         ariaLabel="Performer filters"
         initialFocusRef={close}
         openerRef={trigger}
@@ -131,8 +123,8 @@ export function AgePerformerControls(): R.ReactElement | null {
           setOpen(false);
         }}
       >
-        <div className="dirty-stats-toolbar">
-          <h2 className="h5">Performer filters</h2>
+        <header>
+          <h2>Performer filters</h2>
           <button
             ref={close}
             type="button"
@@ -143,26 +135,28 @@ export function AgePerformerControls(): R.ReactElement | null {
           >
             Done
           </button>
-        </div>
+        </header>
         <p>
           Choose which performers contribute to the age histogram and scene cards. Scene filters remain active. Changes
           apply immediately.
         </p>
         {open ? (
-          <api.libraries.ReactRouterDOM.MemoryRouter
-            initialEntries={[
-              {
-                pathname: entries.ages.route,
-                search:
-                  "?" +
-                  nativeFilterQuery(
-                    (getStatsSettingExtra<Partial<SavedFilter>>("agePerformerFilter", {}) || {}).query || "",
-                  ),
-              },
-            ]}
-          >
-            <api.components.FilteredPerformerList alterQuery={true} extraCriteria={{ dirtyStatsAgeFilters: true }} />
-          </api.libraries.ReactRouterDOM.MemoryRouter>
+          <div className="dirty-ui-native-filter">
+            <api.libraries.ReactRouterDOM.MemoryRouter
+              initialEntries={[
+                {
+                  pathname: entries.ages.route,
+                  search:
+                    "?" +
+                    nativeFilterQuery(
+                      (getStatsSettingExtra<Partial<SavedFilter>>("agePerformerFilter", {}) || {}).query || "",
+                    ),
+                },
+              ]}
+            >
+              <api.components.FilteredPerformerList alterQuery={true} extraCriteria={{ dirtyStatsAgeFilters: true }} />
+            </api.libraries.ReactRouterDOM.MemoryRouter>
+          </div>
         ) : null}
       </hub.react.Dialog>
     </React.Fragment>

@@ -67,6 +67,10 @@ function useIndex(props: NativeProps): NativeProps {
   return list ? { ...props, currentPage: 1, itemsPerPage: list.read } : props;
 }
 
+/** Dirty Plugins use some lists for their filter alone and show something else in place of the items: no end to reach. */
+const isFilterOnly = ({ extraCriteria }: NativeProps) =>
+  Object.keys(extraCriteria || {}).some(key => key.startsWith("dirty"));
+
 // DirtyUI only adds to Stash's own parts: never patch.instead, so a Stash update keeps its pages.
 if (!hub) showMissingHub();
 hub?.registerPlugin(PLUGIN_ID, () => {
@@ -126,10 +130,10 @@ hub?.registerPlugin(PLUGIN_ID, () => {
     PluginApi.patch.before(`Filtered${list}List.SidebarSections`, props => [
       { ...props, children: <FilterSections>{props.children}</FilterSections> },
     ]);
-    addTo(`Filtered${list}List`, () => ({
+    addTo(`Filtered${list}List`, props => ({
       after: (
         <React.Fragment>
-          <Endless name={query} />
+          {!isFilterOnly(props) && <Endless name={query} />}
           <FilterPlace />
           <MoreTools />
         </React.Fragment>

@@ -696,7 +696,7 @@ export function DirtyRankLeaderboardsRoute(): R.JSX.Element | null {
             setFilterOpen(false);
           }}
         >
-          <div className="dirty-rank-filter-dialog-heading">
+          <header>
             <h2>Performer filters</h2>
             <button
               ref={filterClose}
@@ -708,7 +708,7 @@ export function DirtyRankLeaderboardsRoute(): R.JSX.Element | null {
             >
               Done
             </button>
-          </div>
+          </header>
           {availableCohorts.length > 1 && (
             <Field className="dirty-rank-control" id="dirty-rank-leaderboard-cohort" label="Box">
               <select
@@ -743,10 +743,12 @@ export function DirtyRankLeaderboardsRoute(): R.JSX.Element | null {
           ) : censorMedia ? (
             <p role="note">Native filter results are hidden while capturing documentation.</p>
           ) : (
-            <PluginApi.components.FilteredPerformerList
-              alterQuery={false}
-              extraCriteria={{ dirtyRankLeaderboardFilter: true }}
-            />
+            <div className="dirty-ui-native-filter">
+              <PluginApi.components.FilteredPerformerList
+                alterQuery={false}
+                extraCriteria={{ dirtyRankLeaderboardFilter: true }}
+              />
+            </div>
           )}
         </ui.Dialog>
         {filterError ? (

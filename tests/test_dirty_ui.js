@@ -1331,6 +1331,16 @@ test("the next page of a table is read near its last row, for it scrolls in a bo
   assert.equal(cards.texts.at(-1), "Loading more…");
 });
 
+test("a list that Dirty Plugins use for its filter alone does not read on", () => {
+  const { patches } = start();
+  const parts = props => patches.FilteredSceneList.change(props, {}, "the list").props.children.at(-1).props.children;
+  const reads = props => parts(props).some(part => part?.type?.name === "Endless");
+  assert(reads({}));
+  assert(reads({ extraCriteria: { studios: { value: ["1"] } } }), "Stash narrows some of its own lists this way");
+  for (const mark of ["dirtySharedFilter", "dirtyStats", "dirtyRankBoxFilter"])
+    assert(!reads({ extraCriteria: { [mark]: true } }), mark);
+});
+
 /** A page with a list whose cards are 100 pixels high, in a window that shows 500 of them. */
 function listPage() {
   const listeners = {};

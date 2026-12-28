@@ -4,6 +4,43 @@ const { createHubHarness } = require("./hub_harness");
 const { loadFeature } = require("./shared_runtime");
 const { requireSource } = require("./plugin_paths");
 
+/** The scene filter window notes the filter in place of Stash's own scenes, on every page that opens it. */
+async function sceneFilterWindow() {
+  const h = createHubHarness();
+  h.load();
+  const sceneList = h.patches.find(item => item.name === "SceneList").callback;
+  const scenes = { type: "stash-scenes", props: {}, children: [] };
+  const filter = {
+    makeFindFilter: () => ({}),
+    makeQueryParameters: () => "c=high",
+    makeFilter: () => ({ bitrate: { value: 20000000 } }),
+  };
+  h.window.PluginApi.components.FilteredSceneList = () => sceneList({ filter }, () => scenes);
+  assert.equal(
+    sceneList({ filter }, () => scenes),
+    scenes,
+    "Stash's own pages keep their list",
+  );
+  for (const pathname of ["/plugins/multiscreen", "/settings"]) {
+    h.window.location.pathname = pathname;
+    let used;
+    const props = { open: true, value: {}, onChange: value => (used = value), onClose() {} };
+    h.mount(h.window.PluginApi.React.createElement(h.window.DirtyPlugins.react.SceneFilterEditor, props));
+    await h.settle();
+    assert.equal(h.nodes(node => node.type === "stash-scenes").length, 0, pathname);
+    const use = h.nodes(node => node.type === "button" && /Use filter/.test(node.children.flat().join("")))[0];
+    assert.equal(use.props.disabled, false, pathname);
+    use.props.onClick();
+    assert.equal(used.query, "c=high");
+    h.unmount();
+  }
+  assert.equal(
+    sceneList({ filter }, () => scenes),
+    scenes,
+    "a closed window leaves the lists alone",
+  );
+}
+
 async function main() {
   const values = requireSource("DirtyPlugins", "src/shared/values.ts");
   const domain = requireSource("DirtyPlugins", "src/settings.ts");
@@ -170,6 +207,8 @@ async function main() {
     query: "q=fixture",
     scene: { rating100: { value: 80 } },
   });
+
+  await sceneFilterWindow();
 
   await h.settle();
   assert.deepEqual(

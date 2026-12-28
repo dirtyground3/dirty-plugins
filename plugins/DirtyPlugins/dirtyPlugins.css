@@ -1519,8 +1519,7 @@ body.dirty-ui-modal-open {
   color: inherit;
 }
 
-/* Native Stash filters inside the Rank dialog: keep search and filter controls,
-   but leave sorting, pagination, and media results to the host page. */
+/* A window with Stash's own filter controls. */
 .dirty-ui-native-filter-overlay {
   align-items: center;
   background: var(--dirty-ui-backdrop);
@@ -1538,36 +1537,65 @@ body.dirty-ui-modal-open {
   border-radius: var(--dirty-ui-radius);
   box-shadow: var(--dirty-ui-shadow);
   color: var(--dirty-ui-text);
+  display: grid;
+  gap: var(--dirty-ui-space-4);
+  grid-template-columns: minmax(0, 1fr);
   max-height: 90vh;
   overflow: visible;
-  padding: 1rem;
+  padding: 1.25rem;
   position: relative;
   width: min(100%, 680px);
 }
 
-/* :is() with an unused ID keeps ID specificity, so themes that restyle the native toolbar cannot show these. */
-:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .sidebar,
-:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .sidebar-toggle-button-container,
-:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .pagination-index-container,
-:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .list-operations,
-:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .sort-by-select,
-:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .page-size-selector,
-:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .stash-view-wrap,
-:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .zoom-slider-container,
-:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .pagination-footer-container,
-:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .filtered-list-toolbar > .btn-group:not(.sort-by-select):not(:has(.filter-button)),
-:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .scene-card {
+.dirty-ui-native-filter-dialog > * {
+  margin: 0;
+}
+
+.dirty-ui-native-filter-dialog > header {
+  align-items: center;
+  display: flex;
+  gap: var(--dirty-ui-space-4);
+  justify-content: space-between;
+}
+
+.dirty-ui-native-filter-dialog h2 {
+  font-size: 1.25rem;
+  margin: 0;
+}
+
+.dirty-ui-native-filter-dialog > .dirty-ui-control-row:last-child {
+  justify-content: flex-end;
+}
+
+.dirty-ui-native-filter-empty {
+  color: var(--dirty-ui-muted);
+}
+
+/* Stash's search, saved filters and filter button alone: the list they belong to is not shown, so its other tools would
+   do nothing. :is() with an unused ID keeps ID specificity, so themes that restyle the toolbar cannot show these. */
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter) .sidebar,
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter) .sidebar-toggle-button-container,
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter) .pagination-index-container,
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter) .pagination-footer-container,
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter) .list-operations,
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter) .page-size-selector,
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter) .stash-view-wrap,
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter) .zoom-slider-container,
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter:not(.dirty-ui-native-filter-sort)) .sort-by-select,
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter) .filtered-list-toolbar > .btn-group:not(.sort-by-select):not(:has(.filter-button)) {
   display: none !important;
 }
-:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .item-list-container,
-:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .sidebar-pane,
-:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .sidebar-pane-content {
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter) .item-list-container,
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter) .sidebar-pane,
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter) .sidebar-pane-content {
   margin: 0;
+  min-height: 0;
+  min-width: 0;
   padding: 0;
   width: 100%;
-  min-width: 0;
 }
-:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .filtered-list-toolbar {
+/* Stash paints its toolbar in the page's colour, which is not that of a window. */
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter) .filtered-list-toolbar {
   position: static !important;
   transform: none !important;
   width: 100% !important;
@@ -1580,116 +1608,40 @@ body.dirty-ui-modal-open {
   justify-content: flex-start !important;
   align-items: center !important;
   overflow: visible !important;
+  background: none !important;
   gap: .5rem;
+}
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter) .filtered-list-toolbar > .btn-group {
+  position: relative !important;
+  left: auto !important;
+  right: auto !important;
 }
 /* Themes such as Refract paint a pill behind the list toolbar on a pseudo-element placed against the nearest
    positioned ancestor. The toolbar is static here, so the pill would cover the whole dialog backdrop. */
-:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .filtered-list-toolbar::before,
-:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .filtered-list-toolbar::after {
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter) .filtered-list-toolbar::before,
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter) .filtered-list-toolbar::after {
   content: none !important;
   display: none !important;
 }
 /* Themes such as Refract hide the criteria chips outside their own dialogs; here they are the only view of the filter. */
-:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .filter-tags {
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter) .filter-tags {
   display: flex !important;
   flex-wrap: wrap;
   justify-content: flex-start !important;
   gap: .35rem;
   margin: .6rem 0 0;
 }
-.dirty-ui-native-filter-empty {
-  color: var(--dirty-ui-muted);
-  margin: .6rem 0 0;
-}
-:is(#dirty-ui-native-scene-filter, .dirty-ui-native-scene-filter) .search-term-input {
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter) .search-term-input {
   display: flex !important;
   flex: 1 1 14rem;
-  min-width: 0;
-}
-
-/* Rank's leaderboard filter and box filter dialogs keep only the search, saved-filter and filter controls. */
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .item-list-container,
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .sidebar-pane,
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .sidebar-pane-content {
-  width: 100%;
-}
-
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .filtered-list-toolbar {
-  align-items: center;
-  flex-wrap: wrap !important;
-  gap: 0.75rem;
-  height: auto !important;
-  justify-content: flex-start !important;
-  max-height: none !important;
-  overflow: visible !important;
-  padding-top: 1.25rem;
-  position: static !important;
-  transform: none !important;
-  width: 100% !important;
-}
-
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .filtered-list-toolbar > .search-term-input {
-  display: flex !important;
-  flex: 1 1 18rem;
   max-width: none !important;
   min-width: 0;
 }
-
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .filtered-list-toolbar > .search-term-input input {
-  height: var(--dirty-ui-control-height);
-  min-height: var(--dirty-ui-control-height);
-}
-
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .filtered-list-toolbar > .btn-group {
-  gap: 0.5rem;
-  left: auto !important;
-  position: relative !important;
-  right: auto !important;
-}
-
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .saved-filter-dropdown .dropdown-toggle,
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .filter-button {
-  align-items: center;
-  background: var(--dirty-ui-surface) !important;
-  border: 1px solid var(--dirty-ui-border) !important;
-  border-radius: var(--dirty-ui-radius) !important;
-  color: var(--dirty-ui-text) !important;
-  flex: 0 0 auto;
-  gap: 0.5rem;
-  height: var(--dirty-ui-control-height) !important;
-  padding: 0.4rem 0.7rem !important;
-  width: auto;
-}
-
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .saved-filter-dropdown .dropdown-toggle::after {
-  border: 0 !important;
-  content: "Saved";
-  font-size: 0.85rem;
-  font-weight: 600;
-  margin: 0 !important;
-  vertical-align: baseline;
-}
-
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .filter-button::after {
-  content: "Edit filters";
-  font-size: 0.85rem;
-  font-weight: 600;
-}
-
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .saved-filter-dropdown .dropdown-toggle:hover,
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .filter-button:hover {
-  border-color: var(--dirty-ui-accent) !important;
-}
-
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .sort-by-select,
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .page-size-selector,
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .stash-view-wrap,
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .zoom-slider-container,
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .list-operations,
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .pagination-index-container,
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .pagination-footer-container,
-:is(#dirty-rank-performer-filter-dialog, #dirty-rank-box-filter-dialog) .filtered-list-toolbar > .btn-group:not(.sort-by-select):not(:has(.filter-button)) {
-  display: none !important;
+:is(#dirty-ui-native-filter, .dirty-ui-native-filter) .search-term-input > input {
+  flex: 1 1 auto;
+  max-width: none;
+  min-width: 0;
+  width: 100%;
 }
 
 .dirty-ui-toast-container {

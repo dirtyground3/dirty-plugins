@@ -39,10 +39,9 @@ function SharedSceneFilterCapture(props: { filter: NativeFilter; owner: string }
 export function sceneListPatch(...args: NativePatchArguments) {
   const next = args.pop() as NativePatchHandler,
     props = args[0];
-  let owner = props && props.extraCriteria && props.extraCriteria.dirtySharedFilter;
-  // Stash 0.31's scene list does not forward extraCriteria to SceneList.
-  // The editor is the only native scene list on suite plugin routes.
-  if (!owner && activeOwner && window.location.pathname.indexOf("/plugins/") === 0) owner = activeOwner;
+  // Stash 0.31's scene list does not forward extraCriteria to SceneList. While an editor is open, wherever that is,
+  // the only native scene list in use is its own.
+  const owner = props?.extraCriteria?.dirtySharedFilter || activeOwner;
   if (!owner || !props.filter) return next.apply(null, args);
   return <SharedSceneFilterCapture owner={owner} filter={props.filter} />;
 }
@@ -77,7 +76,7 @@ export function NativeSceneFilter(props: NativeSceneFilterProps) {
     };
   }, []);
   return (
-    <div className={withClass("dirty-ui-native-scene-filter", props.className)}>
+    <div className={withClass("dirty-ui-native-filter", props.className)}>
       {error ? (
         <StateView title="Stash filters unavailable" detail={error} />
       ) : !ready ? (
