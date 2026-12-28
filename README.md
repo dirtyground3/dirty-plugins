@@ -622,13 +622,17 @@ schemas/                 # authored settings metadata shared by manifests, TS an
 .build/plugins/          # generated installable output (ignored)
 build_site.sh            # packages staged plugins for GitHub Pages
 .github/workflows/       # deploy.yml publishes main and prerelease; release.yml releases prerelease;
-                         # go-hub-install.yml checks the Go hub install on macOS and Linux
+                         # go-hub-install.yml checks the Go hub install on macOS and Linux;
+                         # codeql.yml scans the code for security problems
+.github/dependabot.yml   # monthly dependency updates, as pull requests to prerelease
+osv-scanner.toml         # known vulnerabilities that do not affect the plugins, with the reason
 docs/images/             # censored screenshots used by the documentation
 docs/changelog/          # release notes, one <plugin directory>.md per plugin
 ```
 
 Open work is tracked in [TODO.md](TODO.md); contributor conventions are in
-[AGENTS.md](AGENTS.md).
+[AGENTS.md](AGENTS.md). Report security problems privately, as
+[SECURITY.md](SECURITY.md) describes.
 
 ## Development and publishing
 

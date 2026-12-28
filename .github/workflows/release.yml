@@ -29,7 +29,7 @@ jobs:
       pending: ${{ steps.candidate.outputs.pending }}
     steps:
       - name: Check out prerelease
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           ref: prerelease
           fetch-depth: 0
@@ -59,14 +59,15 @@ jobs:
       contents: write
       actions: write
     steps:
-      - name: Check out the approved commit
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      # By name, so nothing an event carries picks the code; the Release step checks the commit.
+      - name: Check out prerelease
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: prerelease
           fetch-depth: 0
 
       - name: Set up Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.13.0"
 
@@ -76,7 +77,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           git fetch origin main prerelease
-          if [ "$(git rev-parse origin/prerelease)" != "$HEAD_SHA" ]; then
+          if [ "$(git rev-parse HEAD)" != "$HEAD_SHA" ] || [ "$(git rev-parse origin/prerelease)" != "$HEAD_SHA" ]; then
             echo "::error::prerelease has moved past the approved commit; approve the newest release instead."
             exit 1
           fi

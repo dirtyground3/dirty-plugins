@@ -1,0 +1,43 @@
+# One grouped pull request a month per ecosystem, against prerelease because main only takes releases.
+# The cooldown skips versions younger than a week.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: prerelease
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      npm:
+        patterns: ["*"]
+    ignore:
+      # Stash provides React, so its types follow Stash's version.
+      - dependency-name: "@types/react"
+        update-types: [version-update:semver-major]
+      # A new major version changes how every DirtyStats chart looks.
+      - dependency-name: echarts
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: gomod
+    directory: /native/dirtyplugins
+    target-branch: prerelease
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      go:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: prerelease
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

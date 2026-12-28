@@ -29,7 +29,10 @@ types/                   # the only global TypeScript declarations
 .build/plugins/          # ignored installable output, never authored source
 build_site.sh            # packages staged plugins for GitHub Pages
 .github/workflows/       # deploy.yml publishes main and prerelease; release.yml releases prerelease;
-                         # go-hub-install.yml checks the Go hub install on macOS and Linux
+                         # go-hub-install.yml checks the Go hub install on macOS and Linux;
+                         # codeql.yml scans the code for security problems
+.github/dependabot.yml   # monthly dependency updates, as pull requests to prerelease
+osv-scanner.toml         # known vulnerabilities that do not affect the plugins, with the reason
 docs/images/             # censored screenshots used by the README
 docs/*.md                # help pages the plugins link to, served from GitHub's main branch
 docs/changelog/          # release notes, one <plugin directory>.md per plugin
@@ -263,6 +266,12 @@ plugins and the hub must not load a chart library. A new dependency needs a
 clear use case, license inventory, offline packaging, and no equivalent shared
 or native Stash capability. See `plugins/DirtyPlugins/STYLE.md` for the UI
 component and theme conventions.
+
+Dependabot's pull requests target `prerelease` and run no checks of their own, and
+merging one publishes a candidate. Take the update into a branch, run `npm test` and
+follow the release flow instead. Pin actions to a commit, with the version in a comment.
+An entry in `osv-scanner.toml` holds only while its reason does: remove the ECharts one
+before Stats uses the Lines series.
 
 ## Testing
 

@@ -1,0 +1,5 @@
+# Known vulnerabilities that do not affect the plugins, read by OSV-Scanner and OpenSSF Scorecard.
+
+[[IgnoredVulns]]
+id = "GHSA-fgmj-fm8m-jvvx"
+reason = "Affects only the ECharts Lines series, which plugins/DirtyStats/src/echarts.ts does not register."
