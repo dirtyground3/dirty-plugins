@@ -2,6 +2,10 @@
 
 Newest first. Each GitHub Release of DirtyPlugins uses the entry that names its version.
 
+- **DirtyPlugins 1.2.4:** DirtyFileExtractor can extract a scene titled "NUL" on Windows.
+  - Windows keeps a few names, such as NUL, for devices and refuses a folder with that name. With
+    **Create a folder for each item** on, the folder is now named after the scene's ID instead, for example `scene-12`.
+
 - **DirtyPlugins 1.2.3:** settings inside Stash's own Settings, and a new default theme.
   - The settings of all Dirty plugins are now the **Dirty Plugins** section of Stash's **Settings**, with a tab for each
     plugin. The button in the header opens it, and existing links still work.
