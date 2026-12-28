@@ -8,6 +8,10 @@ const AHEAD = "1200px 0px";
 /** In columns the shapes of its pictures have to be known as well before they come into view. */
 const AHEAD_IN_COLUMNS = "3000px 0px";
 
+/** Stash's tables scroll in a box of their own. What is below that is always in view, so there the last row is the end. */
+const TABLE = ".table-list";
+const lastRow = (end: Element | null) => end?.previousElementSibling?.querySelector(TABLE + " tbody > :last-child");
+
 /** The end of a list. While it is near, the next page joins the list instead of taking its place. */
 export function Endless({ name }: { name: string }) {
   const { filterEndless, sceneView, performerView } = useDisplay();
@@ -16,11 +20,14 @@ export function Endless({ name }: { name: string }) {
   const reading = React.useRef(false);
   // The filter whose next page brought nothing new or failed, so it is not asked for again and again.
   const [stopped, setStopped] = React.useState<{ list: string; error: boolean } | null>(null);
+  const [isTable, setIsTable] = React.useState(false);
   const list = filterEndless ? openList({ name }) : null;
   const key = JSON.stringify(list?.query.variables);
   const more = Boolean(list && list.read < list.total && stopped?.list !== key);
   // After every change of the list: a fresh observer tells whether the end is still near.
   React.useEffect(() => {
+    const row = lastRow(end.current);
+    setIsTable(Boolean(row));
     if (!more || !end.current) return;
     function read() {
       const now = reading.current ? null : openList({ name });
@@ -37,9 +44,10 @@ export function Endless({ name }: { name: string }) {
         .finally(() => (reading.current = false));
     }
     const observer = new IntersectionObserver(seen => seen.some(entry => entry.isIntersecting) && read(), {
+      root: row?.closest(TABLE),
       rootMargin: view === "masonry" ? AHEAD_IN_COLUMNS : AHEAD,
     });
-    observer.observe(end.current);
+    observer.observe(row || end.current);
     // The way back to a card farther down does not start with waiting for the end to come near.
     if (returningTo() >= list!.read) read();
     return () => observer.disconnect();
@@ -52,7 +60,8 @@ export function Endless({ name }: { name: string }) {
           The next page did not load. Try again
         </button>
       ) : (
-        more && "Loading more…"
+        // Below a table this is in view all the time, not only while a page is being read.
+        more && !isTable && "Loading more…"
       )}
     </div>
   );

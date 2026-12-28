@@ -230,6 +230,7 @@ ui:
 - Change Stash's parts only through `patch.before` and `patch.after`, never
   `patch.instead`: the pages stay Stash's. Options switch styles on Stash's own
   elements through `data-dui` on the root; render only what Stash does not show.
+- `inView.ts` turns on Bootstrap's `flip` for every label and small window. Do not move single ones with styles.
 - A style rule exists only for a value that differs from Stash's own look. No
   `:has()` in rules for cards, and no rule for any element after another in any
   plugin's CSS: both make the browser restyle whole lists.

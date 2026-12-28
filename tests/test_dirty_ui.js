@@ -54,6 +54,7 @@ function start({
     libraries: {
       ReactRouterDOM: { Link: "link", useLocation: () => location },
       Intl: { useIntl: () => ({ locale: "en-GB", formatMessage: ({ id }) => id }) },
+      Bootstrap: { Overlay: { defaultProps: { placement: "top" } }, OverlayTrigger: {} },
     },
     GQL: { useConfigurationQuery: () => ({}), usePerformerUpdateMutation: () => [async () => {}] },
     patch: { before: patch("before"), after: patch("after") },
@@ -105,8 +106,15 @@ function start({
   runSource("DirtyUI", "src/index.tsx", { window, document, localStorage });
   /** The settings the page shows, as its styles read them. */
   const shown = () => Object.fromEntries(document.documentElement.dataset.dui.split(" ").map(pair => pair.split(":")));
-  return { classes, values, patches, panels, listeners, shown, styles, numbers, events, timers };
+  const { Bootstrap } = PluginApi.libraries;
+  return { classes, values, patches, panels, listeners, shown, styles, numbers, events, timers, Bootstrap };
 }
+
+test("labels and small windows open where the window has room for them", () => {
+  const { Overlay, OverlayTrigger } = start().Bootstrap;
+  assert.deepEqual({ ...Overlay.defaultProps }, { placement: "top", flip: true });
+  assert.deepEqual({ ...OverlayTrigger.defaultProps }, { flip: true });
+});
 
 /** The text a small component tree would show. */
 function text(node) {
@@ -1258,6 +1266,71 @@ test("a list on its way back reads the pages to its place at once", async () => 
   assert.equal(ids().split(",").length, 20);
 });
 
+/** The end of a list in a page, where `row` is the last one of its table, if it has one. */
+function endOfList(row) {
+  const list = { query: { variables: {} }, read: 40, total: 200 };
+  const page = { reads: 0, watched: [], texts: [] };
+  const states = [];
+  const draw = () => {
+    let at = 0;
+    const effects = [];
+    const hooks = {
+      ...React,
+      useRef: current => ({
+        current: current === null ? { previousElementSibling: { querySelector: () => row } } : current,
+      }),
+      useState: first => {
+        const index = at++;
+        if (!(index in states)) states[index] = first;
+        return [states[index], value => (states[index] = value)];
+      },
+      useEffect: run => effects.push(run),
+    };
+    class IntersectionObserver {
+      constructor(tell, { root }) {
+        page.scroll = isIntersecting => tell([{ isIntersecting }]);
+        this.root = root;
+      }
+      observe(target) {
+        page.watched.push([target, this.root]);
+      }
+    }
+    const { Endless } = runSource(
+      "DirtyUI",
+      "src/components/Endless.tsx",
+      { IntersectionObserver, window: { PluginApi: { React: hooks } } },
+      {
+        external: ["../display", "../endless", "../goingBack"],
+        modules: {
+          "../display": { useDisplay: () => ({ filterEndless: true }) },
+          "../endless": { openList: () => list, readNextPage: async () => ++page.reads },
+          "../goingBack": { returningTo: () => 0 },
+        },
+      },
+    );
+    page.texts.push(Endless({ name: "FindPerformers" }).props.children.filter(Boolean).join(""));
+    effects.forEach(run => run());
+  };
+  draw();
+  draw();
+  return page;
+}
+
+test("the next page of a table is read near its last row, for it scrolls in a box of its own", () => {
+  const box = {};
+  const row = { closest: name => name === ".table-list" && box };
+  const table = endOfList(row);
+  assert(table.watched.every(([target, root]) => target === row && root === box));
+  assert.equal(table.texts.at(-1), "", "what is below the box is in view all the time");
+  table.scroll(false);
+  assert.equal(table.reads, 0);
+  table.scroll(true);
+  assert.equal(table.reads, 1);
+  const cards = endOfList(null);
+  assert(cards.watched.every(([target, root]) => target.previousElementSibling && root === undefined));
+  assert.equal(cards.texts.at(-1), "Loading more…");
+});
+
 /** A page with a list whose cards are 100 pixels high, in a window that shows 500 of them. */
 function listPage() {
   const listeners = {};
@@ -1922,8 +1995,8 @@ function brickRow({ width = 1030, known = {}, top = 100, scale = 1, returningTo 
     PluginApi: { React: hooks },
     requestAnimationFrame: run => run(),
     cancelAnimationFrame: () => {},
-    // What was learned is stored at once; the end of the wait for pictures comes when a test wants it.
-    setTimeout: (run, delay) => (delay === 1000 ? run() : (clock.end = run)),
+    // What was learned is stored at once; looking at pictures and the end of the wait for them come when a test wants it.
+    setTimeout: (run, delay) => (delay === 1000 ? run() : (clock[delay < 100 ? "look" : "end"] = run)),
     clearTimeout: () => {},
   };
   const images = [];
@@ -2087,7 +2160,7 @@ test("a new list in masonry waits for the shapes of its first pictures", async (
 
 test("on the way back masonry has every card where it was", () => {
   let returning = 0;
-  const known = { a: 0.8, b: 1, c: 1.5, d: 1.2, e: 1.5, f: 1.1, g: 1.4 };
+  const known = { a: 1, b: 1, c: 1.5, d: 1.2, e: 1.5, f: 1.1, g: 1.4 };
   const list = brickRow({ known, returningTo: () => returning });
   const keys = Array.from("abcdefg");
   list.show(keys);
@@ -2119,7 +2192,7 @@ test("scenes in masonry have their covers' shapes, kept apart from the performer
   assert.deepEqual([list.pictureOf(0), list.pictureOf(1)], [usual, usual]);
   assert.deepEqual([...new Set(list.row.children[0].asked)].includes(".scene-card-preview"), true);
   list.load("1", 300, 200);
-  assert.deepEqual(JSON.parse(list.stored.dirtyUISceneShapes), { 1: 0.667 });
+  assert.deepEqual(JSON.parse(list.stored.dirtyUISceneShapes), { 1: [0.667, ""] });
   assert.deepEqual(JSON.parse(list.stored.dirtyUIShapes), { 1: 2 });
 });
 
@@ -2147,7 +2220,7 @@ test("a picture that comes late moves no card that was in view", () => {
   const { list, before } = shown(-500);
   assert.equal(list.pictureOf(0), 300);
   assert.deepEqual(list.places(), before);
-  assert.deepEqual(JSON.parse(list.stored.dirtyUIShapes), { a: 2 });
+  assert.deepEqual(JSON.parse(list.stored.dirtyUIShapes), { a: [2, ""] });
 });
 
 test("masonry remembers the shapes of pictures", () => {
@@ -2162,7 +2235,89 @@ test("masonry remembers the shapes of pictures", () => {
   list.load("a", 400, 500);
   assert.equal(list.pictureOf(0), 250);
   list.load("d", 0, 0);
-  assert.deepEqual(JSON.parse(list.stored.dirtyUIShapes), { b: 1, c: 9, a: 1.25 });
+  assert.deepEqual(JSON.parse(list.stored.dirtyUIShapes), { b: [1, ""], c: [9, ""], a: [1.25, ""] });
+});
+
+test("masonry knows a shape before the whole picture is there", async () => {
+  const list = brickRow();
+  list.show(["a"], { pictures: ["/a?t=5"] });
+  list.clock.look();
+  assert.equal(list.row.style.visibility, "hidden", "nothing of the picture has come yet");
+  Object.assign(list.images[0], { naturalWidth: 1600, naturalHeight: 900 });
+  list.clock.look();
+  await new Promise(setImmediate);
+  assert.deepEqual([list.row.style.visibility, list.row.children[0].style["--dui-brick"]], ["", "400px"]);
+  assert.deepEqual(JSON.parse(list.stored.dirtyUIShapes), { a: [0.563, "5"] });
+  // Its end tells nothing new, and neither does a picture that cannot be read after all.
+  list.images[0].onload();
+  list.show(["a"], { pictures: ["/a?t=5"] });
+  assert.equal(list.images.length, 1);
+});
+
+test("a wide picture that comes late gets its columns until the list is scrolled", async () => {
+  const keys = Array.from("abcdefgh");
+  const widthAt = async top => {
+    const list = brickRow({ top, known: Object.fromEntries(keys.filter(key => key !== "c").map(key => [key, 1.5])) });
+    const pictures = keys.map(key => (key === "c" ? "/c" : undefined));
+    list.show(keys, { pictures });
+    list.clock.now = 700;
+    list.clock.end();
+    const before = list.places();
+    assert.equal(list.row.style.visibility, "");
+    Object.assign(list.images[0], { naturalWidth: 1600, naturalHeight: 900 }).onload();
+    await new Promise(setImmediate);
+    assert.deepEqual(list.places().slice(0, 2), before.slice(0, 2), "the cards before it stay");
+    return list.row.children[2].style["--dui-brick"];
+  };
+  assert.deepEqual([await widthAt(100), await widthAt(-500)], ["400px", undefined]);
+});
+
+test("a picture that was replaced counts as a new one in masonry", async () => {
+  // What DirtyUI 1.0.0 stored tells no version.
+  for (const before of [[1.5, "1"], 1.5]) {
+    const list = brickRow({ known: { a: before, b: [1.5, "7"] } });
+    const pictures = ["/a?t=2&default=true", "/b?t=7"];
+    list.show(["a", "b"], { pictures });
+    assert.deepEqual([list.row.style.visibility, list.images.map(({ src }) => src)], ["hidden", [pictures[0]]]);
+    Object.assign(list.images[0], { naturalWidth: 1000, naturalHeight: 500 }).onload();
+    await new Promise(setImmediate);
+    assert.deepEqual([list.row.style.visibility, list.row.children[0].style["--dui-brick"]], ["", "400px"]);
+    assert.deepEqual(JSON.parse(list.stored.dirtyUIShapes), { a: [0.5, "2"], b: [1.5, "7"] });
+  }
+  // One that fails keeps the shape from before, and is not asked for again and again.
+  const failed = brickRow({ known: { a: [1, "1"] } });
+  failed.show(["a"], { pictures: ["/a?t=2"] });
+  failed.images[0].onerror();
+  await new Promise(setImmediate);
+  assert.deepEqual([failed.row.style.visibility, failed.pictureOf(0), failed.images.length], ["", 200, 1]);
+});
+
+test("on the way back a replaced picture gets its new shape and the cards before it stay", async () => {
+  let returning = 0;
+  const keys = Array.from("abcdefghijkl");
+  const known = Object.fromEntries(keys.map((key, index) => [key, [1.2 + (index % 4) / 10, "1"]]));
+  const list = brickRow({ known, top: -500, returningTo: () => returning });
+  const pictures = keys.map(key => `/${key}?t=1`);
+  list.show(keys, { pictures });
+  const before = list.places();
+  list.show(null);
+  list.row.children = [];
+  returning = 6;
+  const changed = pictures.with(6, "/g?t=2");
+  list.show(keys, { pictures: changed });
+  // Until the new picture is there, the list is as it was, and it does not hide.
+  assert.deepEqual([list.places(), list.row.style.visibility], [before, ""]);
+  Object.assign(list.images[0], { naturalWidth: 1000, naturalHeight: 600 });
+  list.clock.look();
+  await new Promise(setImmediate);
+  assert.deepEqual(list.places().slice(0, 6), before.slice(0, 6));
+  assert.equal(list.row.children[6].style["--dui-brick"], "400px", "the wide picture takes two columns");
+  // It stays like that, also once the way back is over.
+  const after = list.places();
+  list.show(keys, { pictures: changed });
+  returning = 0;
+  list.show(keys, { pictures: changed });
+  assert.deepEqual([list.places(), list.images.length], [after, 1]);
 });
 
 /** A long list with lazy loading: rows of one card, 100 pixels high, in a window that shows 500 of them. */

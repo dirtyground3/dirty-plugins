@@ -40,7 +40,8 @@ settings are in **Settings → Dirty Plugins → DirtyUI** and save automaticall
 
 ## How it works
 
-DirtyUI adds to Stash's components and styles them; it replaces none.
+DirtyUI adds to Stash's components and styles them; it replaces none. It also turns on Bootstrap's `flip` option, so that
+labels and small windows open where the window has room for them.
 
 `stash-colors.css` repeats Stash's own colour rules with theme colours. After a Stash update, regenerate it from a
 running Stash and review the colours it lists as unmapped:

@@ -22,6 +22,7 @@ import { openList } from "./endless";
 import { FILTERED_LISTS } from "./filters";
 import { startGoingBack } from "./goingBack";
 import { startHolding } from "./holding";
+import { keepInView } from "./inView";
 import { startKeys } from "./keys";
 import { applyLastTheme } from "./lastTheme";
 import { hub, PLUGIN_ID, PluginApi, React } from "./runtime";
@@ -74,6 +75,7 @@ hub?.registerPlugin(PLUGIN_ID, () => {
   startHolding();
   startGoingBack();
   startKeys();
+  keepInView();
   PluginApi.patch.before("MainNavBar.UtilityItems", props => [
     {
       ...props,

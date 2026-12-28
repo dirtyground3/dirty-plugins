@@ -767,17 +767,6 @@
   min-width: 0;
 }
 
-/* Stash shows the label of the saved filters above their button, which is outside the window here. */
-[data-dui-filters~="top"] > body > #filter-tooltip {
-  translate: 0 calc(100% + 2.5rem);
-}
-
-[data-dui-filters~="top"] > body > #filter-tooltip > .arrow {
-  bottom: auto;
-  scale: 1 -1;
-  top: 0;
-}
-
 /* On every page, so the entries do not move from one to the next. */
 @media (min-width: 1200px) {
   [data-dui~="menuFilters:menu"] .top-nav .navbar-collapse > .navbar-nav:first-child {

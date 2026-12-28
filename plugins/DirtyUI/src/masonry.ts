@@ -2,7 +2,7 @@ import type { Key } from "react";
 import { BESIDE, BETWEEN } from "./cardWidth";
 import { returningTo } from "./goingBack";
 import type { CardKind } from "./layout";
-import { masonryColumns, PICTURES, placeCards, widthOf, type Columns, type Place } from "./masonryPlaces";
+import { columnsFor, masonryColumns, PICTURES, placeCards, widthOf, type Columns, type Place } from "./masonryPlaces";
 import { remember, remembered } from "./remembered";
 import { React } from "./runtime";
 
@@ -15,48 +15,75 @@ const PARTS: Record<CardKind, { frame: string; picture: string; stored: string }
 /** Shapes are learned this many windows ahead, and a new list waits this long for those it starts with. */
 const AHEAD = 4;
 const PATIENCE = 700;
+/** How often to look whether a picture that is being loaded has a size. */
+const LOOK = 30;
 
+/** The height of a picture for its width, and which picture of its performer or scene that was. */
+type Known = [shape: number, version: string];
 /** The shapes of the pictures that this browser has loaded, so that a list has its final places from the start. */
-const shapes: Partial<Record<CardKind, Map<string, number>>> = {};
+const shapes: Partial<Record<CardKind, Map<string, Known>>> = {};
 const saving: Partial<Record<CardKind, number>> = {};
+
+/** Stash's address of a picture tells when its performer or scene was changed last. */
+const versionOf = (path = "") => /[?&]t=([^&]*)/.exec(path)?.[1] || "";
 
 function knownShapes(kind: CardKind) {
   if (shapes[kind]) return shapes[kind]!;
-  let stored: Record<string, number> = {};
+  let stored: Record<string, number | Known> = {};
   try {
     stored = JSON.parse(remembered(PARTS[kind].stored) || "{}");
   } catch {
     // The shapes are learned again.
   }
-  return (shapes[kind] = new Map(Object.entries(stored).filter(([, shape]) => shape > 0)));
+  // DirtyUI 1.0.0 stored a shape without its version.
+  const known = Object.entries(stored).map(([key, value]): [string, Known] => [
+    key,
+    typeof value === "number" ? [value, ""] : value,
+  ]);
+  return (shapes[kind] = new Map(known.filter(([, [shape]]) => shape > 0)));
 }
 
-function learnShape(kind: CardKind, key: string, { naturalWidth, naturalHeight }: HTMLImageElement) {
+function learnShape(kind: CardKind, key: string, version: string, { naturalWidth, naturalHeight }: HTMLImageElement) {
   const known = knownShapes(kind);
   const shape = Math.round((naturalHeight / naturalWidth) * 1000) / 1000;
-  if (!(shape > 0) || shape === Infinity || known.get(key) === shape) return false;
-  known.set(key, shape);
+  if (!(shape > 0) || shape === Infinity || String(known.get(key)) === String([shape, version])) return false;
+  known.set(key, [shape, version]);
   window.clearTimeout(saving[kind]);
   const save = () => remember(PARTS[kind].stored, JSON.stringify(Object.fromEntries(known)));
   saving[kind] = window.setTimeout(save, 1000);
   return true;
 }
 
-/** The pictures that are being loaded for their shape. The browser keeps them for the cards. */
-const asked = new Map<string, Promise<void>>();
+/** The pictures that are being loaded for their shape, or were. The browser keeps them for the cards. */
+const asked = new Map<string, Promise<void> | null>();
+/** Those without a size so far. A browser has it from the start of the file, but does not tell. */
+const loading = new Map<HTMLImageElement, () => void>();
+let looking = 0;
 
+function look() {
+  loading.forEach((done, image) => image.naturalWidth && done());
+  looking = loading.size ? window.setTimeout(look, LOOK) : 0;
+}
+
+/** Answers once the shape is known or there is none, and with nothing where that is so already. */
 function askShape(kind: CardKind, key: string, path: string) {
-  const answer =
-    asked.get(path) ||
-    new Promise<void>(done => {
-      const image = new Image();
-      image.fetchPriority = "low";
-      image.onload = () => done(void learnShape(kind, key, image));
-      // Without a picture the card has the usual shape.
-      image.onerror = () => done(void knownShapes(kind).set(key, PICTURES[kind].usual));
-      image.src = path;
-    });
+  if (asked.has(path)) return asked.get(path);
+  const answer = new Promise<void>(answered => {
+    const image = new Image();
+    const done = () => {
+      if (!loading.delete(image)) return;
+      // Without a picture the card keeps the shape it has.
+      learnShape(kind, key, versionOf(path), image);
+      asked.set(path, null);
+      answered();
+    };
+    loading.set(image, done);
+    image.fetchPriority = "low";
+    image.onload = image.onerror = done;
+    image.src = path;
+  });
   asked.set(path, answer);
+  looking ||= window.setTimeout(look, LOOK);
   return answer;
 }
 
@@ -81,6 +108,7 @@ let left: {
   seen: number;
   belows: Map<Key, number>;
   usualBelow?: number;
+  drawn: Map<Key, string>;
 } | null = null;
 
 /** Keeps the cards of a row in columns. Stash's cards stay where they are in the page and only get a position. */
@@ -102,6 +130,8 @@ function startMasonry(row: HTMLElement, kind: CardKind) {
   /** What each card has under its picture, and what one that is not built yet most likely has. */
   const belows = new Map<Key, number>();
   let usualBelow: number | undefined;
+  /** The version of the picture that each card got its place for. */
+  const drawn = new Map<Key, string>();
   const known = new WeakMap<Element, { key: Key; place: Place }>();
   const written = new WeakMap<Element, string>();
   // Stash leaves some room beside the cards of a grid, but on phones they fill the window.
@@ -124,6 +154,8 @@ function startMasonry(row: HTMLElement, kind: CardKind) {
     seen = left.seen;
     left.belows.forEach((below, key) => belows.has(key) || belows.set(key, below));
     usualBelow ??= left.usualBelow;
+    left.drawn.forEach((version, key) => drawn.set(key, version));
+    patience = 0;
   }
 
   function show(card: HTMLElement, { column, span, top, picture: height, below }: Place, start: number) {
@@ -165,14 +197,26 @@ function startMasonry(row: HTMLElement, kind: CardKind) {
     if (isWhole) recall(keys);
     seen = Math.max(seen, window.innerHeight - row.getBoundingClientRect().top);
     const shapes = cards.map((_, index) => knownShapes(kind).get(String(keyOf(index))));
+    const versions = cards.map((_, index) => versionOf(isWhole ? pictures[index] : ""));
+    const isKnown = (index: number) => shapes[index]?.[1] === versions[index];
+    const isScrolled = seen > window.innerHeight;
+    // A picture that was replaced gets a place for its new shape, and so does what was placed after it. Until the list
+    // is scrolled, so does a late one that takes another number of columns.
+    const misplaced = last.findIndex(({ index, shape }) => {
+      if (!isKnown(index) || shapes[index]![0] === shape) return false;
+      if (drawn.get(keyOf(index)) !== versions[index]) return true;
+      return !isScrolled && columnsFor(shapes[index]![0], PICTURES[kind]) !== columnsFor(shape, PICTURES[kind]);
+    });
+    const fixed = misplaced < 0 ? seen : Math.min(seen, last[misplaced].top);
+    if (misplaced >= 0) last = last.slice(0, misplaced);
     // Once the list is scrolled, what was in view keeps the shape it was given: a late picture must not move the others.
-    const kept = seen > window.innerHeight ? last.filter(({ top }) => top < seen) : [];
+    const kept = isScrolled ? last.filter(({ top }) => top < seen) : [];
     const given = new Map(kept.map(({ index, shape }) => [index, shape]));
     const bricks = shapes.map((shape, index) => ({
-      shape: given.get(index) || shape || PICTURES[kind].usual,
+      shape: given.get(index) || shape?.[0] || PICTURES[kind].usual,
       below: belows.get(keyOf(index)) ?? usualBelow ?? 0,
     }));
-    const { places, height } = placeCards(bricks, columns, PICTURES[kind], last, seen);
+    const { places, height } = placeCards(bricks, columns, PICTURES[kind], last, fixed);
     last = places;
     // Few cards that leave columns free stand in the middle, as in a grid.
     const used = Math.max(...places.map(({ column, span }) => column + span));
@@ -182,7 +226,9 @@ function startMasonry(row: HTMLElement, kind: CardKind) {
       show(card, place, start);
       // The first time, its size is told before anything is drawn.
       if (!known.has(card) && !card.classList.contains("dui-later")) sizes.observe(card);
-      known.set(card, { key: keyOf(place.index), place });
+      const key = keyOf(place.index);
+      known.set(card, { key, place });
+      if (!drawn.has(key) || isKnown(place.index)) drawn.set(key, versions[place.index]);
     }
     const grow = () => (row.style.height = height + "px");
     window.cancelAnimationFrame(growing);
@@ -191,9 +237,10 @@ function startMasonry(row: HTMLElement, kind: CardKind) {
 
     let isWaiting = false;
     for (const { index, top } of places) {
-      if (!isWhole || !pictures[index] || shapes[index] || top > seen + window.innerHeight * AHEAD) continue;
-      void askShape(kind, String(keys[index]), pictures[index]!).then(arrangeSoon);
-      isWaiting ||= top < seen;
+      if (!isWhole || !pictures[index] || isKnown(index) || top > seen + window.innerHeight * AHEAD) continue;
+      const answer = askShape(kind, String(keys[index]), pictures[index]!);
+      void answer?.then(arrangeSoon);
+      isWaiting ||= Boolean(answer) && top < seen;
     }
     isWaiting &&= performance.now() < patience;
     row.style.visibility = isWaiting ? "hidden" : "";
@@ -224,10 +271,14 @@ function startMasonry(row: HTMLElement, kind: CardKind) {
     if (changed.length) arrange(true);
   });
   const onLoad = ({ target }: Event) => {
-    const card = (target as Element).closest(".grid-card");
+    const image = target as HTMLImageElement;
+    const card = image.closest(".grid-card");
     const key = card && known.get(card)?.key;
-    if (!key || !wanted.keys.includes(key) || !(target as Element).matches(picture)) return;
-    if (learnShape(kind, String(key), target as HTMLImageElement)) arrangeSoon();
+    if (!key || !wanted.keys.includes(key) || !image.matches(picture)) return;
+    const version = versionOf(image.src);
+    // The picture from before may arrive after the list was told of another one.
+    if (version !== versionOf(wanted.pictures[wanted.keys.indexOf(key)])) return;
+    if (learnShape(kind, String(key), version, image)) arrangeSoon();
   };
   sizes.observe(row);
   // The loading of a picture is only told on its way down to it.
@@ -239,6 +290,7 @@ function startMasonry(row: HTMLElement, kind: CardKind) {
       // Another list, or the same one in another order, starts anew.
       if (!wanted.keys.length || wanted.keys.some((key, index) => next.keys[index] !== key)) {
         forget();
+        drawn.clear();
         patience = performance.now() + PATIENCE;
         window.setTimeout(arrangeSoon, PATIENCE);
       }
@@ -247,7 +299,7 @@ function startMasonry(row: HTMLElement, kind: CardKind) {
     },
     stop() {
       isRunning = false;
-      if (last.length) left = { kind, keys: wanted.keys, columns, last, seen, belows, usualBelow };
+      if (last.length) left = { kind, keys: wanted.keys, columns, last, seen, belows, usualBelow, drawn };
       sizes.disconnect();
       window.cancelAnimationFrame(growing);
       row.removeEventListener("load", onLoad, true);
