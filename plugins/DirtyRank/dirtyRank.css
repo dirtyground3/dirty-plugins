@@ -1443,6 +1443,28 @@
   width: min(100%, var(--dirty-rank-portrait-width));
 }
 
+/* A horizontal picture is shown whole. A battle card takes its shape and as much of the width as that needs. */
+.dirty-rank-battle-native.dirty-rank-wide {
+  align-self: center;
+  width: min(100%, calc(var(--dirty-rank-media-height) * var(--dirty-rank-shape)));
+}
+
+/* The level bar stays right above the picture. */
+.dirty-rank-arena-leveling > .dirty-rank-battle-native.dirty-rank-wide {
+  align-self: start;
+}
+
+.dirty-rank-battle-native.dirty-rank-wide .performer-card .performer-card-image {
+  aspect-ratio: var(--dirty-rank-shape);
+}
+
+/* A leaderboard card keeps the shape of the cards beside it, with a soft copy of the picture around it. */
+.dirty-rank-wide :is(.performer-card-image, .dirty-rank-image, .dirty-rank-podium-image, .dirty-rank-gallery-image) {
+  background: linear-gradient(rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.35)), var(--dirty-rank-backdrop) center / cover;
+  object-fit: contain;
+  object-position: center;
+}
+
 .dirty-rank-arena > .dirty-rank-battle-native:first-child {
   justify-self: end;
 }
@@ -1619,6 +1641,10 @@
   width: 40%;
 }
 
+.dirty-rank-battle-native.dirty-rank-wide .dirty-rank-scene-playing .dirty-rank-native-portrait {
+  width: 66%;
+}
+
 /* Loading keeps the player's shape, so the stage does not jump when the video arrives. */
 .dirty-rank-battle-native .dirty-rank-scene-player,
 .dirty-rank-battle-native .dirty-rank-scene-loading {
@@ -1646,6 +1672,10 @@
     top: 0.75rem;
     width: 20%;
     z-index: 2;
+  }
+
+  .dirty-rank-battle-native.dirty-rank-wide .dirty-rank-scene-playing .dirty-rank-native-portrait {
+    width: 33%;
   }
 
   .dirty-rank-arena > .dirty-rank-battle-native:last-child .dirty-rank-scene-playing .dirty-rank-native-portrait {

@@ -5,6 +5,7 @@ import {
   LeaderboardInfoPopover,
   LeaderboardStat,
   OverallConfidence,
+  PictureFrame,
   RankButton,
   RankStatisticSelector,
 } from "./Primitives";
@@ -107,7 +108,7 @@ export function LeaderboardPodium(props: LeaderboardProps): R.JSX.Element | null
               className={"dirty-rank-podium-place d-flex flex-column dirty-rank-podium-" + (index + 1)}
               key={performer.id}
             >
-              <div className={NativePerformerCard ? "dirty-rank-native-card" : "dirty-rank-podium-card"}>
+              <PictureFrame className={NativePerformerCard ? "dirty-rank-native-card" : "dirty-rank-podium-card"}>
                 {NativePerformerCard ? (
                   <NativePerformerCard performer={performer} />
                 ) : (
@@ -140,7 +141,7 @@ export function LeaderboardPodium(props: LeaderboardProps): R.JSX.Element | null
                     </strong>
                   </div>
                 </div>
-              </div>
+              </PictureFrame>
               {topCount === 3 && (
                 <div aria-hidden="true" className="dirty-rank-podium-step">
                   <span>{index + 1}</span>
@@ -312,7 +313,7 @@ export function LeaderboardGalleryCard(props: {
   const [imageReady, setImageReady] = React.useState(!performer.image_path);
   const [imageFailed, setImageFailed] = React.useState(false);
   return (
-    <article className={NativePerformerCard ? "dirty-rank-native-card" : "dirty-rank-gallery-card"}>
+    <PictureFrame tag="article" className={NativePerformerCard ? "dirty-rank-native-card" : "dirty-rank-gallery-card"}>
       {NativePerformerCard ? (
         <NativePerformerCard performer={performer} />
       ) : (
@@ -361,7 +362,7 @@ export function LeaderboardGalleryCard(props: {
           </strong>
         </div>
       </div>
-    </article>
+    </PictureFrame>
   );
 }
 

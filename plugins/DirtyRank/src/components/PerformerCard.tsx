@@ -1,5 +1,5 @@
 import { NativePreviewPlayer } from "./Preview";
-import { PrecisionBadge, RankButton } from "./Primitives";
+import { PictureFrame, PrecisionBadge, RankButton } from "./Primitives";
 import { loadNativePreviewPlayer, loadPreferredMedia, needsNativePreview, scenePlaybackUrl } from "../domain/rank";
 import { PluginApi, React, Router } from "../runtime";
 import type * as R from "react";
@@ -145,7 +145,7 @@ export function PerformerCard(props: PerformerCardProps): R.JSX.Element | null {
   }
   const rankBadge = reveal && props.rank && <span className="dirty-rank-rank">{"#" + props.rank}</span>;
   return (
-    <div
+    <PictureFrame
       aria-label={performer.name}
       className={
         "dirty-rank-card" +
@@ -293,6 +293,6 @@ export function PerformerCard(props: PerformerCardProps): R.JSX.Element | null {
           )}
         </div>
       </div>
-    </div>
+    </PictureFrame>
   );
 }

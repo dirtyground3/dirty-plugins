@@ -134,6 +134,9 @@ capped integer score.
   video stream, so rapid choices do not leave old downloads running.
 - Performer images can be hidden from battle cards without changing which
   performers are eligible for the pool.
+- Horizontal performer pictures are shown whole: a battle card takes the
+  picture's shape, and a leaderboard card fills the room around it with a
+  blurred copy.
 - Performer names on battle cards open their Stash performer pages. Every new
   battle animates the cards and fades images in after loading, even when a
   performer or image repeats, so the change remains unambiguous. In Gauntlet,

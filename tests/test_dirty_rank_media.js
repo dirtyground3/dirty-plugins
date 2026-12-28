@@ -512,6 +512,39 @@ async function main() {
     find(podium, node => node.type === nativeCard),
     "podium must use the same native card",
   );
+
+  // The frame around each of these cards marks a horizontal picture, so it is shown whole instead of cropped.
+  const { PictureFrame } = plugin.testing;
+  for (const tree of [gallery, battleTree, podium]) assert(find(tree, node => node.type === PictureFrame));
+  const frame = { slots: [], effects: [], cursor: 0 };
+  const drawn = () => {
+    active = frame;
+    frame.cursor = 0;
+    return PictureFrame({ className: "dirty-rank-native-card", children: "card" });
+  };
+  const loaded = (naturalWidth, naturalHeight, picture = true) => {
+    drawn().props.onLoad({ target: { naturalWidth, naturalHeight, matches: () => picture } });
+    return drawn().props;
+  };
+  let pixels = () => "data:image/png;base64,AA==";
+  context.document.createElement = () => ({ getContext: () => ({ drawImage: noop }), toDataURL: () => pixels() });
+  assert.strictEqual(loaded(800, 1200).className, "dirty-rank-native-card", "a vertical picture changes nothing");
+  assert.strictEqual(
+    loaded(1920, 800, false).className,
+    "dirty-rank-native-card",
+    "nor does another image on the card",
+  );
+  const wide = loaded(1920, 800);
+  assert.strictEqual(wide.className, "dirty-rank-native-card dirty-rank-wide");
+  assert.strictEqual(wide.style["--dirty-rank-shape"], 2.4);
+  assert.strictEqual(wide.style["--dirty-rank-backdrop"], 'url("data:image/png;base64,AA==")');
+  pixels = () => {
+    throw new Error("tainted canvas");
+  };
+  assert.strictEqual(loaded(1200, 800).style["--dirty-rank-backdrop"], "none", "a picture without readable pixels");
+  assert.strictEqual(loaded(800, 800).className, "dirty-rank-native-card", "a new square picture clears the mark");
+  delete context.document.createElement;
+
   delete api.components.PerformerCard;
   active = { slots: [], effects: [], cursor: 0 };
   assert(

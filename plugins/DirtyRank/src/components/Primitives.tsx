@@ -35,6 +35,49 @@ export function RankButton(props: SharedProps): R.JSX.Element | null {
   return <ui.Button {...props}>{props.children}</ui.Button>;
 }
 
+/** The pictures of Stash's performer card and of the plain cards that stand in for it. */
+const PICTURES = ".performer-card-image, .dirty-rank-image, .dirty-rank-podium-image, .dirty-rank-gallery-image";
+
+/** A few pixels of the picture, which the browser smooths into a blurred backdrop when it enlarges them. */
+function backdropOf(image: HTMLImageElement) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 12;
+  canvas.height = 8;
+  try {
+    canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return 'url("' + canvas.toDataURL() + '")';
+  } catch (_error) {
+    // The browser does not hand out the pixels of a picture from another address.
+    return "none";
+  }
+}
+
+/** The element around a performer's picture. It marks a horizontal one, which the styles then show whole. */
+export function PictureFrame({
+  tag: Tag = "div",
+  className,
+  ...rest
+}: R.HTMLAttributes<HTMLElement> & { tag?: "div" | "article"; className: string }): R.JSX.Element | null {
+  const [wide, setWide] = React.useState<R.CSSProperties | null>(null);
+  return (
+    <Tag
+      {...rest}
+      className={className + (wide ? " dirty-rank-wide" : "")}
+      onLoad={event => {
+        const image = event.target as HTMLImageElement;
+        if (!image.matches(PICTURES)) return;
+        const shape = image.naturalWidth / image.naturalHeight;
+        setWide(
+          shape > 1
+            ? ({ "--dirty-rank-shape": shape, "--dirty-rank-backdrop": backdropOf(image) } as R.CSSProperties)
+            : null,
+        );
+      }}
+      style={wide || undefined}
+    />
+  );
+}
+
 export function PrecisionBadge(props: { pool: DisplayPool; settings: RankSettings }): R.JSX.Element | null {
   const tier = props.pool.precision || precisionTier(props.pool, props.settings);
   let title = props.pool.overallScore
