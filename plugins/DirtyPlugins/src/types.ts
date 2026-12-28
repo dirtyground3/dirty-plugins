@@ -28,7 +28,12 @@ export interface StashQuery {
 }
 export interface StashClient {
   getObservableQueries(include: "active"): Map<string, StashQuery>;
-  query(options: { query: unknown; variables: unknown }): Promise<{ data: Record<string, any> }>;
+  /** Other plugins can answer these requests in the page before they reach Stash. */
+  query<T = Record<string, any>>(options: {
+    query: unknown;
+    variables: unknown;
+    fetchPolicy?: "no-cache";
+  }): Promise<{ data: T }>;
   cache: {
     identify(item: Record<string, any>): string | undefined;
     /** Changes stored answers, in which an item is a reference such as `{ __ref: "Scene:1" }`. */
@@ -61,6 +66,7 @@ export interface Host {
       useLocation(): { pathname: string; search: string; key?: string };
     };
     Bootstrap: Record<string, any>;
+    Apollo: { gql(source: string): unknown };
     Intl: {
       useIntl(): { locale: string; messages?: Record<string, string>; formatMessage(message: { id: string }): string };
     };

@@ -1,3 +1,4 @@
+import type { Host } from "../../DirtyPlugins/src/types";
 import { isRecord } from "./domain/context";
 import { playbackSort, seededRandom, shuffleMultiscreenItems } from "./domain/order";
 import { pagesHolding } from "./domain/playlists";
@@ -38,6 +39,12 @@ const SCENE_IDS =
   "query MultiscreenSceneIds($filter:FindFilterType,$scene_filter:SceneFilterType){findScenes(filter:$filter,scene_filter:$scene_filter){scenes{id}}}";
 const MARKER_IDS =
   "query MultiscreenMarkerIds($filter:FindFilterType,$scene_marker_filter:SceneMarkerFilterType){findSceneMarkers(filter:$filter,scene_marker_filter:$scene_marker_filter){scene_markers{id scene{id}}}}";
+/**
+ * Another plugin can add filters and sorts to Stash's scene list. Stash refuses them; the plugin answers them in the
+ * page, but only for this operation of Stash's own client, which it then repeats with the `scene_ids` it chose.
+ */
+const NATIVE_SCENES =
+  "query FindScenes($filter:FindFilterType,$scene_filter:SceneFilterType,$scene_ids:[Int!]){findScenes(filter:$filter,scene_filter:$scene_filter,scene_ids:$scene_ids){count scenes{id}}}";
 /** Library IDs per request when an ID list is matched against a condition. */
 export const ID_PAGE_SIZE = 1000;
 const MISSING_ID = /with id (\d+) not found/;
@@ -122,8 +129,17 @@ const idsOf = (data: QueryResult, marker: boolean) =>
   (marker ? data.findSceneMarkers.scene_markers : data.findScenes.scenes).map(row => row.id);
 type Listed = { id: string; sceneId: string };
 
-export function createQueries(DirtyPlugins: Pick<Hub, "graphql">) {
+export function createQueries(DirtyPlugins: Pick<Hub, "graphql">, stash: Pick<Host, "libraries" | "utils">) {
   const graphqlRequest: Hub["graphql"] = (query, variables, options) => DirtyPlugins.graphql(query, variables, options);
+  /** The scenes of a list as Stash's own scenes page finds them, with the filters and sorts other plugins add to it. */
+  async function findNative({ filter, scene_filter }: QueryVariables, perPage: number) {
+    const { data } = await stash.utils.StashService.getClient().query<QueryResult>({
+      query: stash.libraries.Apollo.gql(NATIVE_SCENES),
+      variables: { filter: { ...filter, page: 1, per_page: perPage }, scene_filter },
+      fetchPolicy: "no-cache",
+    });
+    return data.findScenes;
+  }
   const selection = (ids: string[]): QueryVariables => ({ ids, filter: { page: 1, per_page: -1 } });
   /** Another plugin's list keeps its own order and loads one page of IDs at a time. */
   const listed = (settings: Settings, ids: string[]): QueryVariables | null =>
@@ -284,11 +300,16 @@ export function createQueries(DirtyPlugins: Pick<Hub, "graphql">) {
       ? getMarkerQueryVariables(normalizeSettings({}), launchContext)
       : await getSceneQueryVariables(normalizeSettings({}), launchContext);
     if (!variables) return 0;
-    const data = await graphqlRequest<QueryResult>(marker ? MARKER_COUNT : SCENE_COUNT, {
-      ...variables,
-      filter: { ...variables.filter, page: 1, per_page: 0 },
-    });
-    return marker ? data.findSceneMarkers.count : data.findScenes.count;
+    try {
+      const data = await graphqlRequest<QueryResult>(marker ? MARKER_COUNT : SCENE_COUNT, {
+        ...variables,
+        filter: { ...variables.filter, page: 1, per_page: 0 },
+      });
+      return marker ? data.findSceneMarkers.count : data.findScenes.count;
+    } catch (error) {
+      if (launchContext.source !== "filter") throw error;
+      return (await findNative(variables, 0)).count;
+    }
   }
   /** The session's own query narrowed by one more scene condition, so its scope and sort still apply. */
   const narrowed = (scope: QueryVariables, marker: boolean, condition: Record<string, unknown>) => {
@@ -324,6 +345,11 @@ export function createQueries(DirtyPlugins: Pick<Hub, "graphql">) {
   }
   return {
     loadQueuePage,
+    /** A scene list whose filter or sort Stash refused, as the IDs the plugin that added it gives, in their order. */
+    getNativeList: async (scope: QueryVariables): Promise<QueryVariables> => ({
+      filter: { page: 1, per_page: scope.filter.per_page },
+      list: (await findNative(scope, -1)).scenes.map(scene => scene.id),
+    }),
     getSceneQueryVariables,
     getMarkerQueryVariables,
     getLiveSceneCount,

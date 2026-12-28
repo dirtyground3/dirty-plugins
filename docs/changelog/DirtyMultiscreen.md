@@ -2,6 +2,13 @@
 
 Newest first. Each GitHub Release of DirtyMultiscreen uses the entry that names its version.
 
+- **DirtyMultiscreen 1.2.3:** play scene lists that use another plugin's filters.
+  - A Scenes page filtered or sorted by another plugin, such as Stash Curator's **Curator Lane** and **Curator Appeal**,
+    now opens in DirtyMultiscreen, and the header button counts its scenes. Before, it failed with "Stash returned HTTP
+    400".
+  - With **Scene order** on **List order**, the screens play the plugin's own order.
+  - These filters do not work yet in a screen's search or in a link dropped on a screen.
+
 - **DirtyMultiscreen 1.2.2:** drag a performer from one screen to another.
   - Drag a performer button at the top of a screen onto any screen to play all that performer's scenes there. The arrows
     open them on a new screen, as with a card from another Stash tab.

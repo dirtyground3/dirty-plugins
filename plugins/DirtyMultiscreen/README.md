@@ -16,6 +16,8 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   The header button then counts that list and plays it, in the plugin's own
   order when it asks for one; scenes load 240 at a time, and search and the
   performer buttons stay inside the list. Any plugin's list is accepted.
+- Stash's Scenes page also opens with a filter or sort another plugin added to it, such as
+  Stash Curator's lanes. A screen's search and dropped links do not take those filters.
 - Random starting positions, looping, and start-muted behavior.
   Each native player has its own identity, keeping durations and streaming
   controls independent between screens.

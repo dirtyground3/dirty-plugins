@@ -524,6 +524,13 @@ function createMultiscreenHarness(options = {}) {
       utils: {
         StashService: {
           useFindScene: id => ({ loading: false, data: { findScene: scenes.find(scene => scene.id === id) } }),
+          // Stash's own client, which another plugin's list filter answers in `options.nativeQuery`.
+          getClient: () => ({
+            query: async request => {
+              if (!options.nativeQuery) throw new Error("Response not successful: Received status code 400");
+              return { data: await options.nativeQuery(request) };
+            },
+          }),
         },
       },
       libraries: {
@@ -532,6 +539,7 @@ function createMultiscreenHarness(options = {}) {
           useLocation: () => ({ pathname: path }),
         },
         FontAwesomeSolid: {},
+        Apollo: { gql: source => source },
       },
       register: {
         route(...args) {

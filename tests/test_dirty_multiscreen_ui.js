@@ -3230,6 +3230,100 @@ async function pluginLists() {
   assert.deepEqual(playing(later), ["300", "299"], "a later launch resumes the previous session");
   await later.unmount();
 }
+/** A filter another plugin adds to Stash's scene list, which Stash refuses and the plugin answers in the page. */
+async function foreignFilters() {
+  const scenes = Array.from({ length: 60 }, (_, index) => ({
+    id: String(index + 1),
+    title: "Scene " + (index + 1),
+    paths: { stream: "/" + index },
+    performers: (index + 1) % 20 === 0 ? [{ id: "p", name: "Alex" }] : [],
+  }));
+  const settings = { rows: 1, columns: 2, sceneOrder: "list", avoidDuplicates: true, randomStart: false };
+  const lane = { curator_lane: { modifier: "EQUALS", value: "dormant" } };
+  const launch = { source: "filter", filter: { sort: "curator_lane_rank", direction: "DESC" }, sceneFilter: lane };
+  const ids = scenes.map(scene => scene.id).reverse();
+  const refused = [];
+  const graphql = async (query, variables) => {
+    if (variables.scene_filter?.curator_lane || variables.filter.sort?.startsWith("curator_")) {
+      refused.push(variables);
+      throw new Error("Stash returned HTTP 400");
+    }
+    if (query.includes("MultiscreenSceneIds"))
+      return { findScenes: { scenes: scenes.filter(scene => scene.performers.length).map(({ id }) => ({ id })) } };
+    const rows = variables.ids.map(id => scenes.find(scene => scene.id === id));
+    return { findScenes: { count: rows.length, scenes: rows } };
+  };
+  const asked = [];
+  const nativeQuery = async ({ query, variables, fetchPolicy }) => {
+    asked.push(variables);
+    assert.match(query, /^query FindScenes\(.*\$scene_ids:\[Int!\]/, "the only request such a plugin answers");
+    assert.equal(fetchPolicy, "no-cache");
+    const { per_page: size } = variables.filter;
+    return { findScenes: { count: ids.length, scenes: size < 0 ? ids.map(id => ({ id })) : [] } };
+  };
+  const options = { scenes, settings, graphql, nativeQuery };
+  const playing = h => h.nodes(node => node.type === "native-player").map(node => node.props.scene.id);
+
+  const route = await start({ ...options, launch });
+  assert.deepEqual(playing(route), ["60", "59"], "the plugin's own order plays");
+  assert.equal(refused.length, 1, "Stash is asked once");
+  assert.deepEqual(JSON.parse(JSON.stringify(asked)), [
+    { filter: { sort: "curator_lane_rank", direction: "DESC", page: 1, per_page: -1 }, scene_filter: lane },
+  ]);
+  const size = route.calls.at(-1).variables.ids.length;
+  assert.deepEqual([...route.calls.at(-1).variables.ids], ids.slice(0, size), "one page of the list loads");
+  for (let press = 0; press < size; press++) {
+    route.nodes(node => node.type === "native-player")[1].props.onNext();
+    await route.flush();
+  }
+  assert(ids.slice(size, 2 * size).includes(playing(route)[1]), "Next continues into the next page");
+  assert.equal(refused.length, 1, "later pages come from the list");
+  assert.equal(asked.length, 1);
+  await route.tick(5000);
+  const stored = new Map(route.localStorage);
+  assert.deepEqual(JSON.parse(stored.get("multiscreen.session")).context, launch, "the session keeps its filter");
+  await route.unmount();
+
+  // A resumed random order asks for the seed it was dealt with.
+  const random = { ...options, settings: { ...settings, sceneOrder: "random" } };
+  const shuffled = await start({ ...random, launch });
+  const seed = asked.at(-1).filter.sort;
+  assert.match(seed, /^random_\d+$/);
+  await shuffled.tick(5000);
+  const reopened = await start({ ...random, localStorage: new Map(shuffled.localStorage) });
+  assert.equal(asked.at(-1).filter.sort, seed);
+  assert.deepEqual(playing(reopened), playing(shuffled));
+  await shuffled.unmount();
+  await reopened.unmount();
+
+  // Without the plugin the launch fails as before, and other lists never ask Stash's client.
+  const failed = h => h.nodes(node => node.type === "StateView")[0]?.props.title;
+  const removed = await start({ ...options, nativeQuery: undefined, launch });
+  assert.equal(failed(removed), "Could not load DirtyMultiscreen");
+  await removed.unmount();
+  const before = asked.length;
+  const down = await start({
+    ...options,
+    graphql: () => Promise.reject(new Error("Stash is restarting")),
+    launch: { source: "studio-detail", studioId: "9" },
+  });
+  assert.equal(failed(down), "Could not load DirtyMultiscreen");
+  assert.equal(asked.length, before);
+  await down.unmount();
+
+  // The badge counts what a click launches.
+  const nav = await start({ ...options, mode: "nav", path: "/scenes" });
+  nav.patches.get("SceneList")({
+    filter: { makeFindFilter: () => ({ ...launch.filter, page: 2, per_page: 40 }), makeFilter: () => lane },
+    selectedIds: new Set(),
+  });
+  await nav.tick();
+  await nav.tick(300);
+  await nav.flush();
+  assert.equal(nav.nodes(node => node.type === "NavAction")[0].props.label, "DirtyMultiscreen (60 scenes)");
+  assert.equal(asked.at(-1).filter.per_page, 0, "without loading a scene");
+  await nav.unmount();
+}
 async function editMode() {
   const scenes = ["a", "b", "c", "d"].map(id => ({
     id,
@@ -7653,6 +7747,7 @@ async function undoDrops() {
   await registration();
   await contextsAndCounts();
   await pluginLists();
+  await foreignFilters();
   await navigationSetting();
   await playbackAndCleanup();
   await markersAndLoops();

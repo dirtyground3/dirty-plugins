@@ -125,7 +125,13 @@ function useItems<T>(
         savedSort && dealt.filter.sort ? { ...dealt, filter: { ...dealt.filter, sort: savedSort } } : dealt;
       pager.current = { variables, revision };
       let loadedPage = 1;
-      let next = await loadPage(loadedPage);
+      let next = await loadPage(loadedPage).catch(async error => {
+        // Stash refuses what another plugin adds to its scene list; the queue is then the list that plugin finds.
+        if (!current() || context?.source !== "filter") throw error;
+        const list = await queries.getNativeList(variables);
+        if (current()) pager.current = { variables: list, revision };
+        return loadPage(loadedPage);
+      });
       // Skip wholly unplayable pages while retaining only one bounded response.
       while (current() && !variables.ids) {
         const value = next as { count: number; scenes?: Scene[]; scene_markers?: Marker[] };
