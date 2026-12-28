@@ -288,8 +288,9 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   corner. Click a portrait to move to another scene featuring that
   performer anywhere in its cast. When the scene list was filtered by performer,
   the portrait switches the performer for that lookup and keeps the other
-  filters. Selections of specific scenes or markers and lists from other plugins
-  stay within their items. Missing or broken photos use initials.
+  filters. Selections of specific scenes or markers, lists from other plugins and
+  scene lists with another plugin's filter or sort stay within their items. Missing
+  or broken photos use initials.
   The screen moves to the performer's next scene in its queue, however far ahead,
   and wraps at the end. The queue and the other screens stay as they are: Previous
   and Next then play the videos before and after that scene in the queue. A

@@ -45,6 +45,9 @@ const MARKER_IDS =
  */
 const NATIVE_SCENES =
   "query FindScenes($filter:FindFilterType,$scene_filter:SceneFilterType,$scene_ids:[Int!]){findScenes(filter:$filter,scene_filter:$scene_filter,scene_ids:$scene_ids){count scenes{id}}}";
+/** Stash's answers to a filter and to a sort it does not know, unlike a failure that a retry can mend. */
+const REFUSED = /HTTP 4(00|22)\b|invalid sort/;
+export const isRefused = (error: unknown) => REFUSED.test(String(error));
 /** Library IDs per request when an ID list is matched against a condition. */
 export const ID_PAGE_SIZE = 1000;
 const MISSING_ID = /with id (\d+) not found/;
@@ -307,7 +310,7 @@ export function createQueries(DirtyPlugins: Pick<Hub, "graphql">, stash: Pick<Ho
       });
       return marker ? data.findSceneMarkers.count : data.findScenes.count;
     } catch (error) {
-      if (launchContext.source !== "filter") throw error;
+      if (launchContext.source !== "filter" || !isRefused(error)) throw error;
       return (await findNative(variables, 0)).count;
     }
   }

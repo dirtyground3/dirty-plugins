@@ -3308,8 +3308,48 @@ async function foreignFilters() {
     launch: { source: "studio-detail", studioId: "9" },
   });
   assert.equal(failed(down), "Could not load DirtyMultiscreen");
-  assert.equal(asked.length, before);
   await down.unmount();
+  // A failure a retry can mend is no refusal, so the list keeps its filter.
+  const busy = await start({ ...options, graphql: () => Promise.reject(new Error("Stash returned HTTP 503")), launch });
+  assert.equal(failed(busy), "Could not load DirtyMultiscreen");
+  assert.equal(asked.length, before);
+  await busy.unmount();
+
+  // Stash words an unknown sort differently from an unknown filter.
+  const sorted = await start({
+    ...options,
+    graphql: async (query, variables) => {
+      if (variables.filter.sort === "curator_appeal") throw new Error("invalid sort: curator_appeal");
+      return graphql(query, variables);
+    },
+    launch: { source: "filter", filter: { sort: "curator_appeal" }, sceneFilter: {} },
+  });
+  assert.deepEqual(playing(sorted), ["60", "59"]);
+  await sorted.unmount();
+
+  // Reshuffling twice while the plugin still answers: the first answer is dropped and only the second one plays.
+  const answers = [];
+  const reshuffled = { ...random, launch };
+  const twice = await start(reshuffled);
+  reshuffled.nativeQuery = () => {
+    const answer = deferred();
+    answers.push(answer);
+    return answer.promise;
+  };
+  const answered = list => ({ findScenes: { count: list.length, scenes: list.map(id => ({ id })) } });
+  const asking = refused.length;
+  shuffleWith(twice, "random");
+  await twice.flush();
+  shuffleWith(twice, "random");
+  await twice.flush();
+  assert.equal(refused.length, asking + 2);
+  answers[0].resolve(answered(["1", "2"]));
+  await twice.flush();
+  assert.equal(refused.length, asking + 2, "a replaced answer loads nothing");
+  answers[1].resolve(answered(["8", "9"]));
+  await twice.flush();
+  assert.deepEqual(playing(twice).sort(), ["8", "9"]);
+  await twice.unmount();
 
   // The badge counts what a click launches.
   const nav = await start({ ...options, mode: "nav", path: "/scenes" });

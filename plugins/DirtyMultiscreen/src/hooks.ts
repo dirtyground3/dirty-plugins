@@ -1,6 +1,7 @@
 import type * as R from "react";
 import { isMarkerLaunchContext } from "./domain/context";
 import { getSceneStreamUrl, orderSelected } from "./domain/items";
+import { isRefused } from "./queries";
 import { DirtyPlugins, PluginApi, queries, React } from "./runtime";
 import type {
   LaunchContext,
@@ -127,9 +128,10 @@ function useItems<T>(
       let loadedPage = 1;
       let next = await loadPage(loadedPage).catch(async error => {
         // Stash refuses what another plugin adds to its scene list; the queue is then the list that plugin finds.
-        if (!current() || context?.source !== "filter") throw error;
+        if (!current() || context?.source !== "filter" || !isRefused(error)) throw error;
         const list = await queries.getNativeList(variables);
-        if (current()) pager.current = { variables: list, revision };
+        if (!current()) throw error;
+        pager.current = { variables: list, revision };
         return loadPage(loadedPage);
       });
       // Skip wholly unplayable pages while retaining only one bounded response.
