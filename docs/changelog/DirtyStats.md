@@ -2,6 +2,10 @@
 
 Newest first. Each GitHub Release of DirtyStats uses the entry that names its version.
 
+- **DirtyStats 1.2.4:** tidier filter windows.
+  - The filter windows of the dashboard and of **Age at scene** show only the filters. Stash's sidebar no longer covers
+    them, and buttons that did nothing there are gone.
+
 - **DirtyStats 1.2.3:** scenes worth upgrading.
   - **Upgrade list** shows the scenes that probably exist in better quality, your favorites first. A scene is listed when
     you have an older one by the same studio in Full HD or 4K and this one is below that. It is a good guess, not a

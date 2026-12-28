@@ -2,6 +2,11 @@
 
 Newest first. Each GitHub Release of DirtyPlugins uses the entry that names its version.
 
+- **DirtyPlugins 1.2.5:** the scene filter window works again.
+  - In the DirtyTasks settings, **Use filter** could not be clicked, so the filter of a rule could not be changed.
+  - Every window with Stash's filters now has the same look: the search, saved filters, the filter button and the
+    filters in use.
+
 - **DirtyPlugins 1.2.4:** DirtyFileExtractor can extract a scene titled "NUL" on Windows.
   - Windows keeps a few names, such as NUL, for devices and refuses a folder with that name. With
     **Create a folder for each item** on, the folder is now named after the scene's ID instead, for example `scene-12`.

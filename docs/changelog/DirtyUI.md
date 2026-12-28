@@ -10,6 +10,8 @@ Newest first. Each GitHub Release of DirtyUI uses the entry that names its versi
   - Masonry knows the shape of a picture sooner, so a horizontal one rarely starts out as a vertical one. One that
     arrives late gets its full width until you scroll.
   - A performer or scene picture that you replaced gets a place for its new shape.
+  - Where another Dirty plugin uses a list only for its filter, infinite scrolling no longer loads that list in the
+    background.
 
 - **DirtyUI 1.0.0:** a new look for Stash's own pages, which stay the pages you know.
   - Stash's pages, menus and dialogs take the colours of your Dirty Plugins theme. A button in the header switches the

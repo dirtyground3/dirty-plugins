@@ -5,6 +5,7 @@ Newest first. Each GitHub Release of DirtyRank uses the entry that names its ver
 - **DirtyRank 1.2.1:** horizontal performer pictures are shown whole.
   - In a battle, the card of a performer with a horizontal picture takes the picture's shape instead of cropping it.
   - On the leaderboards the card keeps the size of the others, with a blurred copy of the picture around it.
+  - Stash's sidebar no longer covers the filter windows of the boxes and the leaderboards.
 
 - **DirtyRank 1.2.0:** less work on other Stash pages, and no Python needed.
   - Python is no longer needed. DirtyPlugins now includes the program that does the
