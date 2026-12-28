@@ -1,0 +1,38 @@
+name: Scorecard
+
+# Publishes the OpenSSF Scorecard result behind the README badge. The service refuses results from a
+# job with other steps, env vars or defaults:
+# https://github.com/ossf/scorecard-action#workflow-restrictions
+# It accepts main only. The weekly run covers releases, whose own push starts no workflows.
+on:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "41 5 * * 1"
+
+permissions: {}
+
+concurrency:
+  group: scorecard
+  cancel-in-progress: true
+
+jobs:
+  analysis:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Score and publish
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.json
+          results_format: json
+          publish_results: true
+          fail_on_publish_error: true

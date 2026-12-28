@@ -1,5 +1,8 @@
 # Dirty Plugins
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dirtyground3/dirty-plugins/badge)](https://scorecard.dev/viewer/?uri=github.com/dirtyground3/dirty-plugins)
+[![CodeQL](https://github.com/dirtyground3/dirty-plugins/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/dirtyground3/dirty-plugins/actions/workflows/codeql.yml)
+
 Dirty Plugins is a collection of integrated plugins for
 [Stash](https://stashapp.cc/). The suite adds a statistics dashboard, safe
 media extraction, multiscreen playback, performer ranking, preview-first file
@@ -623,7 +626,8 @@ schemas/                 # authored settings metadata shared by manifests, TS an
 build_site.sh            # packages staged plugins for GitHub Pages
 .github/workflows/       # deploy.yml publishes main and prerelease; release.yml releases prerelease;
                          # go-hub-install.yml checks the Go hub install on macOS and Linux;
-                         # codeql.yml scans the code for security problems
+                         # codeql.yml scans the code for security problems; scorecard.yml
+                         # publishes the score behind the README badge
 .github/dependabot.yml   # monthly dependency updates, as pull requests to prerelease
 osv-scanner.toml         # known vulnerabilities that do not affect the plugins, with the reason
 docs/images/             # censored screenshots used by the documentation
