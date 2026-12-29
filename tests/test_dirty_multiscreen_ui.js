@@ -4023,6 +4023,13 @@ async function undoScreenChanges() {
   await halve();
   await undo();
   assert.deepEqual(boxes(), resized, "a double-click on equal screens is no step");
+  // A hand that slips between the presses drags nothing, though an eighth is near enough to catch the line.
+  await resize(1100, 1186);
+  const near = boxes();
+  await resize(1186, 1189);
+  assert.deepEqual(boxes(), near);
+  await undo();
+  assert.deepEqual(boxes(), resized, "nor is it a step");
 
   // Returning to the preset from the grid picker is a step too.
   h.nodes(node => /^ms-grid-square\b/.test(node.props.className ?? ""))[7].props.onClick();
@@ -4827,6 +4834,18 @@ async function blockedSound() {
   assert.deepEqual(noteScreens(closed), [1]);
   await closed.unmount();
 
+  // In a tab opened in the background, the five seconds start once people look at it.
+  const later = await open({ hidden: true });
+  await later.advanceTime(20000);
+  assert.ok(note(later));
+  later.document.hidden = false;
+  later.document.emit("visibilitychange");
+  await later.advanceTime(4999);
+  assert.ok(note(later));
+  await later.advanceTime(1);
+  assert.equal(note(later), undefined);
+  await later.unmount();
+
   // The player's own mute button turns on the sound: the press that follows it does not mute it again.
   const own = await open();
   own.playersOf(0)[0].player.muted(false);
@@ -5626,7 +5645,11 @@ async function cornerResize() {
     resize("onPointerMove", 795 + step, 445 + step);
     await h.flush();
     const [, , width, height] = boxes(h)[0];
-    if (step < 8) assert.deepEqual([width, height], [800 + step, 450 + step], "the corner follows at once");
+    if (step < 3) {
+      assert.equal(width, undefined, "a hand that slips keeps the preset grid");
+      continue;
+    }
+    if (step < 8) assert.deepEqual([width, height], [800 + step, 450 + step], "then the corner follows at once");
     lag = Math.max(lag, Math.abs(width - 800 - step), Math.abs(height - 450 - step));
   }
   assert.ok(lag <= 9, "a line is never far from the pointer: " + lag);

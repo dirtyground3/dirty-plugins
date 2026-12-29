@@ -476,7 +476,7 @@ function createMultiscreenHarness(options = {}) {
   if (options.launch) storage.set("multiscreen.launchContext", JSON.stringify(options.launch));
   // Survives a closed tab: pass one harness's map to the next to reopen it.
   const localStorage = options.localStorage || new Map();
-  const document = events({ hidden: false }),
+  const document = events({ hidden: !!options.hidden }),
     grid = events({
       getBoundingClientRect: () => ({ left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }),
       querySelector: selector => {

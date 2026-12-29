@@ -38,6 +38,8 @@ export function Dividers({
     x: number;
     y: number;
     base: CustomLayout;
+    /** Whether the press became a drag. A hand slips a little in a double-click, which must move nothing. */
+    moved: boolean;
     /**
      * The dragged line, or a corner's two. `mark` is the eighth a single line sticks to, which takes a longer pull to
      * leave, or the one a corner's line set out from, which does not catch it.
@@ -47,6 +49,8 @@ export function Dividers({
   const deltaLayout = (event: R.PointerEvent<HTMLSpanElement>) => {
     const start = press.current;
     if (!start || start.base !== base) return base;
+    start.moved ||= Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 4;
+    if (!start.moved) return base;
     const snap = snapping && !event.shiftKey;
     // Moving one line changes neither the place of the other in the tree nor the length it moves along.
     return start.lines.reduce((layout, line) => {
@@ -82,6 +86,7 @@ export function Dividers({
         x: event.clientX,
         y: event.clientY,
         base,
+        moved: false,
         lines: lines.map(divider => ({
           divider,
           mark: lines.length > 1 ? cornerSnap(divider.share, divider.extent, null).aim : null,

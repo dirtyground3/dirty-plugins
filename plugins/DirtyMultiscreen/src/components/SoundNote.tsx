@@ -24,15 +24,19 @@ export function useBlockedSound() {
   }, []);
   React.useEffect(() => {
     if (!blocked) return undefined;
+    let timer = 0;
     // After the press has done its own work, so the player's mute button and M key do not mute the video again.
-    const press = () =>
-      window.setTimeout(() => {
+    const press = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
         // Escape is no press to the browser, which would pause a video that then plays with sound.
         if (navigator.userActivation?.hasBeenActive ?? true) setBlocked(false);
       }, 0);
+    };
     window.addEventListener("click", press, true);
     window.addEventListener("keydown", press, true);
     return () => {
+      window.clearTimeout(timer);
       window.removeEventListener("click", press, true);
       window.removeEventListener("keydown", press, true);
     };
@@ -40,13 +44,22 @@ export function useBlockedSound() {
   return { blocked, turnOn: () => setBlocked(false) };
 }
 
-/** Whether to offer the sound: for a while from when a screen first lost it. */
+/** Whether to offer the sound: for a while from when people first see a screen that lost it. */
 export function useSoundOffer(silenced: boolean) {
   const [over, setOver] = React.useState(false);
   React.useEffect(() => {
     if (!silenced || over) return undefined;
-    const timer = window.setTimeout(() => setOver(true), SOUND_NOTE_MS);
-    return () => window.clearTimeout(timer);
+    let timer = 0;
+    // A tab opened in the background waits until it is looked at.
+    const start = () => {
+      if (!document.hidden && !timer) timer = window.setTimeout(() => setOver(true), SOUND_NOTE_MS);
+    };
+    start();
+    document.addEventListener("visibilitychange", start);
+    return () => {
+      document.removeEventListener("visibilitychange", start);
+      window.clearTimeout(timer);
+    };
   }, [silenced, over]);
   return silenced && !over;
 }
