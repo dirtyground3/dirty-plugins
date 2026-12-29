@@ -99,6 +99,7 @@ var organizationConstants = func() (constants struct {
 		RequireVariables bool          `json:"requireVariables"`
 	} `json:"defaultFilters"`
 	StashIDCondition ruleCondition        `json:"stashIdCondition"`
+	RemainingRule    moveRule             `json:"remainingRule"` // a new installation's last folder rule
 	DefaultSettings  organizationSettings `json:"defaultSettings"`
 	Variables        [][]string           `json:"variables"`
 }) {
@@ -263,8 +264,8 @@ func digestValue(text string) string {
 	return text
 }
 
-// parseRule decodes one rule and checks the parts every rule shares. Only a
-// lone rule may match every scene.
+// parseRule decodes one rule and checks the parts every rule shares. Only the
+// last rule may leave out its filter, to match every scene the others left.
 func parseRule(raw json.RawMessage, rule any, header *ruleHeader, count, index int, kind string) error {
 	if trimmed := bytes.TrimSpace(raw); len(trimmed) == 0 || trimmed[0] != '{' || decodeJSON(raw, rule) != nil {
 		return settingsError(fmt.Sprintf("Invalid %s rule %d.", kind, index))
@@ -280,7 +281,7 @@ func parseRule(raw json.RawMessage, rule any, header *ruleHeader, count, index i
 			return settingsError(fmt.Sprintf("Check the scene filter for %s rule %d.", kind, index))
 		}
 	}
-	if count > 1 && !header.Condition.hasFilter() {
+	if index < count && !header.Condition.hasFilter() {
 		return settingsError(fmt.Sprintf("Choose a scene filter for %s rule %d.", kind, index))
 	}
 	header.Name = runes(strings.TrimSpace(header.Name), organizationConstants.RuleNameLength)
@@ -389,7 +390,8 @@ func strategyHash(settings organizationSettings) (string, error) {
 }
 
 // readOrganization reads the stored section. A fresh installation starts from
-// rules that only match organized scenes with a Stash ID and complete variables.
+// rules that only match organized scenes with a Stash ID and complete variables,
+// and a last folder rule for all others.
 func readOrganization(conn *sql.Conn) (organizationSettings, error) {
 	var raw json.RawMessage
 	if err := storage.Section(conn, PluginID, "organization", &raw); err != nil {
@@ -410,6 +412,7 @@ func readOrganization(conn *sql.Conn) (organizationSettings, error) {
 		for i := range settings.RenameRules {
 			settings.RenameRules[i].Condition, settings.RenameRules[i].RequireVariables = filters.Condition, filters.RequireVariables
 		}
+		settings.MoveRules = append(settings.MoveRules, organizationConstants.RemainingRule)
 		// Decode into a fresh value: decoding into existing maps reuses them.
 		var defaults organizationSettings
 		err := decodeJSON(mustJSON(settings), &defaults)

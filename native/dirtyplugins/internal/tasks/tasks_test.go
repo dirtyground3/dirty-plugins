@@ -110,7 +110,7 @@ func TestAutomaticActions(t *testing.T) {
 				"backup": "schedule", "listener": "python",
 				"encoding":  map[string]any{"a": "scan", "b": "scan", "c": "schedule"},
 				"schedules": map[string]any{"backup": map[string]any{"time": "03:00", "days": []any{6, true, 6}}, "encoding:c": map[string]any{"time": "3:00", "days": []int{1}}}},
-			"organization": map[string]any{"renameEnabled": true, "tagUpdateEnabled": true, "taggerEndpoint": ""},
+			"organization": map[string]any{"moveEnabled": true, "renameEnabled": true, "tagUpdateEnabled": true, "taggerEndpoint": ""},
 			"encoding":     map[string]any{"rules": []any{map[string]any{"id": "a", "enabled": true}, map[string]any{"id": "b", "enabled": false}, map[string]any{"id": "c", "enabled": true}}},
 		})
 		actions, err := automatic(conn)
@@ -154,7 +154,7 @@ func TestHookQueuesOneJobPerScan(t *testing.T) {
 			t.Fatal(result, fake.queries)
 		}
 		save(t, conn, map[string]any{"execution": map[string]any{"move": "scan", "rename": "identify"},
-			"organization": map[string]any{"renameEnabled": true}})
+			"organization": map[string]any{"moveEnabled": true, "renameEnabled": true}})
 		for _, other := range []protocol.Hook{{}, {ID: 1, Type: "Performer.Update.Post"}, {Type: "Scene.Update.Post"}} {
 			if result, err := hook(conn, nil, other); err != nil || result.(map[string]any)["ignored"] != "not a scene hook" {
 				t.Fatal(result, err)
@@ -256,7 +256,7 @@ func TestScanTakesEditedScenes(t *testing.T) {
 		if result := edit(1, "id", "title"); result["ignored"] != "no action runs after Scan" {
 			t.Fatal(result)
 		}
-		save(t, conn, map[string]any{"execution": map[string]any{"move": "scan"}})
+		save(t, conn, map[string]any{"execution": map[string]any{"move": "scan"}, "organization": map[string]any{"moveEnabled": true}})
 		if finish("9"); len(fake.queued) != 0 {
 			t.Fatal("a Scan without changes or edits queued a job", fake.queued)
 		}
@@ -342,15 +342,7 @@ func TestSchedulesRunOncePerSlot(t *testing.T) {
 	monday := time.Date(2026, 12, 21, 2, 30, 0, 0, time.Local)
 	at := clock(t, monday)
 	database(t, func(conn *sql.Conn) {
-		// No DirtyTasks settings: one read, no write, no Stash request.
-		if queued, err := CheckDue(conn, nil); err != nil || queued != nil || fake.queries != 0 {
-			t.Fatal(queued, err)
-		}
-		var stored string
-		if conn.QueryRowContext(ctx(), "SELECT value FROM dirty_metadata WHERE namespace=?", dueNamespace).Scan(&stored) != sql.ErrNoRows {
-			t.Fatal("the check wrote without schedules")
-		}
-		save(t, conn, map[string]any{"execution": map[string]any{"backup": "schedule", "move": "schedule",
+		save(t, conn, map[string]any{"organization": map[string]any{"moveEnabled": true}, "execution": map[string]any{"backup": "schedule", "move": "schedule",
 			"schedules": map[string]any{"backup": map[string]any{"time": "03:00", "days": []int{0}}, "move": map[string]any{"time": "02:00", "days": []int{0}}}}})
 		// A new schedule starts now: today's 02:00 slot is not due.
 		if queued, err := CheckDue(conn, nil); err != nil || len(queued) != 0 || fake.queries != 0 {
@@ -387,6 +379,33 @@ func TestSchedulesRunOncePerSlot(t *testing.T) {
 		if result, _ := checkSchedules(conn); len(result.(map[string]any)["missed"].([]Missed)) != 0 {
 			t.Fatal("answered slots are still offered", result)
 		}
+	})
+}
+
+// A backup runs every Monday although nobody saved a setting. Installing starts the
+// schedule, so an earlier Monday is not missed, and a saved choice replaces it.
+func TestNewInstallBacksUpEveryMonday(t *testing.T) {
+	fake := &fakeStash{}
+	fake.install(t)
+	wednesday := time.Date(2026, 12, 23, 12, 0, 0, 0, time.Local)
+	at := clock(t, wednesday)
+	database(t, func(conn *sql.Conn) {
+		check := func(when time.Time, want ...string) {
+			t.Helper()
+			*at = when
+			if queued, err := CheckDue(conn, nil); err != nil || !slices.Equal(queued, want) {
+				t.Fatalf("%s queued %v, %v; want %v", when, queued, err, want)
+			}
+			if result, err := checkSchedules(conn); err != nil || len(result.(map[string]any)["missed"].([]Missed)) != 0 {
+				t.Fatalf("%s: %v, %v", when, result, err)
+			}
+		}
+		check(wednesday)
+		check(time.Date(2026, 12, 27, 3, 1, 0, 0, time.Local))
+		check(time.Date(2026, 12, 28, 3, 1, 0, 0, time.Local), "backup")
+		check(time.Date(2027, 1, 4, 3, 1, 0, 0, time.Local), "backup")
+		save(t, conn, map[string]any{"execution": map[string]any{"backup": "manual"}})
+		check(time.Date(2027, 1, 11, 3, 1, 0, 0, time.Local))
 	})
 }
 

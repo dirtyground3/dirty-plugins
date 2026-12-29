@@ -109,13 +109,11 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
   const invalidRules = () =>
     Boolean(state.rejectedLevel) ||
     (state.draft.moveEnabled && !state.draft.moveRules.length) ||
-    state.draft.moveRules.some(rule => ruleError(rule, state.draft.moveRules.length)) ||
+    state.draft.moveRules.some((rule, index, rules) => ruleError(rule, index === rules.length - 1)) ||
     // Patterns are needed only while renaming is on; filters always, like the move rules.
     (state.draft.renameEnabled && !state.draft.renameRules.length) ||
-    state.draft.renameRules.some(rule =>
-      state.draft.renameEnabled
-        ? renameRuleError(rule, state.draft.renameRules.length)
-        : filterError(rule, state.draft.renameRules.length),
+    state.draft.renameRules.some((rule, index, rules) =>
+      (state.draft.renameEnabled ? renameRuleError : filterError)(rule, index === rules.length - 1),
     );
   const overridesPending = () => {
     const saved = state.preview?.overrides || {};

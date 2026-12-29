@@ -1,4 +1,5 @@
 import { hub, React, ui, PLUGIN_ID } from "./runtime";
+import { constants } from "@generated/dirtyTasks.settings";
 import { asObject } from "../../DirtyPlugins/src/shared/values";
 import type { PanelProps } from "../../DirtyPlugins/src/types";
 import { Settings as Organization } from "./organization/components/Settings";
@@ -7,6 +8,7 @@ import { loadSettings, saveSettings } from "./settings";
 import { TriggerSelect } from "./TriggerSelect";
 import { OrganizationRecovery } from "./OrganizationRecovery";
 import { Backup } from "./Backup";
+import { Guide } from "./Guide";
 import { createTaskHistory, type TaskTab } from "./history";
 import { TaskPanel, TaskTabs, useTaskTab } from "./TaskTabs";
 import { SCHEDULES_CHANGED } from "./events";
@@ -41,7 +43,7 @@ export function Settings(props: PanelProps) {
     onDirty.current?.(PLUGIN_ID, Object.values(pending.current).some(Boolean));
   }, []);
   const execution = hub.react.useSettingsDraft<ExecutionSettings, Record<string, unknown>, ExecutionSettings, unknown>({
-    initialValue: normalizeExecution(asObject(props.configuration.execution)),
+    initialValue: normalizeExecution(asObject(props.configuration.execution || constants.execution.defaultSettings)),
     load: () => loadSettings("execution"),
     onLoaded: () => history.reset("execution"),
     normalize: normalizeExecution,
@@ -61,7 +63,15 @@ export function Settings(props: PanelProps) {
     discardedReviews?: number;
     imported?: boolean;
     dismissed?: boolean;
+    guide?: boolean;
   }>();
+  // The guide opens by itself on the first visit; the ? beside the tabs and &guide=1 in the address open it again.
+  const [guide, setGuide] = React.useState<"" | "first" | "again">("");
+  function closeGuide() {
+    setGuide("");
+    // If this is not saved, the guide shows once more on the next visit.
+    if (guide === "first") hub.runPluginOperation(PLUGIN_ID, { mode: "closeGuide" }).catch(() => {});
+  }
   const dismissMigration = React.useCallback(() => {
     setMigration(current => ({ ...current, dismissed: true }));
     hub.runPluginOperation(PLUGIN_ID, { mode: "dismissMigrationNotice" }).catch(() => {
@@ -74,6 +84,12 @@ export function Settings(props: PanelProps) {
       const result = await hub.runPluginOperation<typeof migration>(PLUGIN_ID, { mode: "migrationStatus" });
       if (!mounted.current) return;
       setMigration(result);
+      const search = window.location.search;
+      const first = result?.guide && !hub.captureEnabled(search);
+      if (first || new URLSearchParams(search).get("guide") === "1") {
+        tab.select("organization");
+        setGuide(first ? "first" : "again");
+      }
       setReady(true);
     } catch (failure) {
       if (!mounted.current) return;
@@ -163,7 +179,11 @@ export function Settings(props: PanelProps) {
           <ui.IconButton ariaLabel="Dismiss import summary" fallback="×" onClick={dismissMigration} />
         </div>
       )}
-      <TaskTabs {...tab} history={history} panel={panel} dirty={pending.current} />
+      <div className="dirty-tasks-tabbar">
+        <TaskTabs {...tab} history={history} panel={panel} dirty={pending.current} />
+        <ui.IconButton compact ariaLabel="How DirtyTasks works" fallback="?" onClick={() => setGuide("again")} />
+      </div>
+      {guide && <Guide {...tab} onClose={closeGuide} />}
       {(execution.dirty || execution.error) && (
         <div className="dirty-ui-toolbar">
           <ui.SaveStatus
@@ -199,7 +219,7 @@ export function Settings(props: PanelProps) {
       <TaskPanel
         active={tab.active}
         tab="encoding"
-        description="Creates new versions of your videos. The originals are kept."
+        description="Creates new versions of your videos, added to the same scene by default. You can delete the originals manually in a second step."
       >
         <Encoding
           history={history}

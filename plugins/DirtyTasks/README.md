@@ -171,7 +171,7 @@ Successful checks are cached for one day; **Refresh tags now** and **Refresh
 performers now** bypass that cache. Changing Merge or Replace, or the
 details to update, checks everything again. Each action saves independently once it has a source.
 Reopening Catalogue refreshes the available sources. If your saved source
-is unavailable, select **Reload sources**.
+is unavailable, choose **Reload sources** at the end of the list.
 
 An interrupted organization task shows a warning and **Recover organization
 task** button only when its saved reservation remains and Stash has no active

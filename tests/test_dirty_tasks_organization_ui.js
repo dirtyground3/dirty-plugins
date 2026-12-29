@@ -245,10 +245,17 @@ const assert = require("node:assert/strict"),
   await unavailable.toggle("Update scene tags", true);
   assert.equal(
     unavailable.nodes(node => node.type === "Field" && node.props.label === "Source")[0].props.error,
-    "Could not load stash-box sources.",
+    "Could not load stash-box sources. Open the list to reload them.",
   );
-  await unavailable.click("Retry sources");
+  const list = () => unavailable.nodes(node => node.type === "select" && /source$/.test(node.props["aria-label"]))[0];
+  const reload = unavailable.nodes(node => node.type === "option" && text(node) === "Reload sources")[0];
+  list().props.onChange({ target: { value: reload.props.value } });
+  await unavailable.flush();
+  assert.equal(sourceAttempts, 2);
+  assert.equal(list().props.value, "", "reloading chooses no source");
   assert.match(text(unavailable.tree), /Add a stash-box source/);
+  await unavailable.tick();
+  assert.equal(unavailable.writes.length, 0);
   console.log("DirtyTasks compiled TSX controls, confirmation, dirty reporting, masks, links and cleanup passed");
 })().catch(error => {
   console.error(error);

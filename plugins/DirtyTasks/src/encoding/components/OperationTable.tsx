@@ -1,5 +1,13 @@
 import { React, ui } from "../../runtime";
-import { audioOnly, bytes, createdFiles, repairSummary, sizeComparison } from "../domain/rules";
+import {
+  audioOnly,
+  bitrateChange,
+  bytes,
+  createdFiles,
+  fileMbps,
+  repairSummary,
+  sizeComparison,
+} from "../domain/rules";
 import { hidden } from "./RuleField";
 import type { ResultsProps } from "./Results";
 export function OperationTable(props: Pick<ResultsProps, "record" | "capture" | "excluded" | "onExclude" | "onPage">) {
@@ -37,12 +45,7 @@ export function OperationTable(props: Pick<ResultsProps, "record" | "capture" | 
                       <span className="dirty-tasks-encoding-path">{props.capture ? "Path hidden" : op.source}</span>
                       {op.media && (
                         <div>
-                          {op.media.width +
-                            " × " +
-                            op.media.height +
-                            " · " +
-                            (op.media.bitrate / 1e6).toFixed(2) +
-                            " Mbps"}
+                          {op.media.width + " × " + op.media.height + " · " + fileMbps(op).toFixed(2) + " Mbps"}
                         </div>
                       )}
                       {op.identity && <div>{bytes(op.identity.size)}</div>}
@@ -62,13 +65,11 @@ export function OperationTable(props: Pick<ResultsProps, "record" | "capture" | 
                       op.dimensions.join(" × ") +
                       " · " +
                       (op.crf != null
-                        ? "CRF " + op.crf + (op.vmaf ? " · VMAF " + op.vmaf : "") + " · ~"
+                        ? "CRF " + op.crf + (op.vmaf ? " · VMAF " + op.vmaf : "") + " · "
                         : op.rule.quality === "visual"
-                          ? "measured when run · typically ~"
+                          ? "measured when run · "
                           : "") +
-                      (op.mbps || op.rule.mbps) +
-                      " Mbps" +
-                      (op.convert ? " (original bitrate)" : "")
+                      bitrateChange(op)
                     ) : (
                       <span>{op.rule.action}</span>
                     )}

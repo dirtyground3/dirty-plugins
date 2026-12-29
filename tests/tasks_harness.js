@@ -5,6 +5,43 @@ const { runEntry } = require("./load_plugin_scripts");
 const { createRenderer, findAll, text } = require("./ui_harness");
 const copy = value => JSON.parse(JSON.stringify(value));
 
+/** Finds a node of the rendered tree by a selector of tags, IDs, classes and attributes, with " " and ">". */
+function matchSelector(tree, selector) {
+  const parts = selector
+    .replace(/\s*>\s*/g, " >")
+    .split(" ")
+    .map(part => ({ direct: part[0] === ">", tests: part.match(/[#.]?[\w-]+/g) }));
+  const matches = ({ type, props }, { tests }) =>
+    tests.every(test =>
+      test[0] === "#"
+        ? props?.id === test.slice(1)
+        : test[0] === "."
+          ? (props?.className || "").split(" ").includes(test.slice(1))
+          : type === test,
+    );
+  const above = (parents, index) => {
+    if (index < 0) return true;
+    const candidates = parts[index + 1].direct ? parents.slice(-1) : parents;
+    return candidates.some(
+      node => matches(node, parts[index]) && above(parents.slice(0, parents.indexOf(node)), index - 1),
+    );
+  };
+  function visit(node, parents) {
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        const found = visit(child, parents);
+        if (found) return found;
+      }
+      return undefined;
+    }
+    if (!node || typeof node !== "object") return undefined;
+    if (matches(node, parts.at(-1)) && above(parents, parts.length - 2))
+      return { node, hidden: [...parents, node].some(item => item.props?.hidden) };
+    return visit(node.children, typeof node.type === "string" ? [...parents, node] : parents);
+  }
+  return visit(tree, []);
+}
+
 // Host React owns element creation and hook state. Shared save/job behavior is
 // real staged hub code; only Stash transport, controls, clock and media are fake.
 function createTasksHarness(options = {}) {
@@ -51,6 +88,9 @@ function createTasksHarness(options = {}) {
         players.push(player);
       }
       if (node.type === "Field") return [node.props.action];
+      if (node.type === "Dialog") return [node.props.backdrop];
+      if (/^(dirty-ui-dialog )?dirty-tasks-guide/.test(node.props.className) && node.props.ref)
+        node.props.ref.current ||= { style: { setProperty() {} }, dataset: {}, offsetWidth: 300, offsetHeight: 120 };
       if (node.type === "StateView") return [node.props.actions];
     },
   });
@@ -196,10 +236,11 @@ function createTasksHarness(options = {}) {
       for (const listener of listeners.get(event.type) || []) listener(event);
       return true;
     },
-    location: { search: options.capture ? "?docsCapture=1" : "" },
+    location: { search: options.search || (options.capture ? "?docsCapture=1" : "") },
     DirtyPlugins: hub,
     PluginApi: {
       React,
+      libraries: {},
       GQL: { useJobsSubscribeSubscription: () => ({ data: { jobsSubscribe: event } }) },
       patch: {
         after(name, callback) {
@@ -210,13 +251,49 @@ function createTasksHarness(options = {}) {
       },
     },
   };
+  window.requestAnimationFrame = fn => schedule(fn, 16);
+  window.cancelAnimationFrame = id => timers.delete(id);
+  // The page's elements, read from the rendered tree and clicked through their own handlers.
+  const elements = new Map();
+  const clicked = [];
+  const document = {
+    documentElement: { clientWidth: 1000, clientHeight: 800 },
+    querySelector(selector) {
+      const current = () => matchSelector(renderer.tree, selector);
+      if (!current()) return null;
+      if (!elements.has(selector)) {
+        const pressed = new Set();
+        elements.set(selector, {
+          tagName: current().node.type.toUpperCase?.(),
+          parentElement: { open: false },
+          get isConnected() {
+            return Boolean(current());
+          },
+          getAttribute: name => (current()?.node.props[name] == null ? null : String(current().node.props[name])),
+          getClientRects: () => (current() && !current().hidden ? [{}] : []),
+          getBoundingClientRect: () => ({ left: 100, top: 200, bottom: 240, width: 200, height: 40 }),
+          addEventListener: (type, listener) => pressed.add(listener),
+          removeEventListener: (type, listener) => pressed.delete(listener),
+          click() {
+            clicked.push(selector);
+            const { onClick } = current().node.props;
+            for (const listener of [...pressed]) listener();
+            // The browser opens and closes a details element by itself.
+            if (this.tagName === "SUMMARY") this.parentElement.open = !this.parentElement.open;
+            else onClick();
+          },
+        });
+      }
+      return elements.get(selector);
+    },
+  };
   // The browser's Event, as far as the panel uses it.
   class Event {
     constructor(type) {
       this.type = type;
     }
   }
-  const context = vm.createContext({ window, Event, ...clock, console });
+  const context = vm.createContext({ window, document, Event, URLSearchParams, ...clock, console });
   const errors = [];
   require("./shared_runtime").installRegistration(window, { error: (...args) => errors.push(args) });
   hub.createSaveController = require("./shared_runtime").loadFeature(window, "Save").createSaveController;
@@ -274,6 +351,8 @@ function createTasksHarness(options = {}) {
     dirty,
     notifications,
     folderPickers,
+    document,
+    clicked,
     players,
     registrations,
     patches,

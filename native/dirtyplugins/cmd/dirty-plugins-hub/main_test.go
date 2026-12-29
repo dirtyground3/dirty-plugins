@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,6 +11,7 @@ import (
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/hub"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
 
 func TestQuietModes(t *testing.T) {
@@ -30,6 +33,37 @@ func TestSameDirectoryResolvesRelativePaths(t *testing.T) {
 	}
 	if sameDirectory(root, filepath.Join(root, "plug ins")) || sameDirectory(root, filepath.Join(root, "missing")) {
 		t.Fatal("different or missing folders must not match")
+	}
+}
+
+// DirtyTasks has a schedule from the start, so it must be installed for one to run.
+func TestSchedulesNeedDirtyTasks(t *testing.T) {
+	t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", "")
+	plugins := t.TempDir()
+	var log bytes.Buffer
+	from := caller{id: hubID, root: filepath.Join(plugins, hubID), log: &log}
+	if err := os.Mkdir(from.root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	scheduled := func() (count int) {
+		t.Helper()
+		checkSchedules(from, nil)
+		if _, err := storage.WithDatabase(from.root, func(conn *sql.Conn, _ string) (any, error) {
+			return nil, conn.QueryRowContext(t.Context(), "SELECT count(*) FROM dirty_metadata WHERE namespace='dirtyTasks.schedule'").Scan(&count)
+		}); err != nil || log.Len() != 0 {
+			t.Fatal(err, log.String())
+		}
+		return count
+	}
+	scheduled() // creates the database
+	if count := scheduled(); count != 0 {
+		t.Fatalf("%d schedules without DirtyTasks", count)
+	}
+	if err := os.Mkdir(filepath.Join(plugins, "dirtyTasks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if count := scheduled(); count != 1 {
+		t.Fatalf("%d schedules with DirtyTasks, want its backup", count)
 	}
 }
 

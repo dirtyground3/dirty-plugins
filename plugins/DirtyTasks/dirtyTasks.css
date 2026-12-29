@@ -1,5 +1,38 @@
 .dirty-tasks { display: grid; gap: var(--dirty-ui-space-4, 1rem); min-width: 0; }
-.dirty-tasks .dirty-tasks-tabs { margin: 0; min-width: 0; }
+.dirty-tasks .dirty-tasks-tabs { flex: 1; margin: 0; min-width: 0; }
+.dirty-tasks-tabbar { align-items: center; display: flex; gap: var(--dirty-ui-space-2, .5rem); min-width: 0; }
+/* The guide points at the page's own buttons: a dimmed page with an opening, a ring around it and a bubble. */
+.dirty-tasks-guide-layer { inset: 0; pointer-events: none; position: fixed; z-index: var(--dirty-ui-layer-standalone-dialog); }
+.dirty-tasks-guide-shade { background: rgba(0, 0, 0, .55); inset: 0; pointer-events: auto; position: absolute; }
+.dirty-tasks-guide-ring { border-radius: var(--dirty-ui-radius, .5rem); outline: 2px solid var(--dirty-ui-accent); pointer-events: auto; position: absolute; }
+.dirty-tasks-guide-ring[data-press="true"] { pointer-events: none; }
+.dirty-tasks-guide {
+  color: var(--dirty-ui-text); left: 0; padding: .9rem 1rem; pointer-events: auto; position: absolute; top: 0;
+  visibility: hidden; width: min(19rem, calc(100vw - 1.5rem));
+}
+.dirty-tasks-guide::before {
+  background: inherit; border: inherit; border-bottom: 0; border-right: 0; content: ""; height: .9rem;
+  left: var(--dirty-tasks-guide-arrow); position: absolute; top: calc(-.45rem - 1px); transform: translateX(-50%) rotate(45deg); width: .9rem;
+}
+.dirty-tasks-guide[data-side="above"]::before { bottom: calc(-.45rem - 1px); top: auto; transform: translateX(-50%) rotate(225deg); }
+.dirty-tasks-guide[data-side="over"]::before { display: none; }
+/* In a very short window the text scrolls, and the buttons stay in reach. */
+.dirty-tasks-guide > [role="status"] { max-height: calc(100vh - 8rem); overflow-y: auto; }
+.dirty-tasks-guide p { font-size: 1.05rem; margin: 0; padding-inline-end: 2rem; }
+.dirty-tasks-guide .dirty-tasks-guide-close { color: var(--dirty-ui-text); position: absolute; right: .5rem; top: .5rem; }
+.dirty-tasks-guide-list { border: 1px solid var(--dirty-ui-border); list-style: none; margin: .6rem 0 0; padding: 0; }
+.dirty-tasks-guide-list li { display: grid; padding: .4rem .6rem; }
+.dirty-tasks-guide-list li:not(:last-child) { border-bottom: 1px solid var(--dirty-ui-border); }
+.dirty-tasks-guide-list span { color: var(--dirty-ui-muted); font-size: .9rem; }
+.dirty-tasks-guide-actions { align-items: center; display: flex; gap: .5rem; margin-top: .75rem; }
+.dirty-tasks-guide-count { color: var(--dirty-ui-muted); flex: 1; font-size: .85rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .dirty-tasks-guide-ring[data-press="true"] { animation: dirty-tasks-guide-pulse 1.4s ease-out infinite; }
+}
+@keyframes dirty-tasks-guide-pulse {
+  from { box-shadow: 0 0 0 0 var(--dirty-ui-accent); }
+  to { box-shadow: 0 0 0 .9rem transparent; }
+}
 .dirty-tasks .dirty-tasks-unsaved {
   display: inline-block; vertical-align: middle; width: .45rem; height: .45rem; margin-inline-start: .45rem;
   border-radius: 50%; background: var(--dirty-ui-warning, currentColor);

@@ -296,7 +296,10 @@ export function goModules(schemas) {
         "}\n\n" +
         `const tagBatchSize = ${organization.tagUpdate.batchSize}\n` +
         `const tagCacheSeconds = ${organization.tagUpdate.cacheSeconds}\n\n` +
-        "// organizationJSON is the authored organization constants: defaults, variables and filters.\n" +
+        "// defaultExecutionJSON is what runs by itself until someone saves a trigger.\n" +
+        "const defaultExecutionJSON = " +
+        goRawString(execution.defaultSettings) +
+        "\n\n// organizationJSON is the authored organization constants: defaults, variables and filters.\n" +
         "const organizationJSON = " +
         goRawString(organization) +
         "\n\nconst encodingJSON = " +

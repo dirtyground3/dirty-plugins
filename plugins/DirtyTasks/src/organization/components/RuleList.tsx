@@ -4,7 +4,7 @@ import { RuleExample, sceneCount, useRuleSummary } from "./RuleExamples";
 import type { Workflow } from "../workflow";
 import { SceneFilterPicker } from "../../SceneFilterPicker";
 import { filterSummary } from "../../encoding/domain/rules";
-import { NAME_LENGTH, filterError, hasFilter, sameSceneSelection } from "../domain/settings";
+import { NAME_LENGTH, addRule, filterError, hasFilter, sameSceneSelection } from "../domain/settings";
 import type { ReactNode } from "react";
 import type { SceneCondition } from "../../../../DirtyPlugins/src/types";
 
@@ -21,7 +21,7 @@ export function ruleLabel(rule: OrderedRule | undefined, index: number) {
 export function scenesText(rule: OrderedRule, count: number) {
   if (hub.captureEnabled(window.location.search)) return "Filter hidden";
   if (hasFilter(rule.condition)) return filterSummary(rule.condition);
-  return count === 1 ? "All scenes" : "";
+  return count === 1 ? "All scenes" : "All other scenes";
 }
 
 /** The collapsed row's summary: one rule's scenes and result, or the rule names. */
@@ -97,7 +97,7 @@ export function RuleList<T extends OrderedRule>(props: {
     <div className="dirty-tasks-organization-routes">
       {props.notice}
       {rules.map((item, index) => {
-        const problem = filterError(item, rules.length);
+        const problem = filterError(item, index === rules.length - 1);
         const match = counts?.rules[index];
         return (
           <section key={index} className="dirty-tasks-organization-route" aria-label={ruleLabel(item, index)}>
@@ -165,7 +165,7 @@ export function RuleList<T extends OrderedRule>(props: {
         );
       })}
       <div className="dirty-tasks-organization-route-add">
-        <ui.Button onClick={() => props.onChange([...rules, props.newRule()])}>{props.addLabel}</ui.Button>
+        <ui.Button onClick={() => props.onChange(addRule(rules, props.newRule()))}>{props.addLabel}</ui.Button>
         <span role="status" className="dirty-tasks-organization-count">
           {counts
             ? "No match · " + sceneCount(counts.unmatched, counts.total)

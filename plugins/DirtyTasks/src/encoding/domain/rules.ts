@@ -2,6 +2,7 @@ import { constants as allConstants } from "@generated/dirtyTasks.settings";
 const constants = allConstants.encoding;
 import { extrasProblem } from "./extras";
 import type {
+  FileOperation,
   AudioMode,
   Condition,
   Profile,
@@ -57,8 +58,8 @@ export const AUDIO_HELP: Record<AudioMode, string> = {
 export const REPAIR_HELP =
   "Checks each whole video for damage and skips healthy ones. A damaged one is copied into a clean file without losing quality. Only what is still damaged, the video or the audio, is re-encoded. Missing parts cannot be brought back.";
 export const CHECKS: Option[] = [
-  ["", "Every frame"],
   ["quick", "Quick · keyframes only"],
+  ["", "Every frame"],
 ];
 export const CHECK_HELP =
   "Quick decodes all the audio but only the keyframes of the video, usually one every few seconds. It is often several times faster and still finds videos that were cut off, but can miss small damage.";
@@ -68,6 +69,18 @@ export const REPAIR_STARTS: Option[] = [
 ];
 export const REPAIR_START_HELP =
   "Copying takes seconds, keeps the quality and is often enough. Re-encoding right away saves that attempt and its check when you know that copying does not help.";
+/** A file's current Mbps with its sound, which is what Stash shows and filters by. Planning uses the video's alone. */
+export const fileMbps = ({ identity, media }: Pick<FileOperation, "identity" | "media">) =>
+  !media ? 0 : (identity && media.duration ? (identity.size * 8) / media.duration : media.bitrate) / 1e6;
+const shortMbps = (value: number) => Number(value.toFixed(value < 1 ? 2 : 1));
+/** The bitrate change in the list of files, such as "21 → ~12 Mbps". */
+export function bitrateChange(op: FileOperation) {
+  const target = shortMbps(Number(op.mbps || op.rule.mbps));
+  if (op.convert) return target + " Mbps (original bitrate)";
+  const current = shortMbps(fileMbps(op));
+  const estimate = op.crf != null || op.rule.quality === "visual" ? "~" : "";
+  return (current ? current + " → " : "") + estimate + target + " Mbps";
+}
 /** What a repair did, for the list of files. */
 export function repairSummary(op: { status: string; remade?: string }) {
   if (op.remade)
@@ -116,6 +129,8 @@ export const newId = (kind: string) => kind + "-" + Date.now().toString(36) + "-
 
 /** The profiles that settings start with. After that they are like any other. */
 export const DEFAULT_PROFILES = constants.profiles as Profile[];
+/** The rules that settings start with until they are first saved. */
+export const DEFAULT_RULES: Rule[] = constants.rules;
 
 export function findProfile(id: string, profiles: Profile[]): Profile | undefined {
   return profiles.find(profile => profile.id === id);
@@ -146,7 +161,7 @@ export function planKey(value: SettingsValue): string {
 }
 
 export function normalize(value: Partial<SettingsValue>): SettingsValue {
-  let list = Array.isArray(value.rules) ? value.rules : [];
+  let list = Array.isArray(value.rules) ? value.rules : value.profiles ? [] : DEFAULT_RULES;
   return {
     schemaVersion: 1,
     performance: { profile: performanceSpec.defaultProfile, ...value.performance },
@@ -540,6 +555,7 @@ export function formatValue(type: string, value: unknown): string {
   }
   if (/^(duration|play_duration|resume_time)$/.test(type) && Number.isFinite(Number(value)))
     return clock(Number(value));
+  if (type === "bitrate" && Number.isFinite(Number(value))) return Number(value) / 1e6 + " Mbps";
   if (/resolution$/.test(type)) return RESOLUTION_ENUMS[String(value)] || String(value).replace(/k$/, "K");
   if (typeof value === "string" && /^[A-Z][A-Z0-9_]*$/.test(value)) return value.toLowerCase().replace(/_/g, " ");
   return typeof value === "string" ? "“" + value + "”" : String(value);

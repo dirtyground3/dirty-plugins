@@ -7,6 +7,6 @@ export const UNSAVED_SETTINGS_MESSAGE = "You have unsaved Dirty Plugins settings
 export const DEFAULT_VISUAL_THEME = hubSettings.defaults.visualTheme;
 export const VISUAL_THEME_KEYS = hubSettings.options.visualTheme.map(option => option.value);
 
-/** Suite plugins in tab order (schemas/dirtyPlugins.settings.json); Stash's plugin page links and groups the same set. */
+/** Suite plugins in tab order, the hub first and the rest by name (schemas/dirtyPlugins.settings.json); Stash's plugin page links and groups the same set. */
 export const MANAGED_PLUGIN_IDS: string[] = hubSettings.constants.managedPluginIds;
 export const MANAGED_PLUGIN_ID_SET = new Set(MANAGED_PLUGIN_IDS);

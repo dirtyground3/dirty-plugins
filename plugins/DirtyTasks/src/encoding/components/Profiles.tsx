@@ -58,7 +58,7 @@ export function Profiles(
     );
   };
   return (
-    <details className="dirty-tasks-encoding-performance">
+    <details className="dirty-tasks-encoding-performance dirty-tasks-encoding-profiles">
       <summary>
         <span>Profiles</span>
         <span className="dirty-tasks-encoding-muted">{props.profiles.length}</span>

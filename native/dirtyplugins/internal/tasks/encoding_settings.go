@@ -14,11 +14,13 @@ import (
 )
 
 func decodeEncoding(raw json.RawMessage) (encodingSection, error) {
+	if !given(raw) {
+		// Settings that were never saved start with the shipped rules, as a fresh copy.
+		raw = mustJSON(map[string]any{"rules": encodingSpec.Rules})
+	}
 	var section encodingSection
-	if given(raw) {
-		if err := decodeJSON(raw, &section); err != nil {
-			return encodingSection{}, fmt.Errorf("Check the encoding settings: %w", err)
-		}
+	if err := decodeJSON(raw, &section); err != nil {
+		return encodingSection{}, fmt.Errorf("Check the encoding settings: %w", err)
 	}
 	if section.Rules == nil {
 		section.Rules = []encodingRule{}
@@ -128,6 +130,7 @@ type encodingChoice[T comparable] struct{ Value T }
 type encodingSchema struct {
 	FieldOrder  []string
 	Profiles    []encodingRule // what settings start with
+	Rules       []encodingRule // likewise, all disabled
 	Qualities   []encodingChoice[string]
 	VMAFTargets []encodingChoice[float64]
 	CRF         map[string]map[string]float64 `json:"crf"`

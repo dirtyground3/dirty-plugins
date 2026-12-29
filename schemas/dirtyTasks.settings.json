@@ -30,7 +30,7 @@
         "query": "c=%28%22type%22%3A%22stash_id_endpoint%22%2C%22modifier%22%3A%22NOT_NULL%22%29"
       },
       "defaultSettings": {
-        "moveEnabled": true,
+        "moveEnabled": false,
         "moveRules": [
           {
             "name": "",
@@ -70,6 +70,18 @@
         "performerSkippedFields": [],
         "approvedStrategyHash": "",
         "approvedPlanDigest": ""
+      },
+      "remainingRule": {
+        "name": "Everything else",
+        "condition": {
+          "scene": {},
+          "find": {},
+          "query": ""
+        },
+        "destinationRoot": "",
+        "hierarchyLevels": [
+          "unknown"
+        ]
       },
       "performerFields": [
         [
@@ -516,6 +528,7 @@
           "id": "profile-repair",
           "name": "Repair",
           "action": "repair",
+          "check": "quick",
           "width": 1920,
           "height": 1080,
           "quality": "high",
@@ -524,6 +537,35 @@
           "codec": "h264",
           "encoder": "auto",
           "format": "allow"
+        }
+      ],
+      "rules": [
+        {
+          "id": "rule-high-bitrate",
+          "name": "Re-encode high-bitrate",
+          "enabled": false,
+          "condition": {
+            "scene": {
+              "bitrate": {
+                "modifier": "GREATER_THAN",
+                "value": 20000000
+              }
+            },
+            "find": {},
+            "query": "c=%28%22type%22%3A%22bitrate%22%2C%22modifier%22%3A%22GREATER_THAN%22%2C%22value%22%3A%28%22value%22%3A20000000%29%29"
+          },
+          "profile": "profile-smaller"
+        },
+        {
+          "id": "rule-repair",
+          "name": "Repair damaged videos",
+          "enabled": false,
+          "condition": {
+            "scene": {},
+            "find": {},
+            "query": ""
+          },
+          "profile": "profile-repair"
         }
       ],
       "qualityMbps1080p": {
@@ -693,9 +735,16 @@
         "rename": "manual",
         "tags": "manual",
         "performers": "manual",
-        "backup": "manual",
+        "backup": "schedule",
         "encoding": {},
-        "schedules": {}
+        "schedules": {
+          "backup": {
+            "time": "03:00",
+            "days": [
+              0
+            ]
+          }
+        }
       },
       "modes": [
         {
@@ -740,7 +789,7 @@
     "backup": {
       "defaultSettings": {
         "folder": "",
-        "keep": 0,
+        "keep": 2,
         "blobs": true,
         "scrapers": true,
         "configuration": true,

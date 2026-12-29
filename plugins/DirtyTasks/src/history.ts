@@ -1,7 +1,7 @@
 export const TASK_TABS = [
   ["organization", "File organization"],
-  ["tags", "Catalogue"],
   ["encoding", "Encoding"],
+  ["tags", "Catalogue"],
   ["backup", "Backup"],
 ] as const;
 export type TaskTab = (typeof TASK_TABS)[number][0];

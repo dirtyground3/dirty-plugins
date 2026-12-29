@@ -59,6 +59,7 @@ export function Settings(props: SettingsProps) {
             </ui.Button>
             <ui.Button
               tone="primary"
+              className="dirty-tasks-guide-preview"
               busy={busy === "preview"}
               disabled={Boolean(busy) || workflow.invalidRules() || (!draft.moveEnabled && !draft.renameEnabled)}
               onClick={workflow.generatePreview}

@@ -22,7 +22,7 @@ const makeRule = () => ({
 const copy = v => JSON.parse(JSON.stringify(v));
 async function editor(options = {}) {
   const h = createOrganizationHarness({
-    settings: { hierarchyLevels: ["{year}"] },
+    settings: { moveEnabled: true, hierarchyLevels: ["{year}"] },
     roots: [...roots.map(path => ({ path })), { path: "/images", excludeVideo: true }],
     ...options,
   });
@@ -43,8 +43,14 @@ test("move rules use the native scene dialog, names, compound criteria, destinat
   assert.match(text(h.tree), /All scenes → Current source \/ \{year\}/);
   assert(!text(h.tree).includes("/images"));
   await h.click("+ Add destination rule");
-  // A new rule starts with the default filters and no folder levels.
-  assert.equal(h.control("Rule 2 · Folder level 1"), undefined);
+  // A new rule starts with the default filters and no folder levels, above the one that takes every other scene.
+  assert.equal(h.control("Rule 1 · Folder level 1"), undefined);
+  assert.equal(h.control("Rule 2 · Folder level 1").props.value, "{year}");
+  assert.match(text(h.tree), /All other scenes/);
+  assert.equal(h.button("Save").props.disabled, false);
+  h.nodes(n => n.props.ariaLabel === "Move rule 1 down")[0].props.onClick();
+  await h.flush();
+  assert.match(text(h.tree), /Only the last rule can go without a filter/);
   assert(h.button("Preview").props.disabled);
   assert(h.button("Save").props.disabled);
   await h.click("Choose filter");
@@ -213,7 +219,7 @@ test("filename counts handle empty libraries and explain the missing-value polic
 });
 
 test("a single rule can filter scenes and rejects invalid characters without changing the saved folder", async () => {
-  const h = await editor({ settings: { moveRules: [makeRule()] } });
+  const h = await editor({ settings: { moveEnabled: true, moveRules: [makeRule()] } });
   assert(h.button("Edit filter"));
   for (const invalid of ["{studio}/", "{studio}\\", "{bad/name}", "{studio}?", "D:"]) {
     await h.change("Folder level 1", invalid);

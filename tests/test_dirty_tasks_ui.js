@@ -6,6 +6,135 @@ const { scriptPaths } = require("./load_plugin_scripts");
 const { runtimePath, requireSource, runSource } = require("./plugin_paths");
 const { text } = require("./ui_harness");
 
+async function firstVisitGuide() {
+  const closed = h => h.calls.filter(args => args.mode === "closeGuide").length;
+  const guide = h => h.nodes(node => node.type === "Dialog" && node.props.ariaLabel === "How DirtyTasks works")[0];
+  const shown = h => text(h.nodes(node => node.props?.className === "dirty-tasks-guide-count")[0]);
+  const activeTab = h => text(h.nodes(node => node.props?.role === "tab" && node.props["aria-selected"])[0]);
+  const openRows = h =>
+    h.nodes(node => node.props?.className === "dirty-ui-row-summary" && node.props["aria-expanded"]).length;
+  const row = "#dirty-tasks-panel-organization .dirty-ui-row-summary";
+  const rules = [
+    { id: "big", name: "Big files", enabled: false, profile: "", condition: { find: {}, scene: {}, query: "" } },
+  ];
+  const h = createTasksHarness({ combined: true, migration: { guide: true }, settings: { rules } });
+  h.load();
+  await h.advance(1000);
+  const before = openRows(h);
+  assert.equal(shown(h), "1 of 19");
+  assert.equal(activeTab(h), "File organization");
+  // Next presses the button the bubble points at. The harness does not draw menus, so those two stops are passed over.
+  await h.click("Next");
+  await h.advance(3000);
+  assert.deepEqual(h.clicked, [row]);
+  assert.equal(openRows(h), before + 1, "the row really opens");
+  assert.equal(shown(h), "4 of 19");
+  await h.click("Next");
+  await h.advance(100);
+  assert.deepEqual(h.clicked, [row], "Preview is only pointed at");
+  const modes = h.nodes(node => node.props?.className === "dirty-tasks-guide-list")[0];
+  assert.equal(shown(h), "5 of 19");
+  assert.deepEqual(
+    modes.children.flat().map(item => text(item.children[0])),
+    ["Manual only", "Run after Scan", "Run after Identify", "Run on a schedule"],
+  );
+  assert(
+    modes.children.flat().every(item => text(item.children[1])),
+    "every mode is explained",
+  );
+  await h.click("Next");
+  await h.advance(100);
+  // Pressing the page's own button goes on as well.
+  h.document.querySelector("#dirty-tasks-tab-encoding").click();
+  await h.advance(100);
+  assert.equal(shown(h), "7 of 19");
+  assert.equal(activeTab(h), "Encoding");
+  await h.click("Back");
+  await h.advance(100);
+  assert.equal(shown(h), "6 of 19");
+  assert.equal(activeTab(h), "File organization", "going back shows the tab again");
+  const stops = [];
+  while (!h.button("Done")) {
+    await h.click("Next");
+    await h.advance(100);
+    stops.push(shown(h).split(" ")[0] + " " + activeTab(h));
+  }
+  assert.deepEqual(stops, [
+    "7 Encoding",
+    "8 Encoding",
+    "9 Encoding",
+    "10 Encoding",
+    "11 Encoding",
+    "12 Encoding",
+    "13 Encoding",
+    "14 Encoding",
+    "15 Encoding",
+    "16 Encoding",
+    "17 Catalogue",
+    "18 Catalogue",
+    "19 Backup",
+  ]);
+  const sections = [" > summary", " .dirty-tasks-encoding-advanced > summary"].map(
+    name => h.document.querySelector(".dirty-tasks-encoding-profiles" + name).parentElement,
+  );
+  assert(
+    sections.every(section => section.open),
+    "the profiles and their advanced settings really open",
+  );
+  assert.equal(closed(h), 0, "an unfinished guide shows again");
+  await h.click("Done");
+  await h.advance(100);
+  assert.equal(guide(h), undefined);
+  assert.equal(closed(h), 1);
+  assert.equal(openRows(h), before, "what the guide opened closes again");
+  assert(!sections.some(section => section.open));
+  assert.equal(activeTab(h), "File organization");
+  assert.deepEqual([h.writes, h.backupWrites], [[], []], "the guide changes no setting");
+  assert(!h.calls.some(args => /preview$|startRun/i.test(args.mode) && args.mode !== "latestPreview"));
+  // The ? starts at the open tab and has nothing to remember.
+  h.document.querySelector("#dirty-tasks-tab-backup").click();
+  await h.flush();
+  h.nodes(node => node.type === "IconButton" && node.props.ariaLabel === "How DirtyTasks works")[0].props.onClick();
+  await h.advance(100);
+  assert.equal(shown(h), "19 of 19");
+  guide(h).props.onClose();
+  await h.advance(100);
+  assert.equal(guide(h), undefined);
+  assert.equal(closed(h), 1);
+  h.unmount();
+  assert.equal(h.timers.size, 0, "a closed guide follows nothing");
+  for (const options of [{}, { migration: { guide: true }, capture: true }]) {
+    const quiet = createTasksHarness({ combined: true, ...options });
+    quiet.load();
+    await quiet.flush();
+    assert.equal(guide(quiet), undefined, "only a first visit opens the guide, and never a documentation capture");
+    quiet.unmount();
+  }
+  // The address opens it whatever was saved, and closing it then saves nothing.
+  const asked = createTasksHarness({ combined: true, search: "?tab=interface&plugin=dirtyTasks&guide=1" });
+  asked.load();
+  await asked.flush();
+  assert.equal(shown(asked), "1 of 19");
+  guide(asked).props.onClose();
+  await asked.flush();
+  assert.equal(guide(asked), undefined);
+  assert.equal(closed(asked), 0);
+  asked.unmount();
+  const { placeBubble } = runSource("DirtyTasks", "src/Guide.tsx", { window: {} });
+  const place = (left, top, height = 40) => ({
+    ...placeBubble(
+      { left, top, bottom: top + height, width: 80 },
+      { width: 300, height: 120 },
+      { width: 360, height: 740 },
+    ),
+  });
+  assert.deepEqual(place(140, 200), { left: 30, top: 254, arrow: 150, side: "below" });
+  assert.deepEqual(place(0, 200), { left: 12, top: 254, arrow: 28, side: "below" }, "it stays inside the window");
+  assert.deepEqual(place(140, 660), { left: 30, top: 526, arrow: 150, side: "above" });
+  assert.deepEqual(place(140, 50, 680), { left: 30, top: 608, arrow: 150, side: "over" }, "no room on either side");
+  assert.equal(place(140, 1200).top, 608, "a button that is out of sight never takes the bubble with it");
+}
+
 async function registration() {
   const h = createTasksHarness({ combined: true });
   h.load();
@@ -52,6 +181,7 @@ async function registration() {
 
 async function main() {
   await registration();
+  await firstVisitGuide();
   const rule = requireSource("DirtyTasks", "src/encoding/domain/rules.ts").newRule();
   const h = createTasksHarness({ combined: true, settings: { rules: [rule], automationPaused: true } });
   h.load();
@@ -60,8 +190,8 @@ async function main() {
   assert.deepEqual(h.registrations, ["dirtyTasks"]);
   assert.deepEqual(h.patches, ["App"]);
   assert.deepEqual(
-    h.nodes(node => node.type === "SettingsSection").map(node => node.props.title),
-    ["File organization", "Catalogue", "Encoding", "Backup"],
+    h.nodes(node => node.props?.role === "tab").map(node => text(node.children[0])),
+    ["File organization", "Encoding", "Catalogue", "Backup"],
   );
   assert.equal(
     h.nodes(node => node.type === "select" && node.props["aria-label"] === "Move into folders trigger").length,

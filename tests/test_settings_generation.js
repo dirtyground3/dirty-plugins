@@ -25,6 +25,12 @@ async function main() {
     "multiscreen",
   ]);
 
+  const [first, ...others] = schemas.dirtyPlugins.schema.constants.managedPluginIds.map(
+    id => lib.registry.find(plugin => plugin.id === id).directory,
+  );
+  assert.equal(first, "DirtyPlugins");
+  assert.deepEqual(others, [...others].sort(), "the settings tabs after General follow the plugins' names");
+
   for (const [id, { plugin, schema }] of Object.entries(schemas)) {
     // Repeated generation is identical and matches what the build wrote.
     const typescript = generator.typescriptModule(id, schema);

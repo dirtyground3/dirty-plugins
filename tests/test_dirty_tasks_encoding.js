@@ -13,6 +13,27 @@ assert.equal(a.validation(a.normalize({ rules: [rule] })), "", "an empty filter 
 assert.equal(a.filterSummary(rule.condition), "All scenes");
 assert.match(a.validation({ rules: [{ ...rule, profile: "gone" }], profiles: [] }), /Choose a profile/);
 assert.equal(a.normalize({ profiles: [] }).profiles.length, 0, "deleted profiles stay deleted");
+const fresh = a.normalize({});
+assert.equal(a.validation(fresh), "");
+assert.deepEqual(
+  Array.from(fresh.rules, item => [
+    item.name,
+    item.enabled,
+    a.filterSummary(item.condition),
+    a.findProfile(item.profile, fresh.profiles).name,
+  ]),
+  [
+    ["Re-encode high-bitrate", false, "Bitrate > 20 Mbps", "Smaller files"],
+    ["Repair damaged videos", false, "All scenes", "Repair"],
+  ],
+);
+assert.equal(a.findProfile(fresh.rules[1].profile, fresh.profiles).check, "quick", "repairs check the keyframes only");
+for (const [index, item] of fresh.rules.entries()) {
+  // The saved query and the scene filter must select the same scenes.
+  const { query, ...condition } = item.condition;
+  assert.equal(a.filterSummary(condition), a.filterSummary(item.condition), "rule " + index);
+}
+assert.equal(a.normalize({ rules: [], profiles: fresh.profiles }).rules.length, 0, "deleted rules stay deleted");
 assert.equal(
   a.newRule([{ ...a.newProfile(), id: "only" }]).profile,
   "only",
@@ -158,6 +179,22 @@ assert.equal(a.actionSummary(quick), "Repair · quick check · re-encodes what i
 const video = a.normalize({ profiles: [{ ...quick, action: "reencode" }] }).profiles[0];
 assert(!("check" in video) && !("direct" in video));
 assert.equal(rulesApi.fileSaving(repair, hd), 0);
+// The list shows the bitrate that the filter used, which includes the sound, next to the expected one.
+const planned = {
+  rule: { quality: "balanced", codec: "hevc" },
+  crf: 24,
+  mbps: 11.99,
+  identity: { size: 4883040209 },
+  media: { bitrate: 19780167, duration: 1858.890998 },
+};
+assert.equal(rulesApi.fileMbps(planned).toFixed(2), "21.01");
+assert.equal(rulesApi.bitrateChange(planned), "21 → ~12 Mbps");
+assert.equal(
+  rulesApi.bitrateChange({ ...planned, crf: undefined, mbps: 0.53, rule: { quality: "custom" } }),
+  "21 → 0.53 Mbps",
+);
+assert.equal(rulesApi.bitrateChange({ ...planned, convert: true, mbps: 4.2 }), "4.2 Mbps (original bitrate)");
+assert.equal(rulesApi.bitrateChange({ ...planned, media: undefined }), "~12 Mbps", "an unknown bitrate is left out");
 assert.equal(rulesApi.repairSummary({ status: "ready" }), "Checked when run");
 assert.equal(rulesApi.repairSummary({ status: "completed" }), "Copied into a clean file");
 assert.equal(rulesApi.repairSummary({ status: "unchanged" }), "Nothing to repair");

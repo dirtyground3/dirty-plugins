@@ -140,9 +140,23 @@ func operation(mode string, args taskArgs, request protocol.Request, log io.Writ
 		return func(conn *sql.Conn, _ string) (any, error) {
 			return resolveMissed(conn, connection, args.Choices, func(message string) { protocol.Log(log, 'i', message) })
 		}
-	case "migrationStatus", "dismissMigrationNotice":
+	case "migrationStatus":
 		return func(conn *sql.Conn, _ string) (any, error) {
-			return migrationNotice(conn, mode == "dismissMigrationNotice")
+			status, err := migrationNotice(conn, false)
+			if err != nil {
+				return nil, err
+			}
+			if first, err := firstVisit(conn); err != nil || !first {
+				return status, err
+			}
+			status["guide"] = true
+			return status, nil
+		}
+	case "dismissMigrationNotice":
+		return func(conn *sql.Conn, _ string) (any, error) { return migrationNotice(conn, true) }
+	case "closeGuide":
+		return func(conn *sql.Conn, _ string) (any, error) {
+			return true, storage.PutMetadata(conn, settingsNamespace, guideClosed, true)
 		}
 	case "backupStatus":
 		return func(conn *sql.Conn, _ string) (any, error) { return backupStatus(conn) }

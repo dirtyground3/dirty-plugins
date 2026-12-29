@@ -210,7 +210,7 @@ export function Settings(props: SettingsProps) {
         <ui.Button
           tone="primary"
           busy={busy === "preview"}
-          disabled={Boolean(busy) || dirty || Boolean(invalid) || !draft.rules.length}
+          disabled={Boolean(busy) || dirty || Boolean(invalid) || !draft.rules.some(rule => rule.enabled)}
           onClick={() => {
             act("preview");
           }}

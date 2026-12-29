@@ -325,7 +325,7 @@
   transform: translate(3px, 3px);
 }
 
-:is(.dirty-ui-theme-destijl, .dirty-ui-theme-destijl-dark) #root .dirty-ui-button.dirty-ui-control-quiet {
+:is(.dirty-ui-theme-destijl, .dirty-ui-theme-destijl-dark) :is(#root, body) .dirty-ui-button.dirty-ui-control-quiet {
   box-shadow: none !important;
   border-color: transparent !important;
 }
@@ -902,7 +902,8 @@
   border-color: var(--dirty-ui-danger-action-hover) !important;
 }
 
-#root .dirty-ui-button.dirty-ui-control-quiet {
+/* Popups sit in body, outside #root. */
+:is(#root, body) .dirty-ui-button.dirty-ui-control-quiet {
   background: transparent !important;
   border-color: transparent !important;
   color: var(--dirty-ui-text) !important;

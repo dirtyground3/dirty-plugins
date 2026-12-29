@@ -4,7 +4,7 @@ const assert = require("node:assert/strict"),
 const a = requireSource("DirtyTasks", "src/organization/domain/settings.ts");
 const clean = value => JSON.parse(JSON.stringify(value));
 const defaults = {
-  moveEnabled: true,
+  moveEnabled: false,
   moveRules: [
     {
       name: "",
@@ -158,18 +158,22 @@ assert.deepEqual(clean(renameRules), [
   { name: "Mine", condition: { scene: { organized: true }, find: {}, query: "" }, pattern: "{date}" },
   { name: "", condition: { scene: {}, find: {}, query: "" }, pattern: "" },
 ]);
-assert.equal(a.renameRuleError(a.newRenameRule(), 1), "", "a lone filename rule may take every scene");
-assert.equal(a.renameRuleError(a.newRenameRule(), 2), "");
+assert.equal(a.renameRuleError(a.newRenameRule(), false), "");
 assert.deepEqual(a.newRenameRule().condition.scene, { stash_id_endpoint: { modifier: "NOT_NULL" }, organized: true });
 assert.equal(a.newRenameRule().requireVariables, true);
 assert.equal(a.newRule().requireVariables, true);
-assert.match(a.renameRuleError({ ...a.newRenameRule(), condition: {} }, 2), /each needs a scene filter/);
-assert.match(a.renameRuleError({ ...a.newRenameRule(), pattern: " " }, 1), /filename pattern/);
+assert.match(a.renameRuleError({ ...a.newRenameRule(), condition: {} }, false), /Only the last rule/);
+assert.match(a.renameRuleError({ ...a.newRenameRule(), pattern: " " }, true), /filename pattern/);
 assert.equal(a.patternError({ ...a.newRenameRule(), pattern: "{title}" }), "");
 const unfiltered = { ...a.newRule(), condition: {} };
-assert.equal(a.ruleError(unfiltered, 1), "", "a lone rule may take every scene");
-assert.match(a.ruleError(unfiltered, 2), /each needs a scene filter/);
-assert.match(a.ruleError({ ...legacy.moveRules[0], hierarchyLevels: ["{studio}/{year}"] }, 2), /instead of “\/”/);
+assert.equal(a.ruleError(unfiltered, true), "", "the last rule may take every other scene");
+assert.match(a.ruleError(unfiltered, false), /Only the last rule/);
+const filtered = a.newRule();
+const names = rules => rules.map(rule => (rule === unfiltered ? "all others" : rule === filtered ? "filtered" : "new"));
+assert.deepEqual(names(a.addRule([filtered, unfiltered], a.newRule())), ["filtered", "new", "all others"]);
+assert.deepEqual(names(a.addRule([filtered], a.newRule())), ["filtered", "new"]);
+assert.deepEqual(names(a.addRule([], a.newRule())), ["new"]);
+assert.match(a.ruleError({ ...legacy.moveRules[0], hierarchyLevels: ["{studio}/{year}"] }, false), /instead of “\/”/);
 assert.equal(a.levelError("{title} - {year}"), "");
 assert.match(a.levelError("a\\b"), /instead of/);
 assert.match(a.levelError("What?"), /cannot contain/);

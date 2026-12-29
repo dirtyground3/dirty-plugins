@@ -3,9 +3,11 @@ package tasks
 import (
 	"database/sql"
 	"encoding/json"
+	"io"
 	"os"
 	"testing"
 
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
 
@@ -167,6 +169,58 @@ func TestRulesShareProfiles(t *testing.T) {
 	if again, err := decodeEncoding(mustJSON(section)); err != nil || len(again.Profiles) != 0 {
 		t.Errorf("deleted profiles came back: %s (%v)", mustJSON(again), err)
 	}
+}
+
+// Settings that were never saved start with the shipped rules, which do nothing until enabled.
+func TestNewInstallStartsWithDisabledRules(t *testing.T) {
+	database(t, func(conn *sql.Conn) {
+		settings, err := readEncodingSettings(conn)
+		if err != nil || len(settings.Rules) != 2 {
+			t.Fatalf("rules = %s, %v", mustJSON(settings), err)
+		}
+		reencode, repair := settings.Rules[0], settings.Rules[1]
+		if reencode.Name != "Re-encode high-bitrate" || reencode.Action != "reencode" || reencode.Codec != "hevc" || !reencode.Condition.hasFilter() || !repair.repair() || repair.Check != "quick" {
+			t.Fatalf("rules = %s", mustJSON(settings))
+		}
+		if reencode.Enabled || repair.Enabled || !settings.AutomationPaused {
+			t.Fatal("a new install must not encode files")
+		}
+		if _, found := encodingSpec.Rules[0].raw["trigger"]; found {
+			t.Fatal("reading the settings changed the shipped rules")
+		}
+		// Shipped rules are like any other: deleted ones stay deleted.
+		save(t, conn, map[string]any{"encoding": map[string]any{"rules": []any{}, "profiles": []any{}}})
+		if settings, err := readEncodingSettings(conn); err != nil || len(settings.Rules) != 0 {
+			t.Fatalf("deleted rules came back: %s, %v", mustJSON(settings), err)
+		}
+	})
+}
+
+func TestGuideOpensOnFirstVisitOnly(t *testing.T) {
+	guide := func(conn *sql.Conn, mode string) bool {
+		t.Helper()
+		result, err := operation(mode, taskArgs{}, protocol.Request{}, io.Discard)(conn, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, _ := result.(map[string]any)
+		return status["guide"] == true
+	}
+	database(t, func(conn *sql.Conn) {
+		if !guide(conn, "migrationStatus") || !guide(conn, "migrationStatus") {
+			t.Fatal("a new install must open the guide until it is closed")
+		}
+		guide(conn, "closeGuide")
+		if guide(conn, "migrationStatus") {
+			t.Fatal("a closed guide opened again")
+		}
+	})
+	database(t, func(conn *sql.Conn) {
+		save(t, conn, map[string]any{"backup": map[string]any{"keep": 2}})
+		if guide(conn, "migrationStatus") {
+			t.Fatal("the guide opened for someone who already set up DirtyTasks")
+		}
+	})
 }
 
 func TestNoImportNoticeDoesNotMarkDatabaseMigrated(t *testing.T) {

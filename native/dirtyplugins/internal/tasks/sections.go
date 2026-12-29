@@ -101,9 +101,15 @@ func readExecution(conn *sql.Conn) (executionConfig, error) {
 	return executionSettings(value, false)
 }
 
-// executionSettings reads the section; unknown triggers and incomplete schedules
-// count as Manual. With validate, the panel's input must be complete instead.
+// executionSettings reads the section, or the defaults when it was never saved;
+// unknown triggers and incomplete schedules count as Manual. With validate, the panel's input must be complete instead.
 func executionSettings(value map[string]any, validate bool) (executionConfig, error) {
+	if value == nil && !validate {
+		var err error
+		if value, err = decodeSection([]byte(defaultExecutionJSON)); err != nil {
+			return executionConfig{}, err
+		}
+	}
 	invalidMode := errors.New("Choose Manual, Scan, Identify, or a schedule")
 	invalidSchedule := errors.New("Choose a time and at least one day for each schedule")
 	encoding, encodingOK := value["encoding"].(map[string]any)
@@ -280,6 +286,16 @@ func taskSettings(conn *sql.Conn, mode string, args taskArgs) (any, error) {
 		return err
 	})
 	return result, err
+}
+
+const guideClosed = "guideClosed"
+
+// firstVisit tells whether to open the guide: DirtyTasks was never set up and nobody closed the guide.
+func firstVisit(conn *sql.Conn) (bool, error) {
+	var known bool
+	err := conn.QueryRowContext(ctx(), `SELECT EXISTS(SELECT 1 FROM dirty_plugin_settings WHERE plugin_id=?)
+ OR EXISTS(SELECT 1 FROM dirty_metadata WHERE namespace=? AND key=?)`, PluginID, settingsNamespace, guideClosed).Scan(&known)
+	return !known, err
 }
 
 // The notice belongs to the whole plugin. Never create an import marker on

@@ -80,7 +80,7 @@ export function ProfileEditor(
     if (next === kind) return;
     if (kind === "video") videoSettings.current = r;
     if (next === "audio") update({ action: "reencode", audio: "only" });
-    else if (next === "repair") update({ action: "repair" });
+    else if (next === "repair") update({ action: "repair", check: "quick" });
     else props.onChange(rules.fitRecipe(copy({ ...videoSettings.current, id: r.id, name: r.name })));
   };
   const level = (

@@ -617,7 +617,7 @@ async function sharedProfiles() {
   assert(!("level" in smaller()), "leveling is stored only when it is on");
   await press("Repair");
   await h.advance(500);
-  assert.equal(smaller().action, "repair");
+  assert.deepEqual([smaller().action, smaller().check], ["repair", "quick"]);
   assert(fields().includes("Quality level") && !fields().includes("Quality") && !fields().includes("Resolution"));
   await h.field("Check", "quick");
   await h.field("If damaged", "direct");
@@ -626,7 +626,7 @@ async function sharedProfiles() {
   await h.field("Check", "");
   await h.field("If damaged", "");
   await h.advance(500);
-  assert(!("check" in smaller()) && !("direct" in smaller()), "the default repair choices are not stored");
+  assert(!("check" in smaller()) && !("direct" in smaller()), "checking every frame and copying first are not stored");
   await press("Audio only");
   await press("Video");
   await h.advance(500);

@@ -5,6 +5,9 @@ import { parseSkippedFields, PERFORMER_FIELDS } from "../domain/settings";
 import type { Workflow } from "../workflow";
 import type { Settings, UpdateMode } from "../types";
 
+/** The last entry of the list of sources, which reads them again instead of being chosen. */
+const RELOAD = "reload";
+
 interface TaggerSource {
   endpoint: string;
   name: string;
@@ -29,7 +32,7 @@ function useSources(visible: boolean) {
         if (active) setSources(data.configuration.general.stashBoxes);
       })
       .catch(() => {
-        if (active) setError("Could not load stash-box sources.");
+        if (active) setError("Could not load stash-box sources. Open the list to reload them.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -50,8 +53,8 @@ interface Action {
   /** The details this action can leave alone. */
   skipped?: "performerSkippedFields";
   sourceHelp: string;
-  modes: Record<UpdateMode, [label: string, help: string]>;
-  notes: string;
+  modes: Record<UpdateMode, [label: string, help?: string]>;
+  notes?: string;
   operation: "updateTags" | "updatePerformers";
   refreshLabel: string;
   description: string;
@@ -65,7 +68,7 @@ const ACTIONS: Record<"tags" | "performers", Action> = {
     mode: "tagUpdateMode",
     sourceHelp: "Scenes are matched by their stash ID for this source, or else by file fingerprints.",
     modes: {
-      merge: ["Merge: add the source's tags", "Existing tags are always kept."],
+      merge: ["Merge: add the source's tags"],
       replace: [
         "Replace: use exactly the source's tags",
         "Tags the source does not have are removed from matched scenes. Unmatched scenes, and scenes whose source " +
@@ -87,15 +90,13 @@ const ACTIONS: Record<"tags" | "performers", Action> = {
     skipped: "performerSkippedFields",
     sourceHelp: "Only performers linked to this source by a stash ID are updated.",
     modes: {
-      merge: ["Merge: fill in empty details", "Existing details are kept. Missing aliases and URLs are added."],
+      merge: ["Merge: fill in empty details"],
       replace: [
         "Replace: use the source's details",
         "The source's values overwrite existing ones; details the source leaves empty are kept. Aliases and URLs " +
           "become the source's lists.",
       ],
     },
-    notes:
-      "Names and images never change. Details are fetched in batches and successful checks are cached for one day.",
     operation: "updatePerformers",
     refreshLabel: "Refresh performers now",
     description: "refresh all performer details",
@@ -220,7 +221,7 @@ function SourceUpdate({
           className="form-control dirty-ui-select"
           disabled={loading}
           value={endpoint}
-          onChange={event => change({ [action.endpoint]: event.target.value })}
+          onChange={({ target: { value } }) => (value === RELOAD ? retry() : change({ [action.endpoint]: value }))}
         >
           <option value="">{loading ? "Loading sources…" : "Choose a source"}</option>
           {endpoint && !selected && <option value={endpoint}>Saved source (unavailable)</option>}
@@ -229,13 +230,9 @@ function SourceUpdate({
               {"stash-box: " + (source.name || source.endpoint)}
             </option>
           ))}
+          <option value={RELOAD}>Reload sources</option>
         </select>
       </ui.Field>
-      {(error || (!loading && !selected)) && (
-        <ui.Button compact onClick={retry}>
-          {error ? "Retry sources" : "Reload sources"}
-        </ui.Button>
-      )}
       {!loading && !error && sources.length === 0 && (
         <p className="dirty-tasks-organization-help">Add a stash-box source in Stash Settings → Metadata Providers.</p>
       )}
@@ -260,7 +257,7 @@ function SourceUpdate({
           onChange={value => change({ performerSkippedFields: parseSkippedFields(value) })}
         />
       )}
-      <p className="dirty-tasks-organization-help">{action.notes}</p>
+      {action.notes && <p className="dirty-tasks-organization-help">{action.notes}</p>}
       <div className="dirty-ui-control-row">
         <ui.Button
           busy={refreshing}
@@ -270,7 +267,6 @@ function SourceUpdate({
         >
           {action.refreshLabel}
         </ui.Button>
-        <span className="dirty-tasks-organization-help">Ignores the one-day cache and uses the saved settings.</span>
       </div>
       {refreshError && (
         <p className="dirty-ui-text-error" role="alert">

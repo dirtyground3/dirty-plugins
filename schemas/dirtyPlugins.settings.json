@@ -56,12 +56,12 @@
   "constants": {
     "managedPluginIds": [
       "dirtyPlugins",
+      "dirtyCaptions",
       "extractScenes",
       "multiscreen",
-      "dirtyTasks",
       "dirtyRank",
       "dirtyStats",
-      "dirtyCaptions",
+      "dirtyTasks",
       "dirtyUI"
     ]
   }

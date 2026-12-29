@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 	"unsafe"
@@ -55,5 +56,12 @@ func TestDestinationCreationRights(t *testing.T) {
 				t.Fatalf("wrong permissions for %s", tc.name)
 			}
 		})
+	}
+	// Explorer marks customized folders read-only, which stops nobody from writing there.
+	if err := os.Chmod(root, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	if !writable(root, false) || !writable(root, true) {
+		t.Error("a folder with the read-only attribute counts as not writable")
 	}
 }

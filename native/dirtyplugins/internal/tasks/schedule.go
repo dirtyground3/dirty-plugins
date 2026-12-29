@@ -254,8 +254,7 @@ func CheckDue(conn *sql.Conn, connection *stash.Connection) (queued []string, er
  (SELECT value FROM dirty_metadata WHERE namespace=? AND key='next'),
  (SELECT value FROM dirty_metadata WHERE namespace='dirtyPlugins.settings' AND key=?)`,
 		dueNamespace, "plugin-revision:"+PluginID).Scan(&stored, &revision)
-	// No DirtyTasks settings, so no schedules.
-	if err != nil || !stored.Valid && !revision.Valid {
+	if err != nil {
 		return nil, err
 	}
 	var next nextDue

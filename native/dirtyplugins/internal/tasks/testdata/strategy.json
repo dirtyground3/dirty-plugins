@@ -3,7 +3,7 @@
   "name": "empty",
   "settings": {},
   "normalized": {
-   "moveEnabled": true,
+   "moveEnabled": false,
    "moveRules": [
     {
      "name": "",
@@ -44,11 +44,12 @@
    "approvedStrategyHash": "",
    "approvedPlanDigest": ""
   },
-  "hash": "680a4346792ead55df0d3ee66dab4769b191dda61bc5b3a140e034036f99f65e"
+  "hash": "09fe4ddf9054577602841d46dfeb64f88837d4277cb5d27e2d5a33f0d7829d8a"
  },
  {
   "name": "rules",
   "settings": {
+   "moveEnabled": true,
    "moveRules": [
     {
      "name": "  Ünïcode ✓   nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
@@ -176,6 +177,7 @@
  {
   "name": "lone filtered rule",
   "settings": {
+   "moveEnabled": true,
    "moveRules": [
     {
      "name": "",

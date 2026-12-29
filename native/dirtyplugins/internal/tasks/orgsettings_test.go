@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -122,6 +123,15 @@ func TestUpgradeWithoutOrganizationStartsFresh(t *testing.T) {
 		if err != nil || !want.MoveRules[0].Condition.hasFilter() {
 			t.Fatalf("fresh = %+v, %v", want, err)
 		}
+		if want.MoveEnabled || want.RenameEnabled {
+			t.Fatal("a new install must not move or rename files")
+		}
+		if rules := want.MoveRules; len(rules) != 2 || rules[1].Condition.hasFilter() || !slices.Equal(rules[1].HierarchyLevels, []string{"unknown"}) {
+			t.Fatalf("a new install must send all other scenes to unknown: %+v", rules)
+		}
+		if again, err := parseOrganization(mustJSON(want)); err != nil || string(mustJSON(again)) != string(mustJSON(want)) {
+			t.Fatalf("the fresh rules cannot be saved: %+v, %v", again, err)
+		}
 		if err := storage.Write(conn, func() error {
 			return storage.PutSection(conn, PluginID, "organization", map[string]any{"approvedPlanDigest": "", "approvedStrategyHash": ""})
 		}); err != nil {
@@ -216,6 +226,10 @@ func TestOrganizationRejectsIncompleteRules(t *testing.T) {
 		`{"moveEnabled":"yes"}`:                  "Check the organization setting moveEnabled.",
 		`{"maxFilenameLength":"120"}`:            "Check the organization setting maxFilenameLength.",
 		`{"moveRules":[{"hierarchyLevels":[]}]}`: "",
+		// Only the last rule may take every scene.
+		`{"moveRules":[{"hierarchyLevels":[]},{"hierarchyLevels":[]}]}`:                                          "Choose a scene filter for destination rule 1.",
+		`{"moveRules":[{"hierarchyLevels":[],"condition":{"scene":{"organized":true}}},{"hierarchyLevels":[]}]}`: "",
+		`{"renameRules":[{"pattern":"{title}"},{"pattern":"{date}"}]}`:                                           "Choose a scene filter for filename rule 1.",
 	} {
 		_, err := parseOrganization([]byte(input))
 		if got := fmt.Sprint(err); message == "" && err != nil || message != "" && got != message {

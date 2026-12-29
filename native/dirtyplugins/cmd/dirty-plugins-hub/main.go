@@ -161,8 +161,11 @@ func dispatch(mode string, request protocol.Request, from caller) (any, error) {
 
 // Every call, from any plugin, queues the DirtyTasks schedules that are due.
 // The common case is one read; a failure never fails the call itself.
-// Without a database there are no schedules, and none is created.
+// Without DirtyTasks or a database there are no schedules, and none is created.
 func checkSchedules(from caller, connection *stash.Connection) {
+	if _, err := os.Stat(filepath.Join(filepath.Dir(from.root), tasks.PluginID)); err != nil {
+		return
+	}
 	_, err := storage.WithExistingDatabase(from.root, func(conn *sql.Conn, _ string) (any, error) {
 		queued, err := tasks.CheckDue(conn, connection)
 		if len(queued) > 0 {

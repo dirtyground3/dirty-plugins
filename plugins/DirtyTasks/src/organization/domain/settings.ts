@@ -26,21 +26,27 @@ export function sameSceneSelection(a: SceneCondition, b: SceneCondition) {
   return JSON.stringify(a.scene || {}) === JSON.stringify(b.scene || {});
 }
 
-/** Only a lone rule may leave its filter empty to take every scene. */
-export function filterError(rule: { condition: SceneCondition }, count: number) {
-  return count > 1 && !hasFilter(rule.condition) ? "With several rules, each needs a scene filter." : "";
+/** Only the last rule may leave its filter empty, to take every scene the others left. */
+export function filterError(rule: { condition: SceneCondition }, last: boolean) {
+  return !last && !hasFilter(rule.condition) ? "Only the last rule can go without a filter." : "";
 }
 
-export function ruleError(rule: MoveRule, count: number) {
-  return filterError(rule, count) || rule.hierarchyLevels.map(levelError).find(Boolean) || "";
+/** Adds a rule at the end, but above one that takes every remaining scene. */
+export function addRule<T extends { condition: SceneCondition }>(rules: T[], rule: T): T[] {
+  const last = rules[rules.length - 1];
+  return last && !hasFilter(last.condition) ? [...rules.slice(0, -1), rule, last] : [...rules, rule];
+}
+
+export function ruleError(rule: MoveRule, last: boolean) {
+  return filterError(rule, last) || rule.hierarchyLevels.map(levelError).find(Boolean) || "";
 }
 
 export function patternError(rule: RenameRule) {
   return rule.pattern.trim() ? "" : "Enter a filename pattern.";
 }
 
-export function renameRuleError(rule: RenameRule, count: number) {
-  return filterError(rule, count) || patternError(rule);
+export function renameRuleError(rule: RenameRule, last: boolean) {
+  return filterError(rule, last) || patternError(rule);
 }
 
 /** Folder levels are single names; Stash sources and variables cannot add separators. */
@@ -210,7 +216,7 @@ export function settingsFromConfiguration(configuration: unknown): Settings {
       ? (configuration as Record<string, unknown>)
       : {};
   return {
-    moveEnabled: parseBoolean(source.moveEnabled, true),
+    moveEnabled: parseBoolean(source.moveEnabled, DEFAULT_SETTINGS.moveEnabled),
     moveRules: parseMoveRules(source),
     renameEnabled: parseBoolean(source.renameEnabled, false),
     renameRules: parseRenameRules(source),

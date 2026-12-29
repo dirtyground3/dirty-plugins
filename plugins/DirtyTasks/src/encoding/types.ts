@@ -88,6 +88,7 @@ export interface MediaInfo {
   height: number;
   codec: string;
   bitrate: number;
+  duration?: number;
 }
 export interface FileOperation {
   id: string;
