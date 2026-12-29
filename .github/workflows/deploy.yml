@@ -15,9 +15,47 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+# Type checking, formatting and the tests run apart from the build, so no tool that only checks the
+# code can change a package. The build starts after them: a job still running could replace its upload.
 jobs:
-  build:
+  check:
     if: github.ref_name == 'main' || github.ref_name == 'prerelease'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      CHANNEL: ${{ github.ref_name }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.13.0"
+          cache: npm
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/dirtyplugins/go.mod
+          cache-dependency-path: native/dirtyplugins/go.sum
+
+      - name: Check versions for this channel
+        run: node scripts/release.mjs check "$CHANNEL"
+
+      - name: Install development dependencies and run checks
+        run: |
+          npm ci
+          npm test
+          # The hub's package date follows its committed constants, so a schema change must include them.
+          git diff --exit-code -- native
+
+  # Restores no cache: the check job could have written it.
+  build:
+    needs: check
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -38,7 +76,6 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.13.0"
-          cache: npm
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -49,20 +86,11 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: native/dirtyplugins/go.mod
-          cache-dependency-path: native/dirtyplugins/go.sum
-
-      - name: Check versions for this channel
-        run: node scripts/release.mjs check "$CHANNEL"
-
-      - name: Install development dependencies and run checks
-        run: |
-          npm ci
-          npm test
-          # The hub's package date follows its committed constants, so a schema change must include them.
-          git diff --exit-code -- native
+          cache: false
 
       - name: Build plugin source
         run: |
+          npm ci
           chmod +x build_site.sh
           ./build_site.sh "_site/$CHANNEL"
           node scripts/check-packages.mjs "_site/$CHANNEL"
