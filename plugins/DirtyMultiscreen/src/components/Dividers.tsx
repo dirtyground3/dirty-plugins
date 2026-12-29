@@ -1,11 +1,11 @@
 import type * as R from "react";
-import { cornerSnap, customDividers, dividerCorners, dividerSnap, moveDivider } from "../domain/custom";
+import { cornerSnap, customDividers, dividerCorners, dividerSnap, halveDivider, moveDivider } from "../domain/custom";
 import type { CustomLayout, Divider } from "../domain/custom";
 import { React } from "../runtime";
 
 /**
  * A grid-wide overlay: each split owns its line, regardless of how many screens touch it. A screen's corner drags the
- * two lines that meet there.
+ * two lines that meet there. A double-click gives the parts beside a line the same size.
  */
 export function Dividers({
   base,
@@ -69,7 +69,9 @@ export function Dividers({
     if (result !== base) onCommit(result);
   };
   const dragging = (...lines: Divider[]) => ({
-    title: quiet ? undefined : snapping ? "Drag to resize. Hold Shift to move without snapping." : "Drag to resize.",
+    title: quiet
+      ? undefined
+      : `Drag to resize${snapping ? ", with Shift to move without snapping" : ""}. Double-click for equal sizes.`,
     onPointerDown(event: R.PointerEvent<HTMLSpanElement>) {
       if (event.button !== 0 || event.isPrimary === false || press.current) return;
       event.preventDefault();
@@ -94,6 +96,10 @@ export function Dividers({
     onPointerUp: (event: R.PointerEvent<HTMLSpanElement>) => stop(event, true),
     onLostPointerCapture: (event: R.PointerEvent<HTMLSpanElement>) => stop(event),
     onPointerCancel: (event: R.PointerEvent<HTMLSpanElement>) => stop(event),
+    onDoubleClick() {
+      const halved = lines.reduce((layout, divider) => halveDivider(layout, closed, divider), base);
+      if (halved !== base) onCommit(halved);
+    },
   });
   const keyOf = ({ path, at }: Divider) => `${path.join(".")}:${at}`;
   return (

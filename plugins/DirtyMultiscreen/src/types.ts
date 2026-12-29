@@ -408,6 +408,8 @@ export type UseFindScene = (id: string) => { loading: boolean; error?: Error; da
 // sole permissive boundary; domains, effects and component props stay typed.
 export interface LoadedPlayerProps {
   audioState: AudioState;
+  /** Whether Next and Previous work: not while the screen's video loads. */
+  canSkip: boolean;
   item: Item;
   nativePlayer: NativePlayer;
   nextItem(): void;
@@ -415,7 +417,7 @@ export interface LoadedPlayerProps {
   onAudioStateChange(value: AudioState): void;
   onPositionChange(seconds: number): void;
   onAbLoopChange(value: AbLoop | undefined): void;
-  /** A waiting video can play from its start. */
+  /** The video can play from its start. */
   onReady(): void;
   /** Whether people see this video, or see the one before it (`held`) while this one is `waiting`. */
   phase: "shown" | "held" | "waiting";
@@ -424,6 +426,8 @@ export interface LoadedPlayerProps {
   resumeTime?: number;
   resumeAbLoop?: AbLoop;
   scene: Scene;
+  /** The browser refuses sound until the first press, so the video plays muted. */
+  soundBlocked: boolean;
 }
 /** One video of a screen. The same item can load again, so each load has its own ID. */
 export interface ScreenVideo {
@@ -435,6 +439,7 @@ export interface ScreenVideo {
 export interface TileProps {
   /** The audio this tile starts with instead of the start-muted setting. */
   audio?: AudioState;
+  canSkip: boolean;
   /** The video still on show while `next` loads. */
   held: ScreenVideo | null;
   next: ScreenVideo;
@@ -443,12 +448,13 @@ export interface TileProps {
   onAudioChange(value: AudioState): void;
   onPositionChange(seconds: number): void;
   onAbLoopChange(value: AbLoop | undefined): void;
-  /** The video with this ID can play, so it takes the held one's place. */
+  /** The video with this ID can play, so it takes the held one's place, and Next and Previous work again. */
   onShow(id: number): void;
   previousItem(): void;
   playback: PlaybackSettings;
   resumeTime?: number;
   resumeAbLoop?: AbLoop;
+  soundBlocked: boolean;
   useFindScene: UseFindScene;
 }
 /** The custom layout with `pane` moved to where an added screen goes. */
@@ -491,6 +497,10 @@ export interface GridProps {
   nativePlayer: NativePlayer;
   /** Whether the connection to Stash has room to load a screen's next video while the current one plays. */
   holdVideos: boolean;
+  /** Whether the browser refuses sound until the first press; every screen then plays muted. */
+  soundBlocked: boolean;
+  /** A press, after which the browser allows sound. */
+  onTurnOnSound(): void;
   /** Closes a pane in edit mode; the grid never closes its last open one. */
   onCloseScreen(index: number): void;
   /** Another Multiscreen has taken the last open screen. */

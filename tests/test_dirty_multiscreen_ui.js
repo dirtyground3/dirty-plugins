@@ -4007,6 +4007,23 @@ async function undoScreenChanges() {
   assert.deepEqual(boxes(), resized);
   assert.ok(layoutOf());
 
+  // A double-click gives the two screens beside a divider the same width, as one step.
+  const halve = async () => {
+    topDivider().props.onDoubleClick();
+    await h.flush();
+  };
+  await halve();
+  assert.deepEqual(
+    boxes().map(box => box.width),
+    [800, 800, 800, 800],
+  );
+  await undo();
+  assert.deepEqual(boxes(), resized);
+  await halve();
+  await halve();
+  await undo();
+  assert.deepEqual(boxes(), resized, "a double-click on equal screens is no step");
+
   // Returning to the preset from the grid picker is a step too.
   h.nodes(node => /^ms-grid-square\b/.test(node.props.className ?? ""))[7].props.onClick();
   await h.flush();
@@ -4511,6 +4528,7 @@ async function heldVideos() {
     title: id,
     paths: { stream: "/" + id },
     files: [{ duration: 100, width: 1600, height: 900 }],
+    performers: id > "b" ? [{ id: "p", name: "P" }] : [],
   }));
   const settings = {
     rows: 1,
@@ -4540,9 +4558,16 @@ async function heldVideos() {
   };
   const spinner = h => h.nodes(node => node.props.className === "ms-next-loading").length;
   const tiles = h => h.nodes(node => node.props.className?.startsWith("ms-native-tile"));
+  /** Whether Next and Previous are off, always together. */
+  const skipsOff = h => {
+    const [previous, next] = h.playersOf(0)[0].skipButtons.map(button => button["aria-disabled"]);
+    assert.equal(previous, next);
+    return next === "true";
+  };
 
   const h = await open();
   const [first] = h.playersOf(0);
+  assert.equal(skipsOff(h), false);
   first.player.volume(0.4);
   await press(h, "onNext");
   assert.deepEqual(sceneIds(h), ["a", "b"], "the old video stays, first, while the next one loads behind it");
@@ -4592,28 +4617,50 @@ async function heldVideos() {
   assert.ok(session.includes('"itemId":"b"'));
   assert.ok(!session.includes('"time":55'), "the old video's time is not saved as the next one's");
 
-  // Next while one is loading goes on to the one after it, and the video on show still stays.
+  // Next and Previous are off while a video loads, so the video on show keeps waiting for that one.
+  assert.equal(skipsOff(h), false);
   await press(h, "onNext");
+  assert.equal(skipsOff(h), true);
   const skipped = h.playersOf(0)[1];
-  await press(h, "onNext");
+  for (const name of ["onNext", "onPrevious"]) {
+    await press(h, name);
+    assert.deepEqual(sceneIds(h), ["b", "c"], name);
+    assert.equal(h.playersOf(0)[1], skipped);
+  }
+  // A performer button still moves on, and a late answer from the video it left changes nothing.
+  h.nodes(node => node.type === "Button" && /^Next scene featuring P /.test(node.props.ariaLabel))[0].props.onClick();
+  await h.flush();
   assert.deepEqual(sceneIds(h), ["b", "d"]);
   assert.equal(skipped.player.isDisposed(), true);
-  // A late answer from the skipped one changes nothing.
   await ready(h, skipped);
   assert.deepEqual(sceneIds(h), ["b", "d"]);
-  // Previous starts its video again, as it does once the change is over.
-  await press(h, "onPrevious");
-  await press(h, "onPrevious");
-  assert.deepEqual(sceneIds(h), ["b", "b"]);
+  assert.equal(skipsOff(h), true);
   await ready(h, h.playersOf(0)[1]);
-  assert.deepEqual(sceneIds(h), ["b"]);
+  assert.deepEqual(sceneIds(h), ["d"]);
+  assert.equal(skipsOff(h), false);
+  // They are off after Previous too.
+  for (const [loading, back] of [
+    [["d", "c"], "c"],
+    [["c", "b"], "b"],
+  ]) {
+    await press(h, "onPrevious");
+    assert.equal(skipsOff(h), true);
+    await press(h, "onPrevious");
+    await press(h, "onNext");
+    assert.deepEqual(sceneIds(h), loading);
+    await ready(h, h.playersOf(0)[1]);
+    assert.deepEqual(sceneIds(h), [back]);
+    assert.equal(skipsOff(h), false);
+  }
   // A video that never starts shows itself, with the player's own message, after five seconds.
   await press(h, "onNext");
   await h.advanceTime(4999);
   assert.deepEqual(sceneIds(h), ["b", "c"]);
   await h.advanceTime(1);
   assert.deepEqual(sceneIds(h), ["c"]);
+  assert.equal(skipsOff(h), false, "a video that never starts can be skipped");
   await press(h, "onNext");
+  assert.deepEqual(sceneIds(h), ["c", "d"]);
   await h.unmount();
   assert.equal(h.timers.size, 0, "leaving while a video loads clears its timer");
   assert.ok([...h.media.values()].every(pair => pair.player.isDisposed()));
@@ -4630,6 +4677,9 @@ async function heldVideos() {
   const hasty = await open({ settings: { ...settings, nextVideoWait: 0 } });
   await press(hasty, "onNext");
   assert.deepEqual(sceneIds(hasty), ["b"]);
+  assert.equal(skipsOff(hasty), true, "the buttons still wait for the video");
+  await hasty.advanceTime(5000);
+  assert.equal(skipsOff(hasty), false);
   await hasty.unmount();
 
   // The picture options belong to the video on show until it leaves.
@@ -4671,8 +4721,132 @@ async function heldVideos() {
     const grid = await open({ protocol });
     await press(grid, "onNext");
     assert.equal(grid.playersOf(0).length, held ? 2 : 1, `over ${protocol || "an unknown protocol"}`);
+    // The buttons wait for the video either way.
+    assert.equal(skipsOff(grid), true);
+    await press(grid, "onNext");
+    assert.equal(sceneIds(grid).at(-1), "b");
+    await ready(grid, grid.playersOf(0).at(-1));
+    assert.equal(skipsOff(grid), false);
+    await press(grid, "onNext");
+    assert.equal(sceneIds(grid).at(-1), "c");
     await grid.unmount();
   }
+}
+/** Browsers refuse sound until the first press: the screens then start muted instead of not at all. */
+async function blockedSound() {
+  const { findAll, text } = require("./ui_harness");
+  const scenes = ["a", "b", "c", "d"].map(id => ({
+    id,
+    title: id,
+    paths: { stream: "/" + id },
+    files: [{ duration: 100 }],
+  }));
+  const settings = {
+    rows: 1,
+    columns: 2,
+    sceneOrder: "list",
+    randomStart: false,
+    loopScenes: false,
+    startMuted: false,
+  };
+  const open = (options = {}) => start({ scenes, settings, soundBlocked: true, ...options });
+  const isNote = node => node.props.className === "ms-sound-note";
+  const note = h => h.nodes(isNote)[0];
+  /** The screens that show the offer in their own middle; none when it is in the middle of the grid. */
+  const noteScreens = h =>
+    h
+      .nodes(node => /^ms-cell\b/.test(node.props.className || "") && findAll(node, isNote).length)
+      .map(node => node.props["data-ms-screen"]);
+  const muted = h => [0, 1].map(screen => h.playersOf(screen)[0].player.muted());
+  const volumes = h => [0, 1].map(screen => h.playersOf(screen)[0].player.volume());
+  const press = async (h, event = "click", counts = true) => {
+    h.navigator.userActivation.hasBeenActive ||= counts;
+    h.window.emit(event, { key: counts ? "a" : "Escape", target: null, preventDefault() {} });
+    await h.tick(0);
+  };
+  const savedAudio = h => {
+    h.window.emit("pagehide");
+    return JSON.parse(h.localStorage.get("multiscreen.session")).panes.map(pane => pane.audio);
+  };
+
+  const h = await open();
+  assert.deepEqual(muted(h), [true, true]);
+  assert.match(text(note(h)), /Turn on sound/);
+  assert.deepEqual(noteScreens(h), [], "two silenced screens get one offer in the middle of the grid");
+  assert.equal(h.nodes(isNote).length, 1);
+  const [help] = h.nodes(node => node.type === "a" && node.props.className === "ms-sound-help");
+  assert.match(help.props.href, /\/docs\/multiscreen-sound\.md$/);
+  assert.deepEqual([help.props.target, help.props.rel], ["_blank", "noreferrer"]);
+  // A volume set meanwhile is kept, and the browser's refusal is not saved as the screens' own choice.
+  h.playersOf(0)[0].player.volume(0.3);
+  await h.flush();
+  assert.deepEqual(muted(h), [true, true]);
+  assert.ok(savedAudio(h).every(audio => !audio?.muted));
+  // The next video is refused its sound too.
+  h.nodes(node => node.type === "native-player")[0].props.onNext();
+  await h.flush();
+  assert.deepEqual(muted(h), [true, true]);
+  // The offer leaves after five seconds; a press goes on turning on the sound.
+  await h.advanceTime(4999);
+  assert.ok(note(h));
+  await h.advanceTime(1);
+  assert.equal(note(h), undefined);
+  assert.deepEqual(muted(h), [true, true]);
+  // The browser does not count Escape, and would pause a video that then plays with sound.
+  await press(h, "keydown", false);
+  assert.deepEqual(muted(h), [true, true]);
+  await press(h, "keydown");
+  assert.deepEqual(muted(h), [false, false]);
+  assert.deepEqual(volumes(h), [0.3, 1]);
+  assert.equal(note(h), undefined);
+  // From then on a press changes nothing, so a screen can be muted again.
+  h.playersOf(1)[0].player.muted(true);
+  await press(h);
+  assert.deepEqual(muted(h), [false, true]);
+  assert.equal(savedAudio(h)[1].muted, true);
+  await h.unmount();
+  assert.deepEqual(h.errors, []);
+
+  // The button turns on every screen but the one its viewer had muted, which a reload remembers.
+  const reloaded = await open({ localStorage: h.localStorage });
+  assert.deepEqual(muted(reloaded), [true, true]);
+  assert.deepEqual(noteScreens(reloaded), [0], "only the first screen lost its sound, so the offer is on it");
+  assert.equal(reloaded.nodes(isNote).length, 1);
+  note(reloaded).children[0].props.onClick();
+  await reloaded.flush();
+  assert.deepEqual(muted(reloaded), [false, true]);
+  assert.equal(note(reloaded), undefined);
+  await reloaded.unmount();
+  assert.equal(reloaded.timers.size, 0);
+  // A closed screen has no sound to lose.
+  const session = JSON.parse(h.localStorage.get("multiscreen.session"));
+  const panes = session.panes.map(pane => ({ ...pane, audio: { muted: false, volume: 1 } }));
+  const closed = await open({
+    localStorage: new Map([["multiscreen.session", JSON.stringify({ ...session, panes, closed: [0] })]]),
+  });
+  assert.deepEqual(noteScreens(closed), [1]);
+  await closed.unmount();
+
+  // The player's own mute button turns on the sound: the press that follows it does not mute it again.
+  const own = await open();
+  own.playersOf(0)[0].player.muted(false);
+  await press(own);
+  assert.deepEqual(muted(own), [false, false]);
+  await own.unmount();
+
+  // Nothing is offered where nothing was refused: muted screens, a browser that allows sound, and screenshots.
+  const silent = await open({ settings: { ...settings, startMuted: true } });
+  assert.equal(note(silent), undefined);
+  await press(silent);
+  assert.deepEqual(muted(silent), [true, true], "a press does not turn on what the settings mute");
+  await silent.unmount();
+  const allowed = await open({ soundBlocked: false });
+  assert.equal(note(allowed), undefined);
+  assert.deepEqual(muted(allowed), [false, false]);
+  await allowed.unmount();
+  const capture = await open({ capture: true });
+  assert.equal(note(capture), undefined);
+  await capture.unmount();
 }
 /** Presentation mode fills the display and hides the controls until full screen ends. */
 async function presentationMode() {
@@ -5403,7 +5577,10 @@ async function fittedDivider() {
   activate(free, "Edit screens");
   await free.flush();
   const freeDivider = () => free.nodes(node => node.props.className === "ms-divider ms-divider-vertical")[0];
-  assert.equal(freeDivider().props.title, "Drag to resize.");
+  assert.equal(freeDivider().props.title, "Drag to resize. Double-click for equal sizes.");
+  freeDivider().props.onDoubleClick();
+  await free.flush();
+  assert.equal(free.nodes(node => / ms-custom\b/.test(node.props.className ?? "")).length, 0, "equal screens stay so");
   const drag = dividerPointer(freeDivider, 800, 450);
   drag("onPointerMove", 606, 450);
   await free.flush();
@@ -5496,6 +5673,9 @@ async function cornerResize() {
   resize("onPointerUp", 700, 2000, true);
   await h.flush();
   assert.deepEqual(boxes(h)[3], [700, 810, 900, 90]);
+  corner("top-left", h)().props.onDoubleClick();
+  await h.flush();
+  assert.deepEqual(boxes(h)[3], [800, 450, 800, 450], "a double-click on a corner halves both lines");
   await h.unmount();
 
   const quiet = await start({ scenes, settings: { ...settings, moveWithoutEditing: true } });
@@ -5556,6 +5736,13 @@ async function moveWithoutEditing() {
     cells(h).map(node => node.props.style.width),
     [837, 763, 800, 800],
     "an edge resizes outside edit mode",
+  );
+  topDivider().props.onDoubleClick();
+  await h.flush();
+  assert.deepEqual(
+    cells(h).map(node => node.props.style.width),
+    [800, 800, 800, 800],
+    "a double-click on it does too",
   );
 
   const grid = {
@@ -7822,6 +8009,7 @@ async function undoDrops() {
   await playbackMenu();
   await tvModePlayback();
   await heldVideos();
+  await blockedSound();
   await presentationMode();
   await unscopedLibraryPaging();
   await sessionRestore();

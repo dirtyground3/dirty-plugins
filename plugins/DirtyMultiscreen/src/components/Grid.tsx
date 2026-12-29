@@ -44,6 +44,7 @@ import type { DockingGuideState } from "./DockingGuide";
 import { dropProblem, NOTHING_TO_PLAY, reportMoved } from "./Drops";
 import { NativePlayerPane } from "./PlayerPane";
 import { trackScreenDrags } from "./ScreenControls";
+import { SoundNote, useSoundOffer } from "./SoundNote";
 
 /** Beside a screen or along the grid's edge, where a drop opens a new screen. */
 type SideZone = Exclude<DropZone, { side: "center" }>;
@@ -128,6 +129,8 @@ export function NativeMultiscreenGrid({
   snapshotRef,
   screenButtons,
   holdVideos,
+  soundBlocked,
+  onTurnOnSound,
   rows,
   totalScreens,
   useFindScene,
@@ -947,6 +950,14 @@ export function NativeMultiscreenGrid({
       videosToResumeRef.current.clear();
     };
   }, [playback.pauseWhenHidden]);
+  // The open screens that would play with sound. One still loading counts as the session saved it.
+  const silenced = soundBlocked
+    ? open.filter(index => {
+        const pane = panes.current[index];
+        return pane && !(pane.audio?.muted ?? playback.startMuted);
+      })
+    : [];
+  const soundNote = useSoundOffer(silenced.length > 0) ? <SoundNote onTurnOn={onTurnOnSound} /> : null;
   // A partial last row shares the full width, just like its lane in the tree.
   const last = open.length % columns;
   const tracks = last || 1;
@@ -985,6 +996,8 @@ export function NativeMultiscreenGrid({
             findPerformer={findPerformer}
             nativePlayer={nativePlayer}
             holdVideos={holdVideos}
+            soundBlocked={soundBlocked}
+            soundNote={silenced.length === 1 && silenced[0] === screenIndex ? soundNote : null}
             playback={playback}
             resets={resets}
             useFindScene={useFindScene}
@@ -1008,6 +1021,7 @@ export function NativeMultiscreenGrid({
           />
         ),
       )}
+      {silenced.length > 1 && soundNote}
       {arranging && (
         <Dividers
           quiet={!editing}

@@ -85,6 +85,8 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   black in between. A small spinner shows while it loads, and after five seconds the next video shows anyway;
   **Longest wait for the next video** in the settings changes that time. Over plain HTTP the next video replaces the
   current one at once, because loading both could use up the browser's [connections to Stash](#plain-http-plays-five-screens).
+- **Next** and **Previous** are dimmed and do nothing while a screen's video loads. They work again once it can play, or
+  after the **Longest wait for the next video**.
 - **Skip seen videos** makes each screen skip what the other screens have already played in the session when it moves
   to its next video. It is on by default; see [Skipping seen videos](#skipping-seen-videos).
 - **TV mode** advances each screen through its own queue after 30 seconds of playback by default. Each video plays up
@@ -126,6 +128,8 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   quarter and halfway points. A snapped divider takes a longer pull to leave
   its mark. Hold **Shift** to resize freely, or turn **Snap edges when
   resizing** off in the Grid settings.
+- Double-click a divider to give the two parts beside it the same size. A
+  double-click on a corner does so for both of its dividers.
 - Drag a screen's corner to change its width and height together. Every corner
   where two dividers meet can be dragged, and moves both. They snap at the same
   eighths, but only when close to one, and let go at once. In a 2 x 2 grid, a
@@ -262,8 +266,10 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   order, spreading, duplicate avoidance, splitting or the number of screens keeps
   the launch scope but deals a new queue. If the library changed, a screen whose
   scene left its page starts at the top of that page. A browser that blocks sound
-  in a newly opened tab leaves screens with sound paused until you press play;
-  they then continue from their saved position. Each tab keeps its own session and
+  until you click the page starts those screens muted and offers **Turn on sound** for
+  five seconds, on the screen itself when only one lost its sound. A click or key press
+  later turns it on too. To always start with sound, [allow it once in the
+  browser](../../docs/multiscreen-sound.md). Each tab keeps its own session and
   grid size, so reloading one returns its own screens whatever another tab plays;
   a new tab continues the session saved last, in that session's grid. Sessions stay in the browser and do
   not follow you to another device. Each address you open Stash at, such

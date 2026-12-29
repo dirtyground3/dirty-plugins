@@ -7,6 +7,7 @@ import { panCrop, zoomCrop } from "../domain/layout";
 import type { Crop, Rectangle } from "../domain/layout";
 import { locatePlaylistItem, nextFreeIndex, pageOrder } from "../domain/playlists";
 import { clearChoices } from "../domain/session";
+import { DEFAULT_SETTINGS } from "../domain/settings";
 import type {
   AbLoop,
   AudioState,
@@ -35,6 +36,7 @@ interface PaneProps
     GridProps,
     | "nativePlayer"
     | "holdVideos"
+    | "soundBlocked"
     | "playback"
     | "resets"
     | "useFindScene"
@@ -51,6 +53,8 @@ interface PaneProps
     | "screenButtons"
   > {
   playlist: Item[];
+  /** The offer to turn on the sound, when only this screen lost it. */
+  soundNote: R.ReactNode;
   /** The pane's own index: its queue, saved state and player follow it. */
   screenIndex: number;
   /** Where the pane sits in the grid, which is the screen number people see. */
@@ -132,6 +136,7 @@ export function NativePlayerPane({
   searchSession,
   registerQueue,
   screenButtons,
+  soundNote,
   swap,
   swapSource,
   takenElsewhere,
@@ -232,7 +237,15 @@ export function NativePlayerPane({
   const item = state.items[state.cursor];
   // The player reads its start time once, so an item that is already playing needs a new one to start elsewhere.
   const [replay, setReplay] = React.useState(0);
-  const video = useHeldVideo(item, replay, holdVideos ? defaultPlayback.nextVideoWait : 0);
+  const { nextVideoWait } = defaultPlayback;
+  const video = useHeldVideo(
+    item,
+    replay,
+    holdVideos && nextVideoWait > 0,
+    nextVideoWait || DEFAULT_SETTINGS.nextVideoWait,
+  );
+  // Next and Previous are off while the video they moved to loads, or the page that video is on.
+  const canSkip = !video.loading && !(state.busy && "direction" in retry.current);
   // The picture people see: its rotation, flip and crop stay until the next video takes its place.
   const shown = video.held?.item ?? item;
   const rotation = shown && view.rotation?.itemId === shown.id ? view.rotation.turns : 0;
@@ -701,6 +714,7 @@ export function NativePlayerPane({
           {...player}
           playback={playback}
           audio={saved?.audio}
+          canSkip={canSkip}
           held={video.held}
           next={video.next}
           onShow={video.show}
@@ -720,6 +734,7 @@ export function NativePlayerPane({
           resumeTime={resumeAt.current?.itemId === item.id ? resumeAt.current.time : undefined}
         />
       )}
+      {soundNote}
       {editing && picture && (
         <ScreenControls
           {...picture}

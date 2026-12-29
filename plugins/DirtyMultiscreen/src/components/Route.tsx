@@ -37,6 +37,7 @@ import { NativeMultiscreenGrid } from "./Grid";
 import { GridChangeDialog } from "./GridPicker";
 import { MainMenu } from "./MainMenu";
 import type { PlaybackOption } from "./MainMenu";
+import { useBlockedSound } from "./SoundNote";
 import { usePresentation } from "./usePresentation";
 import { fillShape, layoutShape, leaves, readingOrder } from "../domain/custom";
 import type { CustomLayout } from "../domain/custom";
@@ -88,6 +89,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
   const routeRef = React.useRef<HTMLDivElement | null>(null);
   const controlsIdle = useIdle(floatingRef, CONTROLS_IDLE_MS, editing);
   const { presenting, resting, present } = usePresentation();
+  const sound = useBlockedSound();
   const [pendingGrid, setPendingGrid] = React.useState<GridSize | null>(null);
   // Stash serves the page and its videos alike, so the protocol that brought the page is the videos' too.
   const [protocol] = React.useState(
@@ -645,6 +647,8 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
           playback={playbackSettings}
           nativePlayer={nativePlayerQuery.component}
           holdVideos={sharesConnection(protocol)}
+          soundBlocked={sound.blocked}
+          onTurnOnSound={sound.turnOn}
           onCloseScreen={index => setClosed(current => [...current, index])}
           onEmptied={closeRoute}
           onClosedChange={setClosed}

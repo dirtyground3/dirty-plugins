@@ -49,6 +49,7 @@ function customRows() {
     customDividers,
     dividerCorners,
     moveDivider,
+    halveDivider,
     dividerSnap,
     cornerSnap,
     dockScreen,
@@ -217,6 +218,32 @@ function customRows() {
   assert.equal(moveDivider(wide, [], [], 3, 0.2), wide);
   assert.equal(moveDivider(wide, [], [0], 0, 0.2), wide);
   assert.deepEqual(widths(wide, 1200), [400, 400, 400], "resizing does not mutate the saved layout");
+
+  // Halving a line shares the room of the two parts beside it and leaves the others alone.
+  const halved = (layout, closed, index) => {
+    const line = customDividers(layout, closed, 1200, 900)[index];
+    return halveDivider(layout, closed, line);
+  };
+  const uneven = split("row", pane(0, 1), pane(1, 5), pane(2, 2));
+  assert.deepEqual(widths(uneven, 1200), [150, 750, 300]);
+  assert.deepEqual(widths(halved(uneven, [], 0), 1200), [450, 450, 300]);
+  assert.deepEqual(widths(halved(uneven, [], 1), 1200), [150, 525, 525]);
+  const beside = halved(uneven, [1], 0);
+  assert.deepEqual(plain(customRectangles(beside, [1], 1200, 900)[2]), { left: 600, top: 0, width: 600, height: 900 });
+  assert.deepEqual(plain(readingOrder(beside, [])), [0, 1, 2], "a closed screen keeps its place");
+  const group = split("column", pane(0, 3), { ...split("row", pane(1, 3), pane(2)), size: 1 });
+  assert.deepEqual(
+    plain(customRectangles(halved(group, [], 0), [], 1200, 900)).map(({ width, height }) => [width, height]),
+    [
+      [1200, 450],
+      [900, 450],
+      [300, 450],
+    ],
+    "a line along several screens halves the room of both sides",
+  );
+  for (const equal of [wide, halved(uneven, [], 0), split("row", pane(0, 533), pane(1, 534), pane(2, 533))])
+    assert.equal(halved(equal, [], 0), equal, "parts that look the same stay as they are");
+
   const pair = split("row", pane(0), pane(1));
   for (const [aim, expected] of [
     [153, 150],

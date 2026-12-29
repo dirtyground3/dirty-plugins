@@ -196,11 +196,18 @@ function createMultiscreenHarness(options = {}) {
         },
       });
     FakePlayer.players[player.id()] = player;
+    // Previous and Next, which Stash adds to its player's control bar.
+    const skipButtons = [0, 1].map(() => ({
+      setAttribute(name, value) {
+        this[name] = value;
+      },
+    }));
     const tile = events({
       querySelector: selector => (selector === "video" ? video : selector === "video-js" ? { player } : null),
+      querySelectorAll: selector => (selector === ".vjs-skip-button" ? skipButtons : []),
     });
     video.tile = tile;
-    return { video, player, persist, tile };
+    return { video, player, persist, tile, skipButtons };
   }
   const scenes = options.scenes || [
     { id: "a", title: "Alpha", paths: { stream: "/a" }, files: [{ duration: 10 }] },
@@ -571,9 +578,20 @@ function createMultiscreenHarness(options = {}) {
       this.connected = false;
     }
   }
+  // Set once the page has had a click or key press that counts for the browser.
+  const navigator = { userActivation: { hasBeenActive: false } };
+  /** With soundBlocked it refuses sound, as browsers do on a page nobody has pressed yet. */
+  class Audio {
+    play() {
+      if (!options.soundBlocked || navigator.userActivation.hasBeenActive) return new Promise(() => {});
+      return Promise.reject(Object.assign(new Error("play() failed"), { name: "NotAllowedError" }));
+    }
+  }
   const context = vm.createContext({
     window,
     document,
+    navigator,
+    Audio,
     HTMLVideoElement: Video,
     performance: {
       now: () => now,
@@ -604,6 +622,7 @@ function createMultiscreenHarness(options = {}) {
     owners: renderer.owners,
     window,
     document,
+    navigator,
     grid,
     context,
     React,

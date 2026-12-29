@@ -30,6 +30,7 @@ const ICON_NAMES = {
   saved: ["faBookmark", "faBookmark"],
   search: ["faMagnifyingGlass", "faSearch"],
   shuffle: ["faShuffle", "faRandom"],
+  sound: ["faVolumeHigh", "faVolumeUp"],
   success: ["faCheck", "faCheck"],
   swap: ["faRightLeft", "faExchangeAlt"],
 };

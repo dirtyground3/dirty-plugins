@@ -26,6 +26,7 @@ function observeSubtree(target: Element, callback: () => void) {
 
 export function LoadedNativePlayer({
   audioState,
+  canSkip,
   item,
   nativePlayer: NativePlayer,
   nextItem,
@@ -39,6 +40,7 @@ export function LoadedNativePlayer({
   resumeAbLoop,
   resumeTime,
   scene,
+  soundBlocked,
 }: LoadedPlayerProps) {
   const waiting = phase === "waiting";
   const [playerId] = React.useState(() => `ms-player-${++nextPlayerId}`);
@@ -46,21 +48,34 @@ export function LoadedNativePlayer({
   const setTimestampRef = React.useRef<((seconds: number) => void) | null>(null);
   const rangeEndHandledRef = React.useRef(false);
   // A waiting video makes no sound until it is shown, and only the shown one changes the screen's audio.
-  const audio = waiting ? { ...audioState, muted: true } : audioState;
+  const audio = waiting || soundBlocked ? { ...audioState, muted: true } : audioState;
   const audioStateRef = React.useRef(audio);
+  const blockedRef = React.useRef<AudioState | null>(null);
+  // Muted only because the browser refuses sound, the screen keeps its own choice for when it may play.
+  blockedRef.current = soundBlocked ? audioState : null;
   const onAudioStateChangeRef = React.useRef(onAudioStateChange);
-  const navigationRef = React.useRef({ nextItem, previousItem });
-  navigationRef.current = { nextItem, previousItem };
+  const navigationRef = React.useRef({ canSkip, nextItem, previousItem });
+  navigationRef.current = { canSkip, nextItem, previousItem };
   const phaseRef = React.useRef(phase);
   phaseRef.current = phase;
   const onReadyRef = React.useRef(onReady);
   onReadyRef.current = onReady;
-  const skip = React.useCallback(() => navigationRef.current.nextItem(), []);
-  /** Goes on by itself, at the video's end or time limit. A held video already has: only a press of Next skips more. */
+  // A press of Next or Previous, from the player's buttons, a media key or the system's media controls.
+  const skip = React.useCallback(() => {
+    if (navigationRef.current.canSkip) navigationRef.current.nextItem();
+  }, []);
+  const goBack = React.useCallback(() => {
+    if (navigationRef.current.canSkip) navigationRef.current.previousItem();
+  }, []);
+  /** Goes on by itself, at the video's end or time limit. A held video already has. */
   const advance = React.useCallback(() => {
-    if (phaseRef.current === "shown") skip();
-  }, [skip]);
-  const goBack = React.useCallback(() => navigationRef.current.previousItem(), []);
+    if (phaseRef.current === "shown") navigationRef.current.nextItem();
+  }, []);
+  /** Shows on Stash's own buttons whether they work. The disabled attribute would drop their focus, and shortcuts with it. */
+  const markSkipButtons = React.useCallback(() => {
+    const off = String(!navigationRef.current.canSkip);
+    tileRef.current?.querySelectorAll(".vjs-skip-button").forEach(button => button.setAttribute("aria-disabled", off));
+  }, []);
   useTvMode(tileRef, playback.tvMode && phase === "shown" ? playback.tvModeDuration : null, advance);
   audioStateRef.current = audio;
   onAudioStateChangeRef.current = onAudioStateChange;
@@ -108,8 +123,7 @@ export function LoadedNativePlayer({
     let seekSent = false;
     // A transcode loads again to seek, so the picture is there once the player can go on from the requested start.
     const reportReady = () => {
-      if (phaseRef.current === "waiting" && seekSent && usable(player) && !player.seeking() && player.readyState() >= 3)
-        onReadyRef.current();
+      if (seekSent && usable(player) && !player.seeking() && player.readyState() >= 3) onReadyRef.current();
     };
     const handleCanPlay = () => {
       reportReady();
@@ -208,12 +222,16 @@ export function LoadedNativePlayer({
       });
     };
     attachPlayer();
-    const observer = observeSubtree(tile, attachPlayer);
+    const observer = observeSubtree(tile, () => {
+      attachPlayer();
+      // The player adds its buttons once it is ready.
+      markSkipButtons();
+    });
     return () => {
       observer.disconnect();
       detachPlayer();
     };
-  }, [initialTimestamp, item.playbackRange, advance, playerId]);
+  }, [initialTimestamp, item.playbackRange, advance, markSkipButtons, playerId]);
   React.useEffect(() => {
     const tile = tileRef.current;
     if (!tile) return;
@@ -236,7 +254,9 @@ export function LoadedNativePlayer({
         volume: Number.isFinite(nextVolume) ? nextVolume : audioStateRef.current.volume,
       };
       audioStateRef.current = nextAudioState;
-      if (phaseRef.current !== "waiting") onAudioStateChangeRef.current(nextAudioState);
+      if (phaseRef.current === "waiting") return;
+      const chosen = nextAudioState.muted && blockedRef.current;
+      onAudioStateChangeRef.current(chosen ? { ...nextAudioState, muted: chosen.muted } : nextAudioState);
     };
     const detachPlayer = () => {
       player?.off?.("volumechange", handleVolumeChange);
@@ -268,6 +288,7 @@ export function LoadedNativePlayer({
     const player = tileRef.current?.querySelector<VideoPlayerElement>("video-js")?.player;
     if (usable(player)) applyAudio(player, audio);
   }, [audio.muted, audio.volume]);
+  React.useEffect(markSkipButtons, [canSkip]);
   const wasWaiting = React.useRef(waiting);
   React.useLayoutEffect(() => {
     if (wasWaiting.current && !waiting) {

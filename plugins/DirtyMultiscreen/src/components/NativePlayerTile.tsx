@@ -55,8 +55,8 @@ function SceneVideo({ useFindScene, ...props }: SceneVideoProps) {
   const failed = !sceneQuery.loading && (!!sceneQuery.error || !sceneQuery.data?.findScene);
   React.useEffect(() => {
     // Nothing better will come, so the message replaces the video on show.
-    if (failed && waiting) onReady();
-  }, [failed, waiting]);
+    if (failed) onReady();
+  }, [failed]);
   if (sceneQuery.loading) {
     if (waiting) return null;
     return (

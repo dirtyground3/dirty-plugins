@@ -1193,6 +1193,41 @@ body:has(.ms-scene-search-backdrop) > div > .popover {
   text-decoration: underline;
 }
 
+/* The browser refused sound: an offer in the middle of the screen that lost it, or of the grid when several did. A
+   narrow screen puts the ? under the button. */
+.ms-sound-note {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dirty-ui-space-2);
+  width: max-content;
+  max-width: 100%;
+  transform: translate(-50%, -50%);
+}
+
+.ms-sound-note .dirty-ui-button {
+  box-shadow: var(--dirty-ui-shadow);
+  white-space: nowrap;
+}
+
+.ms-sound-help {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  color: var(--dirty-ui-text);
+  background: var(--dirty-ui-surface-raised);
+  box-shadow: var(--dirty-ui-shadow);
+  font-weight: 700;
+}
+
 /* The main buttons stand in a row in the top-right corner: the O counter, the menu, then Close at the corner, so the
    O counter leaving moves nothing. */
 .ms-floating {
@@ -1438,6 +1473,12 @@ body:has(.ms-scene-search-backdrop) > div > .popover {
   pointer-events: none;
   filter: drop-shadow(0 0 0.2rem rgba(0, 0, 0, 0.8));
   animation: ms-next-loading-turn 1s linear infinite;
+}
+
+/* Next and Previous wait until the video they moved to can play. */
+.ms-native-tile .vjs-skip-button[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.35;
 }
 
 @keyframes ms-next-loading-turn {

@@ -31,6 +31,8 @@ export interface Divider {
   extent: number;
   /** Where the line sits, as a share of its split. */
   share: number;
+  /** Where it would give the two parts beside it the same size. */
+  middle: number;
 }
 /** A corner of a screen with a line on both of its sides, so dragging it changes the screen's width and height. */
 export interface Corner {
@@ -261,7 +263,15 @@ function shareBoxes(
   node: CustomNode,
   box: Edges,
   place: (pane: number, box: Edges) => void,
-  boundary?: (path: number[], at: number, axis: Axis, line: Edges, extent: number, share: number) => void,
+  boundary?: (
+    path: number[],
+    at: number,
+    axis: Axis,
+    line: Edges,
+    extent: number,
+    share: number,
+    middle: number,
+  ) => void,
   path: number[] = [],
 ) {
   if (!isSplit(node)) {
@@ -287,6 +297,7 @@ function shareBoxes(
         row ? { ...box, left: to, right: to } : { ...box, top: to, bottom: to },
         extent,
         used / sum,
+        (used + (node.children[index + 1].size - child.size) / 2) / sum,
       );
     shareBoxes(child, row ? { ...box, left: from, right: to } : { ...box, top: from, bottom: to }, place, boundary, [
       ...path,
@@ -342,8 +353,8 @@ export function customDividers(
     tree,
     { left: 0, top: 0, right: width, bottom: height },
     () => {},
-    (path, at, axis, line, extent, share) => {
-      dividers.push({ path, at, axis, extent, share, x: 0, y: 0, length: 0 });
+    (path, at, axis, line, extent, share, middle) => {
+      dividers.push({ path, at, axis, extent, share, middle, x: 0, y: 0, length: 0 });
       lines.push(line);
     },
   );
@@ -459,6 +470,16 @@ export function moveDivider(
   before.size += delta;
   after.size -= delta;
   return restoreClosed(tidy(tree)!, layout, closed);
+}
+
+/** Gives the two parts beside a line the same size, unless they already look the same. */
+export function halveDivider(
+  layout: CustomLayout,
+  closed: readonly number[],
+  { path, at, extent, share, middle }: Divider,
+): CustomLayout {
+  const fraction = middle - share;
+  return Math.abs(fraction) * extent < 1 ? layout : moveDivider(layout, closed, path, at, fraction, extent, false);
 }
 
 /** Moves an open screen beside another one or to an outer edge of the grid. */
