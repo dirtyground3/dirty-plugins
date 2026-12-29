@@ -29,7 +29,7 @@ jobs:
       pending: ${{ steps.candidate.outputs.pending }}
     steps:
       - name: Check out prerelease
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: prerelease
           fetch-depth: 0
@@ -61,7 +61,7 @@ jobs:
     steps:
       # By name, so nothing an event carries picks the code; the Release step checks the commit.
       - name: Check out prerelease
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: prerelease
           fetch-depth: 0
