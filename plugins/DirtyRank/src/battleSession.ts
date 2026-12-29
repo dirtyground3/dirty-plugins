@@ -195,8 +195,8 @@ export function useBattleSession(props: { routeDetails: { categoryId?: string };
             throw new Error(
               gauntletTarget
                 ? "No enabled box with a category includes " +
-                  (gauntletTarget.name || "this performer") +
-                  ". Check the box filters in DirtyRank settings."
+                    (gauntletTarget.name || "this performer") +
+                    ". Check the box filters in DirtyRank settings."
                 : "Enable a box with at least one category in DirtyRank settings.",
             );
           }

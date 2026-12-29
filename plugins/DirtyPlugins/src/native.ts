@@ -7,9 +7,9 @@ const bundleLoads: Record<string, Promise<unknown>> = {};
 function loadable(name: string) {
   return Boolean(
     PluginApi.utils &&
-      typeof PluginApi.utils.loadComponents === "function" &&
-      PluginApi.loadableComponents &&
-      PluginApi.loadableComponents[name],
+    typeof PluginApi.utils.loadComponents === "function" &&
+    PluginApi.loadableComponents &&
+    PluginApi.loadableComponents[name],
   );
 }
 /** Load one lazy bundle once; a failed load may be retried. */

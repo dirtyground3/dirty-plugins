@@ -109,27 +109,23 @@ export function rewindStats(scenes: StatsScene[], year: number, now: Date) {
     topScenes: [...rows]
       .sort(byActivity)
       .slice(0, TOP)
-      .map(
-        ({ scene, plays, os }): RewindEntry => ({
-          id: String(scene.id),
-          name: String(scene.title || "Scene #" + scene.id),
-          image: scene.paths?.screenshot || "",
-          plays,
-          os,
-        }),
-      ),
+      .map(({ scene, plays, os }): RewindEntry => ({
+        id: String(scene.id),
+        name: String(scene.title || "Scene #" + scene.id),
+        image: scene.paths?.screenshot || "",
+        plays,
+        os,
+      })),
     topPerformers: Array.from(cast.values())
       .sort(byActivity)
       .slice(0, TOP)
-      .map(
-        ({ performer, plays, os }): RewindEntry => ({
-          id: String(performer.id),
-          name: String(performer.name || "Performer #" + performer.id),
-          image: performer.image_path || "",
-          plays,
-          os,
-        }),
-      ),
+      .map(({ performer, plays, os }): RewindEntry => ({
+        id: String(performer.id),
+        name: String(performer.name || "Performer #" + performer.id),
+        image: performer.image_path || "",
+        plays,
+        os,
+      })),
     themes: Array.from(tags.values())
       .filter(tag => lead(tag) > 0 && !NO_THEME.test(tag.name.trim()))
       .sort((a, b) => lead(b) - lead(a))

@@ -92,8 +92,7 @@ export interface SessionQueue {
 }
 /** What a screen's own queue plays: a search's filters, sort and page size, or the session its screen came from. */
 export type OwnQueue =
-  | { condition: SearchCondition; session?: undefined }
-  | { session: SessionQueue; condition?: undefined };
+  { condition: SearchCondition; session?: undefined } | { session: SessionQueue; condition?: undefined };
 export type CatalogQueue = OwnQueue & { pageCount: number };
 export interface CatalogChoice {
   condition: SearchCondition;
@@ -137,12 +136,7 @@ export interface PluginList {
   label: string;
 }
 type SelectionSource =
-  | "selection"
-  | "marker-selection"
-  | "performer-selection"
-  | "studio-selection"
-  | "tag-selection"
-  | "group-selection";
+  "selection" | "marker-selection" | "performer-selection" | "studio-selection" | "tag-selection" | "group-selection";
 export type LaunchContext =
   | PluginList
   | { source: SelectionSource; selectedIds: string[] }

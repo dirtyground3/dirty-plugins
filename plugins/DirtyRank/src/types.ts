@@ -88,23 +88,22 @@ export interface RankSettingsSectionProps {
   estimateError?: boolean;
 }
 
-export interface RankSettings
-  extends Omit<
-    RankSettingsDraft,
-    | "leaderboardTopCount"
-    | "leaderboardPerformerCount"
-    | "overallPower"
-    | "groupTopCount"
-    | "groupTopDeviation"
-    | "groupNextCount"
-    | "groupNextDeviation"
-    | "groupRestDeviation"
-    | "initialRating"
-    | "initialDeviation"
-    | "evidenceWeight"
-    | "deviationFloor"
-    | "provisionalDeviation"
-  > {
+export interface RankSettings extends Omit<
+  RankSettingsDraft,
+  | "leaderboardTopCount"
+  | "leaderboardPerformerCount"
+  | "overallPower"
+  | "groupTopCount"
+  | "groupTopDeviation"
+  | "groupNextCount"
+  | "groupNextDeviation"
+  | "groupRestDeviation"
+  | "initialRating"
+  | "initialDeviation"
+  | "evidenceWeight"
+  | "deviationFloor"
+  | "provisionalDeviation"
+> {
   leaderboardTopCount: number;
   leaderboardPerformerCount: number;
   overallPower: number;

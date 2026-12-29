@@ -79,7 +79,7 @@ const SPRITE_COLORS: Record<string, string> = {
 export function sprite(rows: string[], className?: string) {
   const runs: Record<string, string> = {};
   rows.forEach((row, y) => {
-    for (let x = 0; x < row.length; ) {
+    for (let x = 0; x < row.length;) {
       const color = row[x];
       let width = 1;
       while (row[x + width] === color) width++;

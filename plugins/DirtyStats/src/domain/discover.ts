@@ -38,15 +38,13 @@ export function costarQuestion(library: ReturnType<typeof libraryFavorites>, kno
 
 export function suggestions(library: ReturnType<typeof libraryFavorites>, answer: CostarAnswer[]) {
   const favorites = new Map(library.performers.map(performer => [performer.remote, performer]));
-  return answer.map(
-    (costar): Suggestion => ({
-      id: costar.id,
-      name: costar.name,
-      url: "https://stashdb.org/performers/" + costar.id,
-      image: costar.image && costar.image + "?size=600",
-      scenes: costar.scenes,
-      career: costar.since ? costar.since + "–" + (costar.until || "now") : "",
-      favorites: costar.with.flatMap(id => favorites.get(id) || []),
-    }),
-  );
+  return answer.map((costar): Suggestion => ({
+    id: costar.id,
+    name: costar.name,
+    url: "https://stashdb.org/performers/" + costar.id,
+    image: costar.image && costar.image + "?size=600",
+    scenes: costar.scenes,
+    career: costar.since ? costar.since + "–" + (costar.until || "now") : "",
+    favorites: costar.with.flatMap(id => favorites.get(id) || []),
+  }));
 }

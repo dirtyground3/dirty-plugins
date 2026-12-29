@@ -82,25 +82,23 @@ export function highlightLists(scenes: StatsScene[], now: Date, period = "month"
     return bars;
   };
   const sceneCards = (label: string, ranked: Row[], detail: (row: Row) => string, withPulse = false) =>
-    ranked.slice(0, LIMIT).map(
-      (row): Highlight => ({
-        label,
-        entity: "scenes",
-        id: String(row.scene.id),
-        name: String(row.scene.title || "Scene #" + row.scene.id),
-        detail: detail(row),
-        image: row.scene.paths?.screenshot || "",
-        rating: row.rating / 10,
-        recent: row.recent,
-        ever: row.ever,
-        people: (row.scene.performers || []).map(person => ({
-          id: String(person.id),
-          name: String(person.name || "Performer #" + person.id),
-          image: person.image_path || "",
-        })),
-        pulse: withPulse ? pulse(row) : [],
-      }),
-    );
+    ranked.slice(0, LIMIT).map((row): Highlight => ({
+      label,
+      entity: "scenes",
+      id: String(row.scene.id),
+      name: String(row.scene.title || "Scene #" + row.scene.id),
+      detail: detail(row),
+      image: row.scene.paths?.screenshot || "",
+      rating: row.rating / 10,
+      recent: row.recent,
+      ever: row.ever,
+      people: (row.scene.performers || []).map(person => ({
+        id: String(person.id),
+        name: String(person.name || "Performer #" + person.id),
+        image: person.image_path || "",
+      })),
+      pulse: withPulse ? pulse(row) : [],
+    }));
 
   const cast = new Map<string, { performer: StatsPerformer; recent: Activity; scenes: number }>();
   for (const row of rows)
@@ -129,21 +127,19 @@ export function highlightLists(scenes: StatsScene[], now: Date, period = "month"
     stars: Array.from(cast.values())
       .sort((a, b) => activityScore(b.recent) - activityScore(a.recent) || b.scenes - a.scenes)
       .slice(0, LIMIT)
-      .map(
-        ({ performer, recent, scenes }): Highlight => ({
-          label: "Performer of the " + period,
-          entity: "performers",
-          id: String(performer.id),
-          name: String(performer.name || "Performer #" + performer.id),
-          detail: activityText(recent) + " · " + plural(scenes, "scene"),
-          image: performer.image_path || "",
-          rating: 0,
-          recent,
-          ever: recent,
-          people: [],
-          pulse: [],
-        }),
-      ),
+      .map(({ performer, recent, scenes }): Highlight => ({
+        label: "Performer of the " + period,
+        entity: "performers",
+        id: String(performer.id),
+        name: String(performer.name || "Performer #" + performer.id),
+        detail: activityText(recent) + " · " + plural(scenes, "scene"),
+        image: performer.image_path || "",
+        rating: 0,
+        recent,
+        ever: recent,
+        people: [],
+        pulse: [],
+      })),
     again: sceneCards("Worth another look", [...neglected.slice(turn), ...neglected.slice(0, turn)], row =>
       row.last ? "Last played " + ago(daysSince(row.last)) : "Never played",
     ),

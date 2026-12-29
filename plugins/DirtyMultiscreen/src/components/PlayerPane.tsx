@@ -31,27 +31,26 @@ import type { MenuPoint } from "./ScreenMenu";
 import { PaneHeader } from "./SceneSearch";
 import { useHeldVideo } from "./useHeldVideo";
 
-interface PaneProps
-  extends Pick<
-    GridProps,
-    | "nativePlayer"
-    | "holdVideos"
-    | "soundBlocked"
-    | "playback"
-    | "resets"
-    | "useFindScene"
-    | "continuation"
-    | "editing"
-    | "onFinishEditing"
-    | "moveWithoutEditing"
-    | "rightClickOptions"
-    | "fitVideos"
-    | "searchSession"
-    | "findPage"
-    | "readDrop"
-    | "findPerformer"
-    | "screenButtons"
-  > {
+interface PaneProps extends Pick<
+  GridProps,
+  | "nativePlayer"
+  | "holdVideos"
+  | "soundBlocked"
+  | "playback"
+  | "resets"
+  | "useFindScene"
+  | "continuation"
+  | "editing"
+  | "onFinishEditing"
+  | "moveWithoutEditing"
+  | "rightClickOptions"
+  | "fitVideos"
+  | "searchSession"
+  | "findPage"
+  | "readDrop"
+  | "findPerformer"
+  | "screenButtons"
+> {
   playlist: Item[];
   /** The offer to turn on the sound, when only this screen lost it. */
   soundNote: R.ReactNode;
