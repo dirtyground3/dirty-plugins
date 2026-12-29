@@ -2,6 +2,13 @@
 
 Newest first. Each GitHub Release of DirtyMultiscreen uses the entry that names its version.
 
+- **DirtyMultiscreen 1.2.4:** videos with sound no longer start paused, and a double-click evens out two screens.
+  - After a refresh, a browser that blocks sound left your screens with sound paused. They now start muted, with a **Turn
+    on sound** button for five seconds. A click or key press later turns the sound on too.
+  - The **?** beside that button explains the browser setting that lets your screens always start with sound.
+  - Double-click the edge between two screens to give both the same size. On a corner, it does so for both edges.
+  - **Next** and **Previous** are off while a screen's video loads, so extra clicks no longer skip videos.
+
 - **DirtyMultiscreen 1.2.3:** play scene lists that use another plugin's filters.
   - A Scenes page filtered or sorted by another plugin, such as Stash Curator's **Curator Lane** and **Curator Appeal**,
     now opens in DirtyMultiscreen, and the header button counts its scenes. Before, it failed with "Stash returned HTTP
