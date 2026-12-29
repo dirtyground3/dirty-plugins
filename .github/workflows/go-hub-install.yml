@@ -73,9 +73,6 @@ jobs:
         working-directory: native/dirtyplugins
         run: go test ./...
 
-      - name: Exercise the staged hub
-        run: cd tests && python -B -m unittest -v test_dirty_plugins_contract test_dirty_multiscreen_grids test_dirty_rank test_dirty_tasks_sources test_dirty_tasks_organization
-
       - name: Install check, ./dirty-plugins-hub
         if: ${{ !cancelled() && steps.download.outcome == 'success' }}
         run: python -B tests/go_hub_install_probe.py --binary "$RUNNER_TEMP/$STASH_ASSET"

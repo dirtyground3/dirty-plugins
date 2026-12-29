@@ -643,7 +643,7 @@ plugins/
 ├── DirtyTasks/          # organization, additional encodes and tag updates
 └── DirtyUI/             # theme, cards, menu bar and filter bar for Stash's own pages
 native/dirtyplugins/     # Go module of the server program all plugins share
-tests/                   # JavaScript and Python suites, opt-in Stash fixtures
+tests/                   # JavaScript suites, opt-in Stash fixtures
 scripts/                 # staged build, settings generator and plugin registry
 schemas/                 # authored settings metadata shared by manifests, TS and Go
 .build/plugins/          # generated installable output (ignored)
@@ -664,18 +664,18 @@ Open work is tracked in [TODO.md](TODO.md); contributor conventions are in
 
 ## Development and publishing
 
-Install Node.js, Go (the version in `native/dirtyplugins/go.mod`) and Python 3.9+,
-then run the test suite from the repository root:
+Install Node.js and Go (the version in `native/dirtyplugins/go.mod`), then run the
+test suite from the repository root:
 
 ```powershell
 npm ci
 npm test
 ```
 
-`npm test` builds once, checks types and formatting, and runs the Go tests,
-the JavaScript suites (through `node --test`) and the Python suites. Use
-`npm run test:go`, `npm run test:js` or `npm run test:python` for focused runs. Direct Node or Python test-file
-invocations need `npm run build` first, and again after changing source:
+`npm test` builds once, checks types and formatting, and runs the Go tests and
+the JavaScript suites (through `node --test`). Use `npm run test:go` or
+`npm run test:js` for focused runs. Running a test file directly needs
+`npm run build` first, and again after changing source:
 helpers reject missing staging but cannot detect a stale build. `npm run format`
 applies the formatter to TypeScript sources, scripts and JavaScript tests. See
 [tests/README.md](tests/README.md) for test paths and fixtures.

@@ -488,7 +488,7 @@ own operations. The hub uses the existing `dirty_multiscreen_grids` and
 flag marks autosaves. A grid's session and a layout's tree are stored as the
 JSON text the browser sent. The row limits come from the Multiscreen settings schema.
 Domain tests compile modules on demand; UI tests execute the final browser bundle;
-Go tests and `tests/test_dirty_multiscreen_grids.py` cover the tables and the protocol.
+Go tests cover how the server checks, saves and trims grids and layouts.
 An opt-in isolated Stash fixture uses synthetic media only:
 
 ```powershell

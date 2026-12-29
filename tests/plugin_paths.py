@@ -2,12 +2,11 @@
 import json
 import os
 import platform
-import shutil
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# -B on discovery is not inherited by child processes.
+# -B is not inherited by child processes.
 sys.dont_write_bytecode = True
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 _registry = json.loads((ROOT / "scripts/plugin-registry.json").read_text(encoding="utf-8"))
@@ -54,13 +53,3 @@ def program_path(package):
     if not path.is_dir():
         raise RuntimeError("Missing staged program: " + str(path) + ". Run `npm run build`.")
     return path
-
-
-def install_program(plugins):
-    """Copy this system's staged Go program where its package belongs in a plugins folder."""
-    package = program_package()
-    source = program_path(package) / "dirty-plugins-hub" if package else runtime_path("DirtyPlugins", "dirty-plugins-hub.exe")
-    target = plugins / (package or "dirtyPlugins") / source.name
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy(source, target)
-    return target

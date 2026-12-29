@@ -8,9 +8,9 @@ npm test
 ```
 
 `npm test` builds installable output once, runs the strict TypeScript check and
-the formatting check, `go vet` and the Go tests, then every JavaScript suite and
-Python unittest discovery. Python 3.9+ (as `python`), Node.js and Go must be available on PATH. The steps are
-chained, so the first failing step ends the run; use the focused commands below
+the formatting check, `go vet` and the Go tests, then every JavaScript suite.
+Node.js and Go must be available on PATH; the opt-in Stash checks and the package
+commands below also need Python 3.9+ (as `python`). The steps are chained, so the first failing step ends the run; use the focused commands below
 to run a later step on its own. TypeScript is development tooling only; Stash
 users install generated packages without Node, Go or runtime npm dependencies.
 
@@ -21,10 +21,8 @@ npm run typecheck
 npm run format:check # npm run format rewrites the files
 npm run test:go
 npm run test:js
-npm run test:python
-npm run build # release staging; required before direct Node/Python test-file invocations
+npm run build # release staging; required before running a test file directly
 node tests/test_dirty_rank_media.js
-python -B -m unittest discover -s tests -p test_dirty_tasks_organization.py -v
 ```
 
 JavaScript suites run through Node's own test runner:
@@ -34,9 +32,9 @@ crashing file makes the run fail and later files still execute. Suites are
 plain scripts built on `node:assert`, so `node tests/<suite>.js` runs one
 directly. Helper files must use a different filename prefix.
 
-The Python suites and fixtures drive the staged program as Stash does: one request
-on stdin, one JSON answer. The database, Multiscreen grids, Rank, file organization
-and stash-box sources each have a suite; `go test` covers the parts below them.
+The Go tests sit beside the code in `native/dirtyplugins`. Those for file moves, tag and
+performer updates, saved grids and votes send each operation through its plugin's `Run` with real files and databases in a temporary folder; only the answers of Stash and of a stash-box
+are made up. `program_test.go` and `launcher_test.go` run the whole program and its launcher.
 
 Each plugin has a fuzz test: a rule that holds for any input. The Go ones (`fuzz_test.go`) check only
 their examples in `go test`. To look for new failures, name one and its package:
@@ -63,9 +61,7 @@ Rebuild after changing plugin source, schemas or scripts: tests read
   plugin's aggregated staged assets.
 - `plugin_paths.js` and `plugin_paths.py` distinguish `runtimePath`/`runtime_path`
   under `.build/plugins/` from `sourcePath`/`source_path` under authored `plugins/`.
-  Missing staging produces an error asking for `npm run build`. In Python,
-  `install_program(plugins)` copies this system's staged Go program to its place in a
-  plugins folder.
+  Missing staging produces an error asking for `npm run build`.
 - `plugin_paths.js` also compiles TypeScript modules on demand with the build's
   own esbuild options, so no test modules are staged or listed in the registry:
   `compileSource(plugin, entry, { contents, external })` returns CommonJS code,
@@ -99,9 +95,7 @@ Rebuild after changing plugin source, schemas or scripts: tests read
   render the organization and encoding components directly. Only the staged
   DirtyTasks entry registers a plugin. `test_dirty_tasks_ui.js` and the hub UI
   suite check that registration, section saves and unsaved-change protection
-  across tabs. `test_dirty_tasks_organization.py` checks
-  settings, previews, file moves and recovery on a disposable library, and
-  `test_dirty_tasks_sources.py` tag and performer updates from a fake stash-box.
+  across tabs.
 - `stash_fixture.py` holds what the opt-in Stash suites share: the isolated Stash,
   its arguments (`--serve`, `--stop-file`, `--development`), plugin operations and
   the served-bundle check.
@@ -129,7 +123,7 @@ Rebuild after changing plugin source, schemas or scripts: tests read
   plugins without generated files or images, and deletes the copy on exit:
   `python -B tests/library_copy_fixture.py --binary /path/to/stash`. Stop it
   with Ctrl+C or `--stop-file <path>`. Anything that writes files stays on the
-  synthetic fixtures; `test_library_copy_fixture.py` covers the redirection.
+  synthetic fixtures.
 - `test_dirty_settings_draft.js` imports the typed shared hook with injectable
   host hooks and timers. It checks raw invalid values, in-flight edits/reverts,
   ordered revisions, failure/retry/reload, stale loads and unmount cleanup.
@@ -188,9 +182,7 @@ Rebuild after changing plugin source, schemas or scripts: tests read
   player/streaming identities and player/listener/observer
   cleanup of unmounted components. Edit mode covers per-screen flip, loop and
   fill, the grid picker and its confirmation, and screens swapped by click or
-  drag. Saved grids run against a stand-in backend in the harness, and
-  `test_dirty_multiscreen_grids.py` checks the real table, limits, the raw
-  protocol and public error messages in a temporary database. The opt-in fixture is
+  drag. Saved grids run against a stand-in backend in the harness. The opt-in fixture is
   `python -B tests/test_dirty_multiscreen_stash_integration.py --binary /path/to/stash`:
   synthetic scene/marker/performer/studio contexts, native order/counts,
   HTTP seeking, byte/entity preservation and the exact served bundle.
@@ -247,7 +239,7 @@ text-matching tests are now enforced where they apply: the build rejects plugin
 source that calls `fetch("/graphql")` or parses the capture parameters itself,
 bundles that import React, another plugin or an undeclared package, and
 manifests without the hub dependency; `npm run typecheck` enforces the hub's
-typed API. `test_capture_styles.py` keeps the one stylesheet check that
+typed API. `test_capture_styles.js` keeps the one stylesheet check that
 protects privacy: capture mode must hide media and private paths.
 Exercise queues, undo, cancellation and navigation through real controllers or
 components with explicit scenario assertions. The transport suite instantiates

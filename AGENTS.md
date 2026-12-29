@@ -22,7 +22,7 @@ plugins/
 ├── DirtyTasks/          # file organization, additive encoding and tag updates
 └── DirtyUI/             # theme, cards, menu bar and filter bar for Stash's own pages (AGPL-3.0)
 native/dirtyplugins/     # Go module of the one server program, dirty-plugins-hub
-tests/                   # Node test suites, Python unittest and opt-in Stash fixtures
+tests/                   # Node test suites and opt-in Stash fixtures
 scripts/                 # staged build, settings generator and plugin registry
 schemas/                 # authored settings metadata, one <pluginId>.settings.json each
 types/                   # the only global TypeScript declarations
@@ -223,7 +223,8 @@ ui:
 - Every build compiles the program for all five targets. Start the `Go hub install check`
   workflow by hand only after changing the launcher, the packaging or how the program is
   installed; no release waits for it otherwise.
-- Python runs only tests and the ZIP packaging script, never plugin code.
+- Python runs only the opt-in Stash checks and the packaging scripts, never plugin code. Write new
+  tests in Go or JavaScript.
 
 ## DirtyUI conventions
 
@@ -280,7 +281,7 @@ before Stats uses the Lines series.
 
 ## Testing
 
-Run the suite from the repository root, with Node, Go and Python on PATH:
+Run the suite from the repository root, with Node and Go on PATH:
 
 ```powershell
 npm ci
@@ -288,9 +289,9 @@ npm test
 ```
 
 `npm test` builds once, then runs typecheck, the format check, `go vet` and
-`go test`, every `tests/test_*.js` suite through `node --test`, and Python unittest discovery.
-Focused npm test commands also prepare staging. Direct Node/Python test-file
-invocations require `npm run build` first, and again after changing source: a
+`go test`, and every `tests/test_*.js` suite through `node --test`.
+Focused npm test commands also prepare staging. Running a test file directly
+requires `npm run build` first, and again after changing source: a
 missing build fails clearly, a stale one is not detected. Runtime tests use
 staged path helpers; module tests compile authored source on demand. See
 `tests/README.md` for details.
