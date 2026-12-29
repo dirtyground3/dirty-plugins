@@ -26,7 +26,7 @@ a shared SQLite database, and is installed automatically as a dependency.
 | [DirtyRank](plugins/DirtyRank/) | Ranks performers in boxes chosen by Stash filters through category battles: one editable verdict from -3 to 3 per pair, ratings fitted to every verdict, battles ordered by the information they add, Gauntlet mode and leaderboards. | 1.2.1 |
 | [DirtyMultiscreen](plugins/DirtyMultiscreen/) | Plays scenes or markers in a configurable, immersive multi-pane grid. | 1.2.3 |
 | [DirtyFileExtractor](plugins/DirtyFileExtractor/) | Copies selected scene or image files and extracts selected markers as precisely bounded MP4 clips without changing the originals. | 1.2.1 |
-| [DirtyTasks](plugins/DirtyTasks/) | Organizes files, creates additional encoded versions on the same scene, updates scene tags and performer details with independent action triggers, and backs up library data. | 1.2.1 |
+| [DirtyTasks](plugins/DirtyTasks/) | Organizes files, creates additional encoded versions on the same scene, updates scene tags and performer details with independent action triggers, and backs up library data. | 1.2.2 |
 | [DirtyCaptions](plugins/DirtyCaptions/) | Displays embedded text subtitles and filters scenes by embedded caption tracks without separate subtitle files or video re-encoding. | 1.2.0 |
 | [DirtyUI](plugins/DirtyUI/) | Gives Stash's own pages the suite theme, with cards, a menu bar and a filter bar you can arrange. | 1.0.1 |
 | [DirtyPlugins](plugins/DirtyPlugins/) | Required shared runtime, settings hub, suite theme, and database owner. Installed automatically. | 1.2.5 |
@@ -253,7 +253,8 @@ capture.
 - Optional updates of scene tags and performer details from a selected stash-box source,
   each merging with or replacing existing values, with bounded lookups, a one-day
   successful-check cache and **Refresh** buttons.
-- File organization, Catalogue, Encoding and Backup each have a tab with independent
+- A short guide shows how it works on your first visit, using the page's own buttons.
+- File organization, Encoding, Catalogue and Backup each have a tab with independent
   settings history. Use Ctrl+Z to undo and Ctrl+Y to redo edits on the current tab.
   Catalogue, Encoding and Backup settings autosave. File strategies keep explicit approval.
   Each action and encoding rule selects its own Manual, after Scan or after Identify trigger
@@ -267,6 +268,7 @@ capture.
 - **Back up library data** writes one zip with the Stash database and, by choice, blobs,
   `config.yml`, custom CSS/JS/locales, scrapers and DirtyPlugins' database. It has its own
   folder, keeps the newest backups you choose, and runs manually, after Scan/Identify or on a schedule.
+  Unless you choose otherwise, it runs every Monday and keeps the newest two.
 
 [DirtyTasks documentation and upgrade instructions](plugins/DirtyTasks/).
 
@@ -382,8 +384,8 @@ tab there.
   machine or container running Stash.
 - **DirtyTasks organization:** configure the folder and filename rows, select **Preview**,
   review it, then confirm in **Run…** to save, run, or approve automation.
-- **DirtyTasks encoding:** add a rule, choose its scenes and profile,
-  then **Preview** before the first run.
+- **DirtyTasks encoding:** enable one of the two rules or add your own, choose its scenes
+  and profile, then **Preview** before the first run.
 - **DirtyCaptions:** open a scene and use its native **CC** menu. Set a preferred
   language or turn off automatic caption display in its settings tab.
 - **DirtyUI:** pick a look for the cards; **Fine-tune** has the rest.

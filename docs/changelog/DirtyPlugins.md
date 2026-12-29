@@ -6,6 +6,7 @@ Newest first. Each GitHub Release of DirtyPlugins uses the entry that names its 
   - In the DirtyTasks settings, **Use filter** could not be clicked, so the filter of a rule could not be changed.
   - Every window with Stash's filters now has the same look: the search, saved filters, the filter button and the
     filters in use.
+  - The tabs of the plugins are in alphabetical order, after **General**.
 
 - **DirtyPlugins 1.2.4:** DirtyFileExtractor can extract a scene titled "NUL" on Windows.
   - Windows keeps a few names, such as NUL, for devices and refuses a folder with that name. With

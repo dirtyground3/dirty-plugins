@@ -2,6 +2,20 @@
 
 Newest first. Each GitHub Release of DirtyTasks uses the entry that names its version.
 
+- **DirtyTasks 1.2.2:** a guide for your first visit, safer starting settings and a weekly backup.
+  - The first time you open DirtyTasks, a short guide points at the page's own buttons and explains them. The **?** beside
+    the tabs opens it again.
+  - **Back up library data** now runs every Monday at 03:00, also for you if you never chose a trigger in DirtyTasks.
+  - Only the newest two backups are kept, unless you changed the backup settings before. The next backup then deletes the
+    older DirtyTasks backups in that folder. To keep more, change **Keep newest backups** in the **Backup** tab first; 0
+    keeps them all.
+  - The last folder or filename rule can go without a filter. It then takes every scene the other rules left.
+  - In a new installation, moving files is off until you turn it on, and a last folder rule sends all other scenes to
+    `unknown`. Encoding has two rules to start from, both disabled: one for high-bitrate videos and one for repairs.
+  - The list of files to encode shows the current and the new bitrate, such as **21 → ~12 Mbps**.
+  - New repair profiles use the quick check. **Every frame** is still there.
+  - **Encoding** comes before **Catalogue**, and **Reload sources** is the last entry in the list of sources.
+
 - **DirtyTasks 1.2.1:** long lists of scenes and performers load faster. Two of the plugin's style rules made the browser
   work through every card again when more were added. Nothing looks different.
 

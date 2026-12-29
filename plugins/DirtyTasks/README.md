@@ -5,7 +5,10 @@ performer detail updates and library backups.
 It depends on DirtyPlugins and, for encoding, FFmpeg/FFprobe.
 Open **Dirty Plugins → DirtyTasks**.
 
-Switch between **File organization**, **Catalogue**, **Encoding**, **Backup** and **Settings**.
+On your first visit, a short guide points at the page's own buttons and explains
+them. It never changes a setting. The **?** beside the tabs opens it again.
+
+Switch between **File organization**, **Encoding**, **Catalogue** and **Backup**.
 DirtyTasks remembers your last tab. A dot marks tabs with unsaved edits.
 Switching tabs keeps your drafts and previews open. Use **Save** for the file
 strategy. Catalogue, Encoding, Backup and trigger settings save automatically.
@@ -26,6 +29,9 @@ each encoding rule and Back up library data have an independent **Manual only**,
 Triggers autosave. Automatic tasks run on the Stash server. Point to the ⓘ beside a trigger for details. Changing a
 trigger does not launch work. Manual Preview/Run, the Refresh buttons and
 Back up now remain available.
+
+In a new installation, **Back up library data** runs every Monday at 03:00 and
+everything else is **Manual only**.
 
 ### How automatic triggers run
 
@@ -80,6 +86,8 @@ states are preserved. New and duplicated encoding rules start with Manual.
 
 ### Choose where files go
 
+Moving and renaming are off in a new installation: tick the ones you want.
+
 Open **File organization → Move into folders**. The default destination keeps
 each file in its own Stash source. Folder levels start at the source root.
 For example, with `D:\Media` configured as the source, a single `{year}` level
@@ -91,6 +99,10 @@ and **Require all variables used by this rule**. Existing rules keep their
 filters. If a variable is missing for a file, DirtyTasks tries the next rule.
 With the requirement off, missing values become `Unknown` in folder names
 and are skipped in filenames.
+
+A new installation also has a last folder rule, **Everything else**, which sends
+all other scenes to a folder named `unknown`. Delete it to leave those files
+where they are.
 
 Each rule shows the number and percentage of library scenes it matches after
 earlier rules, plus a random example of the current and proposed paths. The
@@ -109,8 +121,9 @@ Preview checks conflicts and free space for the whole plan.
    Use **+ Add folder level** for each subfolder. Use the up and down arrows
    to reorder levels and **×** to remove a level.
    **Final folder** shows the template. Missing values become `Unknown`.
-3. **+ Add destination rule** starts a rule with the default filters. With multiple rules, each
-   needs a filter. Use the arrows in each rule's header to change the order.
+3. **+ Add destination rule** starts a rule with the default filters. Only the
+   last rule can go without a filter; it then takes every scene the others left,
+   and new rules are added above it. Use the arrows in each rule's header to change the order.
    The first match decides where the scene's files go. Files that match no
    rule keep their current folder. Renaming works independently.
 4. Choose **Preview → Show files** to compare current and proposed paths.
@@ -120,14 +133,14 @@ Preview checks conflicts and free space for the whole plan.
 
 For example, put a 4K scene filter first and send those scenes to your archive
 by year. Put a studio filter second and use `{studio}` then `{year}` on another
-source. All other files stay in their current folders.
+source. Without a last rule for everything else, all other files stay in their current folders.
 
 ### Choose how files are named
 
 **Rename files** uses the same kind of ordered rules. Each rule has a name, a
 Stash scene filter and a **Filename pattern**; **+ Insert variable** adds
-values such as `{date}` or `{studio}`. A single rule applies to all scenes
-unless it has a filter, and with multiple rules each needs one. The first
+values such as `{date}` or `{studio}`. Only the last rule can go without a
+filter, to name the files of every scene the others left. The first
 matching rule names the scene's files; scenes that match no rule keep their
 names. If you previously renamed only scenes with a Stash ID, your rule
 already has that filter, and existing approvals stay valid. **Advanced** sets
@@ -193,6 +206,9 @@ below) each follow the same order among themselves, but never compete with the
 others: wherever they are in the list, repairs come first and audio rules take
 the files that the other rules leave unchanged.
 Rules and profiles autosave; new rules are disabled.
+
+A new installation has two rules to start from, both disabled: **Re-encode
+high-bitrate** for videos above 20 Mbps, and **Repair damaged videos**.
 
 ### Profiles
 
@@ -265,7 +281,7 @@ renaming a profile never changes what a rule does.
 
 A **Repair** profile does the least that gives a video without errors:
 
-1. It reads the whole video, and also compares its real length with the length
+1. It checks the video for errors, and also compares its real length with the length
    the file claims, so a two-minute video that shows as four counts as damaged.
    A healthy one is skipped and not checked again until the file changes.
 2. It copies a damaged one into a clean file, without losing quality, and
@@ -276,7 +292,7 @@ A **Repair** profile does the least that gives a video without errors:
 
 Two settings make this quicker:
 
-- **Check → Quick** decodes all the audio but only the keyframes of the video. It
+- **Check → Quick**, the choice for new repair profiles, decodes all the audio but only the keyframes of the video. It
   is often several times faster and still finds videos that were cut off, but it
   can miss small damage between keyframes, also when it checks the result. A
   later full check does not rely on it.
@@ -329,6 +345,7 @@ Select **Preview**, then **Encode** to start a manual run. Each validated output
 source with a distinct name, scanned, and attached to the **same scene**.
 Both files remain on disk and attached. The original remains the primary file
 until you choose otherwise in the finished job's details.
+The list of files shows the current and the new bitrate, such as **21 → ~12 Mbps**.
 Results compare each new file with its original (**Created a 40% smaller
 file**); both files stay on disk, so no space is reclaimed. Outputs must pass stream, dimensions, duration,
 size and decode validation before publication. Generated versions are skipped
@@ -456,7 +473,7 @@ disk, so a backup survives the loss of Stash's drive. It holds:
 
 Every part except the Stash database can be turned off. **Keep newest
 backups** deletes older `dirty-backup-…` zips in that folder after a successful
-backup; 0 keeps them all, and other files are never touched. Settings
+backup. It starts at 2; 0 keeps them all, and other files are never touched. Settings
 autosave; the section shows the last backup and a failed attempt after it.
 
 Generated files, the cache and installed plugins are left out: Generate and the
