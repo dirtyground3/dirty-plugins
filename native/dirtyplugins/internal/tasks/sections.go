@@ -23,13 +23,30 @@ type backupOptions struct {
 	DirtyPlugins  bool   `json:"dirtyPlugins"`
 }
 
-// backupSettings reads the stored section. A value of the wrong type keeps its default.
-func backupSettings(raw []byte) backupOptions {
-	options := defaultBackup
+// readBackup reads the stored section. A value of the wrong type keeps its default. Without a saved
+// limit, the one of the last backup stays: DirtyTasks kept all before it recorded one, and nobody may
+// lose those to a new default. undecided tells that there is no limit yet and no backup either.
+func readBackup(conn *sql.Conn) (options backupOptions, undecided bool, err error) {
+	raw, err := storedSection(conn, "backup")
+	if err != nil {
+		return options, false, err
+	}
+	var last struct {
+		Success *struct {
+			Keep int `json:"keep"`
+		} `json:"success"`
+	}
+	if err := storage.Metadata(conn, backupNamespace, "status", &last); err != nil {
+		return options, false, err
+	}
+	options = defaultBackup
+	if last.Success != nil {
+		options.Keep = last.Success.Keep
+	}
 	json.Unmarshal(raw, &options)
 	options.Folder = strings.TrimSpace(options.Folder)
 	options.Keep = max(0, min(backupKeepMax, options.Keep))
-	return options
+	return options, last.Success == nil && !given(raw), nil
 }
 
 func storedSection(conn *sql.Conn, key string) (json.RawMessage, error) {
@@ -193,16 +210,17 @@ func sectionView(conn *sql.Conn, section string) (any, error) {
 	if err != nil || section == "execution" {
 		return execution, err
 	}
-	raw, err := storedSection(conn, section)
-	if err != nil {
-		return nil, err
-	}
 	switch section {
 	case "encoding":
+		raw, err := storedSection(conn, section)
+		if err != nil {
+			return nil, err
+		}
 		settings, err := decodeEncoding(raw)
 		return settings.project(execution), err
 	case "backup":
-		return backupSettings(raw), nil
+		options, _, err := readBackup(conn)
+		return options, err
 	}
 	return nil, errors.New("Unknown task settings section")
 }

@@ -473,7 +473,8 @@ disk, so a backup survives the loss of Stash's drive. It holds:
 
 Every part except the Stash database can be turned off. **Keep newest
 backups** deletes older `dirty-backup-…` zips in that folder after a successful
-backup. It starts at 2; 0 keeps them all, and other files are never touched. Settings
+backup. A new installation starts at 2. If you already have backups, all are kept until you
+choose a number. 0 keeps them all, and other files are never touched. Settings
 autosave; the section shows the last backup and a failed attempt after it.
 
 Generated files, the cache and installed plugins are left out: Generate and the

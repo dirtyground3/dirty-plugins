@@ -268,7 +268,7 @@ capture.
 - **Back up library data** writes one zip with the Stash database and, by choice, blobs,
   `config.yml`, custom CSS/JS/locales, scrapers and DirtyPlugins' database. It has its own
   folder, keeps the newest backups you choose, and runs manually, after Scan/Identify or on a schedule.
-  Unless you choose otherwise, it runs every Monday and keeps the newest two.
+  Unless you choose otherwise, it runs every Monday. A new installation keeps the newest two.
 
 [DirtyTasks documentation and upgrade instructions](plugins/DirtyTasks/).
 

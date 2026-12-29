@@ -250,3 +250,77 @@ func TestTaskSettingsKeepLegacySectionsAndRevisions(t *testing.T) {
 		}
 	})
 }
+
+// Only a new installation deletes old backups by itself. Whoever has some keeps them all until they choose a limit.
+func TestDefaultLimitNeverDeletesEarlierBackups(t *testing.T) {
+	for name, test := range map[string]struct {
+		earlier int            // backups in the folder before this installation's first one
+		status  map[string]any // what the last backup recorded
+		saved   map[string]any
+		left    int
+		shown   int
+	}{
+		"new installation":                    {left: 2, shown: 2},
+		"backups without their database":      {earlier: 3, left: 6, shown: 0},
+		"backups by a version without limits": {earlier: 3, status: map[string]any{"success": map[string]any{"time": 1, "size": 1, "files": 1}}, left: 6, shown: 0},
+		"only a failed attempt":               {status: map[string]any{"failure": map[string]any{"time": 1, "error": "test"}}, left: 2, shown: 2},
+		"a chosen limit":                      {earlier: 3, saved: map[string]any{"keep": 1}, left: 1, shown: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", "")
+			folder, hubRoot, stashDB := filepath.Join(root, "backups"), filepath.Join(root, "dirtyPlugins"), filepath.Join(root, "stash.sqlite")
+			live, err := sql.Open("sqlite", stashDB)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer live.Close()
+			if _, err := live.Exec("CREATE TABLE scenes (title TEXT)"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(folder, 0700); err != nil {
+				t.Fatal(err)
+			}
+			for i := range test.earlier {
+				if err := os.WriteFile(filepath.Join(folder, "dirty-backup-2026010"+string(rune('1'+i))+"_000000.zip"), []byte("old backup"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			oldCall := call
+			t.Cleanup(func() { call = oldCall })
+			call = func(_ *stash.Connection, _ string, _ map[string]any, target any) error {
+				general := &target.(*stashBackup).Configuration.General
+				general.DatabasePath, general.BackupDirectoryPath = stashDB, folder
+				return nil
+			}
+			if _, err := storage.WithDatabase(hubRoot, func(conn *sql.Conn, _ string) (any, error) {
+				if test.saved != nil {
+					save(t, conn, map[string]any{"backup": test.saved})
+				}
+				if test.status == nil {
+					return nil, nil
+				}
+				return nil, storage.PutMetadata(conn, backupNamespace, "status", test.status)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			at := clock(t, time.Date(2026, 12, 28, 3, 0, 0, 0, time.Local))
+			for range 3 {
+				if _, err := Run("", request(map[string]any{"task": "backup"}), hubRoot, io.Discard); err != nil {
+					t.Fatal(err)
+				}
+				*at = at.AddDate(0, 0, 7)
+			}
+			if backups, err := backupsIn(folder); err != nil || len(backups) != test.left {
+				t.Errorf("%d backups left, want %d: %v, %v", len(backups), test.left, backups, err)
+			}
+			value, err := Run("getTaskSettings", request(map[string]any{"section": "backup"}), hubRoot, io.Discard)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if shown := value.(sectionSnapshot).Settings.(backupOptions).Keep; shown != test.shown {
+				t.Errorf("the page shows a limit of %d, want %d", shown, test.shown)
+			}
+		})
+	}
+}

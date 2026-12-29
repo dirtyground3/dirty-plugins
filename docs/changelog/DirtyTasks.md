@@ -6,9 +6,8 @@ Newest first. Each GitHub Release of DirtyTasks uses the entry that names its ve
   - The first time you open DirtyTasks, a short guide points at the page's own buttons and explains them. The **?** beside
     the tabs opens it again.
   - **Back up library data** now runs every Monday at 03:00, also for you if you never chose a trigger in DirtyTasks.
-  - Only the newest two backups are kept, unless you changed the backup settings before. The next backup then deletes the
-    older DirtyTasks backups in that folder. To keep more, change **Keep newest backups** in the **Backup** tab first; 0
-    keeps them all.
+  - A new installation keeps the newest two backups. If you already have backups, all of them are kept, new ones too,
+    until you choose a number in **Keep newest backups** in the **Backup** tab.
   - The last folder or filename rule can go without a filter. It then takes every scene the other rules left.
   - In a new installation, moving files is off until you turn it on, and a last folder rule sends all other scenes to
     `unknown`. Encoding has two rules to start from, both disabled: one for high-bitrate videos and one for repairs.

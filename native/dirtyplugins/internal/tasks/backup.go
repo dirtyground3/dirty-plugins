@@ -47,14 +47,14 @@ func backupStatus(conn *sql.Conn) (map[string]any, error) {
 func runBackup(conn *sql.Conn, dirtyPath string, connection *stash.Connection, automationTrigger string, log io.Writer) (any, error) {
 	var options backupOptions
 	var current string
+	var undecided bool
 	if err := storage.Read(conn, func() error {
 		execution, err := readExecution(conn)
 		if err != nil {
 			return err
 		}
 		current = execution.Triggers["backup"]
-		raw, err := storedSection(conn, "backup")
-		options = backupSettings(raw)
+		options, undecided, err = readBackup(conn)
 		return err
 	}); err != nil {
 		return nil, err
@@ -65,6 +65,12 @@ func runBackup(conn *sql.Conn, dirtyPath string, connection *stash.Connection, a
 	}
 	result, err := createBackup(conn, dirtyPath, connection, options, log)
 	if err == nil {
+		if undecided {
+			// Backups from before this installation can be the only copy of its lost data.
+			if backups, err := backupsIn(filepath.Dir(result.Path)); err != nil || len(backups) > 1 {
+				options.Keep = 0
+			}
+		}
 		result.Removed, err = pruneBackups(filepath.Dir(result.Path), options.Keep)
 		if result.Removed > 0 {
 			protocol.Log(log, 'i', fmt.Sprintf("DirtyTasks removed %d older backups, keeping the newest %d.", result.Removed, options.Keep))
@@ -92,7 +98,8 @@ func runBackup(conn *sql.Conn, dirtyPath string, connection *stash.Connection, a
 	success := struct {
 		backupResult
 		Time float64 `json:"time"`
-	}{result, seconds(now())}
+		Keep int     `json:"keep"`
+	}{result, seconds(now()), options.Keep}
 	return result, storage.Write(conn, func() error {
 		return storage.PutMetadata(conn, backupNamespace, "status", map[string]any{"success": success})
 	})
@@ -436,21 +443,26 @@ func addBackupFile(archive *zip.Writer, entry backupEntry) error {
 	return err
 }
 
-func pruneBackups(folder string, keep int) (int, error) {
-	if keep == 0 {
-		return 0, nil
-	}
+// backupsIn lists the backups in a folder, newest first.
+func backupsIn(folder string) (backups []string, err error) {
 	entries, err := os.ReadDir(folder)
-	if err != nil {
-		return 0, err
-	}
-	var backups []string
 	for _, entry := range entries {
 		if entry.Type().IsRegular() && backupName.MatchString(entry.Name()) {
 			backups = append(backups, entry.Name())
 		}
 	}
 	slices.Reverse(backups) // ReadDir sorts from oldest to newest.
+	return backups, err
+}
+
+func pruneBackups(folder string, keep int) (int, error) {
+	if keep == 0 {
+		return 0, nil
+	}
+	backups, err := backupsIn(folder)
+	if err != nil {
+		return 0, err
+	}
 	removed := 0
 	for _, name := range backups[min(keep, len(backups)):] {
 		if err := os.Remove(filepath.Join(folder, name)); err != nil {
