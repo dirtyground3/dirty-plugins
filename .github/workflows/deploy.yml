@@ -1,4 +1,5 @@
 name: Deploy plugin source to GitHub Pages
+run-name: Publish ${{ github.ref_name }}
 
 # main publishes main/index.yml and prerelease publishes prerelease/index.yml. A deploy replaces the
 # whole site, so each run builds its own channel and keeps the other one as published.

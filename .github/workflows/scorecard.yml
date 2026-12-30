@@ -1,4 +1,5 @@
 name: Scorecard
+run-name: Security score of ${{ github.ref_name }}
 
 # Publishes the OpenSSF Scorecard result behind the README badge. The service refuses results from a
 # job with other steps, env vars or defaults:
