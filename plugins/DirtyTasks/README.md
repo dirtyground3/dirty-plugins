@@ -19,7 +19,7 @@ Ctrl. Each tab keeps up to 50 edits until you leave DirtyTasks. Restoring a
 file strategy clears its preview. History never runs tasks, reverses file
 operations or changes completed backups.
 
-![DirtyTasks file organization, tag update and encoding rule triggers](../../docs/images/dirty-tasks-settings.png)
+![DirtyTasks encoding rules and the preview of a run](../../docs/images/dirty-tasks-settings.png)
 
 ## Action triggers
 

@@ -246,6 +246,10 @@ assert.equal(
   "never above the original",
 );
 assert.equal(sampled.exact, false);
+// Stash's total size leaves out a scene's other files, while every file counts in the saving.
+const versions = rulesApi.estimate(balanced, { count: 1, filesize: Number(hd.size), scenes: [{ files: [hd, hd] }] });
+assert.equal(versions.total, 2 * Number(hd.size));
+assert(versions.saved > 0 && versions.saved < versions.total, "a rule never saves more than its files hold");
 assert.equal(
   JSON.stringify(rulesApi.qualities("resize").map(item => item[0])),
   JSON.stringify(["crf", "visual", "custom"]),

@@ -2,6 +2,8 @@
 
 Newest first. Each GitHub Release of DirtyTasks uses the entry that names its version.
 
+- **DirtyTasks 1.2.3:** an encoding rule no longer shows a saving above 100% when scenes have several files.
+
 - **DirtyTasks 1.2.2:** a guide for your first visit, repairs you check first, safer starting settings and a weekly backup.
   - The first time you open DirtyTasks, a short guide points at the page's own buttons and explains them. The **?** beside
     the tabs opens it again.

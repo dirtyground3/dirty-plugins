@@ -455,7 +455,8 @@ export function estimate(rule: Recipe, sample: Sample) {
   // Duration-weighted average video bitrate of the files that would shrink.
   return {
     saved,
-    total: sample.filesize,
+    // Stash's own total leaves out a scene's other files.
+    total: exact ? sampledBytes : sample.filesize,
     sampled: sample.scenes.length,
     exact,
     sourceMbps: seconds ? sourceBits / seconds : 0,
