@@ -23,12 +23,12 @@ operations or changes completed backups.
 
 ## Action triggers
 
-Move into folders, Rename files, Update scene tags, Update performer details,
-each encoding rule and Back up library data have an independent **Manual only**,
+Move into folders, Rename files, Update scene tags, Update performer details
+and Back up library data have an independent **Manual only**,
 **Run after Scan**, **Run after Identify** or **Run on a schedule** selector.
 Triggers autosave. Automatic tasks run on the Stash server. Point to the ⓘ beside a trigger for details. Changing a
-trigger does not launch work. Manual Preview/Run, the Refresh buttons and
-Back up now remain available.
+trigger does not launch work. **Run…**, the Refresh buttons and
+Back up now remain available. Encoding rules run only when you start them.
 
 In a new installation, **Back up library data** runs every Monday at 03:00 and
 everything else is **Manual only**.
@@ -68,8 +68,8 @@ the next page load lets you run the selected ones now or skip them
 until their next time. Closing the card asks again on the next page load. Each
 action offers only its latest missed time, and each time runs or is skipped
 once, whichever tab answers. A new or changed schedule, or one you switch back
-to, starts from the moment it is saved, so its earlier times never count as missed. Disabled actions and
-rules are not scheduled. Documentation captures (`?docsCapture=1`) never show
+to, starts from the moment it is saved, so its earlier times never count as missed. Disabled actions
+are not scheduled. Documentation captures (`?docsCapture=1`) never show
 the card.
 
 Move and Rename run only their scheduled action, using the approved file
@@ -79,8 +79,8 @@ Queued work rechecks its trigger before starting. Deferred Scan, Identify and
 scheduled work are retained separately; waiting scheduled slots add up to one run.
 
 On upgrade from the shared running strategy, its selection is copied to every
-existing action and encoding rule. Templates, approvals, rule order and enabled
-states are preserved. New and duplicated encoding rules start with Manual.
+existing action. Templates, approvals, rule order and enabled
+states are preserved.
 
 ## File organization
 
@@ -94,11 +94,15 @@ For example, with `D:\Media` configured as the source, a single `{year}` level
 and renaming off, `D:\Media\Inbox\clip.mp4` becomes `D:\Media\2025\clip.mp4`
 for a scene dated 2025. Removing all levels places files directly in the source.
 
-New folder and filename rules start with **Stash ID is set**, **Organized**
-and **Require all variables used by this rule**. Existing rules keep their
-filters. If a variable is missing for a file, DirtyTasks tries the next rule.
+The first folder and filename rules start with **Stash ID is set** and
+**Organized**. Rules you add after them start without a filter. All of them start
+with **Require all variables used by this rule**. If a variable is missing for a file, DirtyTasks tries the next rule.
 With the requirement off, missing values become `Unknown` in folder names
 and are skipped in filenames.
+
+Turn on **Move only primary files** in a folder rule to move just the scene's primary
+file. The other files stay in their folders. If a file with the same name is already in
+the new folder, the file stays where it is and nothing is overwritten.
 
 A new installation also has a last folder rule, **Everything else**, which sends
 all other scenes to a folder named `unknown`. Delete it to leave those files
@@ -121,15 +125,13 @@ Preview checks conflicts and free space for the whole plan.
    Use **+ Add folder level** for each subfolder. Use the up and down arrows
    to reorder levels and **×** to remove a level.
    **Final folder** shows the template. Missing values become `Unknown`.
-3. **+ Add destination rule** starts a rule with the default filters. Only the
+3. **+ Add destination rule** starts a rule without a filter. Only the
    last rule can go without a filter; it then takes every scene the others left,
    and new rules are added above it. Use the arrows in each rule's header to change the order.
    The first match decides where the scene's files go. Files that match no
    rule keep their current folder. Renaming works independently.
-4. Choose **Preview → Show files** to compare current and proposed paths.
-   **Between sources** shows ready transfers. A file's source selector changes
-   only its destination for this run, keeping the rule's folder levels.
-   Select **Update preview** and review the new paths before confirming.
+4. Choose **Run… → Show files** to compare current and proposed paths.
+   **Between sources** marks files that move to another source.
 
 For example, put a 4K scene filter first and send those scenes to your archive
 by year. Put a studio filter second and use `{studio}` then `{year}` on another
@@ -143,32 +145,52 @@ values such as `{date}` or `{studio}`. Only the last rule can go without a
 filter, to name the files of every scene the others left. The first
 matching rule names the scene's files; scenes that match no rule keep their
 names. If you previously renamed only scenes with a Stash ID, your rule
-already has that filter, and existing approvals stay valid. **Advanced** sets
-the maximum filename length and the separator for multiple values for all rules.
+already has that filter, and existing approvals stay valid. **Advanced** holds
+two settings for all rules:
+
+- **Maximum filename length** is automatic: the longest name that suits the
+  system Stash runs on. Enter a number to use a shorter one.
+- **Separator for multiple values** goes between performers or tags. A new
+  installation uses `-`.
 
 Stash performs the moves. DirtyTasks blocks conflicting paths, unavailable
 targets and transfers that exceed the space available on the receiving volume.
-Per-file overrides never become automation rules. Later automated runs use
-the approved filters again and may move those files back. Preview without
-overrides to approve a new automated strategy.
+
+A file that belongs to several scenes is blocked, as each scene may want another
+place or name for it.
+
+If a scene has several files, each new name ends with a number of its own, such as
+`Holiday - file-12.mp4`, so they never get the same name. The number goes again once
+only one file is left. A file whose variables are all missing keeps its name.
+
+Turn on **Rename only primary files** in a rule to rename just the scene's primary
+file, without a number. The other files keep their names; folder rules are not
+affected. If the new name is already taken in the folder, or two files would get the
+same one, those files stay as they are and nothing is overwritten.
 
 ### Save and approve
 
-Folder and filename strategies retain explicit Save and Preview/Confirm/Run.
-If you change options and then restore all saved values before saving, the
-existing automation approval returns. To run manually after an edit, generate
-and confirm a fresh preview. Automation applies the
-approved strategy to the scenes a Scan or Identify changed. Multiple files in a scene receive stable file-ID suffixes when renamed.
+**Run…** always shows a preview first, and files move only once you confirm it.
+**Save** stores folder and filename rules that you run yourself.
+
+Rules with an automatic trigger can move many files without asking, so they are
+saved only once you approve them. **Needs approval** shows when that is due, and
+**Save** then offers **Show changes**. Below them, **Approve…** leads to
+**Approve and save** or **Approve and run now**. Until then, automatic runs keep
+using the settings you approved before. If you put everything back as it was, or
+change only the name of a rule, no new approval is needed. Automation applies the
+approved strategy to the scenes a Scan or Identify changed.
 
 ## Catalogue
 
 The **Catalogue** tab updates scenes and performers from a configured stash-box
 source, each with its own source, trigger and **Existing values** choice:
 
-- **Update scene tags** matches scenes by their stash ID, or else by file
-  fingerprints. **Merge** adds the source's tags and keeps the others.
+- **Update scene tags** updates the scenes that have a StashID from the source.
+  Other scenes are left alone. **Merge** adds the source's tags and keeps the others.
   **Replace** sets exactly the source's tags; a scene whose source has no
-  tags, after Stash's tag exclusions, is left unchanged.
+  tags, after Stash's tag exclusions, is left unchanged. **Create tags that Stash
+  doesn't have yet** is on; turn it off to use only the tags you already have.
 - **Update performer details** updates performers linked to the source by a
   stash ID: gender, birth and death dates, country, ethnicity, eye and hair
   colour, height, measurements, breast type, career, tattoos, piercings,
@@ -182,7 +204,8 @@ source, each with its own source, trigger and **Existing values** choice:
 
 Successful checks are cached for one day; **Refresh tags now** and **Refresh
 performers now** bypass that cache. Changing Merge or Replace, or the
-details to update, checks everything again. Each action saves independently once it has a source.
+details to update, checks everything again. Each action saves independently once it has a source
+and something to update.
 Reopening Catalogue refreshes the available sources. If your saved source
 is unavailable, choose **Reload sources** at the end of the list.
 
@@ -195,20 +218,31 @@ page opens, organization jobs change, and the Stash tab regains focus.
 
 ## Encoding
 
-In **Run history**, select **View run** beside a date to reopen the run details.
-
 Ordered rules choose scenes through native Stash filters, and each rule's
 **Profile** says how to encode them. A rule without a filter takes every scene. The first enabled
-matching rule wins, for both manual and automatic evaluations.
-If that rule uses a different trigger, the scene is skipped instead of falling
-through to a later rule. Rules that repair and rules that only change audio (see
+matching rule wins. Rules that repair and rules that only change audio (see
 below) each follow the same order among themselves, but never compete with the
 others: wherever they are in the list, repairs come first and audio rules take
 the files that the other rules leave unchanged.
-Rules and profiles autosave; new rules are disabled.
+Rules and profiles autosave; new rules are disabled. Rules run only when you
+select **Run…**, which shows a preview first.
 
 A new installation has two rules to start from, both disabled: **Re-encode
-high-bitrate** for videos above 20 Mbps, and **Repair damaged videos**.
+high-bitrate** for videos above 20 Mbps, and **Find and repair damaged videos**.
+
+### Previews, runs and history
+
+**Run…** looks at each file and lists what it would do. Nothing changes until you
+start it from there. A green line tells when your original files are kept; it is
+missing when a profile replaces them. The colours in the list of files tell the
+result: finished files are filled, files that need a repair are amber and failed
+ones red.
+
+Only the latest preview is kept. It goes once you cancel it, close it, start it or
+select **Run…** again. Runs are never deleted: **Run history** shows the last 50,
+and **View run** reopens one with the result of each file. While a run works, only
+what changed is saved, compressed. Once it ends, only its results stay, with what
+**Repair**, **Make all new files primary** and **Delete all old files…** need.
 
 ### Profiles
 
@@ -248,7 +282,7 @@ Two boxes cover what the controls do not:
   `deblock`, `unsharp`, `cas`, `eq`, `hue`, `delogo`, `hflip` and `vflip`.
 
 DirtyTasks tests both with FFmpeg after each change and shows what is wrong.
-Preview blocks the files of a profile that FFmpeg refuses. **Match visual
+**Run…** blocks the files of a profile that FFmpeg refuses. **Match visual
 quality** measures with the same options and compares with the filtered
 original. **Show full command** shows the FFmpeg command of the profile.
 
@@ -262,7 +296,7 @@ change the picture size, such as `crop`, are refused too.
 
   | Profile | Use it for |
   | --- | --- |
-  | **Balanced 1080p** | Shrinking 4K and other large videos to at most 1080p, in H.264 |
+  | **Balanced 1080p** | Shrinking 4K and other large videos to at most 1080p, in H.265 |
   | **Smaller files** | The same resolution in less space, in H.265. Old devices and some browsers cannot play it |
   | **Plays everywhere** | Old formats such as WMV or AVI: high-quality H.264 at the same resolution |
   | **Repair** | Videos that freeze, skip, stop early or show a wrong length |
@@ -279,43 +313,55 @@ renaming a profile never changes what a rule does.
 
 ### Repairing damaged videos
 
-A **Repair** profile does the least that gives a video without errors:
+A **Repair** profile finds damaged videos and does the least that gives a video
+without errors. **Look for** says which problems count:
 
-1. It checks the video for errors, and also compares its real length with the length
-   the file claims, so a two-minute video that shows as four counts as damaged.
-   A healthy one is skipped and not checked again until the file changes.
-2. It copies a damaged one into a clean file, without losing quality, and
-   checks the copy.
-3. If errors remain, it re-encodes only the damaged part, the video or the
-   audio, with the profile's quality settings. If that is not enough, it
-   re-encodes both.
+| Look for | Cost | What it does |
+| --- | --- | --- |
+| **Sound browsers cannot play** | Cheap | Looks only at the audio format, such as AC3 or WMA |
+| **Jumping to a later point fails** | Cheap | Tries three points of each H.264 video |
+| **Missing ending** | Cheap | Reads the last seconds, to find downloads and copies that stopped early |
+| **Damaged sound** | Expensive | Decodes all the sound, which reads the whole file |
+| **Damaged picture** | Expensive | Decodes the picture, which reads the whole file |
 
-Two settings make this quicker:
+**Pictures to check** belongs to the last one. **Key pictures**, the choice for new
+repair profiles, are the complete pictures in a video, usually one every few seconds. It is
+many times faster than **Every frame** but can miss small damage between them.
 
-- **Check → Quick**, the choice for new repair profiles, decodes all the audio but only the keyframes of the video. It
-  is often several times faster and still finds videos that were cut off, but it
-  can miss small damage between keyframes, also when it checks the result. A
-  later full check does not rely on it.
-- **If damaged → Re-encode right away** leaves out step 2. That saves time only
-  when copying would not have been enough; otherwise copying is quicker and
-  keeps the quality.
+A repair takes up to three steps:
 
-Checking every frame takes time, so choose the videos that misbehave with a
-filter rather than the whole library. **Preview** lists the
-videos to check; only the run finds out what each one needs, and its file list
-shows what was done.
+1. **Run…** does the cheap checks at once and lists what it found under **Need a
+   repair**. **Repair** repairs those files.
+2. **Check** reads the others in full, if the profile looks for damaged sound or
+   pictures. The preview says about how long that takes. A check changes nothing.
+   It lists what it found, and **Repair** then repairs those files.
+3. A repair copies the damaged video into a clean file, without losing quality, and
+   checks the copy. If errors remain, it re-encodes only the damaged part, the
+   video or the audio, with the profile's quality settings. If that is not enough,
+   it re-encodes both. **Always re-encode what is damaged** leaves out the copy, for
+   videos it did not help.
+
+A video without damage is not checked again until the file, or what you look for,
+changes. A result that is not certain is not remembered.
+
+**Add a repaired copy** keeps the original beside the new file. **Replace the
+original file** deletes each original when the run ends, or moves it to Stash's
+trash folder if you set one, but only after its repair passed a check of every
+frame. The original stays if the repaired file may lack something it holds, such
+as a track that could not be copied.
 
 Missing parts cannot be brought back: a video that was cut off ends where its
 data ends, and a damaged moment can still show a glitch. An MP4 that was cut off
-before its index cannot be read at all and needs a new download. Files that
-DirtyTasks created are not checked.
+before its index cannot be read at all and needs a new download.
 
 ### Files and results
 
 MP4/M4V files with a single continuous embedded timecode track are supported;
 MOV timecode tracks are copied. The output must preserve the timecode, video,
-audio and subtitles. Unknown data tracks and timecode layouts that cannot be
-preserved remain blocked, even when the source file exists.
+audio and subtitles. Timecode layouts that cannot be preserved remain blocked,
+even when the source file exists. An encode with unknown data tracks is blocked too.
+A repair keeps data tracks when the file type allows it, and writes streaming hints
+anew because they describe the old file.
 Audio is copied unchanged when it is AAC, MP3, Opus or Vorbis. Stash can only
 stream other audio, such as WMA, AC3 or MP2, through a live conversion, so it
 becomes AAC (96 kbps per channel), and a WMV with **MP4 or MKV if needed** becomes
@@ -341,7 +387,7 @@ A profile can change this:
 **View scenes** beside the filter selector opens the matching scene list in a
 new tab, with the selected filters applied.
 
-Select **Preview**, then **Encode** to start a manual run. Each validated output is saved beside its
+Select **Run…**, then **Encode**, to start a run. Each validated output is saved beside its
 source with a distinct name, scanned, and attached to the **same scene**.
 Both files remain on disk and attached. The original remains the primary file
 until you choose otherwise in the finished job's details.
@@ -357,18 +403,18 @@ through the file's bytes, and indexing/attachment have their own activity labels
 ### Performance
 
 Open **Encoding → Performance**. Settings save automatically
-and apply to new previews and runs, including automatic runs. Active and
+and apply to new previews and runs. Active and
 paused runs keep the limits they started with.
 
 | Profile | Files at once | Files per drive | FFmpeg processes | Hardware / software encoders | CPU thread budget |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Sequential (default) | 1 | 1 | 3 | 3 / 3 | 100% |
+| Sequential | 1 | 1 | 3 | 3 / 3 | 100% |
 | Conservative | 2 | 1 | 2 | 1 / 1 | 50% |
-| Balanced | 3 | 2 | 4 | 2 / 1 | 75% |
+| Balanced (default) | 3 | 2 | 4 | 2 / 1 | 75% |
 | Maximum throughput | 6 | 4 | 8 | 4 / 2 | 100% |
 
 These are ceilings. Sequential can still measure three short quality samples
-from one file together. Start with Balanced for a fast drive. Compare files
+from one file together. Compare files
 per hour on similar material before increasing the limits. Concurrent reads can
 slow a mechanical drive or a busy network share.
 
@@ -419,7 +465,7 @@ each scene can have only one primary.
 Both buttons are disabled when no eligible files remain, or availability cannot
 be checked. Availability refreshes from current scene attachments, primary choices,
 file presence and size, and shared-file ownership across the whole job.
-Polling does not reread full media contents; deletion still performs its full content checks.
+These checks do not reread full media contents; deletion still performs its full content checks.
 
 Deletion asks for confirmation, checks each original and replacement against
 their recorded content, and skips shared, changed or missing files. It makes
@@ -457,11 +503,8 @@ Internal refresh scans do not trigger another automation cycle.
 
 The **Backup** section's **Back up now**, its trigger, and **Settings → Tasks →
 Plugin Tasks → Back up library data** all write one
-`dirty-backup-YYYYMMDD_HHMMSS.zip`. It goes to the **Backup folder** chosen
-with **Browse…**, or, after **Use Stash's folder**, to Stash's backup folder
-(the database's folder unless **Backup directory path** is set). While backups go
-to Stash's folder, the section suggests another folder, ideally on an external
-disk, so a backup survives the loss of Stash's drive. It holds:
+`dirty-backup-YYYYMMDD_HHMMSS.zip`. It goes to the **Backup folder**, which the
+section shows and you choose in the DirtyPlugins **General** tab. It holds:
 
 - the Stash database (`stash-go.sqlite`), copied through SQLite while Stash runs;
 - blobs (covers and images), when Stash stores them on the filesystem;
@@ -474,34 +517,18 @@ disk, so a backup survives the loss of Stash's drive. It holds:
 Every part except the Stash database can be turned off. **Keep newest
 backups** deletes older `dirty-backup-…` zips in that folder after a successful
 backup. A new installation starts at 2. If you already have backups, all are kept until you
-choose a number. 0 keeps them all, and other files are never touched. Settings
-autosave; the section shows the last backup and a failed attempt after it.
+choose a number. 0 keeps them all, and other files are never touched. A backup that lacks
+a part you chose deletes none. Settings autosave; the section shows how many backups the
+folder holds, the newest one and a failed attempt after it.
 
 Generated files, the cache and installed plugins are left out: Generate and the
 package sources recreate them. `config.yml` contains Stash's API key, password
 hash and stash-box keys, so keep backups private. The task checks free space
 first, writes to a `.partial` file and removes it if anything fails.
 
-To restore, stop Stash, then put each part back where `backup.json` says. Delete
+To bring back only the settings and data of Dirty plugins, use **Import a backup…**
+in the DirtyPlugins **General** tab. To restore everything, stop Stash, then put each part back where `backup.json` says. Delete
 any `-wal` and `-shm` files next to a database you replace, then start Stash.
-
-## Upgrade from DirtyTidy / DirtyCompactor
-
-1. Finish or cancel old workers. Resolve interrupted replacements with the old
-   Compactor first; keep all recorded original backups until recovery succeeds.
-2. Disable DirtyTidy and DirtyCompactor, install DirtyTasks and the updated
-   DirtyPlugins hub (1.0.6 or newer), and reload plugins.
-3. Hard-refresh Stash (Ctrl+F5) and open DirtyTasks. The one-time migration imports
-   both settings sections, removes Delete rules, discards pending trial review
-   outputs, and imports the running strategy. Its summary stays at the top of the
-   panel until you close it. Review a fresh preview before running.
-4. Choose the trigger for each action. Remove the disabled old plugin
-   installations only after migration succeeds.
-
-Historical records and tag checks stay in DirtyPlugins' shared SQLite database.
-Migration does not launch any work. Organization automation needs a new approval because multi-file naming now
-keeps each version distinct. Encoding uses a
-new journal namespace so old replacement jobs cannot resume as additive jobs.
 
 ## Development
 

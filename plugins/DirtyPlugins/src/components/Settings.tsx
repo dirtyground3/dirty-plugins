@@ -6,10 +6,7 @@ export function SettingsCard(props: SharedProps) {
   return (
     <section className={withClass("card dirty-ui-panel dirty-plugins-card", props.className)}>
       <div className="card-header dirty-plugins-card-header">
-        <div>
-          <h2>{plugin.name}</h2>
-          {plugin.description && <p>{plugin.description}</p>}
-        </div>
+        <h2>{plugin.name}</h2>
         <div className="dirty-plugins-plugin-meta">
           {plugin.version && <span>{"v" + plugin.version}</span>}
           {plugin.enabled === false && <span className="badge badge-secondary">Disabled</span>}
@@ -26,7 +23,7 @@ export function SettingsSection(props: SharedProps) {
     <section className={withClass("dirty-ui-settings-section", props.className)}>
       <div className="dirty-ui-settings-section-heading">
         <h3>{props.title}</h3>
-        {props.description && <p>{props.description}</p>}
+        {props.status && <p>{props.status}</p>}
       </div>
       {props.children}
     </section>

@@ -51,7 +51,6 @@ function createOrganizationHarness(options = {}) {
         configuration = copy(args.settings);
         return { revision: writes.length };
       }
-      if (args.mode === "migrationStatus") return {};
       calls.push(copy(args));
       return options.operation
         ? options.operation(args)
@@ -65,7 +64,6 @@ function createOrganizationHarness(options = {}) {
               {
                 file_id: "1",
                 scene_id: "1",
-                scene_title: "Synthetic",
                 status: "ready",
                 source_path: "/old/a.mp4",
                 destination_path: "/new/a.mp4",
@@ -108,7 +106,7 @@ function createOrganizationHarness(options = {}) {
       panel &&
         React.createElement(panel, {
           configuration,
-          executionMode,
+          executionModes: { move: executionMode, rename: "manual", ...options.modes },
           onDirtyChange: value => dirty.push(value),
         }),
     );

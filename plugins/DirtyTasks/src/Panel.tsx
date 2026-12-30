@@ -58,13 +58,6 @@ export function Settings(props: PanelProps) {
   });
   const [ready, setReady] = React.useState(false);
   const [error, setError] = React.useState("");
-  const [migration, setMigration] = React.useState<{
-    removedDeleteRules?: number;
-    discardedReviews?: number;
-    imported?: boolean;
-    dismissed?: boolean;
-    guide?: boolean;
-  }>();
   // The guide opens by itself on the first visit; the ? beside the tabs and &guide=1 in the address open it again.
   const [guide, setGuide] = React.useState<"" | "first" | "again">("");
   function closeGuide() {
@@ -72,18 +65,11 @@ export function Settings(props: PanelProps) {
     // If this is not saved, the guide shows once more on the next visit.
     if (guide === "first") hub.runPluginOperation(PLUGIN_ID, { mode: "closeGuide" }).catch(() => {});
   }
-  const dismissMigration = React.useCallback(() => {
-    setMigration(current => ({ ...current, dismissed: true }));
-    hub.runPluginOperation(PLUGIN_ID, { mode: "dismissMigrationNotice" }).catch(() => {
-      if (mounted.current) setMigration(current => ({ ...current, dismissed: false }));
-    });
-  }, []);
   const load = React.useCallback(async () => {
     setError("");
     try {
-      const result = await hub.runPluginOperation<typeof migration>(PLUGIN_ID, { mode: "migrationStatus" });
+      const result = await hub.runPluginOperation<{ guide?: boolean }>(PLUGIN_ID, { mode: "migrationStatus" });
       if (!mounted.current) return;
-      setMigration(result);
       const search = window.location.search;
       const first = result?.guide && !hub.captureEnabled(search);
       if (first || new URLSearchParams(search).get("guide") === "1") {
@@ -107,28 +93,17 @@ export function Settings(props: PanelProps) {
   const encodingDirty = React.useCallback((dirty: boolean) => report("encoding", dirty), [report]);
   const backupDirty = React.useCallback((dirty: boolean) => report("backup", dirty), [report]);
   // A trigger belongs to just one action. Undoing it must not replace another tab's settings.
-  function trigger(key: ScheduledAction | `encoding:${string}`, label: string) {
-    const ruleId = key.startsWith("encoding:") ? key.slice("encoding:".length) : "";
-    const owner: TaskTab = ruleId
-      ? "encoding"
-      : key === "tags" || key === "performers"
-        ? "tags"
-        : key === "backup"
-          ? "backup"
-          : "organization";
-    const value = ruleId ? execution.draft.encoding[ruleId] : execution.draft[key as ScheduledAction];
+  function trigger(key: ScheduledAction, label: string) {
+    const owner: TaskTab =
+      key === "tags" || key === "performers" ? "tags" : key === "backup" ? "backup" : "organization";
+    const value = execution.draft[key];
     const schedule = execution.draft.schedules[key];
-    type Choice = { mode?: RunMode; schedule?: Schedule };
+    type Choice = { mode: RunMode; schedule?: Schedule };
     function apply(choice: Choice) {
       execution.setDraft(current => {
-        const next = { ...current, schedules: { ...current.schedules } };
+        const next = { ...current, [key]: choice.mode, schedules: { ...current.schedules } };
         if (choice.schedule) next.schedules[key] = choice.schedule;
         else delete next.schedules[key];
-        if (ruleId) {
-          next.encoding = { ...current.encoding };
-          if (choice.mode) next.encoding[ruleId] = choice.mode;
-          else delete next.encoding[ruleId];
-        } else next[key as ScheduledAction] = choice.mode || "manual";
         return next;
       });
     }
@@ -147,7 +122,7 @@ export function Settings(props: PanelProps) {
       <TriggerSelect
         key={key}
         label={label}
-        value={value || "manual"}
+        value={value}
         schedule={schedule}
         disabled={execution.status.state === "loading"}
         onChange={mode => change(mode)}
@@ -156,7 +131,6 @@ export function Settings(props: PanelProps) {
     );
   }
   React.useEffect(() => () => onDirty.current?.(PLUGIN_ID, false), []);
-  ui.usePageTitle("DirtyTasks", "Settings");
   if (error)
     return (
       <ui.StateView
@@ -168,17 +142,6 @@ export function Settings(props: PanelProps) {
   if (!ready) return <ui.StateView title="Loading task settings…" />;
   return (
     <div className="dirty-tasks" ref={panel}>
-      {migration?.imported && !migration.dismissed && (
-        <div className="dirty-ui-toolbar" role="status">
-          <span>
-            Existing task settings imported.
-            {migration.removedDeleteRules ? " Removed Delete rules: " + migration.removedDeleteRules + "." : ""}
-            {migration.discardedReviews ? " Discarded pending reviews: " + migration.discardedReviews + "." : ""}
-          </span>
-          <span className="dirty-ui-spacer" />
-          <ui.IconButton ariaLabel="Dismiss import summary" fallback="×" onClick={dismissMigration} />
-        </div>
-      )}
       <div className="dirty-tasks-tabbar">
         <TaskTabs {...tab} history={history} panel={panel} dirty={pending.current} />
         <ui.IconButton compact ariaLabel="How DirtyTasks works" fallback="?" onClick={() => setGuide("again")} />
@@ -200,7 +163,7 @@ export function Settings(props: PanelProps) {
         onTagsDirtyChange={tagsDirty}
         configuration={asObject(props.configuration.organization)}
         onDirtyChange={organizationDirty}
-        executionMode={[execution.draft.move, execution.draft.rename].find(mode => mode !== "manual") || "manual"}
+        executionModes={{ move: execution.draft.move, rename: execution.draft.rename }}
         triggers={Object.fromEntries(
           (["move", "rename", "tags", "performers"] as OrganizationAction[]).map(key => [
             key,
@@ -216,24 +179,15 @@ export function Settings(props: PanelProps) {
           ]),
         )}
       />
-      <TaskPanel
-        active={tab.active}
-        tab="encoding"
-        description="Creates new versions of your videos, added to the same scene by default. You can delete the originals manually in a second step."
-      >
+      <TaskPanel active={tab.active} tab="encoding">
         <Encoding
           history={history}
           active={tab.active === "encoding"}
           configuration={asObject(props.configuration.encoding)}
           onDirtyChange={encodingDirty}
-          renderTrigger={rule => trigger(`encoding:${rule.id}`, rule.name)}
         />
       </TaskPanel>
-      <TaskPanel
-        active={tab.active}
-        tab="backup"
-        description="Save the Stash database and the parts you choose into one zip, through Stash's task queue."
-      >
+      <TaskPanel active={tab.active} tab="backup">
         <Backup
           history={history}
           configuration={asObject(props.configuration.backup)}

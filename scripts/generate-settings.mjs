@@ -134,16 +134,14 @@ export function validateSchema(pluginId, schema) {
       schema.sections.some(
         section =>
           !isObject(section) ||
-          Object.keys(section).some(key => !["title", "description", "settings"].includes(key)) ||
+          Object.keys(section).some(key => !["title", "settings"].includes(key)) ||
           typeof section.title !== "string" ||
           !section.title.trim() ||
-          (section.description !== undefined &&
-            (typeof section.description !== "string" || !section.description.trim())) ||
           !Array.isArray(section.settings) ||
           !section.settings.length,
       )
     )
-      fail(pluginId, "sections must be a list of { title, description?, settings }");
+      fail(pluginId, "sections must be a list of { title, settings }");
     if (JSON.stringify(listed) !== JSON.stringify(Object.keys(schema.settings)))
       fail(pluginId, "sections must list every setting once, in schema order");
   }
@@ -289,6 +287,8 @@ export function goModules(schemas) {
         execution.graceMinutes +
         "\n\nvar runModes = []string{" +
         execution.modes.map(mode => JSON.stringify(mode.value)).join(", ") +
+        "}\n\n// repairChecks are what a repair can look for.\nvar repairChecks = []string{" +
+        encoding.repairChecks.map(check => JSON.stringify(check.value)).join(", ") +
         "}\n\nconst backupKeepMax = " +
         backup.keepMax +
         "\n\nvar defaultBackup = backupOptions{\n" +

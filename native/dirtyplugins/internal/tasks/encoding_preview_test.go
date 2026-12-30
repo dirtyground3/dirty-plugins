@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -42,10 +43,10 @@ func TestEncodingPreviewWithSyntheticMedia(t *testing.T) {
 		t.Fatal(err)
 	}
 	scenes := []encodingScene{
-		{ID: "1", Title: "Test pattern", Files: []actionFile{{ID: "10", Path: source}}},
-		{ID: "2", Files: []actionFile{{ID: "20", Path: filepath.Join(dir, "missing-shared.mp4")}}},
-		{ID: "3", Files: []actionFile{{ID: "20", Path: filepath.Join(dir, "missing-shared.mp4")}}},
-		{ID: "4", Files: []actionFile{{ID: "40", Path: filepath.Join(dir, "missing-generated.mp4")}}},
+		{ID: "1", Title: "Test pattern", Files: []encodingFile{{ID: "10", Path: source}}},
+		{ID: "2", Files: []encodingFile{{ID: "20", Path: filepath.Join(dir, "missing-shared.mp4")}}},
+		{ID: "3", Files: []encodingFile{{ID: "20", Path: filepath.Join(dir, "missing-shared.mp4")}}},
+		{ID: "4", Files: []encodingFile{{ID: "40", Path: filepath.Join(dir, "missing-generated.mp4")}}},
 	}
 	previous := call
 	t.Cleanup(func() { call = previous })
@@ -88,18 +89,22 @@ func TestEncodingPreviewWithSyntheticMedia(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			file := indexedEncodingFile{ID: "90", Path: destination, Size: info.Size(), Width: 160, Height: 120}
-			data = map[string]any{"findScenes": map[string]any{"count": 1, "scenes": []encodingSceneFiles{{ID: "9", Files: []indexedEncodingFile{file}}}}}
+			file := encodingFile{ID: "90", Path: destination, Size: info.Size(), Width: 160, Height: 120}
+			data = map[string]any{"findScenes": map[string]any{"count": 1, "scenes": []encodingScene{{ID: "9", Files: []encodingFile{file}}}}}
+		case strings.Contains(query, "DirtyTasksSharedFiles"):
+			data = map[string]any{"findScenes": map[string]any{"scenes": scenes[1:3]}}
+		case strings.Contains(query, "s1:findScene(id:1)"):
+			data = map[string]any{"s1": scenes[0]}
 		case strings.Contains(query, "findScene(id:"):
-			files := []indexedEncodingFile{{ID: "10", Path: source, Size: int64(len(original)), Width: 320, Height: 240}}
+			files := []encodingFile{{ID: "10", Path: source, Size: int64(len(original)), Width: 320, Height: 240}}
 			if attached {
 				info, err := os.Stat(destination)
 				if err != nil {
 					t.Fatal(err)
 				}
-				files = append(files, indexedEncodingFile{ID: "90", Path: destination, Size: info.Size(), Width: 160, Height: 120})
+				files = append(files, encodingFile{ID: "90", Path: destination, Size: info.Size(), Width: 160, Height: 120})
 			}
-			data = map[string]any{"findScene": encodingSceneFiles{ID: "1", Files: files}, "findScenes": map[string]int{"count": 0}}
+			data = map[string]any{"findScene": encodingScene{ID: "1", Files: files}, "findScenes": map[string]int{"count": 0}}
 		case strings.Contains(query, "findScenes") && strings.Contains(query, "{count}"):
 			data = map[string]any{"findScenes": map[string]int{"count": 1}}
 		case strings.Contains(query, "findScenes"):
@@ -151,8 +156,8 @@ func TestEncodingPreviewWithSyntheticMedia(t *testing.T) {
 			*view.Operations[1].Reason != "Scene has files shared with another scene" {
 			t.Fatalf("wrong operations: %+v", view.Operations)
 		}
-		if !slices.Equal(selectors, []string{"", "first", "second"}) {
-			t.Fatalf("rules did not use Stash filters in order: %v", selectors)
+		if !slices.Equal(selectors, []string{"first", "second"}) {
+			t.Fatalf("a preview must ask only for each rule's scenes, in order: %v", selectors)
 		}
 		if _, err := os.Stat(*ready.Destination); !os.IsNotExist(err) {
 			t.Fatalf("preview created output: %v", err)
@@ -181,12 +186,16 @@ func TestEncodingPreviewWithSyntheticMedia(t *testing.T) {
 		id = operation("preview", "").(map[string]string)["id"]
 		operation("cancelPreview", id)
 		operation("plan", id)
-		if view := operation("getPreview", id).(*recordView); view.Status != runCancelled || view.Total != 0 {
-			t.Fatalf("cancelled preview: %+v", view)
+		if view := operation("getPreview", id); view != nil {
+			t.Fatalf("a cancelled preview stays: %+v", view)
 		}
 
 		// Complete the earlier approved resize. The completed cache entry
 		// above exercised preview deduplication and is replaced on attachment.
+		preview.revision = -1
+		if err := s.savePreview(preview); err != nil {
+			t.Fatal(err)
+		}
 		runID := operation("startRun", preview.ID).(map[string]string)["id"]
 		if view := operation("worker", runID).(*recordView); view.Status != runReconciling {
 			t.Fatalf("worker stopped before attachment: %+v, operations %+v", view, view.Operations)
@@ -194,7 +203,7 @@ func TestEncodingPreviewWithSyntheticMedia(t *testing.T) {
 		if destination != op.Destination {
 			t.Fatalf("Scan did not receive the journaled output: %q, want %q", destination, op.Destination)
 		}
-		output, err := probeMedia(context.Background(), ffprobe, destination, "normal")
+		output, err := probeFile(context.Background(), ffprobe, destination, "normal", true)
 		if err != nil || output.Width != 160 || output.Height != 120 {
 			t.Fatalf("published output: %+v, %v", output, err)
 		}
@@ -222,7 +231,7 @@ func TestEncodingVisualQualitySearch(t *testing.T) {
 	if err != nil || !strings.Contains(string(filters), "libvmaf") {
 		t.Skip("FFmpeg does not provide libvmaf")
 	}
-	info, err := probeMedia(context.Background(), ffprobe, source, "normal")
+	info, err := probeFile(context.Background(), ffprobe, source, "normal", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +241,7 @@ func TestEncodingVisualQualitySearch(t *testing.T) {
 	}
 	op := &encodingOperation{ID: "sample", Rule: rule, Encoder: "libx264", Media: info, Source: source, Dimensions: []int{160, 120}}
 	op.Output = op.temporaryOutput()
-	limits, err := loadEncodingLimits(encodingSettingsValue{})
+	limits, err := loadEncodingLimits(encodingSection{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,6 +253,30 @@ func TestEncodingVisualQualitySearch(t *testing.T) {
 	}
 	if !missingPath(op.Output + ".quality") {
 		t.Fatal("quality search left temporary clips behind")
+	}
+}
+
+// Sources that differ only in their extension or far into a long name need outputs of their own.
+func TestOutputNamesAreDistinct(t *testing.T) {
+	dir := t.TempDir()
+	long := strings.Repeat("a", 200)
+	seen := map[string]string{}
+	for _, name := range []string{"clip.avi", "clip.wmv", "clip.mp4", long + "1.mp4", long + "2.mp4", strings.Repeat("é", 120) + ".mp4"} {
+		op := &encodingOperation{Status: "ready", Source: filepath.Join(dir, name),
+			Rule: encodingRule{Action: "resize", Codec: "h264", Quality: "balanced", Format: "allow", Width: 320, Height: 180},
+			Media: &mediaInfo{Width: 640, Height: 360, Duration: 30, Codec: "h264", Bitrate: 8000000,
+				Streams: []mediaStream{{CodecType: "video", CodecName: "h264"}}}}
+		if err := op.setRecipe(); err != nil {
+			t.Fatal(name, err)
+		}
+		if other := seen[op.Destination]; other != "" {
+			t.Errorf("%s and %s would both become %s", other, name, op.Destination)
+		}
+		seen[op.Destination] = name
+		if output := filepath.Base(op.Destination); filenameLimit(runtime.GOOS, 0, dir).fit(output, "") != output || output[:4] != name[:4] ||
+			!strings.Contains(output, ".dirtytasks-h264-320x180-") {
+			t.Errorf("%s becomes %s", name, op.Destination)
+		}
 	}
 }
 
@@ -300,7 +333,7 @@ func TestEncodingBatchReservesSpaceAcrossFiles(t *testing.T) {
 func TestEncodingPacketProbeCancelsBeforeLaunching(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := probeMedia(ctx, "missing-ffprobe", "test.mp4", "normal"); err != context.Canceled {
+	if _, err := probeFile(ctx, "missing-ffprobe", "test.mp4", "normal", true); err != context.Canceled {
 		t.Fatalf("probe cancellation: %v", err)
 	}
 	var packets packetSizes

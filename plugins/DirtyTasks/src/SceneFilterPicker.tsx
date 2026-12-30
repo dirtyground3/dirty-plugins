@@ -1,10 +1,7 @@
 import type { ReactNode } from "react";
 import type { SceneCondition } from "../../DirtyPlugins/src/types";
+import { hasFilter } from "./organization/domain/settings";
 import { React, hub, ui } from "./runtime";
-
-export function hasSceneFilter(condition: SceneCondition) {
-  return Boolean(Object.keys(condition.scene || {}).length || String(condition.find?.q || "").trim());
-}
 
 export function SceneFilterPicker({
   condition,
@@ -16,7 +13,7 @@ export function SceneFilterPicker({
   children?: ReactNode;
 }) {
   const [open, setOpen] = React.useState(false);
-  const selected = hasSceneFilter(condition);
+  const selected = hasFilter(condition);
   // Preserve native criterion encoding and repeated criteria, starting on page one.
   const sceneQuery = (condition.query || "")
     .replace(/^\?/, "")

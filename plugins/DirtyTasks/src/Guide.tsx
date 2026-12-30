@@ -70,11 +70,6 @@ const STOPS: Stop[] = [
   },
   {
     tab: "encoding",
-    target: "#dirty-tasks-panel-encoding .dirty-tasks-trigger",
-    text: "Each rule has the same choice of when to run.",
-  },
-  {
-    tab: "encoding",
     target: ".dirty-tasks-encoding-profiles > summary",
     text: "Profiles say how the copies are made. Each rule uses one.",
     press: true,
@@ -126,8 +121,8 @@ const STOPS: Stop[] = [
   },
   {
     tab: "backup",
-    target: "#dirty-tasks-panel-backup .dirty-tasks-folder-actions",
-    text: "Pick a folder on another disk, then press Back up now.",
+    target: "#dirty-tasks-backup-folder",
+    text: "Choose this folder in the General tab, ideally on another disk.",
   },
 ];
 // A stop whose button is not on the page, such as a rule when there are none, is passed over after this many frames.

@@ -220,7 +220,7 @@ func recoverOrganization(conn *sql.Conn, connection *stash.Connection) (any, err
 		return err
 	})
 	if err == nil && recovered {
-		err = errors.Join(queuePending(conn, connection), encodingStore{conn, connection}.queueWaitingAutomatic())
+		err = queuePending(conn, connection)
 	}
 	return map[string]any{"recovered": recovered}, err
 }
@@ -241,9 +241,7 @@ func withOrganization(conn *sql.Conn, connection *stash.Connection, automatic *o
 		return map[string]any{"coalesced": true}, nil
 	}
 	result, err := work()
-	err = errors.Join(err, releaseReservation(conn, "organization", owner), queuePending(conn, connection),
-		encodingStore{conn, connection}.queueWaitingAutomatic())
-	return result, err
+	return result, errors.Join(err, releaseReservation(conn, "organization", owner), queuePending(conn, connection))
 }
 
 // acquireOrganization takes the file reservation. An encoding run that no Stash
@@ -281,7 +279,7 @@ func moveFile(connection *stash.Connection, operation *fileOperation) (bool, err
 		n := normalizer{}
 		if findSourceRoot(operation.SourcePath, roots, n) != operation.Source ||
 			targetError(operation.DestinationRoot, operation.DestinationFolder, roots, n) != "" {
-			return false, settingsError("Stash sources changed after preview. Generate a new preview.")
+			return false, errors.New("Stash sources changed after the preview. Press Run… again.")
 		}
 	}
 	input := map[string]any{"ids": []string{operation.FileID}, "destination_folder": operation.DestinationFolder}
@@ -351,23 +349,22 @@ func executePlan(conn *sql.Conn, connection *stash.Connection, settings organiza
 	if err != nil {
 		return nil, err
 	}
-	stale := settingsError("The confirmed preview is stale. Generate and confirm a new preview.")
+	stale := errors.New("The files or settings changed after the preview. Press Run… again.")
 	if expectedHash == "" || expectedHash != digest {
 		return nil, stale
 	}
 	var reviewed map[operationKey]fileFingerprint
-	var overrides map[string]string
 	if !automatic {
-		reviewed, overrides, err = loadReviewedPlan(conn, expectedDigest, expectedHash)
+		reviewed, err = loadReviewedPlan(conn, expectedDigest, expectedHash)
 		if err != nil {
 			return nil, err
 		}
 		if reviewed == nil {
-			return nil, settingsError("The confirmed preview could not be found. Generate and confirm a new preview before running.")
+			return nil, errors.New("The confirmed preview could not be found. Press Run… again.")
 		}
 	}
 	if plan == nil {
-		plan, err = buildPlan(connection, settings, nil, nil, overrides)
+		plan, err = buildPlan(connection, settings, nil, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -376,10 +373,10 @@ func executePlan(conn *sql.Conn, connection *stash.Connection, settings organiza
 		return nil, stale
 	}
 	if automatic && settings.ApprovedStrategyHash != plan.StrategyHash {
-		return nil, settingsError("The current strategy has not been approved for automation.")
+		return nil, errors.New("The current strategy has not been approved for automation.")
 	}
 	ready := make([]confirmedMove, 0, plan.Summary.Ready)
-	unreviewed, reviewedMissing := 0, 0
+	unreviewed := 0
 	for _, op := range plan.Operations {
 		if op.Status != "ready" {
 			continue
@@ -393,9 +390,6 @@ func executePlan(conn *sql.Conn, connection *stash.Connection, settings organiza
 		}
 		ready = append(ready, confirmedMove{op, key})
 	}
-	if !automatic {
-		reviewedMissing = len(reviewed) - len(ready)
-	}
 	summary := plan.Summary
 	approval := "confirmed preview"
 	if automatic {
@@ -404,32 +398,26 @@ func executePlan(conn *sql.Conn, connection *stash.Connection, settings organiza
 	protocol.Log(log, 'i', fmt.Sprintf("DirtyTasks organization will apply %d operation(s) from the %s; %d operation(s) are not part of "+
 		"the confirmed preview, %v warning(s), %v blocked, and %v unchanged.", len(ready), approval, unreviewed,
 		summary.Warnings, summary.Blocked, summary.Unchanged))
-	completed, failed := []map[string]any{}, []map[string]any{}
+	completed, failed := 0, 0
 	for i, move := range ready {
 		operation := move.operation
 		protocol.Log(log, 'i', fmt.Sprintf("[%d/%d] %s -> %s", i+1, len(ready), operation.SourcePath, operation.DestinationPath))
-		entry := map[string]any{"file_id": operation.FileID, "source_path": operation.SourcePath, "destination_path": operation.DestinationPath}
 		if err := applyOperation(connection, move); err != nil {
 			protocol.Log(log, 'e', fmt.Sprintf("Failed %s: %v", operation.SourcePath, err))
-			entry["error"] = err.Error()
-			failed = append(failed, entry)
+			failed++
 		} else {
-			completed = append(completed, entry)
+			completed++
 		}
 		reportProgress(log, float64(i+1)/float64(max(len(ready), 1)))
 	}
 	reportProgress(log, 1)
-	protocol.Log(log, 'i', fmt.Sprintf("DirtyTasks organization finished: %d completed, %d failed.", len(completed), len(failed)))
-	confirmedDigest := expectedDigest
-	if automatic {
-		confirmedDigest = ""
+	protocol.Log(log, 'i', fmt.Sprintf("DirtyTasks organization finished: %d completed, %d failed.", completed, failed))
+	if !automatic {
+		if err := forgetReviewedPlan(conn, connection, expectedDigest); err != nil {
+			protocol.Log(log, 'w', "Could not delete the used preview: "+err.Error())
+		}
 	}
-	return map[string]any{
-		"strategy_hash": plan.StrategyHash, "plan_digest": plan.PlanDigest, "confirmed_plan_digest": confirmedDigest,
-		"completed": len(completed), "failed": len(failed), "unreviewed": unreviewed, "reviewed_missing": reviewedMissing,
-		"warnings": summary.Warnings, "blocked": summary.Blocked, "unchanged": summary.Unchanged,
-		"operations": completed, "failures": failed,
-	}, nil
+	return map[string]any{"completed": completed, "failed": failed}, nil
 }
 
 // applyOperation rechecks one operation against Stash and the filesystem right before moving:
@@ -441,27 +429,27 @@ func applyOperation(connection *stash.Connection, move confirmedMove) error {
 		return err
 	}
 	if current == "" || normalizePath(current) != confirmed.source || operation.key() != confirmed {
-		return settingsError("The source or destination path changed after the plan was checked.")
+		return errors.New("The source or destination path changed after the plan was checked.")
 	}
 	if currentFile, err := sourceFingerprint(operation.SourcePath); err != nil || currentFile != operation.Fingerprint {
-		return settingsError("The source file changed or became inaccessible after the plan was checked.")
+		return errors.New("The source file changed or became inaccessible after the plan was checked.")
 	}
 	checked := validateDestination(operation.SourcePath, operation.DestinationRoot,
 		operation.SourceBasename, operation.DestinationFolder, operation.DestinationBasename, "ready", normalizer{})
 	if checked.status != "ready" {
-		return settingsError("The destination is no longer safe: " + strings.Join(checked.warnings, " "))
+		return errors.New("The destination is no longer safe: " + strings.Join(checked.warnings, " "))
 	}
 	checkCapacity([]*fileOperation{operation})
 	if operation.Status != "ready" {
 		warnings := operation.Warnings
-		return settingsError(warnings[len(warnings)-1])
+		return errors.New(warnings[len(warnings)-1])
 	}
 	moved, err := moveFile(connection, operation)
 	if err != nil {
 		return err
 	}
 	if !moved {
-		return settingsError("Stash did not confirm the move.")
+		return errors.New("Stash did not confirm the move.")
 	}
 	return nil
 }
@@ -509,7 +497,7 @@ func organizationAutomation(conn *sql.Conn, connection *stash.Connection, run or
 	if approved == "" {
 		return skip("DirtyTasks organization skipped automation because this strategy has not been approved.")
 	}
-	plan, err := buildPlan(connection, settings, scenes, actions, nil)
+	plan, err := buildPlan(connection, settings, scenes, actions)
 	if err != nil {
 		return nil, err
 	}
@@ -521,12 +509,11 @@ func organizationAutomation(conn *sql.Conn, connection *stash.Connection, run or
 }
 
 type organizationArgs struct {
-	Settings             json.RawMessage   `json:"settings"`
-	Overrides            map[string]string `json:"overrides"` // file ID to the source chosen for it
-	Action               string            `json:"action"`
-	Seed                 *int64            `json:"seed"`
-	ExpectedStrategyHash string            `json:"expectedStrategyHash"`
-	ExpectedPlanDigest   string            `json:"expectedPlanDigest"`
+	Settings             json.RawMessage `json:"settings"`
+	Action               string          `json:"action"`
+	Seed                 *int64          `json:"seed"`
+	ExpectedStrategyHash string          `json:"expectedStrategyHash"`
+	ExpectedPlanDigest   string          `json:"expectedPlanDigest"`
 }
 
 // runOrganization serves the organization task and its operations.
@@ -549,17 +536,17 @@ func runOrganization(conn *sql.Conn, connection *stash.Connection, mode string, 
 			return nil, err
 		}
 		if mode == "preview" {
-			return previewPlan(conn, connection, settings, args.Overrides)
+			return previewPlan(conn, connection, settings)
 		}
 		return ruleSummary(connection, settings, args.Action, args.Seed)
 	case "automation":
 		var run organizationRun
 		if err := request.Decode(&run); err != nil {
-			return nil, settingsError("Invalid DirtyTasks organization automation arguments.")
+			return nil, errors.New("Invalid DirtyTasks organization automation arguments.")
 		}
 		run.Trigger = strings.ToLower(strings.TrimSpace(run.Trigger))
 		if run.Trigger != "scan" && run.Trigger != "identify" && run.Trigger != "schedule" {
-			return nil, settingsError("DirtyTasks organization automation requires a Scan, Identify or schedule trigger")
+			return nil, errors.New("DirtyTasks organization automation requires a Scan, Identify or schedule trigger")
 		}
 		return withOrganization(conn, connection, &run, log, func() (any, error) {
 			return organizationAutomation(conn, connection, run, log)

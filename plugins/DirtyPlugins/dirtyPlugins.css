@@ -813,6 +813,12 @@
     box-shadow 140ms ease, opacity 140ms ease, transform 140ms ease;
 }
 
+/* A window focuses its first button, and Bootstrap's thick ring would make that one look larger than
+   the others. Keyboard focus has its outline above. */
+.dirty-ui-button.btn:focus {
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.18);
+}
+
 .dirty-ui-button:hover:not(:disabled) {
   box-shadow: 0 5px 10px rgba(0, 0, 0, 0.18);
   transform: translateY(-2px);
@@ -846,7 +852,8 @@
   color: var(--dirty-ui-text);
 }
 
-.dirty-ui-button.btn-danger {
+.dirty-ui-button.btn-danger,
+.dirty-ui-button.btn-danger:focus {
   background: var(--dirty-ui-danger-action);
   border-color: var(--dirty-ui-danger-action);
   box-shadow: none;
@@ -1239,7 +1246,7 @@
 .dirty-ui-toolbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   gap: 0.5rem 0.75rem;
 }
 
@@ -1520,6 +1527,12 @@ body.dirty-ui-modal-open {
   color: inherit;
 }
 
+/* Stash puts its saved-filter menu on the page itself, and some themes fix its layer with !important.
+   It opens above this window but below Stash's own dialogs. */
+:root body:has(> .dirty-ui-native-filter-overlay) > .dropdown-menu {
+  z-index: calc(var(--dirty-ui-layer-integrated-dialog-raised) + 5) !important;
+}
+
 /* A window with Stash's own filter controls. */
 .dirty-ui-native-filter-overlay {
   align-items: center;
@@ -1742,11 +1755,6 @@ body.dirty-ui-modal-open {
   font-size: 2rem;
 }
 
-.dirty-plugins-card-header p {
-  color: var(--dirty-ui-muted);
-  margin: 0;
-}
-
 .dirty-plugins-unsaved {
   color: #ffc107;
   font-size: 0.85rem;
@@ -1781,6 +1789,56 @@ body.dirty-ui-modal-open {
 .dirty-plugins-backup .dirty-plugins-backup-result {
   overflow-wrap: anywhere;
   margin: 0.75rem 0 0;
+}
+
+.dirty-plugins-backup .dirty-plugins-backup-warning {
+  background: var(--dirty-ui-warning-surface);
+  border: 1px solid var(--dirty-ui-warning);
+  border-inline-start-width: 4px;
+  border-radius: var(--dirty-ui-radius);
+  color: var(--dirty-ui-on-warning);
+  margin-bottom: 1.25rem;
+  padding: var(--dirty-ui-space-2) var(--dirty-ui-space-3);
+}
+
+.dirty-plugins-backup .dirty-ui-field {
+  margin-bottom: 1.25rem;
+}
+
+.dirty-plugins-backup .dirty-ui-field-control {
+  flex-wrap: wrap;
+}
+
+.dirty-plugins-backup .form-control {
+  flex: 1 1 14rem;
+}
+
+.dirty-plugins-import {
+  background: var(--dirty-ui-surface-raised);
+  color: var(--dirty-ui-text);
+  max-height: 90vh;
+  overflow: auto;
+  padding: 1.5rem;
+  width: min(34rem, calc(100vw - 2rem));
+}
+
+.dirty-plugins-import h2 {
+  font-size: 1.35rem;
+}
+
+.dirty-plugins-import .dirty-ui-button {
+  white-space: nowrap;
+}
+
+.dirty-plugins-import-parts {
+  display: grid;
+  gap: 0.6rem;
+  margin: 1rem 0;
+}
+
+.dirty-plugins-import > .dirty-ui-control-row {
+  justify-content: flex-end;
+  margin-top: 1rem;
 }
 
 .dirty-plugins-tabs {
@@ -1886,7 +1944,7 @@ html:not(.dirty-ui-theme-destijl):not(.dirty-ui-theme-destijl-dark):not(.dirty-u
 
 .dirty-plugins-card-header h2 {
   font-size: 1.25rem;
-  margin: 0 0 0.25rem;
+  margin: 0;
 }
 
 .dirty-plugins-plugin-meta {

@@ -12,7 +12,20 @@ export interface OrderedRule {
   name: string;
   condition: SceneCondition;
   requireVariables?: boolean;
+  primaryOnly?: boolean;
 }
+
+const PRIMARY_LABEL = { move: "Move only primary files", rename: "Rename only primary files" };
+const PRIMARY_HELP = {
+  move:
+    "Off: all files of a scene are moved.\n\n" +
+    "On: only the primary file is moved. The other files stay in their folders.\n\n" +
+    "If a file with the same name is already in the new folder, or two files would get the same name there, those files stay where they are. Nothing is overwritten.",
+  rename:
+    "Off: all files of a scene are renamed. If there are several, each name ends with its own number, such as “file-12”, so they never get the same name.\n\n" +
+    "On: only the primary file is renamed, without a number. The other files keep their names.\n\n" +
+    "If a new name is already taken in the folder, or two files would get the same one, those files stay as they are. Nothing is overwritten.",
+};
 
 export function ruleLabel(rule: OrderedRule | undefined, index: number) {
   return rule?.name || "Rule " + (index + 1);
@@ -72,7 +85,7 @@ export function RuleList<T extends OrderedRule>(props: {
   /** Used in accessible names, for example "rule" or "filename rule". */
   noun: string;
   addLabel: string;
-  newRule(): T;
+  newRule(first: boolean): T;
   onChange(rules: T[]): void;
   render(rule: T, index: number): ReactNode;
   notice?: ReactNode;
@@ -157,6 +170,14 @@ export function RuleList<T extends OrderedRule>(props: {
                     }
                   />
                 </div>
+                <div className="dirty-ui-control-row">
+                  <ui.SettingsToggle
+                    label={PRIMARY_LABEL[props.action]}
+                    checked={Boolean(item.primaryOnly)}
+                    onChange={value => update(index, { primaryOnly: value || undefined } as Partial<T>)}
+                  />
+                  <Info text={PRIMARY_HELP[props.action]} />
+                </div>
               </div>
               {props.render(item, index)}
               {match && match.count > 0 && <RuleExample example={match.example} />}
@@ -165,7 +186,7 @@ export function RuleList<T extends OrderedRule>(props: {
         );
       })}
       <div className="dirty-tasks-organization-route-add">
-        <ui.Button onClick={() => props.onChange(addRule(rules, props.newRule()))}>{props.addLabel}</ui.Button>
+        <ui.Button onClick={() => props.onChange(addRule(rules, props.newRule))}>{props.addLabel}</ui.Button>
         <span role="status" className="dirty-tasks-organization-count">
           {counts
             ? "No match · " + sceneCount(counts.unmatched, counts.total)

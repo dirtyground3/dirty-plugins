@@ -13,15 +13,11 @@ import (
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 )
 
-// sourceError is a failure the user may read: source URLs and keys never appear in it.
-type sourceError string
-
-func (e sourceError) Error() string { return string(e) }
-
 const remoteSceneFields = "id tags { id name }"
 
 // tagSource sends bounded GraphQL requests to one stash-box endpoint, no faster
-// than the rate Stash is configured to use with it.
+// than the rate Stash is configured to use with it. The user may read its errors:
+// source URLs and keys never appear in them.
 type tagSource struct {
 	endpoint string
 	apiKey   string
@@ -29,16 +25,6 @@ type tagSource struct {
 	requests int
 	client   *http.Client
 }
-
-// sourceClient follows no redirects, which could carry the API key to another host.
-var sourceClient = func() *http.Client {
-	return &http.Client{Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
-}
-
-// sleep waits between source requests; tests replace it.
-var sleep = time.Sleep
 
 // nextRequest is each endpoint's earliest next request, shared by every action in
 // this call, so tags and performers from one source keep its configured rate together.
@@ -75,11 +61,15 @@ func loadSource(connection *stash.Connection, endpoint string) (*tagSource, []st
 		if rate == 0 {
 			rate = 240
 		}
-		source := &tagSource{endpoint: box.Endpoint, apiKey: box.APIKey, client: sourceClient(),
+		// A redirect could carry the API key to another host.
+		client := &http.Client{Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}}
+		source := &tagSource{endpoint: box.Endpoint, apiKey: box.APIKey, client: client,
 			interval: time.Duration(float64(time.Minute) / float64(max(1, rate)))}
 		return source, nonNil(data.Configuration.Scraping.ExcludeTagPatterns), nil
 	}
-	return nil, nil, sourceError("The selected tagger source is no longer configured in Stash.")
+	return nil, nil, errors.New("The selected tagger source is no longer configured in Stash.")
 }
 
 func nonNil[T any](values []T) []T {
@@ -111,7 +101,7 @@ func (r sourceResponse) failedFields() (failed map[string]bool, all bool) {
 
 func (s *tagSource) call(query string, variables map[string]any) (sourceResponse, error) {
 	if wait := time.Until(nextRequest[s.endpoint]); wait > 0 {
-		sleep(wait)
+		time.Sleep(wait)
 	}
 	nextRequest[s.endpoint] = time.Now().Add(s.interval)
 	s.requests++
@@ -121,7 +111,7 @@ func (s *tagSource) call(query string, variables map[string]any) (sourceResponse
 	}
 	request, err := http.NewRequest(http.MethodPost, s.endpoint, bytes.NewReader(body))
 	if err != nil {
-		return sourceResponse{}, sourceError("Could not fetch data from the selected source.")
+		return sourceResponse{}, errors.New("Could not fetch data from the selected source.")
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("User-Agent", "DirtyTasks")
@@ -131,20 +121,20 @@ func (s *tagSource) call(query string, variables map[string]any) (sourceResponse
 	response, err := s.client.Do(request)
 	if err != nil {
 		// Transport errors can contain credential-bearing URLs. Keep them private.
-		return sourceResponse{}, sourceError("Could not fetch data from the selected source.")
+		return sourceResponse{}, errors.New("Could not fetch data from the selected source.")
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return sourceResponse{}, sourceError("Could not fetch data from the selected source.")
+		return sourceResponse{}, errors.New("Could not fetch data from the selected source.")
 	}
 	var result sourceResponse
 	decoder := json.NewDecoder(io.LimitReader(response.Body, 64<<20))
 	decoder.UseNumber()
-	if err := decodeAll(decoder, &result); err != nil {
-		return sourceResponse{}, sourceError("Could not fetch data from the selected source.")
+	if err := stash.Decode(decoder, &result); err != nil {
+		return sourceResponse{}, errors.New("Could not fetch data from the selected source.")
 	}
 	if result.Data == nil {
-		return sourceResponse{}, sourceError("The tagger returned an invalid or unsuccessful response.")
+		return sourceResponse{}, errors.New("The tagger returned an invalid or unsuccessful response.")
 	}
 	return result, nil
 }
@@ -203,15 +193,15 @@ func (s *tagSource) byIDs(ids []string) map[string]remoteMatch {
 			return
 		}
 		if failed {
-			results[id] = remoteMatch{err: sourceError("The tagger could not fetch this scene's tags.")}
+			results[id] = remoteMatch{err: errors.New("The tagger could not fetch this scene's tags.")}
 			return
 		}
 		var scene *stashBoxScene
 		switch {
 		case json.Unmarshal(raw, &scene) != nil:
-			results[id] = remoteMatch{err: sourceError("The tagger returned an invalid scene match.")}
+			results[id] = remoteMatch{err: errors.New("The tagger returned an invalid scene match.")}
 		case scene != nil && scene.ID != id:
-			results[id] = remoteMatch{err: sourceError("The tagger returned an unexpected scene identity.")}
+			results[id] = remoteMatch{err: errors.New("The tagger returned an unexpected scene identity.")}
 		case scene == nil:
 			results[id] = remoteMatch{scenes: []stashBoxScene{}}
 		default:
@@ -219,40 +209,4 @@ func (s *tagSource) byIDs(ids []string) map[string]remoteMatch {
 		}
 	})
 	return results
-}
-
-// byFingerprints matches each scene's fingerprints; an answer can hold several scenes.
-func (s *tagSource) byFingerprints(fingerprints [][]fingerprint) []remoteMatch {
-	results := make([]remoteMatch, 0, len(fingerprints))
-	for start := 0; start < len(fingerprints); start += tagBatchSize {
-		batch := fingerprints[start:min(start+tagBatchSize, len(fingerprints))]
-		result, err := s.call("query DirtyTasksFingerprintTags($fingerprints:[[FingerprintQueryInput!]!]!) { "+
-			"matches:findScenesBySceneFingerprints(fingerprints:$fingerprints) { "+remoteSceneFields+" } }",
-			map[string]any{"fingerprints": batch})
-		var matches [][]stashBoxScene
-		if err == nil && (len(result.Errors) > 0 || json.Unmarshal(result.Data["matches"], &matches) != nil || len(matches) != len(batch)) {
-			err = sourceError("The tagger could not match this batch of scene fingerprints.")
-		}
-		for i := range batch {
-			if err != nil {
-				results = append(results, remoteMatch{err: err})
-			} else if matches[i] == nil {
-				results = append(results, remoteMatch{err: sourceError("The tagger returned an invalid scene match.")})
-			} else {
-				results = append(results, remoteMatch{scenes: matches[i]})
-			}
-		}
-	}
-	return results
-}
-
-// decodeAll decodes one JSON value and refuses anything after it.
-func decodeAll(decoder *json.Decoder, target any) error {
-	if err := decoder.Decode(target); err != nil {
-		return err
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return errors.New("unexpected data after the JSON value")
-	}
-	return nil
 }

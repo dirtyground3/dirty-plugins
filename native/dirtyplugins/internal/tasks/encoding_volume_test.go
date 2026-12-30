@@ -47,7 +47,7 @@ func TestLevelRules(t *testing.T) {
 
 func TestLevelVolumeOfSyntheticMedia(t *testing.T) {
 	ffmpeg, ffprobe, picture := syntheticEncodingMedia(t)
-	limits, err := loadEncodingLimits(encodingSettingsValue{})
+	limits, err := loadEncodingLimits(encodingSection{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestLevelVolumeOfSyntheticMedia(t *testing.T) {
 	}
 	encode := func(path string) (*encodingWork, *mediaInfo) {
 		t.Helper()
-		info, err := probeMedia(context.Background(), ffprobe, path, "normal")
+		info, err := probeFile(context.Background(), ffprobe, path, "normal", true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -85,7 +85,7 @@ func TestLevelVolumeOfSyntheticMedia(t *testing.T) {
 	if len(op.Gains) != 3 || op.Gains[0] < 5 || op.Gains[1] > -1 || op.Gains[2] != 0 {
 		t.Fatalf("gains: %v", op.Gains)
 	}
-	output, err := probeMedia(context.Background(), ffprobe, op.Output, "normal")
+	output, err := probeFile(context.Background(), ffprobe, op.Output, "normal", true)
 	if err != nil {
 		t.Fatal(err)
 	}

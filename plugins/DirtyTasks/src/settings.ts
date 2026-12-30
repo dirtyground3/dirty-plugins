@@ -21,6 +21,8 @@ type Section = "organization" | "encoding" | "execution" | "backup";
 const revisions: Partial<Record<Section, number>> = {};
 
 export async function loadSettings(section: Section): Promise<Record<string, unknown>> {
+  // Until this answers, the page shows older settings that must not replace the stored ones.
+  delete revisions[section];
   const result = await hub.runPluginOperation<{ settings: Record<string, unknown>; revision: number }>(PLUGIN_ID, {
     mode: "getTaskSettings",
     section,
@@ -30,7 +32,8 @@ export async function loadSettings(section: Section): Promise<Record<string, unk
 }
 
 export async function saveSettings(section: Section, settings: Record<string, unknown>) {
-  if (revisions[section] === undefined) await loadSettings(section);
+  // A revision fetched here would belong to settings that this page never showed.
+  if (revisions[section] === undefined) throw new Error("The saved settings did not load. Reload the page and retry.");
   const result = await hub.runPluginOperation<{ settings: Record<string, unknown>; revision: number }>(PLUGIN_ID, {
     mode: "saveTaskSettings",
     section,

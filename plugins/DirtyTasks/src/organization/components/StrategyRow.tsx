@@ -21,9 +21,9 @@ export function StrategyRow(props: StrategyRowProps) {
         />
         <button type="button" className="dirty-ui-row-summary" aria-expanded={props.open} onClick={props.onToggle}>
           <span className="dirty-ui-row-title">{props.title}</span>
-          <span className="dirty-ui-row-detail dirty-tasks-organization-template">
-            {props.enabled ? props.detail : "Off"}
-          </span>
+          {props.enabled && (
+            <span className="dirty-ui-row-detail dirty-tasks-organization-template">{props.detail}</span>
+          )}
         </button>
         {props.trigger}
       </div>

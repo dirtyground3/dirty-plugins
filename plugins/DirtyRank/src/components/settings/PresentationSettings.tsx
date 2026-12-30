@@ -47,10 +47,7 @@ export function BattleSettings(props: RankSettingsSectionProps) {
   const changed = props.changed!;
   return (
     <React.Fragment>
-      <ui.SettingsSection
-        title="Battle screen"
-        description="Control what is revealed on performer cards. These choices do not change the ratings."
-      >
+      <ui.SettingsSection title="Battle screen">
         <div className="dirty-rank-settings-row">
           {presentationToggles(
             [
@@ -116,10 +113,7 @@ function MatchmakingSettings(props: RankSettingsSectionProps) {
     );
   };
   return (
-    <ui.SettingsSection
-      title="Matchmaking"
-      description="Battles bring each group of performers to its rating deviation (RD): a lower RD needs more verdicts. A performer counts in the highest group their rating could still reach, so performers near a group's edge get the verdicts that rule them in or out. The initial deviation only places a group. Each battle is the pair whose verdict adds the most information toward these targets."
-    >
+    <ui.SettingsSection title="Matchmaking">
       <div className="dirty-rank-settings-grid dirty-rank-settings-grid-compact">
         <Field id="dirty-rank-confidence-preset" label="Preset">
           <select
@@ -188,10 +182,7 @@ export function LeaderboardSettings(props: RankSettingsSectionProps) {
   const draft = props.draft;
   const changed = props.changed!;
   return (
-    <ui.SettingsSection
-      title="Leaderboard layout"
-      description="Choose the featured layout and standings view for every leaderboard."
-    >
+    <ui.SettingsSection title="Leaderboard layout">
       <div className="dirty-rank-settings-grid dirty-rank-leaderboard-settings">
         <Field id="dirty-rank-leaderboard-top-count" label="Featured performers">
           <select
@@ -262,10 +253,7 @@ export function OverallScoringSettings(props: RankSettingsSectionProps) {
   const draft = props.draft;
   const changed = props.changed!;
   return (
-    <ui.SettingsSection
-      title="Overall score"
-      description="How the weighted categories above combine into the Overall leaderboard and Stash's Overall score performer sort. Switching recalculates immediately; category ratings and battle history are kept."
-    >
+    <ui.SettingsSection title="Overall score">
       <div className="dirty-rank-settings-grid">
         <Field
           id="dirty-rank-overall-strategy"

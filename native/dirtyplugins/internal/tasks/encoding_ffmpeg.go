@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -106,6 +107,11 @@ func encodingCommand(op *encodingOperation, limits encodingLimits) ([]string, er
 		args = append(args, "-fflags", "+genpts", "-err_detect", "ignore_err")
 	}
 	args = append(args, "-i", op.Source, "-map", "0", "-map_metadata", "0", "-map_chapters", "0", "-c", "copy", "-c:v:0", encoder)
+	for _, stream := range op.Media.Streams {
+		if op.Rule.optional(stream) {
+			args = append(args, "-map", "-0:"+strconv.Itoa(stream.Index))
+		}
+	}
 	if op.Muxer == "mp4" && slices.ContainsFunc(op.Media.Streams, timecodeStream) {
 		value, err := mp4Timecode(op.Media)
 		if err != nil {
@@ -151,7 +157,11 @@ func encodingCommand(op *encodingOperation, limits encodingLimits) ([]string, er
 		audio++
 	}
 	if op.Muxer == "mp4" || op.Muxer == "mov" {
-		args = append(args, "-movflags", "+faststart")
+		flags := "+faststart"
+		if op.makesHints() {
+			flags += "+rtphint"
+		}
+		args = append(args, "-movflags", flags)
 	}
 	return append(args, "-progress", "pipe:1", "-f", op.Muxer, op.Output), nil
 }
@@ -167,9 +177,15 @@ func runFFmpeg(ctx context.Context, ffmpeg, priority string, args []string, outp
 	return tail.String(), err
 }
 
-func ffmpegFailure(stderr string) error {
-	if len(stderr) > 2000 {
-		stderr = stderr[len(stderr)-2000:]
+// ffmpegFailure is FFmpeg's reason as the panel shows it, without the folder of the file it worked on.
+func ffmpegFailure(stderr, source string) error {
+	const limit = 2000
+	folder, _ := filepath.Split(source)
+	if folder != "" {
+		stderr = strings.ReplaceAll(stderr, folder, "")
+	}
+	if len(stderr) > limit {
+		_, stderr, _ = strings.Cut(stderr[len(stderr)-limit:], "\n")
 	}
 	return encodingError(cmp.Or(strings.ToValidUTF8(strings.TrimSpace(stderr), "�"), "FFmpeg failed"))
 }
@@ -205,6 +221,9 @@ func verifyEncodedMedia(op *encodingOperation, result *mediaInfo) error {
 	keys := func(streams []mediaStream, original bool) []streamKey {
 		var ordinary, data []streamKey
 		for _, stream := range streams {
+			if op.Rule.optional(stream) {
+				continue
+			}
 			key := streamKey{kind: stream.CodecType, codec: stream.CodecName}
 			switch stream.CodecType {
 			case "data":

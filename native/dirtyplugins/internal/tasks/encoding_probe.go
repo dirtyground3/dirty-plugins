@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"math"
 	"os/exec"
 	"strconv"
@@ -82,10 +83,7 @@ func encoderUsable(ctx context.Context, ffmpeg, encoder, pixels, priority string
 	defer cancel()
 	args := []string{"-hide_banner", "-v", "error", "-f", "lavfi", "-i", "color=size=320x240:rate=25",
 		"-t", "0.2", "-pix_fmt", cmp.Or(pixels, "yuv420p"), "-c:v", encoder}
-	if gpu != nil && strings.HasSuffix(encoder, "_nvenc") {
-		args = append(args, "-gpu", strconv.Itoa(*gpu))
-	}
-	args = append(args, "-b:v", "500000", "-threads:v:0", "1", "-f", "null", "-")
+	args = append(append(args, gpuArgs(encoder, gpu)...), "-b:v", "500000", "-threads:v:0", "1", "-f", "null", "-")
 	return media.Run(exec.CommandContext(ctx, ffmpeg, args...), priority) == nil
 }
 
@@ -109,10 +107,7 @@ func (s encodingStore) capabilities() (any, error) {
 			}
 		}
 	}
-	return struct {
-		encodingTools
-		Encoders map[string][]string `json:"encoders"`
-	}{tools, encoders}, nil
+	return map[string]any{"encoders": encoders}, nil
 }
 
 type probeFormat struct {
@@ -120,8 +115,14 @@ type probeFormat struct {
 	Bitrate  string `json:"bit_rate"`
 }
 
-// probeMedia records the original stream layout and a defensible video bitrate.
-func probeMedia(ctx context.Context, ffprobe, path, priority string) (*mediaInfo, error) {
+// probe reads a file for its rule. Repairs and audio conversions do without an exact video
+// bitrate, which some files only tell when they are read in full.
+func (r encodingRule) probe(ctx context.Context, ffprobe, path, priority string) (*mediaInfo, error) {
+	return probeFile(ctx, ffprobe, path, priority, !r.repair() && !r.audioOnly())
+}
+
+// probeFile records the original stream layout and, when exact, a defensible video bitrate.
+func probeFile(ctx context.Context, ffprobe, path, priority string, exact bool) (*mediaInfo, error) {
 	var info mediaInfo
 	out := boundedProbeOutput{limit: 16 << 20}
 	err := runProbe(ctx, ffprobe, path, priority, &out, "-show_streams", "-show_format", "-show_chapters", "-of", "json")
@@ -158,6 +159,9 @@ func probeMedia(ctx context.Context, ffprobe, path, priority string) (*mediaInfo
 	info.Width, info.Height, info.Codec = video.Width, video.Height, video.CodecName
 	info.FPS = frameRate(video.AvgFrameRate)
 	info.Bitrate = videoBitrate(*video, info.Streams, mediaNumber(format.Bitrate))
+	if !exact && info.Bitrate == 0 {
+		info.Bitrate = mediaNumber(format.Bitrate)
+	}
 	if info.Bitrate == 0 {
 		packets := packetSizes{}
 		err := runProbe(ctx, ffprobe, path, priority, &packets, "-select_streams", strconv.Itoa(video.Index), "-show_entries",
@@ -167,6 +171,11 @@ func probeMedia(ctx context.Context, ffprobe, path, priority string) (*mediaInfo
 		}
 		packets.addLine(packets.line)
 		info.Bitrate = float64(packets.total) * 8 / info.Duration
+	}
+	// Runs store this for every file, so what nothing reads is left out.
+	info.Format = nil
+	for _, stream := range info.Streams {
+		maps.DeleteFunc(stream.Disposition, func(_ string, set int) bool { return set == 0 })
 	}
 	if info.Chapters == nil {
 		info.Chapters = []json.RawMessage{}

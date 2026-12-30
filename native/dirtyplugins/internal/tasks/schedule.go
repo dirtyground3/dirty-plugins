@@ -42,19 +42,10 @@ func (s Schedule) slots(at time.Time, step int, yield func(time.Time) bool) {
 	for offset := range 8 {
 		slot := time.Date(at.Year(), at.Month(), at.Day()+offset*step, hours, minutes, 0, 0, time.Local)
 		// Go numbers weekdays from Sunday, the schedule from Monday.
-		if weekday := (int(slot.Weekday()) + 6) % 7; containsInt(s.Days, weekday) && !yield(slot) {
+		if weekday := (int(slot.Weekday()) + 6) % 7; slices.Contains(s.Days, weekday) && !yield(slot) {
 			return
 		}
 	}
-}
-
-func containsInt(values []int, value int) bool {
-	for _, v := range values {
-		if v == value {
-			return true
-		}
-	}
-	return false
 }
 
 func (s Schedule) latest(at time.Time) (slot time.Time, ok bool) {
@@ -204,6 +195,12 @@ func run(conn *sql.Conn, connection *stash.Connection, actions []action, items [
 		byKey[a.key] = a
 	}
 	var claimed []Missed
+	giveBack := func(err error) error {
+		for _, item := range claimed {
+			err = errors.Join(err, release(conn, item.Key, item.Slot))
+		}
+		return err
+	}
 	for _, item := range items {
 		a, ok := byKey[item.Key]
 		if !ok || a.schedule == nil {
@@ -211,7 +208,7 @@ func run(conn *sql.Conn, connection *stash.Connection, actions []action, items [
 		}
 		ok, err := claim(conn, a, item.Slot)
 		if err != nil {
-			return nil, err
+			return nil, giveBack(err)
 		}
 		if ok {
 			claimed = append(claimed, item)
@@ -230,12 +227,7 @@ func run(conn *sql.Conn, connection *stash.Connection, actions []action, items [
 	description := schedulePrefix + strings.Join(names, ", ") + " (" + fromSeconds(slot).Format("Mon 2006-01-02 15:04") + ")"
 	_, err := queue(connection, description, map[string]any{"mode": "automation", "automationTrigger": "schedule", "actions": keys, "slot": slot})
 	if err != nil {
-		for _, item := range claimed {
-			if releaseErr := release(conn, item.Key, item.Slot); releaseErr != nil {
-				err = errors.Join(err, releaseErr)
-			}
-		}
-		return nil, fmt.Errorf("DirtyTasks could not queue %s: %w", strings.Join(names, ", "), err)
+		return nil, fmt.Errorf("DirtyTasks could not queue %s: %w", strings.Join(names, ", "), giveBack(err))
 	}
 	return keys, nil
 }
@@ -291,11 +283,11 @@ func checkSchedules(conn *sql.Conn) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, missed, upcoming, err := due(conn, actions, now())
+	_, missed, _, err := due(conn, actions, now())
 	if missed == nil {
 		missed = []Missed{}
 	}
-	return map[string]any{"missed": missed, "next": upcoming}, err
+	return map[string]any{"missed": missed}, err
 }
 
 // missedChoice is the panel's answer to one missed schedule.
@@ -317,7 +309,6 @@ func resolveMissed(conn *sql.Conn, connection *stash.Connection, choices []misse
 		byKey[a.key] = a
 	}
 	var selected []Missed
-	skipped := []string{}
 	for _, choice := range choices {
 		a, known := byKey[choice.Key]
 		if !known || a.schedule == nil || choice.Slot == 0 {
@@ -328,7 +319,6 @@ func resolveMissed(conn *sql.Conn, connection *stash.Connection, choices []misse
 			selected = append(selected, item)
 			continue
 		}
-		skipped = append(skipped, choice.Key)
 		ok, err := claim(conn, a, choice.Slot)
 		if err != nil {
 			return nil, err
@@ -338,5 +328,5 @@ func resolveMissed(conn *sql.Conn, connection *stash.Connection, choices []misse
 		}
 	}
 	queued, err := run(conn, connection, actions, selected)
-	return map[string]any{"queued": queued, "skipped": skipped}, err
+	return map[string]any{"queued": queued}, err
 }

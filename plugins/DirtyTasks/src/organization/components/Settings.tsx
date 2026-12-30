@@ -3,9 +3,10 @@ import { useWorkflow } from "../useWorkflow";
 import { FolderStrategy } from "./FolderStrategy";
 import { FilenameStrategy } from "./FilenameStrategy";
 import { PreviewPanel } from "./PreviewPanel";
-import { Confirmation } from "./Confirmation";
+import { Confirmation, PreviewNeeded } from "./Confirmation";
 import { TagUpdate } from "./TagUpdate";
 import { TaskPanel } from "../../TaskTabs";
+import { missingPerformerChoice, missingSceneChoice } from "../domain/settings";
 import type { SettingsProps } from "../types";
 export function Settings(props: SettingsProps) {
   const workflow = useWorkflow(props);
@@ -13,8 +14,7 @@ export function Settings(props: SettingsProps) {
   const dirty = workflow.strategyDirty(),
     tagsDirty = workflow.tagsDirty() || busy === "tags",
     savingCatalogue = workflow.pendingCatalogue() || busy === "tags",
-    trigger = draft.automationMode !== "manual",
-    approved = Boolean(draft.approvedStrategyHash);
+    needsApproval = workflow.needsApproval();
   if (destroyed) return null;
   const feedback = error ? (
     <div className="dirty-tasks-organization-message dirty-ui-text-error" role="alert">
@@ -27,31 +27,29 @@ export function Settings(props: SettingsProps) {
   ) : null;
   return (
     <React.Fragment>
-      <TaskPanel
-        tab="organization"
-        active={props.active || "organization"}
-        description="Preview and confirm folder moves and filename changes together."
-      >
+      <TaskPanel tab="organization" active={props.active || "organization"}>
         {props.recovery}
         <div className="dirty-tasks-organization">
           <div className="dirty-ui-toolbar">
             <h3>Strategy</h3>
-            {trigger && (
+            {workflow.automated() && (
               <ui.Badge
-                className={approved ? "dirty-tasks-organization-approved" : "dirty-tasks-organization-unapproved"}
+                className={needsApproval ? "dirty-tasks-organization-unapproved" : "dirty-tasks-organization-approved"}
                 title={
-                  approved
-                    ? "Approved for the current strategy, including future scenes."
-                    : "Preview the strategy and approve it when you run it."
+                  needsApproval
+                    ? "Choose Save to see the changes and approve them."
+                    : "Approved for the current strategy, including future scenes."
                 }
               >
-                {approved ? "Approved" : "Needs approval"}
+                {needsApproval ? "Needs approval" : "Approved"}
               </ui.Badge>
             )}
-            <ui.SaveStatus state={dirty ? "pending" : "saved"} message={dirty ? "Unsaved changes" : "Saved"} />
+            {(dirty || !needsApproval) && (
+              <ui.SaveStatus state={dirty ? "pending" : "saved"} message={dirty ? "Unsaved changes" : "Saved"} />
+            )}
             <span className="dirty-ui-spacer" />
             <ui.Button
-              disabled={Boolean(busy) || !dirty || workflow.invalidRules()}
+              disabled={Boolean(busy) || !(dirty || needsApproval) || workflow.invalidRules()}
               busy={busy === "save"}
               onClick={workflow.saveStrategy}
             >
@@ -60,17 +58,18 @@ export function Settings(props: SettingsProps) {
             <ui.Button
               tone="primary"
               className="dirty-tasks-guide-preview"
+              title="Shows a preview first. Nothing changes until you confirm."
               busy={busy === "preview"}
               disabled={Boolean(busy) || workflow.invalidRules() || (!draft.moveEnabled && !draft.renameEnabled)}
               onClick={workflow.generatePreview}
             >
-              Preview
+              Run…
             </ui.Button>
           </div>
           {feedback}
           {workflow.invalidRules() && !workflow.state.rejectedLevel && (
             <div role="alert" className="dirty-ui-text-error">
-              Complete the rules in Move into folders and Rename files before saving or previewing.
+              Complete the rules in Move into folders and Rename files before you save or run.
             </div>
           )}
           <div className="dirty-ui-row-list">
@@ -78,21 +77,22 @@ export function Settings(props: SettingsProps) {
             <FilenameStrategy workflow={workflow} trigger={props.triggers?.rename} />
           </div>
           <PreviewPanel workflow={workflow} />
+          <PreviewNeeded workflow={workflow} />
           <Confirmation workflow={workflow} />
         </div>
       </TaskPanel>
-      <TaskPanel
-        tab="tags"
-        active={props.active || "organization"}
-        description="Update scene tags and performer details from a stash-box source."
-      >
+      <TaskPanel tab="tags" active={props.active || "organization"}>
         <div className="dirty-tasks-organization">
           <div className="dirty-ui-toolbar">
             <ui.SaveStatus
               state={catalogueError ? "error" : tagsDirty ? (savingCatalogue ? "pending" : "invalid") : "saved"}
               message={
                 catalogueError ||
-                (tagsDirty ? (savingCatalogue ? "Saving…" : "Choose a source to save changes") : "Saved")
+                (!tagsDirty
+                  ? "Saved"
+                  : savingCatalogue
+                    ? "Saving…"
+                    : "Choose " + (missingSceneChoice(draft) || missingPerformerChoice(draft)) + " to save changes")
               }
             />
             {catalogueError && workflow.pendingCatalogue() && (

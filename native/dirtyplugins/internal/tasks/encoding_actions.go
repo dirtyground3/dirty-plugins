@@ -5,23 +5,22 @@ import (
 	"strconv"
 )
 
-// actionScene is a scene's files as file actions check them. The first file is the primary one.
-type actionScene struct {
-	ID    string `json:"id"`
-	Files []struct {
-		ID   string `json:"id"`
-		Path string `json:"path"`
-		Size int64  `json:"size"`
-	} `json:"files"`
+// encodingScene is a scene with its files, of which the first is the primary one. Each query asks only for what it needs.
+type encodingScene struct {
+	ID    string         `json:"id"`
+	Title string         `json:"title"`
+	Files []encodingFile `json:"files"`
 }
 
-type actionFile = struct {
-	ID   string `json:"id"`
-	Path string `json:"path"`
-	Size int64  `json:"size"`
+type encodingFile struct {
+	ID     string `json:"id"`
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
 }
 
-func (s actionScene) file(id string) *actionFile {
+func (s encodingScene) file(id string) *encodingFile {
 	for i := range s.Files {
 		if s.Files[i].ID == id {
 			return &s.Files[i]
@@ -30,31 +29,13 @@ func (s actionScene) file(id string) *actionFile {
 	return nil
 }
 
-func (s actionScene) fileIDs() []string {
+func (s encodingScene) fileIDs() []string {
 	ids := make([]string, len(s.Files))
 	for i, file := range s.Files {
 		ids[i] = file.ID
 	}
+	slices.Sort(ids)
 	return ids
-}
-
-// actionScenes reads the scenes of a run's completed operations, a hundred at a time.
-func (s encodingStore) actionScenes(ids []string) ([]actionScene, error) {
-	var scenes []actionScene
-	for start := 0; start < len(ids); start += 100 {
-		var data struct {
-			FindScenes struct {
-				Scenes []actionScene `json:"scenes"`
-			} `json:"findScenes"`
-		}
-		err := call(s.connection, "query($ids:[ID!]!){findScenes(ids:$ids,filter:{per_page:100}){scenes{id files{id path size}}}}",
-			map[string]any{"ids": ids[start:min(start+100, len(ids))]}, &data)
-		if err != nil {
-			return nil, err
-		}
-		scenes = append(scenes, data.FindScenes.Scenes...)
-	}
-	return scenes, nil
 }
 
 // hasSharedFiles tells whether another scene shares one of this scene's files.
@@ -66,7 +47,7 @@ func (s encodingStore) hasSharedFiles(sceneID string, fileIDs []string) (bool, e
 		return false, err
 	}
 	var data struct {
-		FindScene  *actionScene `json:"findScene"`
+		FindScene  *encodingScene `json:"findScene"`
 		FindScenes struct {
 			Count int `json:"count"`
 		} `json:"findScenes"`
@@ -77,7 +58,7 @@ func (s encodingStore) hasSharedFiles(sceneID string, fileIDs []string) (bool, e
 	if err != nil {
 		return false, err
 	}
-	if data.FindScene == nil || !slices.Equal(slices.Sorted(slices.Values(data.FindScene.fileIDs())), slices.Sorted(slices.Values(fileIDs))) {
+	if data.FindScene == nil || !slices.Equal(data.FindScene.fileIDs(), fileIDs) {
 		return false, encodingError("Scene files changed since preview")
 	}
 	return data.FindScenes.Count > 0, nil
@@ -85,7 +66,7 @@ func (s encodingStore) hasSharedFiles(sceneID string, fileIDs []string) (bool, e
 
 // encodedFile is an operation's attached output, found by its recorded ID since
 // organization may have moved it. Without hash, only its size is checked.
-func encodedFile(scene actionScene, op *encodingOperation, hash func(string) (string, error)) (*actionFile, error) {
+func encodedFile(scene encodingScene, op *encodingOperation, hash func(string) (string, error)) (*encodingFile, error) {
 	file := scene.file(op.OutputFileID)
 	if file == nil || file.ID == op.FileID {
 		return nil, encodingError("Encoded replacement is no longer attached")
@@ -95,7 +76,10 @@ func encodedFile(scene actionScene, op *encodingOperation, hash func(string) (st
 	if hash != nil {
 		if valid && op.OutputHash != "" {
 			content, err := hash(file.Path)
-			if err != nil || content != op.OutputHash {
+			if err != nil {
+				return nil, encodingError("Encoded replacement could not be read; original retained")
+			}
+			if content != op.OutputHash {
 				// Remember a failed content check rather than rereading the file on
 				// every poll. A changed file identity allows another attempt.
 				op.InvalidOutputIdentity = &current
@@ -112,12 +96,12 @@ func encodedFile(scene actionScene, op *encodingOperation, hash func(string) (st
 
 // primaryCandidate is the encoded file that should become primary, or nil when
 // one already is or none is available.
-func primaryCandidate(scene actionScene, operations []*encodingOperation) *actionFile {
+func primaryCandidate(scene encodingScene, operations []*encodingOperation) *encodingFile {
 	if len(scene.Files) == 0 {
 		return nil
 	}
 	primary := scene.Files[0].ID
-	var first, replacing *actionFile
+	var first, replacing *encodingFile
 	for _, op := range operations {
 		file, err := encodedFile(scene, op, nil)
 		if err != nil {
@@ -140,10 +124,13 @@ func primaryCandidate(scene actionScene, operations []*encodingOperation) *actio
 }
 
 // originalFile is an operation's original, still attached and unchanged in size.
-func originalFile(scene actionScene, op *encodingOperation, outputIDs []string) (*actionFile, error) {
+func originalFile(scene encodingScene, op *encodingOperation, outputIDs []string) (*encodingFile, error) {
 	source := scene.file(op.FileID)
 	if source == nil {
 		return nil, encodingError("Original is already removed or no longer attached")
+	}
+	if op.dropsData() {
+		return nil, encodingError("Original has data tracks that its repaired copy lacks; retained")
 	}
 	if slices.Contains(outputIDs, source.ID) {
 		return nil, encodingError("Original is also a replacement in this job")
@@ -192,7 +179,7 @@ func (s encodingStore) availableActions(run *encodingRun) (availableActions, err
 	if len(order) == 0 {
 		return available, nil
 	}
-	scenes, err := s.actionScenes(order)
+	scenes, err := scenesByID[encodingScene](s.connection, order, "id files{id path size}")
 	if err != nil {
 		return available, err
 	}

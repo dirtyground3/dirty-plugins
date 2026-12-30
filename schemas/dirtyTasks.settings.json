@@ -58,18 +58,17 @@
             "pattern": "{date} - {studio} - {title}"
           }
         ],
-        "maxFilenameLength": 180,
-        "multiValueSeparator": ", ",
-        "automationMode": "manual",
+        "maxFilenameLength": 0,
+        "multiValueSeparator": "-",
         "tagUpdateEnabled": false,
         "taggerEndpoint": "",
         "tagUpdateMode": "merge",
+        "tagCreateMissing": true,
         "performerUpdateEnabled": false,
         "performerEndpoint": "",
         "performerUpdateMode": "merge",
         "performerSkippedFields": [],
-        "approvedStrategyHash": "",
-        "approvedPlanDigest": ""
+        "approvedStrategyHash": ""
       },
       "remainingRule": {
         "name": "Everything else",
@@ -310,7 +309,7 @@
     },
     "encoding": {
       "performance": {
-        "defaultProfile": "sequential",
+        "defaultProfile": "balanced",
         "profiles": [
           {
             "value": "sequential",
@@ -479,8 +478,7 @@
           }
         ],
         "defaultFallback": "cpu",
-        "maxFolders": 32,
-        "ruleLabel": "Files at once for this rule"
+        "maxFolders": 32
       },
       "profiles": [
         {
@@ -492,7 +490,7 @@
           "quality": "balanced",
           "vmaf": 95,
           "mbps": 4,
-          "codec": "h264",
+          "codec": "hevc",
           "bits": 8,
           "encoder": "auto",
           "format": "allow"
@@ -558,7 +556,7 @@
         },
         {
           "id": "rule-repair",
-          "name": "Repair damaged videos",
+          "name": "Find and repair damaged videos",
           "enabled": false,
           "condition": {
             "scene": {},
@@ -630,6 +628,38 @@
         {
           "value": "veryslow",
           "label": "Very slow"
+        }
+      ],
+      "repairChecks": [
+        {
+          "value": "sound",
+          "label": "Sound browsers cannot play",
+          "cost": "Cheap",
+          "help": "Looks only at the audio format, such as AC3 or WMA."
+        },
+        {
+          "value": "jumps",
+          "label": "Jumping to a later point fails",
+          "cost": "Cheap",
+          "help": "Tries three points of each H.264 video, a fraction of a second per file."
+        },
+        {
+          "value": "ending",
+          "label": "Missing ending",
+          "cost": "Cheap",
+          "help": "Reads the last seconds, a fraction of a second per file. Finds downloads and copies that stopped early."
+        },
+        {
+          "value": "audio",
+          "label": "Damaged sound",
+          "cost": "Expensive",
+          "help": "Decodes all the sound, which reads the whole file. A large library takes hours."
+        },
+        {
+          "value": "picture",
+          "label": "Damaged picture",
+          "cost": "Expensive",
+          "help": "Decodes the picture, which reads the whole file. A large library takes hours, or weeks with every frame."
         }
       ],
       "frameRates": [
@@ -736,7 +766,6 @@
         "tags": "manual",
         "performers": "manual",
         "backup": "schedule",
-        "encoding": {},
         "schedules": {
           "backup": {
             "time": "03:00",

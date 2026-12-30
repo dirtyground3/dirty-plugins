@@ -31,20 +31,20 @@
      "pattern": "{date} - {studio} - {title}"
     }
    ],
-   "maxFilenameLength": 180,
-   "multiValueSeparator": ", ",
+   "maxFilenameLength": 0,
+   "multiValueSeparator": "-",
    "automationMode": "manual",
    "tagUpdateEnabled": false,
    "taggerEndpoint": "",
    "tagUpdateMode": "merge",
+   "tagCreateMissing": true,
    "performerUpdateEnabled": false,
    "performerEndpoint": "",
    "performerUpdateMode": "merge",
    "performerSkippedFields": [],
-   "approvedStrategyHash": "",
-   "approvedPlanDigest": ""
+   "approvedStrategyHash": ""
   },
-  "hash": "09fe4ddf9054577602841d46dfeb64f88837d4277cb5d27e2d5a33f0d7829d8a"
+  "hash": "3ab957fb28b73c7de9d0c6de842aa6fd29626d27c04675a1cc0e7d1646368e8d"
  },
  {
   "name": "rules",
@@ -160,19 +160,19 @@
     }
    ],
    "maxFilenameLength": 16,
-   "multiValueSeparator": ", ",
+   "multiValueSeparator": "-",
    "automationMode": "scan",
    "tagUpdateEnabled": true,
    "taggerEndpoint": "https://x",
    "tagUpdateMode": "replace",
+   "tagCreateMissing": true,
    "performerUpdateEnabled": false,
    "performerEndpoint": "",
    "performerUpdateMode": "merge",
    "performerSkippedFields": [],
-   "approvedStrategyHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-   "approvedPlanDigest": ""
+   "approvedStrategyHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   },
-  "hash": "33182b578e955d40e5e7caaeea3dc16ec3b0451587eca4d24a6c826fe329005a"
+  "hash": "0f111a8e1cf1083e011a19d3016d7f6c7d3e0ebf503b7ef7d1225d76c2eae639"
  },
  {
   "name": "lone filtered rule",
@@ -247,12 +247,12 @@
    "tagUpdateEnabled": false,
    "taggerEndpoint": "",
    "tagUpdateMode": "merge",
+   "tagCreateMissing": true,
    "performerUpdateEnabled": false,
    "performerEndpoint": "",
    "performerUpdateMode": "merge",
    "performerSkippedFields": [],
-   "approvedStrategyHash": "",
-   "approvedPlanDigest": ""
+   "approvedStrategyHash": ""
   },
   "hash": "0cf045d3898d5e408879949c4838d3ec0c96afbeaf2f97631402c42c5cdb028b"
  },

@@ -9,8 +9,6 @@ import time
 from stash_fixture import wait_for
 
 
-REMOTE_SCENE = "10000000-0000-4000-8000-000000000001"
-
 
 def exercise_tag_updates(fixture, operation, settings):
     requests = []
@@ -28,9 +26,6 @@ def exercise_tag_updates(fixture, operation, settings):
             if "findPerformer(" in payload["query"]:
                 data = {"p" + key.removeprefix("id"): {"id": value, "name": "Remote", "height": 171, "gender": "FEMALE"}
                         for key, value in payload["variables"].items()}
-            elif "fingerprints" in payload["variables"]:
-                values = [[{"id": REMOTE_SCENE, "tags": remote_tags}] for _ in payload["variables"]["fingerprints"]]
-                data = {"matches": values}
             else:
                 assert "findScene(" in payload["query"], payload["query"]
                 data = {"scene" + key.removeprefix("id"): {"id": value, "tags": remote_tags}
@@ -95,9 +90,8 @@ def exercise_tag_updates(fixture, operation, settings):
         fixture.gql('mutation($input:SceneUpdateInput!){sceneUpdate(input:$input){id}}',
                     {"input": {"id": rows[0]["id"], "stash_ids": []}})
         result = operation(fixture, "dirtyTasks", mode="updateTags")
-        assert result["cached"] == len(rows) - 1 and result["unchanged"] == 1, result
-        assert "fingerprints" in requests[-1]["variables"], "unlinked scenes must use stored fingerprint batches"
-        print(f"PASS: tag-only batch read for {len(rows)} distinct scenes; cold {cold_duration:.3f}s / cached {warm_duration:.3f}s; no cached source requests or scene writes; forced/expired refresh and fingerprint matching verified", flush=True)
+        assert result["cached"] == len(rows) - 1 and result["skipped"] == 1 and result["requests"] == 0, result
+        print(f"PASS: tag-only batch read for {len(rows)} distinct scenes; cold {cold_duration:.3f}s / cached {warm_duration:.3f}s; no cached source requests or scene writes; forced/expired refresh verified; a scene without a StashID is skipped", flush=True)
         # Queue both actions exactly as the Catalogue buttons do, without a page reload.
         performer = fixture.gql("mutation($input:PerformerCreateInput!){performerCreate(input:$input){id}}",
                                 {"input": {"name": "Fixture performer", "stash_ids": [
@@ -109,7 +103,7 @@ def exercise_tag_updates(fixture, operation, settings):
                               {"args": {"task": "organization", "mode": mode, "force": True}})
             assert job["runPluginTask"]
         wait_for(lambda: not fixture.gql("{jobQueue{id}}")["jobQueue"], timeout=30)
-        assert all("Queued refresh" in {tag["name"] for tag in value["tags"]} for value in read())
+        assert all(("Queued refresh" in {tag["name"] for tag in value["tags"]}) == bool(value["stash_ids"]) for value in read())
         row = fixture.gql("query($id:ID!){findPerformer(id:$id){name height_cm gender}}",
                           {"id": performer["performerCreate"]["id"]})["findPerformer"]
         assert row == {"name": "Fixture performer", "height_cm": 171, "gender": None}, row

@@ -102,7 +102,10 @@ func TestBackupTaskCopiesLiveDatabasesAndSavedFiles(t *testing.T) {
 	}
 	verifyBackupZip(t, backup.Path, destination)
 	status, err := run("backupStatus", nil)
-	if err != nil || len(status.(map[string]any)) != 2 {
+	if folder, _ := status.(map[string]any)["folder"].(map[string]any); folder["count"] != 1 || folder["size"] != backup.Size || folder["time"] != seconds(*at) {
+		t.Fatalf("the status must tell what the folder holds: %v", status)
+	}
+	if err != nil || len(status.(map[string]any)) != 4 || status.(map[string]any)["path"] != destination {
 		t.Fatalf("a failed backup must preserve the previous success: %v, %v", status, err)
 	}
 	if result, err := run("", map[string]any{"task": "backup", "automationTrigger": "identify"}); err != nil || result.(map[string]bool)["skipped"] != true {
@@ -142,7 +145,7 @@ func TestBackupTaskCopiesLiveDatabasesAndSavedFiles(t *testing.T) {
 		t.Fatalf("an Identify job can only take the recorded backup once: %v, %v", repeated, err)
 	}
 	status, err = run("backupStatus", nil)
-	if err != nil || len(status.(map[string]any)) != 1 || status.(map[string]any)["success"] == nil {
+	if err != nil || len(status.(map[string]any)) != 3 || status.(map[string]any)["success"] == nil {
 		t.Fatalf("success must clear an earlier failure: %v, %v", status, err)
 	}
 }
@@ -248,6 +251,19 @@ func TestTaskSettingsKeepLegacySectionsAndRevisions(t *testing.T) {
 		if err != nil || revErr != nil || organization["approvedPlanDigest"] != "existing" || revision != 2 {
 			t.Fatalf("saving backup must preserve organization and advance shared revision once: %v, %d, %v, %v", organization, revision, err, revErr)
 		}
+		// DirtyPlugins chooses the folder, also while a DirtyTasks page is open. That page does not send it.
+		folder := t.TempDir()
+		if err := SetBackupFolder(conn, folder); err != nil {
+			t.Fatal(err)
+		}
+		args.Settings, args.ExpectedRevision = json.RawMessage(`{"keep":4}`), new(int64(12))
+		snapshot, err = taskSettings(conn, "saveTaskSettings", args)
+		if err != nil || snapshot.(sectionSnapshot).Settings.(backupOptions).Folder != folder {
+			t.Fatalf("saving another choice changed the folder: %v, %v", snapshot, err)
+		}
+		if view, err := backupView(conn, nil); err != nil || view["path"] != folder {
+			t.Fatalf("DirtyTasks shows %v, want %s (%v)", view["path"], folder, err)
+		}
 	})
 }
 
@@ -257,6 +273,8 @@ func TestDefaultLimitNeverDeletesEarlierBackups(t *testing.T) {
 		earlier int            // backups in the folder before this installation's first one
 		status  map[string]any // what the last backup recorded
 		saved   map[string]any
+		folder  bool // only the folder is chosen on the page, which sends the limit it shows
+		blobs   bool // the blobs folder is not there, such as on a disk that is not connected
 		left    int
 		shown   int
 	}{
@@ -264,7 +282,11 @@ func TestDefaultLimitNeverDeletesEarlierBackups(t *testing.T) {
 		"backups without their database":      {earlier: 3, left: 6, shown: 0},
 		"backups by a version without limits": {earlier: 3, status: map[string]any{"success": map[string]any{"time": 1, "size": 1, "files": 1}}, left: 6, shown: 0},
 		"only a failed attempt":               {status: map[string]any{"failure": map[string]any{"time": 1, "error": "test"}}, left: 2, shown: 2},
-		"a chosen limit":                      {earlier: 3, saved: map[string]any{"keep": 1}, left: 1, shown: 1},
+		"another setting":                     {earlier: 3, folder: true, left: 6, shown: 0},
+		"another folder": {earlier: 3, status: map[string]any{"success": map[string]any{"time": 1, "size": 1, "files": 1, "keep": 2,
+			"path": filepath.Join("elsewhere", "backup.zip")}}, left: 6, shown: 0},
+		"without the blobs": {earlier: 3, saved: map[string]any{"keep": 1}, blobs: true, left: 6, shown: 1},
+		"a chosen limit":    {earlier: 3, saved: map[string]any{"keep": 1}, left: 1, shown: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
@@ -291,6 +313,9 @@ func TestDefaultLimitNeverDeletesEarlierBackups(t *testing.T) {
 			call = func(_ *stash.Connection, _ string, _ map[string]any, target any) error {
 				general := &target.(*stashBackup).Configuration.General
 				general.DatabasePath, general.BackupDirectoryPath = stashDB, folder
+				if test.blobs {
+					general.BlobsStorage, general.BlobsPath = "FILESYSTEM", filepath.Join(root, "missing")
+				}
 				return nil
 			}
 			if _, err := storage.WithDatabase(hubRoot, func(conn *sql.Conn, _ string) (any, error) {
@@ -303,6 +328,12 @@ func TestDefaultLimitNeverDeletesEarlierBackups(t *testing.T) {
 				return nil, storage.PutMetadata(conn, backupNamespace, "status", test.status)
 			}); err != nil {
 				t.Fatal(err)
+			}
+			if test.folder {
+				if _, err := Run("saveTaskSettings", request(map[string]any{"section": "backup", "expectedRevision": json.Number("0"),
+					"settings": map[string]any{"folder": folder, "keep": defaultBackup.Keep}}), hubRoot, io.Discard); err != nil {
+					t.Fatal(err)
+				}
 			}
 			at := clock(t, time.Date(2026, 12, 28, 3, 0, 0, 0, time.Local))
 			for range 3 {
@@ -320,6 +351,18 @@ func TestDefaultLimitNeverDeletesEarlierBackups(t *testing.T) {
 			}
 			if shown := value.(sectionSnapshot).Settings.(backupOptions).Keep; shown != test.shown {
 				t.Errorf("the page shows a limit of %d, want %d", shown, test.shown)
+			}
+			// The page may still show the limit from before the first backup, and leaves it out unless it was changed.
+			for _, change := range []struct {
+				settings map[string]any
+				keep     int
+			}{{map[string]any{"folder": folder, "scrapers": false}, test.shown}, {map[string]any{"folder": folder, "keep": 5}, 5}, {map[string]any{"folder": folder}, 5}} {
+				saved, err := Run("saveTaskSettings", request(map[string]any{"section": "backup", "expectedRevision": value.(sectionSnapshot).Revision,
+					"settings": change.settings}), hubRoot, io.Discard)
+				if err != nil || saved.(sectionSnapshot).Settings.(backupOptions).Keep != change.keep {
+					t.Fatalf("%v: %+v, %v", change.settings, saved, err)
+				}
+				value = saved
 			}
 		})
 	}

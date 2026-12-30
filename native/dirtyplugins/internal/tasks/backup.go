@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"archive/zip"
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,7 @@ import (
 const (
 	backupNamespace = "dirtyTasks.backup"
 	backupPrefix    = ".dirty-backup-"
+	backupFormat    = "dirty-backup-20060102_150405.zip"
 	backupQuery     = "{configuration{general{databasePath backupDirectoryPath blobsPath blobsStorage configFilePath scrapersPath}} version{version}}"
 )
 
@@ -36,6 +38,7 @@ type backupResult struct {
 	Size    int64  `json:"size"`
 	Files   int    `json:"files"`
 	Removed int    `json:"removed"`
+	missing []string
 }
 
 func backupStatus(conn *sql.Conn) (map[string]any, error) {
@@ -44,17 +47,68 @@ func backupStatus(conn *sql.Conn) (map[string]any, error) {
 	return result, err
 }
 
+// backupView adds what the backup folder holds, because the record of the last backup is lost
+// with the plugin's database. Without an answer from the folder, the record is all there is.
+func backupView(conn *sql.Conn, connection *stash.Connection) (map[string]any, error) {
+	status, err := backupStatus(conn)
+	if err != nil {
+		return nil, err
+	}
+	folder, _, err := BackupFolder(conn, connection)
+	if err != nil {
+		return status, nil
+	}
+	status["path"] = folder
+	backups, err := backupsIn(folder)
+	if err != nil {
+		return status, nil
+	}
+	found := map[string]any{"count": len(backups)}
+	if len(backups) > 0 {
+		info, err := os.Stat(filepath.Join(folder, backups[0]))
+		made, known := BackupTime(backups[0])
+		if err != nil || !known {
+			return status, nil
+		}
+		found["time"], found["size"] = seconds(made), info.Size()
+	}
+	status["folder"] = found
+	return status, nil
+}
+
+// BackupFolder is where backups are saved: the chosen folder, or Stash's own.
+func BackupFolder(conn *sql.Conn, connection *stash.Connection) (folder string, chosen bool, err error) {
+	options, _, err := readBackup(conn)
+	if err != nil || options.Folder != "" {
+		return options.Folder, true, err
+	}
+	folder, err = StashFolder(connection)
+	return folder, false, err
+}
+
+// StashFolder is Stash's own backup folder.
+func StashFolder(connection *stash.Connection) (string, error) {
+	var stash stashBackup
+	err := call(connection, backupQuery, nil, &stash)
+	return stash.folder(), err
+}
+
+// BackupTime reads from its name when a backup was made. Other files have no such name.
+func BackupTime(name string) (time.Time, bool) {
+	made, err := time.ParseInLocation(backupFormat, name, time.Local)
+	return made, err == nil && backupName.MatchString(name)
+}
+
 func runBackup(conn *sql.Conn, dirtyPath string, connection *stash.Connection, automationTrigger string, log io.Writer) (any, error) {
 	var options backupOptions
-	var current string
-	var undecided bool
+	var current, decided string
 	if err := storage.Read(conn, func() error {
 		execution, err := readExecution(conn)
 		if err != nil {
 			return err
 		}
 		current = execution.Triggers["backup"]
-		options, undecided, err = readBackup(conn)
+		options, decided, err = readBackup(conn)
 		return err
 	}); err != nil {
 		return nil, err
@@ -65,13 +119,18 @@ func runBackup(conn *sql.Conn, dirtyPath string, connection *stash.Connection, a
 	}
 	result, err := createBackup(conn, dirtyPath, connection, options, log)
 	if err == nil {
-		if undecided {
-			// Backups from before this installation can be the only copy of its lost data.
-			if backups, err := backupsIn(filepath.Dir(result.Path)); err != nil || len(backups) > 1 {
+		folder := filepath.Dir(result.Path)
+		if decided != "*" && decided != folder {
+			// Backups from before this installation, or in another folder, can be the only copy of lost data.
+			if backups, err := backupsIn(folder); err != nil || len(backups) > 1 {
 				options.Keep = 0
 			}
 		}
-		result.Removed, err = pruneBackups(filepath.Dir(result.Path), options.Keep)
+		if len(result.missing) > 0 {
+			protocol.Log(log, 'w', "DirtyTasks found no "+strings.Join(result.missing, " and no ")+" to back up. Older backups may still have them, so none was removed.")
+		} else {
+			result.Removed, err = pruneBackups(folder, options.Keep)
+		}
 		if result.Removed > 0 {
 			protocol.Log(log, 'i', fmt.Sprintf("DirtyTasks removed %d older backups, keeping the newest %d.", result.Removed, options.Keep))
 		}
@@ -120,6 +179,12 @@ type stashBackup struct {
 	Version struct{ Version *string }
 }
 
+// folder is Stash's own backup folder.
+func (s stashBackup) folder() string {
+	general := s.Configuration.General
+	return cmp.Or(general.BackupDirectoryPath, filepath.Dir(general.DatabasePath))
+}
+
 type backupManifest struct {
 	Created      string            `json:"created"`
 	StashVersion *string           `json:"stashVersion"`
@@ -142,13 +207,7 @@ func createBackup(conn *sql.Conn, dirtyPath string, connection *stash.Connection
 	if database == nil {
 		return result, errors.New("Stash's database file was not found")
 	}
-	destination := options.Folder
-	if destination == "" {
-		destination = general.BackupDirectoryPath
-	}
-	if destination == "" {
-		destination = filepath.Dir(general.DatabasePath)
-	}
+	destination := cmp.Or(options.Folder, stash.folder())
 	if err := os.MkdirAll(destination, 0700); err != nil {
 		return result, err
 	}
@@ -168,7 +227,7 @@ func createBackup(conn *sql.Conn, dirtyPath string, connection *stash.Connection
 			manifest.RestoreTo[dirty.Name()] = dirtyPath
 		}
 	}
-	entries, err := collectBackupFiles(stash, options, destination, manifest.RestoreTo)
+	entries, missing, err := collectBackupFiles(stash, options, destination, manifest.RestoreTo)
 	if err != nil {
 		return result, err
 	}
@@ -192,7 +251,7 @@ func createBackup(conn *sql.Conn, dirtyPath string, connection *stash.Connection
 	if free < uint64(total+dbSize) {
 		return result, fmt.Errorf("Not enough free space in the backup folder for about %.1f MB", float64(total+dbSize)/1048576)
 	}
-	name := "dirty-backup-" + now().Local().Format("20060102_150405") + ".zip"
+	name := now().Local().Format(backupFormat)
 	final := filepath.Join(destination, name)
 	progress := -1.0
 	var done int64
@@ -210,7 +269,7 @@ func createBackup(conn *sql.Conn, dirtyPath string, connection *stash.Connection
 	}
 	reportProgress(log, 1)
 	protocol.Log(log, 'i', fmt.Sprintf("DirtyTasks backed up %s and %d files (%.1f MB).", strings.Join(manifest.Databases, ", "), len(entries), float64(size)/1048576))
-	return backupResult{Path: final, Size: size, Files: len(databases) + len(entries)}, nil
+	return backupResult{Path: final, Size: size, Files: len(databases) + len(entries), missing: missing}, nil
 }
 
 func fileInfo(path string) (fs.FileInfo, error) {
@@ -224,21 +283,23 @@ func fileInfo(path string) (fs.FileInfo, error) {
 	return info, err
 }
 
-func collectBackupFiles(stash stashBackup, options backupOptions, destination string, restore map[string]string) ([]backupEntry, error) {
-	var entries []backupEntry
+// collectBackupFiles lists the chosen files. missing names what every library with these settings has.
+func collectBackupFiles(stash stashBackup, options backupOptions, destination string, restore map[string]string) (entries []backupEntry, missing []string, err error) {
 	general := stash.Configuration.General
 	if config := general.ConfigFilePath; options.Configuration && config != "" {
 		parent := filepath.Dir(config)
 		info, err := fileInfo(config)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		if info != nil {
+		if info == nil {
+			missing = append(missing, "Stash configuration")
+		} else {
 			for _, name := range []string{info.Name(), "custom.css", "custom.js", "custom-locales.json"} {
 				path := filepath.Join(parent, name)
 				info, err := fileInfo(path)
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				if info != nil {
 					entries = append(entries, backupEntry{path, name, info.Size(), zip.Deflate})
@@ -249,7 +310,7 @@ func collectBackupFiles(stash stashBackup, options backupOptions, destination st
 	}
 	destinationInfo, err := os.Stat(destination)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, folder := range []struct {
 		path, prefix string
@@ -265,13 +326,15 @@ func collectBackupFiles(stash stashBackup, options backupOptions, destination st
 		count := len(entries)
 		entries, err = collectBackupFolder(entries, folder.path, folder.prefix, folder.method, destinationInfo)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if len(entries) > count {
 			restore[folder.prefix] = folder.path
+		} else if folder.prefix == "blobs" {
+			missing = append(missing, "blobs")
 		}
 	}
-	return entries, nil
+	return entries, missing, nil
 }
 
 func collectBackupFolder(entries []backupEntry, folder, prefix string, method uint16, destination fs.FileInfo) ([]backupEntry, error) {

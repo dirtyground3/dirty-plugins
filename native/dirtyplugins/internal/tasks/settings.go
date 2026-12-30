@@ -2,8 +2,6 @@ package tasks
 
 import (
 	"database/sql"
-	"encoding/json"
-	"fmt"
 	"slices"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
@@ -45,24 +43,17 @@ func (s Schedule) valid() (Schedule, bool) {
 	return Schedule{Days: days, Time: t}, len(days) > 0
 }
 
-// action is one thing DirtyTasks can run automatically: an action key or "encoding:<rule id>".
+// action is one thing DirtyTasks can run automatically, named by its key.
 type action struct {
 	key, label, trigger string
 	schedule            *Schedule
 }
 
 // automatic lists the enabled actions with any trigger other than Manual, in a fixed order.
-// Reads the three sections in one query; unknown or retired triggers count as Manual.
+// Reads both sections in one query; unknown or retired triggers count as Manual.
 func automatic(conn *sql.Conn) ([]action, error) {
 	var execution map[string]any
 	organization := defaultOrganization()
-	var encoding struct {
-		Rules []struct {
-			ID      any    `json:"id"`
-			Name    string `json:"name"`
-			Enabled bool   `json:"enabled"`
-		} `json:"rules"`
-	}
 	err := storage.Each(conn, func(row storage.Row) error {
 		var key, raw string
 		if err := row.Scan(&key, &raw); err != nil {
@@ -75,16 +66,14 @@ func automatic(conn *sql.Conn) ([]action, error) {
 			return err
 		case "organization":
 			// Invalid settings disable only the organization actions; running
-			// one reports the error. Backups and encoding keep their schedules.
+			// one reports the error. Backups keep their schedule.
 			if organization, err = parseOrganization([]byte(raw)); err != nil {
 				organization = organizationSettings{}
 			}
-		case "encoding":
-			json.Unmarshal([]byte(raw), &encoding)
 		}
 		return nil
 	}, `SELECT setting_key,value_json FROM dirty_plugin_settings
- WHERE plugin_id=? AND setting_key IN ('execution','organization','encoding')`, PluginID)
+ WHERE plugin_id=? AND setting_key IN ('execution','organization')`, PluginID)
 	if err != nil {
 		return nil, err
 	}
@@ -100,34 +89,20 @@ func automatic(conn *sql.Conn) ([]action, error) {
 		return nil, err
 	}
 	var result []action
-	add := func(key, label, mode string) {
-		if mode == "manual" || mode == "" {
-			return
+	for _, key := range actionKeys {
+		mode := config.Triggers[key]
+		if !enabled[key] || mode == "manual" {
+			continue
 		}
-		item := action{key: key, label: label, trigger: mode}
+		item := action{key: key, label: labels[key], trigger: mode}
 		if mode == "schedule" {
 			schedule, ok := config.Schedules[key]
 			if !ok {
-				return
+				continue
 			}
 			item.schedule = &schedule
 		}
 		result = append(result, item)
-	}
-	for _, key := range actionKeys {
-		if enabled[key] {
-			add(key, labels[key], config.Triggers[key])
-		}
-	}
-	for _, rule := range encoding.Rules {
-		id := fmt.Sprint(rule.ID)
-		label := rule.Name
-		if label == "" {
-			label = "Encoding rule"
-		}
-		if rule.Enabled && rule.ID != nil {
-			add("encoding:"+id, label, config.Encoding[id])
-		}
 	}
 	return result, nil
 }

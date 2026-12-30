@@ -150,7 +150,7 @@ async function main() {
       },
     },
     sections: [
-      { title: "Mode", description: "Choose.", settings: ["mode"] },
+      { title: "Mode", settings: ["mode"] },
       { title: "More", settings: ["extra"] },
     ],
   };

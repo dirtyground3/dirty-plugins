@@ -27,7 +27,7 @@ a shared SQLite database, and is installed automatically as a dependency.
 | [DirtyMultiscreen](plugins/DirtyMultiscreen/) | Plays scenes or markers in a configurable, immersive multi-pane grid. | 1.2.4 |
 | [DirtyFileExtractor](plugins/DirtyFileExtractor/) | Copies selected scene or image files and extracts selected markers as precisely bounded MP4 clips without changing the originals. | 1.2.1 |
 | [DirtyTasks](plugins/DirtyTasks/) | Organizes files, creates additional encoded versions on the same scene, updates scene tags and performer details with independent action triggers, and backs up library data. | 1.2.2 |
-| [DirtyCaptions](plugins/DirtyCaptions/) | Displays embedded text subtitles and filters scenes by embedded caption tracks without separate subtitle files or video re-encoding. | 1.2.0 |
+| [DirtyCaptions](plugins/DirtyCaptions/) | Displays embedded text subtitles and filters scenes by embedded caption tracks without separate subtitle files or video re-encoding. | 1.2.1 |
 | [DirtyUI](plugins/DirtyUI/) | Gives Stash's own pages the suite theme, with cards, a menu bar and a filter bar you can arrange. | 1.0.1 |
 | [DirtyPlugins](plugins/DirtyPlugins/) | Required shared runtime, settings hub, suite theme, and database owner. Installed automatically. | 1.2.5 |
 
@@ -38,7 +38,7 @@ visible focus, and pending/saving/saved/error feedback. Choose one **Suite
 theme** in the DirtyPlugins **General** tab: De Stijl Dark (the default),
 Midnight, Retro Arcade, Candy Pop, Tropical Punch, Paper Picnic, De Stijl, or
 StockStash. It styles all suite-owned surfaces and sets the plugins' navigation
-icons; Stash's own pages keep their theme unless you install **DirtyUI**. The same tab creates a backup of the shared database.
+icons; Stash's own pages keep their theme unless you install **DirtyUI**. The same tab creates a backup of the shared database and imports one, for all plugins or the ones you choose.
 
 The settings of every plugin are in the **Dirty Plugins** section of Stash's
 **Settings**. A button in the Stash header, after every other Dirty plugin
@@ -234,7 +234,7 @@ capture.
   and to give scenes different filename patterns. The first matching rule wins.
   New rules require a Stash ID, an organized scene and values for all variables.
   Each rule shows its share of the library and a sample path. The footer counts unmatched scenes.
-  Preview lets you change a single file's destination for one run and shows the
+  The preview lets you change a single file's destination for one run and shows the
   full paths before you confirm.
 - Ordered **Resize** and **Reencode** rules create additional validated files on
   the same scene. Original files stay on disk and remain primary until you use
@@ -247,7 +247,9 @@ capture.
 - Quality presets, visual-quality measurement, custom bitrate, H.264/H.265 and
   hardware encoding with CPU fallback remain available. Preview and run results
   compare each new file with its original, for example **Created a 40% smaller file**.
-- **Performance & parallelism** defaults to one file at a time. Choose a profile
+- Repair profiles find videos that stop early, fail to jump, or have damaged sound or
+  pictures. Choose what to look for, check first, then repair as a copy or in place.
+- **Performance** works on three files at a time by default. Choose a profile
   or set limits for encoders, CPU threads, validation, individual rules and
   drives. Active runs show each file's progress and resource use.
 - Optional updates of scene tags and performer details from a selected stash-box source,
@@ -257,8 +259,8 @@ capture.
 - File organization, Encoding, Catalogue and Backup each have a tab with independent
   settings history. Use Ctrl+Z to undo and Ctrl+Y to redo edits on the current tab.
   Catalogue, Encoding and Backup settings autosave. File strategies keep explicit approval.
-  Each action and encoding rule selects its own Manual, after Scan or after Identify trigger
-  and autosaves that choice. Shared reservations prevent concurrent
+  Each action selects its own Manual, after Scan or after Identify trigger
+  and autosaves that choice; encoding rules run only when you start them. Shared reservations prevent concurrent
   organization and encoding; internal scans never start another automation cycle.
 - Encoding runs can be paused and resumed. Cancellation and a small recovery
   journal handle interrupted encoding and attachment. There is no media Delete action or output-review stage.
@@ -277,7 +279,7 @@ capture.
 ![DirtyTasks file organization, tag update and encoding rule triggers](docs/images/dirty-tasks-settings.png)
 
 One tab holds the organization strategy with its preview, the tag update, and
-the ordered encoding rules. Each row has its own trigger; rule summaries show
+the ordered encoding rules. Rule summaries show
 the matching scenes and the estimated output size.
 
 ### DirtyCaptions
@@ -370,7 +372,7 @@ version.
 Open **Settings → Dirty Plugins** in Stash. Each installed plugin has its own
 tab there.
 
-- **General:** choose the suite theme and create database backups.
+- **General:** choose the suite theme, and create or import database backups.
 - **DirtyStats:** open the bubble chart icon in the utility navigation and
   choose **Edit dashboard** to arrange your widgets; **Options** beside it opens
   this tab. The tab can hide the icon, with Stats pages staying reachable by URL,
@@ -382,10 +384,10 @@ tab there.
   Its tab can also hide the grid button from the Stash header.
 - **DirtyFileExtractor:** choose an absolute destination directory on the
   machine or container running Stash.
-- **DirtyTasks organization:** configure the folder and filename rows, select **Preview**,
-  review it, then confirm in **Run…** to save, run, or approve automation.
+- **DirtyTasks organization:** configure the folder and filename rows, select **Run…**,
+  review the preview, then confirm it to move and rename the files.
 - **DirtyTasks encoding:** enable one of the two rules or add your own, choose its scenes
-  and profile, then **Preview** before the first run.
+  and profile, then select **Run…**, which shows a preview first.
 - **DirtyCaptions:** open a scene and use its native **CC** menu. Set a preferred
   language or turn off automatic caption display in its settings tab.
 - **DirtyUI:** pick a look for the cards; **Fine-tune** has the rest.
@@ -432,7 +434,8 @@ Reload the package list from **Available Plugins** and install the offered
 updates. Runtime SQLite databases, WAL files, and backups are excluded from
 plugin packages, so ordinary package updates do not replace them. Back up the
 shared database with **Create backup** in the DirtyPlugins **General** tab
-before major manual changes.
+before major manual changes. **Import a backup…** beside it brings back the
+plugins you choose.
 
 On Linux and macOS the server program is an entry of its own, such as
 **DirtyPlugins for Linux (ARM)**. Update it with the others; if you miss it,
@@ -455,7 +458,7 @@ and apply defaults only to settings without a stored value.
 The hidden DirtyPlugins hub owns `dirty_plugins.sqlite3` in its installed plugin
 directory. It stores settings for all managed plugins, the DirtyStats dashboard
 layout, DirtyRank's rating pools and verdicts, and DirtyTasks encoding's rules,
-profiles, run snapshots, and recovery journals. The database uses WAL mode for responsive
+profiles, run results, and recovery journals. The database uses WAL mode for responsive
 concurrent reads and writes.
 
 DirtyCaptions stores settings, file fingerprints, and caption-index metadata in

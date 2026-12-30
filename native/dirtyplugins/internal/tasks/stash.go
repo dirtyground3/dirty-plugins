@@ -78,6 +78,29 @@ func eachScenePage[T any](connection *stash.Connection, only []int64, fields str
 	return nil
 }
 
+// sharedFiles are the files that belong to more than one scene.
+func sharedFiles(connection *stash.Connection) (map[string]bool, error) {
+	var data struct {
+		FindScenes struct {
+			Scenes []struct {
+				Files []struct {
+					ID string `json:"id"`
+				} `json:"files"`
+			} `json:"scenes"`
+		} `json:"findScenes"`
+	}
+	err := call(connection, "query DirtyTasksSharedFiles($scene:SceneFilterType!) { findScenes(scene_filter:$scene, filter:{per_page:-1}) { scenes { files { id } } } }",
+		map[string]any{"scene": map[string]any{"files_filter": map[string]any{"scene_count": map[string]any{"value": 1, "modifier": "GREATER_THAN"}}}}, &data)
+	seen, shared := map[string]bool{}, map[string]bool{}
+	for _, scene := range data.FindScenes.Scenes {
+		for _, file := range scene.Files {
+			shared[file.ID] = shared[file.ID] || seen[file.ID]
+			seen[file.ID] = true
+		}
+	}
+	return shared, err
+}
+
 type stashJob struct{ ID, Status, Description, StartTime, AddTime string }
 
 func jobQueue(connection *stash.Connection) ([]stashJob, error) {
@@ -141,26 +164,37 @@ func jobAddTime(connection *stash.Connection, source job) (string, error) {
 	return data.FindJob.AddTime, nil
 }
 
-// existingScenes drops scenes deleted since they were recorded: Stash refuses a
-// whole list of IDs when one is gone.
-func existingScenes(connection *stash.Connection, ids []int64) ([]int64, error) {
-	found := make([]int64, 0, len(ids))
+// scenesByID reads the scenes that still exist: Stash refuses a whole list of IDs when one is gone.
+func scenesByID[Scene, ID any](connection *stash.Connection, ids []ID, fields string) ([]Scene, error) {
+	found := make([]Scene, 0, len(ids))
 	for batch := range slices.Chunk(ids, pageSize) {
 		var query strings.Builder
 		for _, id := range batch {
-			fmt.Fprintf(&query, "s%d:findScene(id:%d){id} ", id, id)
+			fmt.Fprintf(&query, "s%v:findScene(id:%v){%s} ", id, id, fields)
 		}
-		var data map[string]*struct{ ID string }
+		var data map[string]*Scene
 		if err := call(connection, "{"+query.String()+"}", nil, &data); err != nil {
 			return nil, err
 		}
 		for _, id := range batch {
-			if data[fmt.Sprintf("s%d", id)] != nil {
-				found = append(found, id)
+			if scene := data[fmt.Sprintf("s%v", id)]; scene != nil {
+				found = append(found, *scene)
 			}
 		}
 	}
 	return found, nil
+}
+
+// existingScenes drops scenes deleted since they were recorded.
+func existingScenes(connection *stash.Connection, ids []int64) ([]int64, error) {
+	scenes, err := scenesByID[struct {
+		ID int64 `json:"id,string"`
+	}](connection, ids, "id")
+	found := make([]int64, len(scenes))
+	for i, scene := range scenes {
+		found[i] = scene.ID
+	}
+	return found, err
 }
 
 // queue adds one DirtyTasks job; Stash starts it after the jobs ahead of it.

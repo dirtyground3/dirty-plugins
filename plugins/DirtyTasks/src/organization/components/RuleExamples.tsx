@@ -74,7 +74,7 @@ export function sceneCount(count: number, total: number) {
 export function RuleExample({ example }: { example: Example | null }) {
   if (!example)
     return (
-      <span className="dirty-tasks-organization-help">No example path available. Check Preview for file issues.</span>
+      <span className="dirty-tasks-organization-help">No example path available. The preview shows file issues.</span>
     );
   return (
     <div className="dirty-tasks-organization-example">

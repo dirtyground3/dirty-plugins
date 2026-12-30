@@ -23,6 +23,7 @@ type catalogue struct {
 	performers []map[string]any
 	source     map[string]string // stash-box ID or file hash to the JSON of its answer
 	failing    string            // the stash-box ID its server cannot answer
+	edited     map[string]any    // what somebody changes about performers during an update
 	asked      int
 	writes     []string
 }
@@ -53,39 +54,22 @@ func (c *catalogue) stashBox(w http.ResponseWriter, r *http.Request) {
 		c.Error(err)
 	}
 	data, errors := map[string]json.RawMessage{}, []any{}
-	if raw, ok := body.Variables["fingerprints"]; ok {
-		var scenes [][]fingerprint
-		if err := json.Unmarshal(raw, &scenes); err != nil {
+	prefix := "scene"
+	if strings.Contains(body.Query, "findPerformer(") {
+		prefix = "p"
+	}
+	for name, raw := range body.Variables {
+		var id string
+		if err := json.Unmarshal(raw, &id); err != nil {
 			c.Error(err)
 		}
-		matches := make([]json.RawMessage, len(scenes))
-		for i, prints := range scenes {
-			matches[i] = json.RawMessage("[]")
-			for _, print := range prints {
-				if answer, ok := c.source[print.Hash]; ok {
-					matches[i] = json.RawMessage(answer)
-				}
-			}
+		alias := prefix + strings.TrimPrefix(name, "id")
+		data[alias] = json.RawMessage("null")
+		if answer, ok := c.source[id]; ok {
+			data[alias] = json.RawMessage(answer)
 		}
-		data["matches"] = mustJSON(matches)
-	} else {
-		prefix := "scene"
-		if strings.Contains(body.Query, "findPerformer(") {
-			prefix = "p"
-		}
-		for name, raw := range body.Variables {
-			var id string
-			if err := json.Unmarshal(raw, &id); err != nil {
-				c.Error(err)
-			}
-			alias := prefix + strings.TrimPrefix(name, "id")
-			data[alias] = json.RawMessage("null")
-			if answer, ok := c.source[id]; ok {
-				data[alias] = json.RawMessage(answer)
-			}
-			if id == c.failing {
-				errors = append(errors, map[string]any{"path": []string{alias}, "message": "failed"})
-			}
+		if id == c.failing {
+			errors = append(errors, map[string]any{"path": []string{alias}, "message": "failed"})
 		}
 	}
 	w.Write(mustJSON(map[string]any{"data": data, "errors": errors}))
@@ -108,6 +92,15 @@ func (c *catalogue) stash(query string, variables map[string]any) any {
 		return map[string]any{"findTags": map[string]any{"count": len(c.tags), "tags": c.tags}}
 	case strings.Contains(query, "findPerformers("):
 		return map[string]any{"findPerformers": map[string]any{"count": len(c.performers), "performers": c.performers}}
+	case strings.Contains(query, "findPerformer("):
+		for _, performer := range c.performers {
+			if performer["id"] == variables["id"] {
+				current := maps.Clone(performer)
+				maps.Copy(current, c.edited)
+				return map[string]any{"findPerformer": current}
+			}
+		}
+		return map[string]any{"findPerformer": nil}
 	case strings.Contains(query, "__type"):
 		fields := []any{map[string]string{"name": "career_length"}}
 		if c.careers {
@@ -135,17 +128,14 @@ func (c *catalogue) stash(query string, variables map[string]any) any {
 	return nil
 }
 
-// scene adds one with the given tags, linked to the source or known only by a file hash.
-func (c *catalogue) scene(id, link, hash string, tags ...string) {
-	raw := map[string]any{"id": id, "tags": []any{}, "stash_ids": []stashID{}, "files": []any{}}
+// scene adds one with the given tags, linked to the source or not.
+func (c *catalogue) scene(id, link string, tags ...string) {
+	raw := map[string]any{"id": id, "tags": []any{}, "stash_ids": []stashID{}}
 	for _, tag := range tags {
 		raw["tags"] = append(raw["tags"].([]any), map[string]string{"id": tag})
 	}
 	if link != "" {
 		raw["stash_ids"] = []stashID{{c.endpoint, link}}
-	}
-	if hash != "" {
-		raw["files"] = []any{map[string]any{"fingerprints": []any{map[string]string{"type": "oshash", "value": hash}}}}
 	}
 	scene := new(tagScene)
 	if err := json.Unmarshal(mustJSON(raw), scene); err != nil {
@@ -157,21 +147,19 @@ func (c *catalogue) scene(id, link, hash string, tags ...string) {
 func (c *catalogue) tagged() {
 	c.tags = []localTag{{ID: "1", Name: "Existing"}, {ID: "2", Name: "Second", Aliases: []string{"Alias name"}},
 		{ID: "3", Name: "Straße"}, {ID: "9", Name: "Local only"}}
-	c.scene("1", "s1", "", "1", "9")
-	c.scene("2", "", "hash")
-	c.scene("3", "missing", "")
-	c.scene("4", "broken", "")
-	c.scene("5", "s5", "", "1")
-	c.scene("6", "", "")
-	c.scene("7", "", "twice")
-	c.scene("8", "s8", "")
+	c.scene("1", "s1", "1", "9")
+	c.scene("2", "s2")
+	c.scene("3", "missing")
+	c.scene("4", "broken")
+	c.scene("5", "s5", "1")
+	c.scene("6", "")
+	c.scene("8", "s8")
 	c.source = map[string]string{
 		"s1":     `{"id":"s1","tags":[{"id":"t-new","name":" New tag "},{"id":"t-1","name":"existing"}]}`,
 		"s5":     `{"id":"s5","tags":[{"id":"t-x","name":"Excluded thing"}]}`,
 		"s8":     `{"id":"s8","tags":[{"id":"t-s","name":"STRASSE"}]}`,
 		"broken": `{"id":"broken","tags":[]}`,
-		"hash":   `[{"id":"s2","tags":[{"id":"t-2","name":"alias name"}]}]`,
-		"twice":  `[{"id":"a","tags":[]},{"id":"b","tags":[]}]`,
+		"s2":     `{"id":"s2","tags":[{"id":"t-2","name":"alias name"}]}`,
 	}
 	c.failing = "broken"
 }
@@ -198,8 +186,8 @@ func TestSceneTagsMergeFromTheSource(t *testing.T) {
 	c, p := newCatalogue(t), newPlugin(t)
 	c.tagged()
 	p.store(map[string]any{"tagUpdateEnabled": true, "taggerEndpoint": c.endpoint, "tagUpdateMode": "merge"}, nil)
-	expect(t, "first run", update(t, p, "updateTags", nil), map[string]any{"completed": 3, "failed": 1, "skipped": 3,
-		"unchanged": 1, "cached": 0, "tags_added": 3, "tags_removed": 0, "requests": 2})
+	expect(t, "first run", update(t, p, "updateTags", nil), map[string]any{"completed": 3, "failed": 1, "skipped": 2,
+		"unchanged": 1, "cached": 0, "tags_added": 3, "tags_removed": 0, "requests": 1})
 	for _, want := range []string{"could not update tags for scene 4", "ignored an invalid tag-exclusion pattern"} {
 		if !strings.Contains(p.log.String(), want) {
 			t.Errorf("the log lacks %q:\n%s", want, p.log.String())
@@ -218,8 +206,18 @@ func TestSceneTagsMergeFromTheSource(t *testing.T) {
 		t.Errorf("writes = %s\nwant %s", strings.Join(c.writes, "\n"), strings.Join(want, "\n"))
 	}
 	// Only the scene that failed is asked again within a day, unless the user asks for all.
-	expect(t, "second run", update(t, p, "updateTags", nil), map[string]any{"cached": 7, "failed": 1, "requests": 1})
-	expect(t, "forced run", update(t, p, "updateTags", map[string]any{"force": true}), map[string]any{"cached": 0, "requests": 2})
+	expect(t, "second run", update(t, p, "updateTags", nil), map[string]any{"cached": 6, "failed": 1, "requests": 1})
+	expect(t, "forced run", update(t, p, "updateTags", map[string]any{"force": true}), map[string]any{"cached": 0, "requests": 1})
+}
+
+func TestSceneTagsCanLeaveMissingOnesOut(t *testing.T) {
+	c, p := newCatalogue(t), newPlugin(t)
+	c.tagged()
+	p.store(map[string]any{"tagUpdateEnabled": true, "taggerEndpoint": c.endpoint, "tagUpdateMode": "merge", "tagCreateMissing": false}, nil)
+	expect(t, "without creating", update(t, p, "updateTags", nil), map[string]any{"completed": 2, "unchanged": 2, "tags_added": 2})
+	if slices.ContainsFunc(c.writes, func(write string) bool { return strings.HasPrefix(write, "tag ") }) {
+		t.Errorf("a missing tag was created: %v", c.writes)
+	}
 }
 
 func TestSceneTagsReplaceNeverClearsAScene(t *testing.T) {
@@ -287,6 +285,26 @@ func TestPerformerDetailsMergeFromTheSource(t *testing.T) {
 			t.Errorf("writes = %v\nwant %s", c.writes, want)
 		}
 		expect(t, "second run", update(t, p, "updatePerformers", nil), map[string]any{"cached": 4, "skipped": 1, "completed": 0})
+	}
+}
+
+func TestPerformerUpdateKeepsEditsMadeMeanwhile(t *testing.T) {
+	for name, test := range map[string]struct {
+		edited map[string]any
+		writes int
+		result map[string]any
+	}{
+		"alias":       {map[string]any{"alias_list": []string{"Typed now"}, "eye_color": "Green"}, 1, map[string]any{"completed": 1, "failed": 0}},
+		"other links": {map[string]any{"stash_ids": []stashID{}}, 0, map[string]any{"completed": 0, "failed": 1}},
+	} {
+		c, p := newCatalogue(t), newPlugin(t)
+		c.detailed()
+		c.edited = test.edited
+		p.store(map[string]any{"performerUpdateEnabled": true, "performerEndpoint": c.endpoint, "performerUpdateMode": "merge"}, nil)
+		expect(t, name, update(t, p, "updatePerformers", nil), test.result)
+		if len(c.writes) != test.writes || test.writes > 0 && (!strings.Contains(c.writes[0], `"Typed now"`) || strings.Contains(c.writes[0], "eye_color")) {
+			t.Errorf("%s: writes = %v", name, c.writes)
+		}
 	}
 }
 

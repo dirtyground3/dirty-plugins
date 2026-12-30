@@ -70,10 +70,7 @@ export function IndexSettings() {
   }
   const running = status?.status === "Running" || status?.status === "Queued";
   return (
-    <SettingsSection
-      title="Caption index"
-      description="Refresh indexes new or changed files using the saved file map. Enable refresh after Scan above and keep a Stash tab open until Scan completes; queued caption jobs continue after the browser closes."
-    >
+    <SettingsSection title="Caption index">
       <IndexStatus status={status} />
       <div className="dirty-ui-control-row">
         <Button disabled={busy || running} busy={busy} onClick={() => action("indexRefresh")}>

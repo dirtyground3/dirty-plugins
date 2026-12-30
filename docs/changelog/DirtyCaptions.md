@@ -2,6 +2,8 @@
 
 Newest first. Each GitHub Release of DirtyCaptions uses the entry that names its version.
 
+- **DirtyCaptions 1.2.1:** tidier settings. The long text under **Caption index** is gone; the README explains it.
+
 - **DirtyCaptions 1.2.0:** no Python needed.
   - Python is no longer needed. DirtyPlugins now includes the program that does the
     server work, for Windows, Linux and macOS.

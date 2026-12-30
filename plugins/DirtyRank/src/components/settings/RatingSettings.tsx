@@ -79,10 +79,7 @@ export function RatingSettings(props: RankSettingsSectionProps) {
   const estimateError = props.estimateError;
   return (
     <React.Fragment>
-      <ui.SettingsSection
-        title="Rating model"
-        description="Ratings are fitted to every verdict at once, so changes here apply to all past verdicts too. Each category also learns where your slightly, better and much better begin."
-      >
+      <ui.SettingsSection title="Rating model">
         <div className="dirty-rank-preset-row">
           <div className="dirty-rank-data-tools d-flex flex-wrap align-items-center">
             <RankButton

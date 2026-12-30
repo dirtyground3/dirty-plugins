@@ -11,7 +11,7 @@ import (
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 )
 
-const remotePerformerFields = "id name aliases gender urls { url } birth_date death_date ethnicity country " +
+const remotePerformerFields = "id aliases gender urls { url } birth_date death_date ethnicity country " +
 	"eye_color hair_color height cup_size band_size waist_size hip_size breast_type career_start_year " +
 	"career_end_year tattoos { location description } piercings { location description } deleted " +
 	"merged_into_id"
@@ -231,7 +231,7 @@ func decodeLocalPerformer(raw json.RawMessage, endpoint string, textFields []str
 	if err := errors.Join(json.Unmarshal(raw, &row), json.Unmarshal(raw, &fields)); err != nil {
 		return localPerformer{}, fmt.Errorf("Stash returned an invalid performer: %w", err)
 	}
-	p := localPerformer{id: row.ID, name: row.Name, links: []string{}, details: performerDetails{
+	p := localPerformer{id: row.ID, name: row.Name, links: linksOf(row.StashIDs, endpoint), details: performerDetails{
 		text:   make(map[string]string, len(textFields)),
 		height: row.HeightCM,
 		lists:  map[string][]string{"alias_list": row.AliasList, "urls": row.URLs},
@@ -245,23 +245,26 @@ func decodeLocalPerformer(raw json.RawMessage, endpoint string, textFields []str
 			p.details.text[key] = *value
 		}
 	}
-	for _, link := range row.StashIDs {
-		if link.Endpoint == endpoint && link.StashID != "" && !slices.Contains(p.links, link.StashID) {
-			p.links = append(p.links, link.StashID)
+	return p, nil
+}
+
+func performerFields(fields []string) string {
+	return "id name " + strings.Join(fields, " ") + " stash_ids { endpoint stash_id }"
+}
+
+// performerTexts are the requested fields that hold text.
+func performerTexts(fields []string) (texts []string) {
+	for _, key := range fields {
+		if key != "height_cm" && !slices.Contains(performerListFields, key) {
+			texts = append(texts, key)
 		}
 	}
-	slices.Sort(p.links)
-	return p, nil
+	return texts
 }
 
 // performerPages yields the performers linked to the source, in pages sorted by ID.
 func performerPages(connection *stash.Connection, endpoint string, fields []string, each func([]localPerformer, int) error) error {
-	var textFields []string
-	for _, key := range fields {
-		if key != "height_cm" && !slices.Contains(performerListFields, key) {
-			textFields = append(textFields, key)
-		}
-	}
+	textFields := performerTexts(fields)
 	return eachPage(func(filter map[string]any) (int, int, error) {
 		var data struct {
 			FindPerformers struct {
@@ -270,8 +273,7 @@ func performerPages(connection *stash.Connection, endpoint string, fields []stri
 			} `json:"findPerformers"`
 		}
 		err := call(connection, "query DirtyTasksPerformers($filter:FindFilterType!,$performer:PerformerFilterType) { "+
-			"findPerformers(filter:$filter, performer_filter:$performer) { count performers { id name "+
-			strings.Join(fields, " ")+" stash_ids { endpoint stash_id } } } }",
+			"findPerformers(filter:$filter, performer_filter:$performer) { count performers { "+performerFields(fields)+" } } }",
 			map[string]any{"filter": filter,
 				"performer": map[string]any{"stash_id_endpoint": map[string]any{"endpoint": endpoint, "modifier": "NOT_NULL"}}}, &data)
 		rows := data.FindPerformers.Performers
@@ -303,11 +305,11 @@ func fetchPerformers(source *tagSource, ids []string) map[string]remotePerformer
 		case err != nil:
 			results[id] = remotePerformer{err: err}
 		case failed:
-			results[id] = remotePerformer{err: sourceError("The source could not fetch this performer.")}
+			results[id] = remotePerformer{err: errors.New("The source could not fetch this performer.")}
 		case json.Unmarshal(raw, &performer) != nil || performer != nil && performer.hasNullItems():
-			results[id] = remotePerformer{err: sourceError("The source returned an invalid performer.")}
+			results[id] = remotePerformer{err: errors.New("The source returned an invalid performer.")}
 		case performer != nil && performer.ID != id:
-			results[id] = remotePerformer{err: sourceError("The source returned an unexpected performer identity.")}
+			results[id] = remotePerformer{err: errors.New("The source returned an unexpected performer identity.")}
 		default:
 			results[id] = remotePerformer{value: performer}
 		}
@@ -321,7 +323,7 @@ func performerIdentity(links []string, mode string, skipped []string) string {
 	if len(skipped) > 0 {
 		key = append(key, skipped)
 	}
-	return identity(key)
+	return digest(key)
 }
 
 // dropSkipped removes the fields the user left out. Career is one choice for
@@ -382,12 +384,25 @@ func (u *sourceUpdate) updatePerformers() error {
 			if len(p.links) != 1 {
 				return errAmbiguous
 			}
-			return u.updatePerformer(p, remote[p.links[0]], careers)
+			return u.updatePerformer(p, remote[p.links[0]], fields, careers)
 		})
 	})
 }
 
-func (u *sourceUpdate) updatePerformer(p localPerformer, found remotePerformer, careers bool) error {
+// currentPerformer reads a performer again. Fetching a page of them from the source takes a while, and
+// an update sends whole lists, so it must start from what is in Stash now.
+func (u *sourceUpdate) currentPerformer(id string, fields []string) (localPerformer, error) {
+	var data struct {
+		FindPerformer json.RawMessage `json:"findPerformer"`
+	}
+	if err := call(u.connection, "query DirtyTasksCurrentPerformer($id:ID!) { findPerformer(id:$id) { "+performerFields(fields)+" } }",
+		map[string]any{"id": id}, &data); err != nil {
+		return localPerformer{}, err
+	}
+	return decodeLocalPerformer(data.FindPerformer, u.source.endpoint, performerTexts(fields))
+}
+
+func (u *sourceUpdate) updatePerformer(p localPerformer, found remotePerformer, fields []string, careers bool) error {
 	if found.err != nil {
 		return found.err
 	}
@@ -395,8 +410,20 @@ func (u *sourceUpdate) updatePerformer(p localPerformer, found remotePerformer, 
 		u.result.add("skipped", 1) // Missing, deleted or merged on the source: relink in Stash first.
 		return nil
 	}
-	update := performerChanges(p, convertPerformer(*found.value, careers), u.mode)
+	details := convertPerformer(*found.value, careers)
+	update := performerChanges(p, details, u.mode)
 	dropSkipped(update, u.skipped)
+	if len(update) > 0 {
+		current, err := u.currentPerformer(p.id, fields)
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(current.links, p.links) {
+			return errors.New("Its StashID was changed during the update. The next update takes the new one.")
+		}
+		update = performerChanges(current, details, u.mode)
+		dropSkipped(update, u.skipped)
+	}
 	if len(update) == 0 {
 		u.result.add("unchanged", 1)
 		return nil
@@ -413,7 +440,7 @@ func (u *sourceUpdate) updatePerformer(p localPerformer, found remotePerformer, 
 		return err
 	}
 	if data.PerformerUpdate.ID != p.id {
-		return sourceError("Stash did not confirm the performer update.")
+		return errors.New("Stash did not confirm the performer update.")
 	}
 	u.result.add("completed", 1)
 	u.result.add("fields_changed", changed)

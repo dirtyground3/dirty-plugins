@@ -6,10 +6,11 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"hash/fnv"
-	"maps"
 	"math/rand/v2"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -18,7 +19,11 @@ import (
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
 
-const reviewNamespace = "dirtyTidy.reviewedPlans"
+const (
+	reviewNamespace = "dirtyTidy.reviewedPlans"
+	// Every file lists the scenes it collides with, so a long list would make large previews.
+	listedCollisions = 5
+)
 
 // snapshotFields asks Stash only for what the strategy's templates use.
 func (p *planner) snapshotFields() string {
@@ -123,7 +128,7 @@ func (p *planner) targetError(root, folder string) string {
 	return value
 }
 
-func (p *planner) buildOperation(scene organizationScene, file sceneFile, values map[string]string, override string) *fileOperation {
+func (p *planner) buildOperation(scene organizationScene, file sceneFile, values map[string]string) *fileOperation {
 	sourcePath, sourceBasename := file.Path, file.basename()
 	sourceRoot := findSourceRoot(sourcePath, p.roots, p.n)
 	folder := filepath.Dir(sourcePath)
@@ -149,11 +154,12 @@ func (p *planner) buildOperation(scene organizationScene, file sceneFile, values
 	moveRule, renameRule := p.move.match(sceneID, variables), p.rename.match(sceneID, variables)
 	destinationFolder, destinationRoot := folder, sourceRoot
 	var missing, invalid, skipped []string
-	if moveRule > 0 {
+	primary := fileID == scene.Files[0].ID // Stash lists the primary file first
+	if moveRule > 0 && (primary || !p.move.rules[moveRule-1].primaryOnly) {
 		rule := p.move.rules[moveRule-1]
-		destinationRoot = cmp.Or(override, rule.root, sourceRoot)
+		destinationRoot = cmp.Or(rule.root, sourceRoot)
 		operation.DestinationRoot = destinationRoot
-		operation.routing = &routing{CanRoute: true, DestinationRule: moveRule, CrossSource: destinationRoot != sourceRoot}
+		operation.routing = &routing{DestinationRule: moveRule, CrossSource: destinationRoot != sourceRoot}
 		rendered := renderFolder(destinationRoot, rule.levels, variables)
 		if rendered.err != "" {
 			operation.block(rendered.err)
@@ -169,44 +175,43 @@ func (p *planner) buildOperation(scene organizationScene, file sceneFile, values
 		missing, invalid = rendered.missing, rendered.invalid
 	}
 	destinationBasename := sourceBasename
-	if renameRule > 0 {
+	if renameRule > 0 && (primary || !p.rename.rules[renameRule-1].primaryOnly) {
 		operation.RenameRule = renameRule
-		pattern := p.rename.rules[renameRule-1].pattern
-		length := p.maxLength
-		rendered := renderFilename(sourceBasename, pattern, variables, length)
+		rule := p.rename.rules[renameRule-1]
+		limit := filenameLimit(runtime.GOOS, p.maxLength, destinationFolder)
+		rendered := renderFilename(sourceBasename, rule.pattern, variables, limit)
 		operation.Warnings = append(operation.Warnings, rendered.warnings...)
 		if rendered.err != "" {
 			operation.block(rendered.err)
 			return operation
 		}
 		destinationBasename = rendered.value
-		if len(scene.Files) > 1 {
+		if len(scene.Files) > 1 && !rule.primaryOnly && !rendered.kept {
 			variant := " - file-" + fileID
 			ext := suffix(destinationBasename)
 			stem := strings.TrimSuffix(destinationBasename, ext)
-			if len([]rune(variant))+len([]rune(ext)) >= length {
+			if limit.fit(stem, variant+ext) == "" {
 				sum := sha256.Sum256([]byte(fileID))
 				variant = "-" + hex.EncodeToString(sum[:])[:8]
 			}
-			limit := max(1, length-len([]rune(variant))-len([]rune(ext)))
 			if !strings.HasSuffix(stem, variant) {
-				destinationBasename = runes(stem, limit) + variant + ext
+				destinationBasename = limit.fit(stem, variant+ext) + variant + ext
 			}
 		}
-		invalid = append(invalid, rendered.invalid...)
+		invalid = union(invalid, rendered.invalid)
 		skipped = rendered.missing
 	}
 	operation.DestinationFolder = destinationFolder
 	operation.DestinationBasename = destinationBasename
 	operation.DestinationPath = filepath.Join(destinationFolder, destinationBasename)
 	if len(invalid) > 0 {
-		operation.block("Unknown variables: " + strings.Join(sortedKeys(set(invalid)), ", "))
+		operation.block("Unknown variables: " + strings.Join(invalid, ", "))
 	}
 	if len(missing) > 0 {
-		operation.Warnings = append(operation.Warnings, "Used Unknown for: "+strings.Join(sortedKeys(set(missing)), ", "))
+		operation.Warnings = append(operation.Warnings, "Used Unknown for: "+strings.Join(missing, ", "))
 	}
 	if len(skipped) > 0 {
-		operation.Warnings = append(operation.Warnings, "Skipped empty filename variables: "+strings.Join(sortedKeys(set(skipped)), ", "))
+		operation.Warnings = append(operation.Warnings, "Skipped empty filename variables: "+strings.Join(skipped, ", "))
 	}
 	checked := validateDestination(sourcePath, destinationRoot, sourceBasename, destinationFolder, destinationBasename,
 		operation.Status, p.n)
@@ -215,34 +220,30 @@ func (p *planner) buildOperation(scene organizationScene, file sceneFile, values
 	return operation
 }
 
-func set(values []string) map[string]bool {
-	result := map[string]bool{}
-	for _, value := range values {
-		result[value] = true
-	}
-	return result
-}
-
 // buildPlan limits automation to its selected actions while retaining the
 // complete strategy for approval checks.
-func buildPlan(connection *stash.Connection, settings organizationSettings, only []int64, actions []string, overrides map[string]string) (*organizationPlan, error) {
+func buildPlan(connection *stash.Connection, settings organizationSettings, only []int64, actions []string) (*organizationPlan, error) {
 	p := newPlanner(settings, actions)
 	scenes, err := p.librarySnapshot(connection, only)
 	if err != nil {
 		return nil, err
 	}
-	if overrides == nil {
-		overrides = map[string]string{}
-	}
 	operations := []*fileOperation{}
 	for _, scene := range scenes {
 		values := sceneTemplateVariables(scene, p.separator)
 		for _, file := range scene.Files {
-			operations = append(operations, p.buildOperation(scene, file, values, overrides[file.ID]))
+			operations = append(operations, p.buildOperation(scene, file, values))
 		}
+	}
+	shared, err := sharedFiles(connection)
+	if err != nil {
+		return nil, err
 	}
 	destinations := map[string][]*fileOperation{}
 	for _, op := range operations {
+		if op.Status == "ready" && shared[op.FileID] {
+			op.block("This file belongs to more than one scene.") // each would move it to its own place
+		}
 		if op.Status == "ready" {
 			key := p.n.path(op.DestinationPath)
 			destinations[key] = append(destinations[key], op)
@@ -261,9 +262,13 @@ func buildPlan(connection *stash.Connection, settings organizationSettings, only
 				blocked = append(blocked, blockedScene{ID: id, Title: duplicate.SceneTitle})
 			}
 		}
+		total := 0
+		if len(blocked) > listedCollisions {
+			blocked, total = blocked[:listedCollisions], len(blocked)
+		}
 		for _, operation := range duplicates {
 			operation.block("Multiple files in this plan have the same destination.")
-			operation.BlockedScenes = blocked
+			operation.BlockedScenes, operation.BlockedTotal = blocked, total
 		}
 	}
 	checkCapacity(operations)
@@ -301,14 +306,7 @@ func buildPlan(connection *stash.Connection, settings organizationSettings, only
 	if err != nil {
 		return nil, err
 	}
-	planDigest, err := reviewedDigest(digest, reviewedOperations(operations), overrides)
-	if err != nil {
-		return nil, err
-	}
-	return &organizationPlan{
-		StrategyHash: digest, PlanDigest: planDigest, Roots: p.roots, Overrides: overrides,
-		Settings: settings, Total: len(operations), Operations: operations, Summary: summary,
-	}, nil
+	return &organizationPlan{StrategyHash: digest, Settings: settings, Total: len(operations), Operations: operations, Summary: summary}, nil
 }
 
 type operationKey struct{ fileID, source, destination string }
@@ -343,7 +341,7 @@ func reviewedOperations(operations []*fileOperation) []reviewedOperation {
 // reviewedDigest identifies the exact ready operations and source files of a preview.
 // Stored paths are already canonical and are never resolved again: a later link
 // change must not reinterpret an earlier preview's authorization.
-func reviewedDigest(strategy string, operations []reviewedOperation, overrides map[string]string) (string, error) {
+func reviewedDigest(strategy string, operations []reviewedOperation) (string, error) {
 	ready := slices.Clone(operations)
 	slices.SortFunc(ready, func(a, b reviewedOperation) int {
 		if c := compareOperations(a, b); c != 0 {
@@ -357,13 +355,9 @@ func reviewedDigest(strategy string, operations []reviewedOperation, overrides m
 		rows = append(rows, []any{op.FileID, op.SourcePath, op.DestinationPath, op.Fingerprint.fields()})
 	}
 	identity := struct {
-		StrategyHash string  `json:"strategyHash"`
-		Operations   []any   `json:"operations"`
-		Overrides    [][]any `json:"overrides,omitempty"`
+		StrategyHash string `json:"strategyHash"`
+		Operations   []any  `json:"operations"`
 	}{StrategyHash: strategy, Operations: rows}
-	for _, key := range slices.Sorted(maps.Keys(overrides)) {
-		identity.Overrides = append(identity.Overrides, []any{key, overrides[key]})
-	}
 	encoded, err := protocol.JSON(identity, false)
 	if err != nil {
 		return "", err
@@ -383,22 +377,27 @@ type reviewedPlan struct {
 	StrategyHash string              `json:"strategyHash"`
 	PlanDigest   string              `json:"planDigest"`
 	Operations   []reviewedOperation `json:"operations"`
-	Overrides    map[string]string   `json:"overrides,omitempty"`
 }
 
-// saveReviewedPlan keeps an immutable preview, also when another tab previews later.
-func saveReviewedPlan(conn *sql.Conn, plan *organizationPlan) error {
+// saveReviewedPlan names a preview by its digest and keeps it until it has been used or a newer one replaces it.
+func saveReviewedPlan(conn *sql.Conn, connection *stash.Connection, plan *organizationPlan) error {
 	operations := reviewedOperations(plan.Operations)
-	overrides := plan.Overrides
-	digest, err := reviewedDigest(plan.StrategyHash, operations, overrides)
+	digest, err := reviewedDigest(plan.StrategyHash, operations)
 	if err != nil {
 		return err
 	}
-	if digest != plan.PlanDigest {
-		return settingsError("The preview changed before it could be recorded. Generate a new preview.")
+	plan.PlanDigest = digest
+	payload := reviewedPlan{plan.StrategyHash, digest, operations}
+	confirmed, err := taskActive(connection, organizationPrefix)
+	if err != nil {
+		return err
 	}
-	payload := reviewedPlan{plan.StrategyHash, digest, operations, overrides}
 	return storage.Write(conn, func() error {
+		if !confirmed { // a confirmed run may still need an earlier one
+			if _, err := conn.ExecContext(ctx(), "DELETE FROM dirty_metadata WHERE namespace=? AND key<>?", reviewNamespace, digest); err != nil {
+				return err
+			}
+		}
 		var current json.RawMessage
 		if err := storage.Metadata(conn, reviewNamespace, digest, &current); err != nil {
 			return err
@@ -407,8 +406,8 @@ func saveReviewedPlan(conn *sql.Conn, plan *organizationPlan) error {
 			var stored reviewedPlan
 			if err := json.Unmarshal(current, &stored); err != nil ||
 				stored.StrategyHash != payload.StrategyHash || stored.PlanDigest != payload.PlanDigest ||
-				stored.Operations == nil || !slices.Equal(stored.Operations, payload.Operations) || !maps.Equal(stored.Overrides, payload.Overrides) {
-				return settingsError("The recorded preview does not match its identity. Generate a new preview.")
+				stored.Operations == nil || !slices.Equal(stored.Operations, payload.Operations) {
+				return errors.New("The recorded preview does not match its identity. Press Run… again.")
 			}
 			return nil
 		}
@@ -416,46 +415,53 @@ func saveReviewedPlan(conn *sql.Conn, plan *organizationPlan) error {
 	})
 }
 
+// forgetReviewedPlan deletes a preview that has run, unless it was confirmed again and that run still waits.
+func forgetReviewedPlan(conn *sql.Conn, connection *stash.Connection, digest string) error {
+	jobs, err := jobQueue(connection)
+	if err != nil || slices.ContainsFunc(jobs, func(j stashJob) bool {
+		return j.Status == "READY" && strings.Contains(j.Description, organizationPrefix)
+	}) {
+		return err
+	}
+	return storage.Write(conn, func() error {
+		_, err := conn.ExecContext(ctx(), "DELETE FROM dirty_metadata WHERE namespace=? AND key=?", reviewNamespace, digest)
+		return err
+	})
+}
+
 // loadReviewedPlan returns only the operations and source identities of this exact preview.
-func loadReviewedPlan(conn *sql.Conn, digest, strategy string) (map[operationKey]fileFingerprint, map[string]string, error) {
+func loadReviewedPlan(conn *sql.Conn, digest, strategy string) (map[operationKey]fileFingerprint, error) {
 	if !hexDigest.MatchString(digest) {
-		return nil, nil, nil
+		return nil, nil
 	}
 	var raw json.RawMessage
 	if err := storage.Read(conn, func() error { return storage.Metadata(conn, reviewNamespace, digest, &raw) }); err != nil || len(raw) == 0 {
-		return nil, nil, err
+		return nil, err
 	}
 	var payload reviewedPlan
 	if err := json.Unmarshal(raw, &payload); err != nil || payload.StrategyHash != strategy || payload.PlanDigest != digest || payload.Operations == nil {
-		return nil, nil, nil
+		return nil, nil
 	}
 	reviewed := make(map[operationKey]fileFingerprint, len(payload.Operations))
 	for _, op := range payload.Operations {
 		if op.FileID == "" || op.SourcePath == "" || op.DestinationPath == "" || op.Fingerprint.File == "" {
-			return nil, nil, nil
+			return nil, nil
 		}
 		reviewed[operationKey{op.FileID, op.SourcePath, op.DestinationPath}] = op.Fingerprint
 	}
-	overrides := payload.Overrides
-	if err := validateOverrides(overrides); err != nil {
-		return nil, nil, nil
+	if again, err := reviewedDigest(strategy, payload.Operations); err != nil || again != digest {
+		return nil, err
 	}
-	if again, err := reviewedDigest(strategy, payload.Operations, overrides); err != nil || again != digest {
-		return nil, nil, err
-	}
-	return reviewed, overrides, nil
+	return reviewed, nil
 }
 
 // previewPlan builds the complete plan the settings panel filters and pages locally.
-func previewPlan(conn *sql.Conn, connection *stash.Connection, settings organizationSettings, overrides map[string]string) (*organizationPlan, error) {
-	if err := validateOverrides(overrides); err != nil {
-		return nil, err
-	}
-	plan, err := buildPlan(connection, settings, nil, nil, overrides)
+func previewPlan(conn *sql.Conn, connection *stash.Connection, settings organizationSettings) (*organizationPlan, error) {
+	plan, err := buildPlan(connection, settings, nil, nil)
 	if err != nil {
 		return nil, err
 	}
-	return plan, saveReviewedPlan(conn, plan)
+	return plan, saveReviewedPlan(conn, connection, plan)
 }
 
 type ruleExample struct {
@@ -474,7 +480,7 @@ type ruleResult struct {
 // files need filesystem checks, at most five per rule.
 func ruleSummary(connection *stash.Connection, settings organizationSettings, action string, seed *int64) (map[string]any, error) {
 	if action != "move" && action != "rename" {
-		return nil, settingsError("Choose folder or filename rules.")
+		return nil, errors.New("Choose folder or filename rules.")
 	}
 	// Try a strategy before enabling it.
 	settings.MoveEnabled = settings.MoveEnabled || action == "move"
@@ -528,7 +534,7 @@ func ruleSummary(connection *stash.Connection, settings organizationSettings, ac
 				continue
 			}
 			row.attempts++
-			op := p.buildOperation(scene, file, values, "")
+			op := p.buildOperation(scene, file, values)
 			matched := op.RenameRule
 			if action == "move" {
 				if op.routing == nil {

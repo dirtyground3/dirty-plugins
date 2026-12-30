@@ -93,6 +93,8 @@ ui:
 - Keep the interface homogeneous across plugins. Reuse the shared components,
   class-name prefixes, layout, spacing, and `--dirty-ui-*` tokens. A new plugin
   should feel like the others.
+- Keep text out of the interface unless someone needs it to decide or to understand a state. Plugins and
+  settings sections have no subtitles; explanations go in the README.
 - Match established naming: CSS classes are prefixed per plugin (for example
   `ms-`, `dirty-rank-`, `dirty-tasks-`).
 - Standard settings save automatically after a short debounce. Only DirtyTasks file organization
@@ -141,7 +143,8 @@ ui:
   `/stats` redirect, and loads both when a Stats page opens. Show such a component through
   `lazyComponent` (`shared/lazy.tsx`), which keeps it and offers a retry. Tasks keeps its settings
   panel in `assets/dirtyTasksPanel.js`; its entry holds only the monitors and
-  the patch every page runs. Values both files use (window events, keys) live
+  the patch every page runs. The hub's backup import window is `assets/dirtyPluginsImport.js`.
+  Values both files use (window events, keys) live
   in a module each imports, never in module state, since each file has its own copy.
 - Write plain ES modules with named exports. Do not wrap a plugin's modules in
   `createX(dependencies)` factories; tests compile the modules they need on

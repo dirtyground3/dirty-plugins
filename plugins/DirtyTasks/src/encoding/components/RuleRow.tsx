@@ -3,15 +3,14 @@ import { React, hub, ui } from "../../runtime";
 import * as rules from "../domain/rules";
 import { copy, bytes, filterSummary } from "../domain/rules";
 import { field, hidden } from "./RuleField";
-import type { ReactNode } from "react";
 import type { Option, Profile, Rule, Sample } from "../types";
 /** A rule says which scenes use which profile; how to encode belongs to the profile. */
 export interface RuleRowProps {
   rule: Rule;
   profiles: Profile[];
-  trigger?: ReactNode;
   index: number;
   capture: boolean;
+  counting: boolean;
   last: boolean;
   open: boolean;
   onToggle(): void;
@@ -28,6 +27,7 @@ export function RuleRow(props: RuleRowProps) {
   const profile = rules.findProfile(r.profile, props.profiles);
   let matchKey = JSON.stringify(r.condition);
   useEffect(() => {
+    if (!props.counting) return;
     let active = true;
     setSample(null);
     let timer = setTimeout(() => {
@@ -53,7 +53,7 @@ export function RuleRow(props: RuleRowProps) {
       active = false;
       clearTimeout(timer);
     };
-  }, [matchKey]);
+  }, [matchKey, props.counting]);
   function change<K extends keyof Rule>(key: K, value: Rule[K]) {
     let next = copy(r);
     next[key] = value;
@@ -73,7 +73,7 @@ export function RuleRow(props: RuleRowProps) {
       : "") +
     (guess && !guess.exact ? "Estimated from " + guess.sampled + " sample scenes. " : "") +
     (profile?.quality === "visual" ? "Measured per video during the run. " : "") +
-    "Earlier rules may take some of these scenes; Preview gives the exact numbers.";
+    "Earlier rules may take some of these scenes; the preview gives the exact numbers.";
   let condition = r.condition || {};
   let choices = props.profiles.map((item): Option => [item.id, item.name]);
   if (!profile) choices.unshift(["", "Choose a profile"]);
@@ -96,7 +96,6 @@ export function RuleRow(props: RuleRowProps) {
             {saving && <span title={estimated}>{" · saves " + saving}</span>}
           </span>
         </button>
-        {props.trigger}
         <ui.ActionMenu
           ariaLabel={"Actions for " + r.name}
           items={[

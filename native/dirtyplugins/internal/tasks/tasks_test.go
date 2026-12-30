@@ -108,10 +108,10 @@ func TestAutomaticActions(t *testing.T) {
 		save(t, conn, map[string]any{
 			"execution": map[string]any{"move": "scan", "rename": "identify", "tags": "scan", "performers": "generate",
 				"backup": "schedule", "listener": "python",
-				"encoding":  map[string]any{"a": "scan", "b": "scan", "c": "schedule"},
-				"schedules": map[string]any{"backup": map[string]any{"time": "03:00", "days": []any{6, true, 6}}, "encoding:c": map[string]any{"time": "3:00", "days": []int{1}}}},
+				"encoding":  map[string]any{"a": "scan", "c": "schedule"},
+				"schedules": map[string]any{"backup": map[string]any{"time": "03:00", "days": []any{6, true, 6}}, "encoding:c": map[string]any{"time": "03:00", "days": []int{1}}}},
 			"organization": map[string]any{"moveEnabled": true, "renameEnabled": true, "tagUpdateEnabled": true, "taggerEndpoint": ""},
-			"encoding":     map[string]any{"rules": []any{map[string]any{"id": "a", "enabled": true}, map[string]any{"id": "b", "enabled": false}, map[string]any{"id": "c", "enabled": true}}},
+			"encoding":     map[string]any{"rules": []any{map[string]any{"id": "a", "enabled": true}, map[string]any{"id": "c", "enabled": true}}},
 		})
 		actions, err := automatic(conn)
 		if err != nil {
@@ -121,12 +121,12 @@ func TestAutomaticActions(t *testing.T) {
 		for _, a := range actions {
 			got = append(got, a.key+"="+a.trigger)
 		}
-		// Generate is retired, tags lack an endpoint, rule b is off and rule c has an invalid schedule.
-		if want := []string{"move=scan", "rename=identify", "backup=schedule", "encoding:a=scan"}; !slices.Equal(got, want) {
+		// Generate is retired, tags lack an endpoint, and encoding rules no longer run by themselves.
+		if want := []string{"move=scan", "rename=identify", "backup=schedule"}; !slices.Equal(got, want) {
 			t.Fatalf("got %v, want %v", got, want)
 		}
-		if s := actions[2].schedule; s == nil || !slices.Equal(s.Days, []int{6}) || actions[3].label != "Encoding rule" {
-			t.Fatalf("schedule %+v, label %q", s, actions[3].label)
+		if s := actions[2].schedule; s == nil || !slices.Equal(s.Days, []int{6}) {
+			t.Fatalf("schedule %+v", s)
 		}
 	})
 }
@@ -306,6 +306,33 @@ func TestScanTakesEditedScenes(t *testing.T) {
 		if result := finish("13"); result["skipped"] != "a scan started by a Dirty plugin" {
 			t.Fatal(result)
 		}
+		// Edits of a run that could not read the library wait for the next Scan.
+		inner := call
+		call = func(connection *stash.Connection, query string, variables map[string]any, target any) error {
+			if strings.Contains(query, "findScene(") {
+				return errors.New("offline")
+			}
+			return inner(connection, query, variables, target)
+		}
+		edit(8, "id", "title")
+		if finish("15")["queuedJobId"] != "90" {
+			t.Fatal("no job for an edited scene")
+		}
+		var args taskArgs
+		if err := request(fake.queued[len(fake.queued)-1]["args"].(map[string]any)).Decode(&args); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := automation(conn, "", nil, args, io.Discard); err == nil {
+			t.Fatal("a failed run was hidden")
+		}
+		call = inner
+		if finish("16"); len(fake.queued) != 4 {
+			t.Fatal("the edits of a failed run are lost")
+		}
+		if run(); !slices.Equal(plans[len(plans)-1].Scenes, []int64{5, 8}) {
+			t.Fatalf("%+v", plans[len(plans)-1])
+		}
+		edit(5, "id", "title")
 		fake.fail = errors.New("offline")
 		if _, err := afterScan(conn, nil, job{id: "14", startTime: "2026-12-22T11:00:00Z"}); err == nil {
 			t.Fatal("a failed queue was hidden")
@@ -324,7 +351,7 @@ func TestHookSkipsInternalScans(t *testing.T) {
 		save(t, conn, map[string]any{"execution": map[string]any{"backup": "scan"}})
 		started, _ := time.Parse(time.RFC3339, "2026-12-19T10:00:00Z")
 		registered, _ := json.Marshal(seconds(started))
-		conn.ExecContext(ctx(), "INSERT INTO dirty_metadata(namespace,key,value) VALUES (?,?,?)", internalScans, "3", string(registered))
+		conn.ExecContext(ctx(), "INSERT INTO dirty_metadata(namespace,key,value) VALUES (?,?,?)", storage.InternalScansNamespace, "3", string(registered))
 		if result, err := hook(conn, nil, sceneHook(1, nil)); err != nil || len(fake.queued) != 0 || !strings.Contains(result.(map[string]any)["ignored"].(string), "Dirty plugin") {
 			t.Fatal(result, err)
 		}
@@ -593,10 +620,10 @@ func TestScenePagesReadTheLibraryOrExactlyTheList(t *testing.T) {
 
 func TestSourceRepliesAreOneJSONValue(t *testing.T) {
 	var value map[string]any
-	if err := decodeAll(json.NewDecoder(strings.NewReader(`{"data":{}} invalid`)), &value); err == nil {
+	if err := stash.Decode(json.NewDecoder(strings.NewReader(`{"data":{}} invalid`)), &value); err == nil {
 		t.Fatal("trailing data was accepted")
 	}
-	if err := decodeAll(json.NewDecoder(strings.NewReader("{\"data\":{}}\n")), &value); err != nil {
+	if err := stash.Decode(json.NewDecoder(strings.NewReader("{\"data\":{}}\n")), &value); err != nil {
 		t.Fatal(err)
 	}
 }

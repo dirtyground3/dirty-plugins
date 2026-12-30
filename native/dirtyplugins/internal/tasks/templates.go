@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // Rendered folder and file names keep combining accents as typed; they are not
@@ -48,10 +51,6 @@ var (
 		return patterns
 	}()
 )
-
-func isPySpace(r rune) bool {
-	return strings.ContainsRune(" \t\n\v\f\r\x85\xa0     　", r) || r >= 0x1c && r <= 0x1f || r >= 0x2000 && r <= 0x200a
-}
 
 // organizationScene is the part of a Stash scene the organization templates use.
 // The planner requests only the fields its templates name; the others stay empty.
@@ -380,16 +379,7 @@ func renderTemplate(template string, variables map[string]string, replacement st
 		}
 		return value
 	})
-	return rendered, sortedKeys(missing), sortedKeys(invalid)
-}
-
-func sortedKeys(set map[string]bool) []string {
-	keys := make([]string, 0, len(set))
-	for key := range set {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	return keys
+	return rendered, slices.Sorted(maps.Keys(missing)), slices.Sorted(maps.Keys(invalid))
 }
 
 func cleanRenameSeparators(value string) string {
@@ -399,7 +389,7 @@ func cleanRenameSeparators(value string) string {
 			if separator == "_" || separator == "." {
 				return separator
 			}
-			if strings.IndexFunc(match, isPySpace) >= 0 {
+			if strings.ContainsFunc(match, isSpace) {
 				return " " + separator + " "
 			}
 			return separator
@@ -434,16 +424,62 @@ func sanitizeSegment(value string) string {
 	return value
 }
 
-func sanitizeFilename(rendered, extension string, maxLength int) (string, string) {
+const (
+	minFilename = 16
+	maxFilename = 255
+	// Many Windows programs cannot open a longer path.
+	maxWindowsPath = 259
+)
+
+// nameLimit is how long a filename may be. Every system allows 255 per name, but
+// Windows counts UTF-16 units and the others count bytes.
+type nameLimit struct {
+	characters int // chosen in the settings; 0 leaves it to the system
+	system     int
+	size       func(rune) int
+}
+
+func filenameLimit(goos string, chosen int, folder string) nameLimit {
+	limit := nameLimit{chosen, maxFilename, utf8.RuneLen}
+	if goos == "windows" {
+		limit.size = utf16.RuneLen
+		if chosen == 0 {
+			room := maxWindowsPath - 1 // the separator after the folder
+			for _, r := range folder {
+				room -= limit.size(r)
+			}
+			limit.system = max(minFilename, min(maxFilename, room))
+		}
+	}
+	return limit
+}
+
+// fit shortens a name so that it still fits with the ending that must stay.
+func (l nameLimit) fit(name, ending string) string {
+	characters, room := l.characters, l.system
+	for _, r := range ending {
+		characters--
+		room -= l.size(r)
+	}
+	for i, r := range name {
+		characters--
+		room -= l.size(r)
+		if room < 0 || l.characters > 0 && characters < 0 {
+			return name[:i]
+		}
+	}
+	return name
+}
+
+func sanitizeFilename(rendered, extension string, limit nameLimit) (string, string) {
 	stem := sanitizeSegment(rendered)
 	if extension != "" && !strings.HasPrefix(extension, ".") {
 		extension = "." + extension
 	}
-	available := maxLength - len([]rune(extension))
-	if available < 1 {
+	if stem = limit.fit(stem, extension); stem == "" {
 		return "", "The maximum filename length is too short for the file extension."
 	}
-	if stem = trimDotsSpaces(runes(stem, available)); stem == "" {
+	if stem = trimDotsSpaces(stem); stem == "" {
 		return "", "The rendered filename is empty after sanitization."
 	}
 	if reservedNames[strings.ToUpper(stem)] {
@@ -515,6 +551,7 @@ type rendering struct {
 	value            string
 	missing, invalid []string
 	warnings         []string
+	kept             bool // the original filename, as no variable has a value
 	err              string
 }
 
@@ -523,8 +560,8 @@ func renderFolder(root string, levels []string, variables map[string]string) ren
 	result := rendering{}
 	for _, level := range levels {
 		rendered, missing, invalid := renderTemplate(level, variables, unknownValue)
-		result.missing = append(result.missing, missing...)
-		result.invalid = append(result.invalid, invalid...)
+		result.missing = union(result.missing, missing)
+		result.invalid = union(result.invalid, invalid)
 		segment := sanitizeSegment(rendered)
 		if reservedNames[strings.ToUpper(segment)] {
 			result.value, result.err = destination, segment+" is a reserved folder name."
@@ -536,7 +573,7 @@ func renderFolder(root string, levels []string, variables map[string]string) ren
 	return result
 }
 
-func renderFilename(basename, pattern string, variables map[string]string, maxLength int) rendering {
+func renderFilename(basename, pattern string, variables map[string]string, limit nameLimit) rendering {
 	result := rendering{value: basename}
 	if pattern == "" {
 		result.err = "Renaming is enabled but the filename pattern is empty."
@@ -553,11 +590,12 @@ func renderFilename(basename, pattern string, variables map[string]string, maxLe
 		}
 	}
 	if allMissing && len(invalid) == 0 {
+		result.kept = true
 		result.warnings = append(result.warnings, "Kept the original filename because all filename variables are missing.")
 		return result
 	}
 	result.missing = missing
-	result.value, result.err = sanitizeFilename(rendered, suffix(basename), maxLength)
+	result.value, result.err = sanitizeFilename(rendered, suffix(basename), limit)
 	return result
 }
 

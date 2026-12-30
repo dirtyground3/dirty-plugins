@@ -14,9 +14,8 @@ export interface ExecutionSettings extends Record<string, unknown> {
   tags: RunMode;
   performers: RunMode;
   backup: RunMode;
-  encoding: Record<string, RunMode>;
-  /** Keyed by action, or "encoding:<rule id>"; kept while the action uses another trigger. */
-  schedules: Record<string, Schedule>;
+  /** Kept while the action uses another trigger. */
+  schedules: Partial<Record<ScheduledAction, Schedule>>;
 }
 export const GRACE_MINUTES = constants.execution.graceMinutes;
 export const RUN_MODES = constants.execution.modes;
@@ -38,9 +37,9 @@ export function normalizeSchedule(value: unknown): Schedule | null {
 export function normalizeExecution(value: Record<string, unknown>): ExecutionSettings {
   const mode = (value: unknown): RunMode =>
     RUN_MODES.some(item => item.value === value) ? (value as RunMode) : "manual";
-  const schedules: Record<string, Schedule> = {};
-  for (const [key, item] of Object.entries(asObject(value.schedules))) {
-    const schedule = normalizeSchedule(item);
+  const schedules: ExecutionSettings["schedules"] = {};
+  for (const key of ACTIONS) {
+    const schedule = normalizeSchedule(asObject(value.schedules)[key]);
     if (schedule) schedules[key] = schedule;
   }
   // A retired trigger such as Generate reads as Manual; a saved listener choice is dropped.
@@ -50,7 +49,6 @@ export function normalizeExecution(value: Record<string, unknown>): ExecutionSet
     tags: mode(value.tags),
     performers: mode(value.performers),
     backup: mode(value.backup),
-    encoding: Object.fromEntries(Object.entries(asObject(value.encoding)).map(([key, value]) => [key, mode(value)])),
     schedules,
   };
 }

@@ -16,18 +16,20 @@ const resources: LimitKey[] = [
 
 export function LiveProgress({ record, capture }: { record: WorkflowRecord; capture: boolean }) {
   const { active, limits, used } = record.progress || {};
-  if (!active && record.filesPerHour == null) return null;
+  if (!active && record.filesPerHour == null && record.remainingSeconds == null) return null;
   return (
     <div className="dirty-tasks-encoding-live">
       <div className="dirty-ui-control-row">
         {active && (
           <strong>
-            Processing {active.length} / {record.parallelism} files
+            {record.checkOnly ? "Checking" : "Processing"} {active.length} / {record.parallelism} files
           </strong>
         )}
         <span className="dirty-ui-spacer" />
         {record.filesPerHour != null && <span>{record.filesPerHour} files/hour</span>}
-        {record.remainingSeconds != null && <span> · {timeLeft(record.remainingSeconds)}</span>}
+        {record.remainingSeconds != null && (
+          <span>{(record.filesPerHour != null ? " · " : "") + timeLeft(record.remainingSeconds)}</span>
+        )}
       </div>
       {active?.map(item => (
         <div key={item.id} className="dirty-tasks-encoding-live-file">

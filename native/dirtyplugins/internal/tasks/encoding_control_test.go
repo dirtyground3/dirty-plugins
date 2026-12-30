@@ -8,7 +8,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -200,8 +199,9 @@ func TestEncodingPublicationStaysRecoverableIfRecoverySaveFails(t *testing.T) {
 		if err := s.saveRun(run); err != nil {
 			t.Fatal(err)
 		}
+		// Its worker saves it as running, then as publishing, then for recovery.
 		if _, err := conn.ExecContext(ctx(), `CREATE TEMP TRIGGER reject_recovery BEFORE UPDATE ON dirty_tasks_encoding_records
-			WHEN NEW.kind = 'run' AND json_extract(NEW.value_json, '$.status') = 'recovery'
+			WHEN NEW.kind = 'run' AND NEW.revision = 3
 			BEGIN SELECT RAISE(ABORT, 'recovery journal write failed'); END`); err != nil {
 			t.Fatal(err)
 		}
@@ -212,7 +212,7 @@ func TestEncodingPublicationStaysRecoverableIfRecoverySaveFails(t *testing.T) {
 				return json.Unmarshal(mustJSON(map[string]any{"jobQueue": []any{}}), target)
 			case strings.Contains(query, "findScene("):
 				return json.Unmarshal(mustJSON(map[string]any{
-					"findScene":  encodingSceneFiles{ID: "1", Files: []indexedEncodingFile{{ID: "10", Path: source}}},
+					"findScene":  encodingScene{ID: "1", Files: []encodingFile{{ID: "10", Path: source}}},
 					"findScenes": map[string]int{"count": 0},
 				}), target)
 			case strings.Contains(query, "findScenes("):
@@ -243,85 +243,11 @@ func TestEncodingPublicationStaysRecoverableIfRecoverySaveFails(t *testing.T) {
 		if err := os.Remove(blocker); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.recover(run); err != nil || queued != "finalize" || run.Status != runReconciling {
-			t.Fatalf("retry attachment: %q, %+v, %v", queued, run, err)
-		}
-	})
-}
-
-func TestEncodingDeferredTriggerUpdateKeepsOtherTriggersMoving(t *testing.T) {
-	previous := call
-	t.Cleanup(func() { call = previous })
-	database(t, func(conn *sql.Conn) {
-		s := encodingStore{conn: conn}
-		var rules []any
-		triggers := map[string]string{}
-		for _, kind := range []string{"scan", "identify", "schedule"} {
-			rules = append(rules, map[string]any{"id": kind, "name": kind, "enabled": true, "action": "reencode",
-				"codec": "h264", "encoder": "cpu", "format": "keep", "mbps": 1})
-			triggers[kind] = kind
-			waiting := pendingAutomatic{Trigger: &kind, AutomationTrigger: kind, RuleIDs: []string{kind}, Scenes: []int64{1}}
-			if err := s.deferEncoding(waiting); err != nil {
-				t.Fatal(err)
-			}
-		}
-		save(t, conn, map[string]any{"encoding": map[string]any{"rules": rules},
-			"execution": map[string]any{"encoding": triggers}})
-		var queued []string
-		newScan := "new-scan"
-		call = func(_ *stash.Connection, query string, variables map[string]any, target any) error {
-			if !strings.Contains(query, "runPluginTask") {
-				t.Fatalf("unexpected GraphQL call: %s", query)
-			}
-			args := variables["args"].(map[string]any)
-			kind := args["automationTrigger"].(string)
-			queued = append(queued, kind)
-			if kind == "scan" {
-				if err := s.deferEncoding(pendingAutomatic{Trigger: &newScan, AutomationTrigger: "scan", Scenes: []int64{2}}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			return json.Unmarshal(mustJSON(map[string]string{"runPluginTask": "101"}), target)
-		}
-		if err := s.queueWaitingAutomatic(); err != nil {
+		if _, err := conn.ExecContext(ctx(), "DROP TRIGGER reject_recovery"); err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(queued, []string{"scan", "identify", "schedule"}) {
-			t.Fatalf("queued triggers: %v", queued)
-		}
-		for _, kind := range queued {
-			var pending pendingAutomatic
-			if _, err := getRecord(conn, recordControl, "pending:"+kind, &pending); err != nil {
-				t.Fatal(err)
-			}
-			if kind == "scan" {
-				if pending.Trigger == nil || *pending.Trigger != newScan || !slices.Equal(pending.Scenes, []int64{1, 2}) {
-					t.Fatalf("new Scan work was lost: %+v", pending)
-				}
-			} else if pending.Trigger != nil {
-				t.Fatalf("%s still pending after queueing: %+v", kind, pending)
-			}
-		}
-	})
-}
-
-func TestEncodingAutomaticPreviewReportsPlanningError(t *testing.T) {
-	previous := call
-	t.Cleanup(func() { call = previous })
-	call = func(_ *stash.Connection, query string, _ map[string]any, _ any) error {
-		if !strings.Contains(query, "findScenes") {
-			t.Fatalf("unexpected GraphQL call: %s", query)
-		}
-		return errors.New("Stash scene query unavailable")
-	}
-	database(t, func(conn *sql.Conn) {
-		s := encodingStore{conn: conn}
-		rule := map[string]any{"id": "rule", "name": "Reencode", "enabled": true, "action": "reencode",
-			"codec": "h264", "encoder": "cpu", "format": "keep", "mbps": 1}
-		save(t, conn, map[string]any{"encoding": map[string]any{"rules": []any{rule}},
-			"execution": map[string]any{"encoding": map[string]string{"rule": "scan"}}})
-		if _, err := s.evaluateEncoding("trigger", "scan", nil, []int64{1}, io.Discard); err == nil || err.Error() != "Stash scene query unavailable" {
-			t.Fatalf("automatic planning hid the cause: %v", err)
+		if err := s.recover(run); err != nil || queued != "finalize" || run.Status != runReconciling {
+			t.Fatalf("retry attachment: %q, %+v, %v", queued, run, err)
 		}
 	})
 }
@@ -346,7 +272,7 @@ func TestEncodingPreviewStatusAndPaging(t *testing.T) {
 		for _, tc := range []struct{ page, length int }{{0, 25}, {2, 1}, {math.MaxInt, 0}} {
 			view, err := previewView(conn, preview, tc.page)
 			if err != nil || len(view.Operations) != tc.length || view.Pages != 2 || view.Total != 26 ||
-				view.Counts["ready"] != 26 || view.ReadyActions["resize"] != 26 || view.EstimatedSavings != 260 {
+				view.Counts["ready"] != 26 || view.EstimatedSavings != 260 {
 				t.Fatalf("preview page %d: %+v, %v", tc.page, view, err)
 			}
 		}

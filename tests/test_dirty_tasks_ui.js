@@ -21,19 +21,19 @@ async function firstVisitGuide() {
   h.load();
   await h.advance(1000);
   const before = openRows(h);
-  assert.equal(shown(h), "1 of 19");
+  assert.equal(shown(h), "1 of 18");
   assert.equal(activeTab(h), "File organization");
   // Next presses the button the bubble points at. The harness does not draw menus, so those two stops are passed over.
   await h.click("Next");
   await h.advance(3000);
   assert.deepEqual(h.clicked, [row]);
   assert.equal(openRows(h), before + 1, "the row really opens");
-  assert.equal(shown(h), "4 of 19");
+  assert.equal(shown(h), "4 of 18");
   await h.click("Next");
   await h.advance(100);
   assert.deepEqual(h.clicked, [row], "Preview is only pointed at");
   const modes = h.nodes(node => node.props?.className === "dirty-tasks-guide-list")[0];
-  assert.equal(shown(h), "5 of 19");
+  assert.equal(shown(h), "5 of 18");
   assert.deepEqual(
     modes.children.flat().map(item => text(item.children[0])),
     ["Manual only", "Run after Scan", "Run after Identify", "Run on a schedule"],
@@ -47,11 +47,11 @@ async function firstVisitGuide() {
   // Pressing the page's own button goes on as well.
   h.document.querySelector("#dirty-tasks-tab-encoding").click();
   await h.advance(100);
-  assert.equal(shown(h), "7 of 19");
+  assert.equal(shown(h), "7 of 18");
   assert.equal(activeTab(h), "Encoding");
   await h.click("Back");
   await h.advance(100);
-  assert.equal(shown(h), "6 of 19");
+  assert.equal(shown(h), "6 of 18");
   assert.equal(activeTab(h), "File organization", "going back shows the tab again");
   const stops = [];
   while (!h.button("Done")) {
@@ -69,10 +69,9 @@ async function firstVisitGuide() {
     "13 Encoding",
     "14 Encoding",
     "15 Encoding",
-    "16 Encoding",
+    "16 Catalogue",
     "17 Catalogue",
-    "18 Catalogue",
-    "19 Backup",
+    "18 Backup",
   ]);
   const sections = [" > summary", " .dirty-tasks-encoding-advanced > summary"].map(
     name => h.document.querySelector(".dirty-tasks-encoding-profiles" + name).parentElement,
@@ -96,7 +95,7 @@ async function firstVisitGuide() {
   await h.flush();
   h.nodes(node => node.type === "IconButton" && node.props.ariaLabel === "How DirtyTasks works")[0].props.onClick();
   await h.advance(100);
-  assert.equal(shown(h), "19 of 19");
+  assert.equal(shown(h), "18 of 18");
   guide(h).props.onClose();
   await h.advance(100);
   assert.equal(guide(h), undefined);
@@ -114,7 +113,7 @@ async function firstVisitGuide() {
   const asked = createTasksHarness({ combined: true, search: "?tab=interface&plugin=dirtyTasks&guide=1" });
   asked.load();
   await asked.flush();
-  assert.equal(shown(asked), "1 of 19");
+  assert.equal(shown(asked), "1 of 18");
   guide(asked).props.onClose();
   await asked.flush();
   assert.equal(guide(asked), undefined);
@@ -183,7 +182,7 @@ async function main() {
   await registration();
   await firstVisitGuide();
   const rule = requireSource("DirtyTasks", "src/encoding/domain/rules.ts").newRule();
-  const h = createTasksHarness({ combined: true, settings: { rules: [rule], automationPaused: true } });
+  const h = createTasksHarness({ combined: true, settings: { rules: [rule] } });
   h.load();
   h.load();
   await h.flush();
@@ -200,7 +199,12 @@ async function main() {
   assert.equal(h.nodes(node => node.props["aria-label"] === "Organization automation mode").length, 0);
   assert.equal(h.nodes(node => node.type === "SettingsToggle" && node.props.label === "Automatic runs").length, 0);
   assert.equal(h.dirty.at(-1), false);
-  assert.ok(h.calls.some(call => call.task === "encoding" && call.mode === "latestPreview"));
+  const encodingAsks = () => h.calls.filter(call => ["latestPreview", "listRuns"].includes(call.mode)).length;
+  await h.focus();
+  await h.advance(1000);
+  assert.equal(encodingAsks(), 0, "Encoding asks nothing while another tab is open");
+  const samples = () => h.queries.filter(query => query.includes("bit_rate")).length;
+  assert.equal(samples(), 0, "its rules count no scenes either");
   const folder = h.nodes(node => node.type === "button" && text(node).startsWith("Move into folders"))[0];
   folder.props.onClick();
   await h.flush();
@@ -228,7 +232,6 @@ async function main() {
       tags: "manual",
       performers: "manual",
       backup: "manual",
-      encoding: {},
       schedules: {},
     },
     "action triggers save in their own section",
@@ -246,6 +249,13 @@ async function main() {
   assert.equal(h.nodes(node => node.props["aria-label"] === "Running strategy").length, 0);
   const encodingText = () => text(h.nodes(node => node.props.id === "dirty-tasks-panel-encoding")[0]);
   assert.doesNotMatch(encodingText(), /Keep a Stash tab open/);
+  const labels = {
+    move: "Move into folders",
+    rename: "Rename files",
+    tags: "Update scene tags",
+    performers: "Update performer details",
+    backup: "Back up library data",
+  };
   const changeTrigger = (label, value) =>
     h
       .nodes(node => node.type === "select" && node.props["aria-label"] === label + " trigger")[0]
@@ -254,7 +264,6 @@ async function main() {
   await h.flush();
   changeTrigger("Update scene tags", "identify");
   await h.flush();
-  changeTrigger(rule.name, "scan");
   await h.advance(500);
   assert.deepEqual(h.writes.at(-1), {
     move: "identify",
@@ -262,7 +271,6 @@ async function main() {
     tags: "identify",
     performers: "manual",
     backup: "manual",
-    encoding: { [rule.id]: "scan" },
     schedules: {},
   });
   assert.doesNotMatch(encodingText(), /Keep a Stash tab open/);
@@ -271,18 +279,22 @@ async function main() {
   changeTrigger("Back up library data", "schedule");
   await h.flush();
   assert.equal(h.nodes(node => node.props["aria-label"] === "Back up library data time")[0].props.value, "03:00");
+  assert.equal(h.nodes(n => n.props.role === "img" && n.props.title?.includes("10 minutes late")).length, 1);
   h.nodes(node => node.props.ariaLabel === "Back up library data on Sun")[0].props.onClick();
   await h.flush();
   h.nodes(node => node.props["aria-label"] === "Back up library data time")[0].props.onChange({
     target: { value: "04:30" },
   });
-  changeTrigger(rule.name, "schedule");
   await h.advance(500);
   assert.equal(h.writes.at(-1).backup, "schedule");
-  assert.deepEqual(h.writes.at(-1).schedules, {
-    backup: { time: "04:30", days: [0, 1, 2, 3, 4, 5] },
-    ["encoding:" + rule.id]: { time: "03:00", days: [0, 1, 2, 3, 4, 5, 6] },
-  });
+  assert.deepEqual(h.writes.at(-1).schedules, { backup: { time: "04:30", days: [0, 1, 2, 3, 4, 5] } });
+  const scheduleTime = () => h.nodes(node => node.props["aria-label"] === "Back up library data time")[0].props;
+  scheduleTime().onChange({ target: { value: "" } });
+  await h.flush();
+  assert.equal(scheduleTime().value, "");
+  scheduleTime().onBlur();
+  await h.flush();
+  assert.equal(scheduleTime().value, "04:30", "a field left without a time shows the one that stays saved");
   const lastDay = () => h.nodes(node => node.props.ariaLabel === "Back up library data on " + "Mon")[0];
   for (const day of ["Tue", "Wed", "Thu", "Fri", "Sat"]) {
     h.nodes(node => node.props.ariaLabel === "Back up library data on " + day)[0].props.onClick();
@@ -293,42 +305,50 @@ async function main() {
   await h.advance(500);
   assert.deepEqual(h.writes.at(-1).schedules.backup, { time: "04:30", days: [0] }, "a schedule outlives its trigger");
   assert.equal(h.nodes(node => node.props["aria-label"] === "Back up library data time").length, 0);
-  // Backup options autosave in their own section; the folder comes from the hub's picker.
-  const folderInput = () =>
-    h.nodes(node => node.type === "input" && node.props.placeholder === "Stash's backup folder")[0];
-  assert.equal(folderInput().props.readOnly, true);
-  assert.equal(h.button("Use Stash's folder"), undefined, "Stash's folder is already in use");
-  h.button("Browse…").props.onClick({ currentTarget: "browse-button" });
-  assert.equal(h.folderPickers.length, 1);
-  assert.equal(h.folderPickers[0].title, "Choose backup folder");
-  assert.equal(h.folderPickers[0].initialPath(), "");
-  assert.equal(h.folderPickers[0].opener, "browse-button");
-  const backupWarning = () => h.nodes(node => node.props.className === "dirty-tasks-backup-warning");
-  assert.equal(backupWarning().length, 1, "an empty choice uses Stash's folder");
-  h.folderPickers[0].onSelect("/");
-  await h.flush();
-  assert.equal(backupWarning().length, 0, "root does not match an unknown Stash folder");
-  h.folderPickers[0].onSelect("D:/Backups");
+  // Backup options autosave in their own section. The folder is only shown; DirtyPlugins chooses it.
+  const backupFolder = h.nodes(
+    node => node.type === "input" && node.props.className?.includes("dirty-tasks-backup-folder"),
+  )[0];
+  assert.equal(backupFolder.props.value, "D:/Backups");
+  assert.equal(backupFolder.props.readOnly, true);
+  assert.match(backupFolder.props.title, /General tab/);
+  assert.equal(h.button("Browse…"), undefined);
   await h.field("Keep newest backups", "7");
   h.nodes(node => node.type === "SettingsToggle" && node.props.label === "Scrapers folder")[0].props.onChange(false);
   await h.advance(500);
   assert.deepEqual(h.backupWrites.at(-1), {
-    folder: "D:/Backups",
     keep: 7,
     blobs: true,
     configuration: true,
     scrapers: false,
     dirtyPlugins: true,
   });
-  assert.equal(folderInput().props.value, "D:/Backups");
-  await h.click("Use Stash's folder");
+  assert(text(h.tree).includes("2.0 MB · 2 backups in this folder"), "the page tells what the folder holds");
+  h.nodes(node => node.type === "SettingsToggle" && node.props.label === "Scrapers folder")[0].props.onChange(true);
   await h.advance(500);
-  assert.equal(h.backupWrites.at(-1).folder, "", "clearing the folder returns to Stash's backup folder");
-  const selectors = h.nodes(node => node.type === "select" && node.props["aria-label"] === "New rule trigger");
-  assert.equal(selectors.length, 2);
-  assert.equal(selectors[1].props.value, "manual", "new rules start with a Manual trigger");
+  assert.equal("keep" in h.backupWrites.at(-1), false, "a limit is sent only when it was changed here");
+  const triggers = h.nodes(node => node.type === "select" && / trigger$/.test(node.props["aria-label"]));
+  assert.deepEqual(
+    triggers.map(node => node.props["aria-label"]),
+    ["move", "rename", "tags", "performers", "backup"].map(key => labels[key] + " trigger"),
+    "encoding rules run only by hand",
+  );
   assert.equal(h.dirty.at(-1), false, "all trigger saves leave the content editors clean");
-  assert.equal(h.nodes(n => n.props.role === "img" && n.props.title?.includes("10 minutes late")).length, 1);
+  h.nodes(node => node.props?.role === "tab" && text(node) === "Encoding")[0].props.onClick();
+  await h.flush();
+  assert.equal(encodingAsks(), 2, "opening Encoding looks for a preview and runs");
+  await h.advance(1000);
+  assert.equal(samples(), 2, "then once for each of the two rules");
+  const emptied = createTasksHarness({
+    combined: true,
+    operation: async args => {
+      if (args.mode === "backupStatus") return { success: { time: 1767225600, size: 1048576 }, folder: { count: 0 } };
+    },
+  });
+  emptied.load();
+  await emptied.flush();
+  assert.match(text(emptied.tree), /No backup in this folder yet/, "a backup made elsewhere does not count");
+  emptied.unmount();
   const failed = createTasksHarness({
     combined: true,
     saveExecution: async () => {
@@ -443,36 +463,6 @@ async function main() {
   assert.equal(recovery.button("Recover organization task"), undefined);
   recovery.unmount();
   assert.equal(recovery.listeners.get("focus").size, 0, "the status listener is removed when the page closes");
-  let dismissFails = true;
-  const imported = createTasksHarness({
-    combined: true,
-    migration: { imported: true, removedDeleteRules: 1 },
-    operation: async args => {
-      if (args.mode !== "dismissMigrationNotice") return undefined;
-      if (dismissFails) throw Error("Unavailable");
-      return { imported: true, removedDeleteRules: 1, dismissed: true };
-    },
-  });
-  imported.load();
-  await imported.flush();
-  const dismissButton = () =>
-    imported.nodes(node => node.type === "IconButton" && node.props.ariaLabel === "Dismiss import summary")[0];
-  assert(text(imported.tree).includes("Removed Delete rules: 1."));
-  dismissButton().props.onClick();
-  await imported.flush();
-  assert(dismissButton(), "a failed dismissal keeps the summary");
-  dismissFails = false;
-  dismissButton().props.onClick();
-  await imported.flush();
-  assert.equal(dismissButton(), undefined);
-  assert(!text(imported.tree).includes("Existing task settings imported"));
-  assert.equal(imported.calls.filter(args => args.mode === "dismissMigrationNotice").length, 2);
-  imported.unmount();
-  const dismissed = createTasksHarness({ combined: true, migration: { imported: true, dismissed: true } });
-  dismissed.load();
-  await dismissed.flush();
-  assert(!text(dismissed.tree).includes("Existing task settings imported"), "a dismissed summary stays hidden");
-  dismissed.unmount();
   // Slots missed while Stash was closed wait for an answer; unselected ones are skipped.
   const answers = [];
   let missed = [

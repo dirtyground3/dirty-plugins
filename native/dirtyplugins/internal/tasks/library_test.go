@@ -266,10 +266,7 @@ func (p previewed) statuses() map[string]string {
 }
 
 type applied struct {
-	Completed, Failed, Unreviewed int
-	Failures                      []struct {
-		FileID string `json:"file_id"`
-	}
+	Completed, Failed  int
 	Skipped, Coalesced bool
 	Reason             string
 }
@@ -299,7 +296,7 @@ func TestPreviewedFilesMoveAndNoneIsLost(t *testing.T) {
 	}
 
 	p.must("execute", preview.confirm(), &result)
-	if result.Completed != 3 || result.Failed != 0 || result.Unreviewed != 0 {
+	if result.Completed != 3 || result.Failed != 0 {
 		t.Fatalf("result = %+v", result)
 	}
 	after := maps.Clone(before)
@@ -318,6 +315,129 @@ func TestPreviewedFilesMoveAndNoneIsLost(t *testing.T) {
 	p.must("preview", organization, &again)
 	if statuses := again.statuses(); statuses["11"] != "unchanged" || statuses["91"] != "unchanged" {
 		t.Fatalf("moved files would move again: %v", statuses)
+	}
+}
+
+func TestOnlyThePrimaryFileMoves(t *testing.T) {
+	l, p := newLibrary(t), newPlugin(t)
+	p.store(l.strategy(map[string]any{"renameEnabled": false, "moveRules": []any{
+		map[string]any{"hierarchyLevels": []string{"{studio}"}, "primaryOnly": true}}}), nil)
+	var preview previewed
+	p.must("preview", organization, &preview)
+	if statuses := preview.statuses(); statuses["11"] != "ready" || statuses["12"] != "unchanged" {
+		t.Fatalf("statuses = %v", statuses)
+	}
+	var result applied
+	p.must("execute", preview.confirm(), &result)
+	for id, want := range map[string]string{"11": "library/a/Studio/first.mp4", "12": "library/a/in/second.mkv"} {
+		if want = filepath.Join(l.base, filepath.FromSlash(want)); l.file(id).Path != want {
+			t.Errorf("file %s is at %s, want %s", id, l.file(id).Path, want)
+		}
+	}
+}
+
+// Files of one scene get a number, unless only the primary one is renamed or a name cannot be made.
+func TestNamesOfSeveralFilesInOneScene(t *testing.T) {
+	for _, test := range []struct {
+		name, title string
+		rule        map[string]any
+		first       string
+		second      string
+	}{
+		{"all files", "Morning", map[string]any{"pattern": "{title}"}, "Morning - file-11.mp4", "Morning - file-12.mkv"},
+		{"only primary", "Morning", map[string]any{"pattern": "{title}", "primaryOnly": true}, "Morning.mp4", "second.mkv"},
+		{"nothing to fill in", "", map[string]any{"pattern": "{title}"}, "first.mp4", "second.mkv"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			l, p := newLibrary(t), newPlugin(t)
+			l.scenes[0].Title = test.title
+			p.store(l.strategy(map[string]any{"renameRules": []any{test.rule}}), nil)
+			var preview previewed
+			p.must("preview", organization, &preview)
+			var result applied
+			p.must("execute", preview.confirm(), &result)
+			got := [2]string{filepath.Base(l.file("11").Path), filepath.Base(l.file("12").Path)}
+			if want := [2]string{test.first, test.second}; got != want {
+				t.Fatalf("names = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// Recorded previews go once they have run or a newer one replaces them, but never while a confirmed run may need them.
+func TestRecordedPreviewsDoNotPileUp(t *testing.T) {
+	l, p := newLibrary(t), newPlugin(t)
+	recorded := func() (digests []string) {
+		t.Helper()
+		if _, err := storage.WithDatabase(p.root, func(conn *sql.Conn, _ string) (_ any, err error) {
+			digests, err = storage.Query(conn, func(row storage.Row, digest *string) error { return row.Scan(digest) },
+				"SELECT key FROM dirty_metadata WHERE namespace=?", reviewNamespace)
+			return nil, err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return digests
+	}
+	preview := func(pattern string) (made previewed) {
+		t.Helper()
+		p.store(l.strategy(map[string]any{"renameRules": []any{map[string]any{"pattern": pattern}}}), nil)
+		p.must("preview", organization, &made)
+		return made
+	}
+	preview("{title}")
+	first := preview("{title} {date}")
+	if got := recorded(); !slices.Equal(got, []string{first.Digest}) {
+		t.Fatalf("a replaced preview stays: %v", got)
+	}
+	job := map[string]string{"id": "1", "status": "READY", "description": "Running plugin task: " + organizationPrefix + " apply"}
+	l.jobs = []map[string]string{job}
+	second := preview("{date} {title}")
+	if got := recorded(); len(got) != 2 || !slices.Contains(got, first.Digest) {
+		t.Fatalf("a queued run lost its preview: %v", got)
+	}
+	var result applied
+	p.must("execute", second.confirm(), &result)
+	if got := recorded(); result.Completed == 0 || !slices.Contains(got, second.Digest) {
+		t.Fatalf("another queued run lost its preview: %+v, %v", result, got)
+	}
+	job["status"] = "RUNNING" // the run itself
+	p.must("execute", second.confirm(), &result)
+	if got := recorded(); !slices.Equal(got, []string{first.Digest}) {
+		t.Fatalf("a used preview stays: %v", got)
+	}
+}
+
+// Listing every collision for every file made a preview of 3,000 equal names half a gigabyte.
+func TestCollisionsListOnlyTheFirstScenes(t *testing.T) {
+	l, p := newLibrary(t), newPlugin(t)
+	for id := 100; id < 140; id++ {
+		name := strconv.Itoa(id)
+		path := filepath.Join(l.source("a"), name, "twin.mp4")
+		l.write(t, path, name)
+		l.scenes = append(l.scenes, &libraryScene{ID: name, Title: "Twin", Date: "2021-05-01", Studio: map[string]string{"name": "Studio"},
+			Files: []*libraryFile{{name, path, "twin.mp4"}}})
+	}
+	p.store(l.strategy(nil), nil)
+	var preview struct {
+		Operations []struct {
+			FileID string           `json:"file_id"`
+			Status string           `json:"status"`
+			Scenes []map[string]any `json:"blocked_scenes"`
+			Total  int              `json:"blocked_scenes_total"`
+		} `json:"operations"`
+	}
+	p.must("preview", organization, &preview)
+	twins := 0
+	for _, operation := range preview.Operations {
+		if operation.Total > 0 {
+			twins++
+			if operation.Status != "blocked" || operation.Total != 42 || len(operation.Scenes) != listedCollisions {
+				t.Fatalf("%+v", operation)
+			}
+		}
+	}
+	if twins != 42 {
+		t.Fatalf("%d of 42 files tell how many scenes collide", twins)
 	}
 }
 
@@ -348,7 +468,7 @@ func TestFilesChangedAfterThePreviewStay(t *testing.T) {
 	}
 	var result applied
 	p.must("execute", preview.confirm(), &result)
-	if result.Unreviewed != 1 || result.Completed != 1 || len(result.Failures) != 1 || result.Failures[0].FileID != "12" {
+	if result.Completed != 1 || result.Failed != 1 {
 		t.Fatalf("result = %+v", result)
 	}
 	files := l.contents(t)
@@ -379,7 +499,9 @@ func TestAutomationMovesOnlyWhatWasApproved(t *testing.T) {
 	if result := after(nil); !result.Skipped || !strings.Contains(result.Reason, "no longer match") {
 		t.Fatalf("a changed strategy ran: %+v", result)
 	}
-	p.store(l.strategy(map[string]any{"approvedStrategyHash": preview.Strategy}), triggers)
+	renamed := l.strategy(map[string]any{"approvedStrategyHash": preview.Strategy})
+	renamed["moveRules"].([]any)[0].(map[string]any)["name"] = "Another name" // which moves the same files
+	p.store(renamed, triggers)
 	if result := after([]int{}); !result.Skipped || len(l.moved) != 0 {
 		t.Fatalf("a scan without scenes moved %v: %+v", l.moved, result)
 	}

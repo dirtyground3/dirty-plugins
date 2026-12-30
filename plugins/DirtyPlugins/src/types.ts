@@ -105,7 +105,6 @@ export interface SettingMetadata {
 }
 export interface SettingsGroup {
   title: string;
-  description?: string;
   settings: string[];
 }
 export interface Setting {
@@ -176,7 +175,8 @@ export interface SharedProps {
   plugin?: Partial<Plugin>;
   footer?: R.ReactNode;
   title?: string;
-  description?: string;
+  /** What the section currently holds. Sections have no subtitles: explain a setting in its own help. */
+  status?: string;
   label?: R.ReactNode;
   detail?: R.ReactNode;
   actions?: R.ReactNode;

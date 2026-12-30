@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ type organizationRule struct {
 	root, pattern string
 	levels        []string
 	required      []string
+	primaryOnly   bool
 }
 
 type ruleSet struct {
@@ -30,7 +32,7 @@ func compileRules(settings organizationSettings, action string, actions []string
 		return result
 	}
 	add := func(header ruleHeader, rule organizationRule) {
-		rule.condition = header.Condition
+		rule.condition, rule.primaryOnly = header.Condition, header.PrimaryOnly
 		if header.RequireVariables {
 			for _, template := range rule.templates() {
 				for _, match := range tokenPattern.FindAllStringSubmatch(template, -1) {
@@ -109,7 +111,7 @@ func (set *ruleSet) matchScenes(connection *stash.Connection, scenes []organizat
 				overlap = overlap || seen[id]
 			}
 			if overlap || len(ids) == 0 && len(seen) < total {
-				return settingsError("Scene filter results changed while planning. Refresh the preview.")
+				return errors.New("Scene filter results changed while planning. Press Run… again.")
 			}
 			for id := range ids {
 				seen[id] = true
@@ -166,7 +168,7 @@ func checkCapacity(operations []*fileOperation) {
 		if info, err := os.Stat(path); err != nil || !info.IsDir() || !writable(path, path != folder) {
 			result.err = os.ErrPermission
 		} else {
-			result.volume, _, result.err = fileIdentity(path)
+			result.volume, _, _, result.err = fileIdentity(path)
 		}
 		volumes[folder] = result
 		return result
@@ -224,17 +226,4 @@ func targetError(root, folder string, roots []string, n normalizer) string {
 		return "The folder would leave the selected Stash source or enter a nested source."
 	}
 	return ""
-}
-
-// Destination overrides come from the panel or a saved preview.
-func validateOverrides(overrides map[string]string) error {
-	for id, root := range overrides {
-		if id == "" || root == "" {
-			return settingsError("Choose a Stash video source for each file override.")
-		}
-		if err := checkRoot(root); err != nil {
-			return err
-		}
-	}
-	return nil
 }

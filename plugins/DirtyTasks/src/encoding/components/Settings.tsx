@@ -1,7 +1,15 @@
-import { React, hub, ui, runTask } from "../../runtime";
+import { React, PluginApi, hub, ui, runTask } from "../../runtime";
 import { loadSettings, saveSettings, useSaveError } from "../../settings";
 import { copy, newId, newRule, normalize, planKey, validation } from "../domain/rules";
-import { FINISHED, PLANNING, RECOVERABLE, previewDescription, runDescription } from "../domain/workflow";
+import {
+  FINISHED,
+  PLANNING,
+  RECOVERABLE,
+  countFiles,
+  goesOn,
+  previewDescription,
+  runDescription,
+} from "../domain/workflow";
 import { RuleRow } from "./RuleRow";
 import { Performance } from "./Performance";
 import { Profiles } from "./Profiles";
@@ -38,18 +46,21 @@ export function Settings(props: SettingsProps) {
   });
   const { draft, setDraft, dirty, invalid } = settings;
   const status =
-    settings.status.state === "loading"
-      ? "Loading…"
-      : settings.status.state === "saving"
-        ? "Saving…"
-        : !dirty || settings.status.state === "saved"
-          ? "Saved"
-          : settings.status.state === "pending"
-            ? "Pending save"
-            : "Save failed";
+    settings.status.state === "saving"
+      ? "Saving…"
+      : !dirty || settings.status.state === "saved"
+        ? "Saved"
+        : settings.status.state === "pending"
+          ? "Pending save"
+          : "Save failed";
   const [workflowError, setError] = useState("");
-  const error = useSaveError(settings) || workflowError;
+  const [refreshError, setRefreshError] = useState("");
+  const saveError = useSaveError(settings);
+  const error = saveError || workflowError || refreshError;
   const mounted = useRef(true);
+  // Rules count their scenes once this tab was opened, and not again on each return to it.
+  const opened = useRef(false);
+  if (props.active !== false) opened.current = true;
   const detecting = useRef(false);
   const [caps, setCaps] = useState<Capabilities | null>(null);
   const [preview, setPreview] = useState<WorkflowRecord | null>(null);
@@ -57,14 +68,19 @@ export function Settings(props: SettingsProps) {
   const [run, setRun] = useState<WorkflowRecord | null>(null);
   const [runId, setRunId] = useState("");
   const [history, setHistory] = useState<WorkflowRecord[]>([]);
-  const [page, setPage] = useState(1);
-  const [excluded, setExcluded] = useState<string[]>([]);
+  const [previewPage, setPreviewPage] = useState(1);
+  const [previewExcluded, setPreviewExcluded] = useState<string[]>([]);
+  const [runPage, setRunPage] = useState(1);
+  const [runExcluded, setRunExcluded] = useState<string[]>([]);
+  const shownRun = useRef("");
+  shownRun.current = runId + " " + runPage;
   const [busy, setBusy] = useState("");
   const [openRule, setOpenRule] = useState("");
   const [removing, setRemoving] = useState("");
   let capture = hub.captureEnabled(window.location.search);
   function load() {
     setError("");
+    refresh.current();
     return settings.reload();
   }
   useEffect(
@@ -73,58 +89,98 @@ export function Settings(props: SettingsProps) {
     },
     [],
   );
-  useEffect(() => {
-    // The preview itself is stored; reopen it after the tab was closed.
+  // The preview itself is stored; open one from before this tab was opened or from another page.
+  const findPreview = useRef(() => {});
+  findPreview.current = () => {
+    if (previewId || dirty) return;
     operation("latestPreview")
       .then(latest => {
         if (mounted.current && latest && latest.id) setPreviewId(current => current || latest.id);
       })
       .catch(() => {});
-  }, []);
+  };
+  const refresh = useRef<(poll?: boolean) => void>(() => {});
   useEffect(() => {
     if (props.active === false) return;
     let active = true,
-      running = false;
-    function refresh() {
-      if (running) return;
+      running = false,
+      again = false;
+    function ask(poll?: boolean) {
+      // What happened during a request may be missing from its answer, and nothing else would ask later.
+      if (running) {
+        again = again || !poll;
+        return;
+      }
       running = true;
       Promise.all([
         operation("listRuns"),
-        previewId ? operation("getPreview", { id: previewId, page }) : Promise.resolve(null),
-        runId ? operation("getRun", { id: runId, page }) : Promise.resolve(null),
+        previewId ? operation("getPreview", { id: previewId, page: previewPage }) : Promise.resolve(null),
+        runId ? operation("getRun", { id: runId, page: runPage }) : Promise.resolve(null),
       ])
         .then(values => {
           if (!active) return;
+          setRefreshError("");
           setHistory(values[0]);
-          setPreview(values[1]);
+          if (previewId && !values[1])
+            showPreview(""); // cancelled, or replaced by a newer one
+          else setPreview(values[1]);
           setRun(values[2]);
           if (!runId) {
-            let current = values[0].find(r => FINISHED.indexOf(r.status) < 0);
+            let current = values[0].find(r => FINISHED.indexOf(r.status) < 0 || r.fileActionPending);
             if (current) setRunId(current.id);
           }
         })
         .catch(failure => {
-          if (active) setError(failure.message);
+          if (active) setRefreshError(failure.message);
         })
         .finally(() => {
           running = false;
+          if (active && again) {
+            again = false;
+            ask();
+          }
         });
     }
-    refresh();
-    let timer = setInterval(refresh, 2000);
+    refresh.current = ask;
+    ask();
     return () => {
       active = false;
-      clearInterval(timer);
+      refresh.current = () => {};
     };
-  }, [previewId, runId, page, props.active]);
+  }, [previewId, runId, previewPage, runPage, props.active]);
+  const live =
+    Boolean(refreshError || run?.fileActions?.error || (runId && !run)) ||
+    Boolean(previewId && (!preview || PLANNING.includes(preview.status))) ||
+    history.concat(run || []).some(goesOn);
+  useEffect(() => {
+    if (props.active === false || !live) return;
+    const timer = setInterval(() => refresh.current(true), 2000);
+    return () => clearInterval(timer);
+  }, [live, props.active]);
+  // While nothing goes on, a job or coming back to the window tells that something may have changed.
+  useEffect(() => {
+    if (props.active === false) return;
+    const onFocus = () => {
+      refresh.current();
+      findPreview.current();
+    };
+    findPreview.current();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [props.active]);
+  const event = PluginApi.GQL.useJobsSubscribeSubscription().data?.jobsSubscribe;
+  const job = event?.job;
+  useEffect(() => {
+    if (props.active === false || !job?.description?.includes("DirtyTasks: encoding:")) return;
+    refresh.current();
+    findPreview.current();
+  }, [event?.type, job?.id, job?.status, job?.description]);
   function changed(next: SettingsValue) {
     const affectsPreview = planKey(draft) !== planKey(next);
     function apply(value: SettingsValue) {
       setDraft(value);
       if (affectsPreview) {
-        setPreviewId("");
-        setPreview(null);
-        setExcluded([]);
+        showPreview("");
         setRemoving("");
       }
     }
@@ -151,15 +207,18 @@ export function Settings(props: SettingsProps) {
     return operation(mode, args)
       .then(value => {
         if (mode === "preview") {
-          setPreviewId((value as WorkflowRecord).id);
-          setPage(1);
+          showPreview((value as WorkflowRecord).id);
           setOpenRule("");
         }
-        if (mode === "startRun") {
-          setRunId((value as WorkflowRecord).id);
-          setPreviewId("");
+        if (mode === "startRun" || mode === "startRepair") {
+          showRun((value as WorkflowRecord).id);
+          if (mode === "startRun") showPreview("");
+          return value;
         }
-        if (args && args.id === runId) return operation("getRun", { id: runId, page }).then(setRun);
+        if (args && args.id === runId)
+          return operation("getRun", { id: runId, page: runPage }).then(value => {
+            if (shownRun.current === runId + " " + runPage) setRun(value);
+          });
         return value;
       })
       .catch(failure => {
@@ -176,7 +235,25 @@ export function Settings(props: SettingsProps) {
     changed(next);
     setOpenRule(rule.id);
   }
-  let readyCount = (preview && preview.counts && preview.counts.ready) || 0;
+  function showPreview(id: string) {
+    setPreviewId(id);
+    setPreview(null);
+    setPreviewPage(1);
+    setPreviewExcluded([]);
+  }
+  function showRun(id: string) {
+    setRunId(id);
+    setRun(null);
+    setRunPage(1);
+    setRunExcluded([]);
+  }
+  const exclude = (update: typeof setRunExcluded) => (id: string, remove: boolean) =>
+    update(current => (remove ? [...new Set([...current, id])] : current.filter(item => item !== id)));
+  const files = (excluded: string[], count: number) => (excluded.length ? "selected files" : countFiles(count));
+  const readyCount = preview?.counts?.ready || 0;
+  const checkCount = preview?.readyActions?.repair || 0;
+  const foundCount = preview?.repairable || 0;
+  const repairable = (run && FINISHED.includes(run.status) && run.repairable) || 0;
   const removingRule = draft.rules.find(r => r.id === removing),
     removingProfile = draft.profiles.find(p => p.id === removing);
   const detection = {
@@ -195,40 +272,43 @@ export function Settings(props: SettingsProps) {
     },
   };
   let runActive = run && FINISHED.indexOf(run.status) < 0;
+  const runActing = Boolean(run?.fileAction && ["queued", "running"].includes(run.fileAction.status));
+  const working = Boolean(runId && (!run || runActive));
+  const attention = error && (
+    <ui.StateView
+      title="Encoding needs attention"
+      detail={capture ? "Details hidden" : error}
+      actions={<ui.Button onClick={load}>Reload saved settings</ui.Button>}
+    />
+  );
+  if (!settings.ready) return attention || <ui.StateView title="Loading encoding settings…" />;
   return (
     <div className={"dirty-tasks-encoding" + (capture ? " dirty-tasks-encoding-capture" : "")}>
       <div className="dirty-ui-toolbar">
         <h3>Rules</h3>
         <ui.SaveStatus
-          state={
-            invalid && settings.status.state !== "loading" ? "invalid" : error ? "error" : dirty ? "pending" : "saved"
-          }
-          message={settings.status.state === "loading" ? status : invalid || status}
+          state={invalid ? "invalid" : saveError ? "error" : dirty ? "pending" : "saved"}
+          message={invalid || status}
         />
         <span className="dirty-ui-spacer" />
         <ui.Button onClick={addRule}>Add rule</ui.Button>
         <ui.Button
           tone="primary"
+          title="Shows a preview first. Nothing changes until you confirm."
           busy={busy === "preview"}
           disabled={Boolean(busy) || dirty || Boolean(invalid) || !draft.rules.some(rule => rule.enabled)}
           onClick={() => {
             act("preview");
           }}
         >
-          Preview
+          Run…
         </ui.Button>
       </div>
-      {error && (
-        <ui.StateView
-          title="Encoding needs attention"
-          detail={capture ? "Details hidden" : error}
-          actions={<ui.Button onClick={load}>Reload saved settings</ui.Button>}
-        />
-      )}
+      {attention}
       {!draft.rules.length ? (
         <ui.StateView
           title="Start with a rule"
-          detail="A rule picks scenes with a Stash filter and encodes them with a profile. Nothing runs until you preview and confirm."
+          detail="A rule picks scenes with a Stash filter and encodes them with a profile. Run… shows a preview first; nothing changes until you confirm."
           actions={
             <ui.Button tone="primary" onClick={addRule}>
               Add rule
@@ -242,9 +322,9 @@ export function Settings(props: SettingsProps) {
               <RuleRow
                 key={r.id}
                 rule={r}
-                trigger={props.renderTrigger?.(r)}
                 index={index}
                 capture={capture}
+                counting={opened.current}
                 last={index === draft.rules.length - 1}
                 profiles={draft.profiles}
                 open={openRule === r.id}
@@ -308,24 +388,18 @@ export function Settings(props: SettingsProps) {
           kind="preview"
           record={preview}
           title="Preview"
-          description={previewDescription(preview)}
-          onPage={setPage}
+          status={previewDescription(preview)}
+          onPage={setPreviewPage}
           capture={capture}
-          excluded={excluded}
-          onExclude={(id, remove) => {
-            setExcluded(current =>
-              remove ? current.concat(id).filter((v, i, a) => a.indexOf(v) === i) : current.filter(v => v !== id),
-            );
-          }}
+          excluded={previewExcluded}
+          onExclude={exclude(setPreviewExcluded)}
           actions={
             PLANNING.indexOf(preview.status) >= 0 ? (
               <ui.Button
                 busy={busy === "cancelPreview"}
                 disabled={Boolean(preview.cancelRequested)}
                 onClick={() => {
-                  act("cancelPreview", { id: preview.id }).then(() => {
-                    setPreview(Object.assign({}, preview, { cancelRequested: true }));
-                  });
+                  act("cancelPreview", { id: preview.id }).then(() => refresh.current());
                 }}
               >
                 {preview.cancelRequested ? "Stopping…" : "Cancel preview"}
@@ -334,30 +408,42 @@ export function Settings(props: SettingsProps) {
               <React.Fragment>
                 <ui.Button
                   tone="quiet"
+                  busy={busy === "discardPreview"}
+                  disabled={Boolean(busy)}
                   onClick={() => {
-                    let id = preview.id;
-                    setPreviewId("");
-                    setPreview(null);
-                    setExcluded([]);
-                    if (["ready", "cancelled", "failed"].indexOf(preview.status) >= 0)
-                      operation("discardPreview", { id }).catch(() => {});
+                    act("discardPreview", { id: preview.id }).then(() => refresh.current());
                   }}
                 >
                   Discard
                 </ui.Button>
-                {preview.status === "ready" && (
+                {preview.status === "ready" && checkCount > 0 && (
+                  <ui.Button
+                    tone={checkCount === readyCount && !foundCount ? "primary" : "secondary"}
+                    disabled={Boolean(busy) || dirty || working}
+                    onClick={() => act("startRun", { id: previewId, excludedScenes: previewExcluded, checkOnly: true })}
+                  >
+                    {"Check " + files(previewExcluded, checkCount)}
+                  </ui.Button>
+                )}
+                {preview.status === "ready" && foundCount > 0 && (
                   <ui.Button
                     tone="primary"
-                    disabled={Boolean(busy) || dirty || !readyCount}
-                    onClick={() => act("startRun", { id: previewId, excludedScenes: excluded })}
+                    busy={busy === "startRepair"}
+                    disabled={Boolean(busy) || dirty || working}
+                    onClick={() =>
+                      act("startRepair", { id: previewId, excludedScenes: previewExcluded, expected: foundCount })
+                    }
                   >
-                    {!readyCount
-                      ? "Nothing to encode"
-                      : excluded.length
-                        ? "Encode selected files"
-                        : (preview?.readyActions?.repair === readyCount ? "Check and repair " : "Encode ") +
-                          readyCount +
-                          (readyCount === 1 ? " file" : " files")}
+                    {"Repair " + files(previewExcluded, foundCount)}
+                  </ui.Button>
+                )}
+                {preview.status === "ready" && (checkCount < readyCount || (!readyCount && !foundCount)) && (
+                  <ui.Button
+                    tone={foundCount ? "secondary" : "primary"}
+                    disabled={Boolean(busy) || dirty || working || !readyCount}
+                    onClick={() => act("startRun", { id: previewId, excludedScenes: previewExcluded })}
+                  >
+                    {readyCount ? "Encode " + files(previewExcluded, readyCount - checkCount) : "Nothing to do"}
                   </ui.Button>
                 )}
               </React.Fragment>
@@ -369,15 +455,18 @@ export function Settings(props: SettingsProps) {
         <Results
           kind="run"
           record={run}
-          onPage={setPage}
+          onPage={setRunPage}
           capture={capture}
           title={
-            (run.automatic ? "Automatic run" : "Manual run") +
+            (run.checkOnly ? "Check" : "Run") +
             (run.created ? " · " + new Date(run.created * 1000).toLocaleString() : "")
           }
-          description={runDescription(run)}
+          status={runDescription(run)}
           busy={Boolean(busy)}
           onFileAction={act}
+          excluded={runExcluded}
+          onExclude={repairable ? exclude(setRunExcluded) : undefined}
+          onClose={runActive || runActing ? undefined : () => showRun("")}
           actions={
             runActive ? (
               <React.Fragment>
@@ -445,27 +534,21 @@ export function Settings(props: SettingsProps) {
                 )}
               </React.Fragment>
             ) : (
-              <ui.Button
-                tone="quiet"
-                onClick={() => {
-                  setRunId("");
-                  setRun(null);
-                  setPage(1);
-                }}
-              >
-                Close
-              </ui.Button>
+              repairable > 0 && (
+                <ui.Button
+                  tone="primary"
+                  busy={busy === "startRepair"}
+                  disabled={Boolean(busy) || dirty}
+                  onClick={() => act("startRepair", { id: run.id, excludedScenes: runExcluded, expected: repairable })}
+                >
+                  {"Repair " + files(runExcluded, repairable)}
+                </ui.Button>
+              )
             )
           }
         />
       )}
-      <RunHistory
-        history={history}
-        onSelect={id => {
-          setRunId(id);
-          setPage(1);
-        }}
-      />
+      <RunHistory history={history} onSelect={showRun} />
       <WorkflowDialogs
         removing={
           removingRule

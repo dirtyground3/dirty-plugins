@@ -368,7 +368,7 @@ async function main() {
     confirm: false,
     settings: {
       dirtyPlugins: { visualTheme: "classic" },
-      dirtyTasks: { encoding: { schemaVersion: 1, rules: [], automationPaused: true } },
+      dirtyTasks: { encoding: { schemaVersion: 1, rules: [] } },
     },
     plugins: [
       { id: "dirtyPlugins", name: "DirtyPlugins", enabled: true, settings: [] },

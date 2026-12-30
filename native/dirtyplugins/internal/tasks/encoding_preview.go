@@ -7,20 +7,17 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
+	"math"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
-)
+	"time"
 
-type encodingScene struct {
-	ID    string       `json:"id"`
-	Title string       `json:"title"`
-	Files []actionFile `json:"files"`
-}
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
+	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
+)
 
 func (s encodingStore) encodingScenes(ctx context.Context, condition ruleCondition) ([]encodingScene, error) {
 	find := map[string]any{}
@@ -69,7 +66,7 @@ type encodingLimits struct {
 	Folders                                                                                 []folderLimit
 }
 
-func loadEncodingLimits(settings encodingSettingsValue) (encodingLimits, error) {
+func loadEncodingLimits(settings encodingSection) (encodingLimits, error) {
 	var options struct {
 		Profile string
 		Folders []folderLimit
@@ -107,14 +104,21 @@ func loadEncodingLimits(settings encodingSettingsValue) (encodingLimits, error) 
 
 var errPreviewCancelled = errors.New("Preview cancelled")
 
-func (s encodingStore) queuePreview(automatic bool) (any, error) {
+// queuePreview starts a new preview, which replaces the one before.
+func (s encodingStore) queuePreview() (any, error) {
 	settings, err := readEncodingSettings(s.conn)
 	if err != nil {
 		return nil, err
 	}
-	preview := &encodingPreview{ID: newOwner(), Status: "queued", Automatic: automatic, Created: seconds(now()),
+	preview := &encodingPreview{ID: newOwner(), Status: "queued", Created: seconds(now()),
 		Settings: settings, revision: -1}
-	if err := s.savePreview(preview); err != nil {
+	if err := storage.Write(s.conn, func() error {
+		var err error
+		if err = s.deletePreviews(); err == nil {
+			preview.revision, err = writeRecord(s.conn, recordPreview, preview.ID, preview, preview.revision)
+		}
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	if err := s.queue("calculate preview", map[string]any{"mode": "plan", "id": preview.ID}); err != nil {
@@ -126,12 +130,18 @@ func (s encodingStore) queuePreview(automatic bool) (any, error) {
 
 func (s encodingStore) planPreview(id string, log io.Writer) (any, error) {
 	preview, err := s.preview(id)
+	result := map[string]string{"id": id}
+	if errors.Is(err, errNoPreview) { // replaced while it waited
+		return result, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	result := map[string]string{"id": id}
 	if preview.Status != "queued" {
 		return result, nil
+	}
+	if err := s.tidy(); err != nil {
+		protocol.Log(log, 'w', "Could not tidy the encoding records: "+err.Error())
 	}
 	preview.Status = "planning"
 	if err := s.savePreview(preview); err != nil {
@@ -143,24 +153,49 @@ func (s encodingStore) planPreview(id string, log io.Writer) (any, error) {
 		err = cause
 	}
 	stop()
-	if err == nil {
-		err = s.checkPreviewCancellation(id)
+	if stopped := s.checkPreviewCancellation(id); stopped != nil {
+		err = stopped
 	}
-	switch {
-	case errors.Is(err, errPreviewCancelled):
-		preview.Status, preview.Operations = runCancelled, nil
-	case err != nil:
-		preview.Status, preview.Error, preview.Operations = runFailed, err.Error(), nil
-	default:
-		preview.Status = "ready"
+	if errors.Is(err, errPreviewCancelled) {
+		return result, s.deletePreview(id)
 	}
-	return result, s.savePreview(preview)
+	preview.finish(err)
+	if err := s.savePreview(preview); err != nil {
+		return nil, err
+	}
+	return result, deleteRecords(s.conn, id, recordProgress)
 }
 
+func (preview *encodingPreview) finish(err error) {
+	if preview.Status = "ready"; err != nil {
+		preview.Status, preview.Error, preview.Operations = runFailed, reasonFor(err), nil
+	}
+}
+
+// checkPreviewCancellation stops a preview that was cancelled or replaced.
 func (s encodingStore) checkPreviewCancellation(id string) error {
 	cancelled, err := requested(s.conn, recordCancel, id)
-	if err == nil && cancelled {
-		return errPreviewCancelled
+	if err != nil {
+		return err
+	}
+	var preview struct{}
+	if revision, err := getRecord(s.conn, recordPreview, id, &preview); err != nil || revision >= 0 && !cancelled {
+		return err
+	}
+	return errPreviewCancelled
+}
+
+// deletePreviews forgets the current preview.
+func (s encodingStore) deletePreviews() error {
+	if err := recordTable(s.conn); err != nil {
+		return err
+	}
+	ids, err := storage.Query(s.conn, func(row storage.Row, id *string) error { return row.Scan(id) },
+		"SELECT id FROM dirty_tasks_encoding_records WHERE kind=?", recordPreview)
+	for _, id := range ids {
+		if err == nil {
+			err = s.deletePreview(id)
+		}
 	}
 	return err
 }
@@ -176,9 +211,6 @@ type previewPlanner struct {
 }
 
 func (s encodingStore) buildPreview(ctx context.Context, preview *encodingPreview, log io.Writer) error {
-	if err := s.checkPreviewCancellation(preview.ID); err != nil {
-		return err
-	}
 	limits, err := loadEncodingLimits(preview.Settings)
 	if err != nil {
 		return err
@@ -195,35 +227,28 @@ func (s encodingStore) buildPreview(ctx context.Context, preview *encodingPrevie
 	if len(enabled) == 0 {
 		return nil
 	}
-	library, err := s.encodingScenes(ctx, ruleCondition{})
+	shared, err := sharedFiles(s.connection)
 	if err != nil {
 		return err
-	}
-	owners, shared := map[string]string{}, map[string]bool{}
-	for _, scene := range library {
-		for _, file := range scene.Files {
-			if owner, found := owners[file.ID]; found && owner != scene.ID {
-				shared[file.ID] = true
-			}
-			owners[file.ID] = scene.ID
-		}
-	}
-	var allowedScenes map[string]bool
-	if preview.Automatic && (preview.AutomationTrigger == "scan" || preview.AutomationTrigger == "identify") {
-		allowedScenes = map[string]bool{}
-		for _, id := range preview.Scenes {
-			allowedScenes[strconv.FormatInt(id, 10)] = true
-		}
 	}
 	p := previewPlanner{encodingStore: s, limits: limits, encoders: map[encoderChoice]string{}, extras: map[string]error{}}
 	listed := map[string]int{}
 	won := [3]map[string]bool{{}, {}, {}}
 	started := seconds(now())
+	var reported time.Time
+	report := func(stage string, fraction float64) error {
+		reported = time.Now()
+		reportProgress(log, fraction)
+		_, err := putRecord(s.conn, recordProgress, preview.ID, progressRecord{ID: preview.ID, Stage: stage, Progress: &fraction,
+			Started: started}, anyRevision)
+		return err
+	}
+	planned := func(op *encodingOperation) bool { return op.Status == "ready" || op.Status == "found" }
 	accept := func(op *encodingOperation) {
 		if earlier, found := listed[op.FileID]; !found {
 			listed[op.FileID] = len(preview.Operations)
 			preview.Operations = append(preview.Operations, op)
-		} else if op.Status == "ready" {
+		} else if planned(op) {
 			preview.Operations[earlier] = op
 		}
 	}
@@ -231,9 +256,6 @@ func (s encodingStore) buildPreview(ctx context.Context, preview *encodingPrevie
 		scenes, err := s.encodingScenes(ctx, rule.Condition)
 		if err != nil {
 			return err
-		}
-		if allowedScenes != nil {
-			scenes = slices.DeleteFunc(scenes, func(scene encodingScene) bool { return !allowedScenes[scene.ID] })
 		}
 		for sceneIndex, scene := range scenes {
 			if err := context.Cause(ctx); err != nil {
@@ -244,12 +266,11 @@ func (s encodingStore) buildPreview(ctx context.Context, preview *encodingPrevie
 				stage = fmt.Sprintf("Rule %d of %d · %s", ruleIndex+1, len(enabled), stage)
 			}
 			fraction := (float64(ruleIndex) + float64(sceneIndex)/float64(len(scenes))) / float64(len(enabled))
-			progress := progressRecord{ID: preview.ID, Stage: "Checking files · " + stage, Progress: &fraction,
-				Started: started, Heartbeat: seconds(now()), PID: os.Getpid()}
-			if _, err := putRecord(s.conn, recordProgress, preview.ID, progress, anyRevision); err != nil {
-				return err
+			if time.Since(reported) > progressEvery { // a large library has many scenes that take no time
+				if err := report("Looking at each file · "+stage, fraction); err != nil {
+					return err
+				}
 			}
-			reportProgress(log, fraction)
 			if won[rule.kind()][scene.ID] {
 				continue
 			}
@@ -261,12 +282,12 @@ func (s encodingStore) buildPreview(ctx context.Context, preview *encodingPrevie
 			}
 			slices.Sort(ids)
 			for _, file := range scene.Files {
-				if earlier, found := listed[file.ID]; found && preview.Operations[earlier].Status == "ready" {
+				if earlier, found := listed[file.ID]; found && planned(preview.Operations[earlier]) {
 					continue
 				}
 				op := &encodingOperation{ID: newOwner(), SceneID: scene.ID, Title: cmp.Or(scene.Title, "Scene "+scene.ID),
 					Rule: rule, SceneFiles: ids, FileID: file.ID, Source: file.Path, Status: "ready"}
-				if err := p.addCandidate(ctx, preview, op, sceneShared, accept); err != nil {
+				if err := p.addCandidate(ctx, op, sceneShared, accept); err != nil {
 					return err
 				}
 			}
@@ -275,17 +296,17 @@ func (s encodingStore) buildPreview(ctx context.Context, preview *encodingPrevie
 			return err
 		}
 	}
-	return context.Cause(ctx)
+	if slices.ContainsFunc(preview.Operations, (*encodingOperation).awaitsCheck) {
+		if err := report("Estimating how long the check takes", 1); err != nil {
+			return err
+		}
+		preview.ReadPace, err = p.readPace(ctx, preview.Operations)
+	}
+	return cmp.Or(context.Cause(ctx), err)
 }
 
-func (p *previewPlanner) addCandidate(ctx context.Context, preview *encodingPreview, op *encodingOperation, shared bool, accept func(*encodingOperation)) error {
-	rule := op.Rule
-	switch {
-	case preview.Automatic && cmp.Or(rule.Trigger, "manual") != cmp.Or(preview.AutomationTrigger, "scan"):
-		op.Status, op.Reason = "manual", "Winning rule uses a different trigger"
-	case preview.AutomationTrigger == "schedule" && !slices.Contains(preview.RuleIDs, rule.ID):
-		op.Status, op.Reason = "manual", "Winning rule is scheduled at another time"
-	case !rule.audioOnly() || rule.Level: // leveling must not take its own output again
+func (p *previewPlanner) addCandidate(ctx context.Context, op *encodingOperation, shared bool, accept func(*encodingOperation)) error {
+	if rule := op.Rule; !rule.repair() && (!rule.audioOnly() || rule.Level) { // leveling must not take its own output again
 		var generated map[string]any
 		if _, err := getRecord(p.conn, recordGenerated, op.FileID, &generated); err != nil {
 			return err
@@ -310,7 +331,7 @@ func (p *previewPlanner) addCandidate(ctx context.Context, preview *encodingPrev
 		}
 		identity, err := identifyFile(op.Source)
 		if err != nil {
-			op.Status, op.Reason = "blocked", err.Error()
+			op.Status, op.Reason = "blocked", reasonFor(err)
 		} else {
 			op.Identity = &identity
 		}
@@ -366,9 +387,17 @@ func (p *previewPlanner) inspectBatch(ctx context.Context, accept func(*encoding
 	if len(p.batch) == 0 {
 		return nil
 	}
+	healthy := make([]completedEncoding, len(p.batch))
+	for i, op := range p.batch {
+		if op.Rule.repair() {
+			if _, err := getRecord(p.conn, recordCompleted, op.skipKey(), &healthy[i]); err != nil {
+				return err
+			}
+		}
+	}
 	hashSlots := make(chan struct{}, p.limits.Hashes)
 	var workers sync.WaitGroup
-	for _, op := range p.batch {
+	for i, op := range p.batch {
 		workers.Go(func() {
 			select {
 			case <-ctx.Done():
@@ -378,11 +407,14 @@ func (p *previewPlanner) inspectBatch(ctx context.Context, accept func(*encoding
 			hash, err := quickHash(op.Source)
 			<-hashSlots
 			op.QuickHash = hash
+			if err == nil && op.recall(healthy[i]) {
+				return
+			}
 			if err == nil {
-				op.Media, err = probeMedia(ctx, p.tools.FFprobe, op.Source, p.limits.Priority)
+				op.Media, err = op.Rule.probe(ctx, p.tools.FFprobe, op.Source, p.limits.Priority)
 			}
 			if err != nil {
-				op.Status, op.Reason = "blocked", err.Error()
+				op.Status, op.Reason = "blocked", reasonFor(err)
 				if op.Rule.repair() && strings.HasPrefix(err.Error(), "Could not probe media") {
 					op.Reason = "Too damaged to read; it needs a new download"
 				}
@@ -400,7 +432,7 @@ func (p *previewPlanner) inspectBatch(ctx context.Context, accept func(*encoding
 				err = p.checkExtras(ctx, op.Rule)
 			}
 			if err != nil {
-				op.Status, op.Reason = "blocked", err.Error()
+				op.Status, op.Reason = "blocked", reasonFor(err)
 			}
 		}
 		if op.Status == "ready" {
@@ -408,19 +440,161 @@ func (p *previewPlanner) inspectBatch(ctx context.Context, accept func(*encoding
 				return err
 			}
 		}
+	}
+	if err := p.look(ctx); err != nil {
+		return err
+	}
+	for _, op := range p.batch {
 		accept(op)
 	}
 	p.batch = p.batch[:0]
 	return nil
 }
 
+// look runs the quick checks of the repairs in the batch, so the preview shows which files need one.
+// A file that needs no other check is done.
+func (p *previewPlanner) look(ctx context.Context) error {
+	batch := &encodingBatch{limits: p.limits, tools: p.tools}
+	healthy := make([]bool, len(p.batch))
+	failures := make([]error, len(p.batch))
+	var workers sync.WaitGroup
+	for i, op := range p.batch {
+		if !op.awaitsCheck() || op.Playable {
+			continue
+		}
+		workers.Go(func() {
+			health, err := (&encodingWork{batch: batch, op: op}).look(ctx, op.Source, op.Media)
+			if failures[i] = err; err != nil {
+				return
+			}
+			if reason := health.problem(); reason != "" {
+				op.Status, op.Reason = "found", reason
+			} else if health.unsure {
+				if !op.Rule.reads() {
+					op.Status, op.Reason = "blocked", "Could not be checked; press Run… again"
+				}
+			} else if healthy[i], op.Playable = true, true; !op.Rule.reads() {
+				op.Status, op.Reason = "unchanged", noDamage
+			}
+		})
+	}
+	workers.Wait()
+	if err := errors.Join(failures...); err != nil {
+		return err
+	}
+	if !slices.Contains(healthy, true) {
+		return nil
+	}
+	return storage.Write(p.conn, func() error {
+		for i, op := range p.batch {
+			if !healthy[i] {
+				continue
+			}
+			record, err := p.healthy(op, op.Rule.quickPasses())
+			if err != nil {
+				return err
+			}
+			if _, err := writeRecord(p.conn, recordCompleted, op.skipKey(), record, anyRevision); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// readSample is how long a preview reads a few files to estimate the time of a check.
+var readSample = 4 * time.Second
+
+// readPace reads some of the files that await a check for a moment, as many at once as the check will,
+// and returns the seconds it needs for each byte. It is 0 when that cannot be told.
+func (p *previewPlanner) readPace(ctx context.Context, operations []*encodingOperation) (float64, error) {
+	var waiting []*encodingOperation
+	for _, op := range operations {
+		if op.awaitsCheck() {
+			sample := *op
+			sample.CheckOnly = true
+			waiting = append(waiting, &sample)
+		}
+	}
+	pace, told := 0.0, 0.0
+	samples := min(3, len(waiting))
+	for i := range samples { // spread over the library
+		files, _ := selectEncodingBatch(waiting[len(waiting)*i/samples:], p.limits, freeSpace)
+		needed := 0.0
+		for _, tracks := range []string{"0:v", "0:a"} {
+			speed, err := p.readSpeed(ctx, files, tracks)
+			if err != nil {
+				return 0, err
+			}
+			needed += 1 / speed // infinite when the trial was too short to tell
+		}
+		if !math.IsInf(needed, 1) {
+			pace, told = pace+needed, told+1
+		}
+	}
+	return pace / max(1, told), nil
+}
+
+// readSpeed is how many bytes of these files are checked in a second, together. It is infinite when none has to be.
+func (p *previewPlanner) readSpeed(ctx context.Context, files []*encodingOperation, tracks string) (float64, error) {
+	short, stop := context.WithTimeout(ctx, readSample)
+	defer stop()
+	batch := &encodingBatch{limits: p.limits, tools: p.tools, budget: encodingBudget{capacity: p.limits.slots()}, active: map[string]activeEncodingFile{}}
+	read := math.Inf(1)
+	started := time.Now()
+	var workers sync.WaitGroup
+	for _, op := range files {
+		if tracks == "0:v" && !op.Rule.checks("picture") || tracks == "0:a" && !(op.Rule.checks("audio") && hasAudio(op.Media)) {
+			continue
+		}
+		read = 0
+		workers.Go(func() {
+			_, _ = (&encodingWork{batch: batch, op: op}).checkTracks(short, "", op.Source, tracks) // its progress counts, not its answer
+		})
+	}
+	workers.Wait()
+	for _, op := range files {
+		if done := batch.active[op.ID].Progress; done != nil {
+			read += *done * float64(op.Identity.Size)
+		}
+	}
+	return read / time.Since(started).Seconds(), context.Cause(ctx)
+}
+
 type completedEncoding struct {
-	Hash         string `json:"hash,omitempty"`
-	ActionKey    string `json:"actionKey"`
-	QuickHash    string `json:"quickHash"`
-	OutputFileID string `json:"outputFileId"`
-	NotSmaller   bool   `json:"notSmaller"`
-	Skip         string `json:"skip,omitempty"` // why the file needs nothing
+	ActionKey    string   `json:"actionKey"`
+	QuickHash    string   `json:"quickHash"`
+	OutputFileID string   `json:"outputFileId"`
+	NotSmaller   bool     `json:"notSmaller"`
+	Skip         string   `json:"skip,omitempty"`   // why the file needs nothing
+	Checks       []string `json:"checks,omitempty"` // the repair checks a healthy file has passed
+	Mtime        int64    `json:"mtime,omitempty"`  // of a healthy file, whose middle its quick hash does not cover
+}
+
+// passed tells whether this is the record of a file that has passed these checks as it is now.
+func (c completedEncoding) passed(op *encodingOperation, checks []string) bool {
+	return c.Skip == noDamage && c.QuickHash == op.QuickHash && (c.Mtime == 0 || c.Mtime == op.Identity.Mtime) &&
+		!slices.ContainsFunc(checks, func(check string) bool { return !slices.Contains(c.Checks, check) })
+}
+
+// recall uses what earlier checks showed about a file, and tells whether its repair has nothing left to check.
+func (op *encodingOperation) recall(healthy completedEncoding) bool {
+	op.Playable = healthy.passed(op, op.Rule.quickPasses())
+	if !healthy.passed(op, op.Rule.passes()) {
+		return false
+	}
+	op.Status, op.Reason = "unchanged", noDamage
+	return true
+}
+
+// healthy is the record of a file that passed these checks, with those it passed before.
+func (s encodingStore) healthy(op *encodingOperation, passed []string) (completedEncoding, error) {
+	var before completedEncoding
+	_, err := getRecord(s.conn, recordCompleted, op.skipKey(), &before)
+	if before.passed(op, nil) {
+		passed = union(before.Checks, passed)
+	}
+	return completedEncoding{QuickHash: op.QuickHash, Skip: noDamage, Checks: passed, Mtime: op.Identity.Mtime}, err
 }
 
 func (p *previewPlanner) planRecipe(ctx context.Context, op *encodingOperation) error {
@@ -429,17 +603,6 @@ func (p *previewPlanner) planRecipe(ctx context.Context, op *encodingOperation) 
 	if _, err := getRecord(p.conn, recordCompleted, op.completedKey(), &completed); err != nil {
 		return err
 	}
-	if rule.repair() {
-		// A full check also answers a quick one.
-		for _, key := range []string{op.skipKey(), op.healthKey("")} {
-			if completed.ActionKey != "" {
-				break
-			}
-			if _, err := getRecord(p.conn, recordCompleted, key, &completed); err != nil {
-				return err
-			}
-		}
-	}
 	codecChanged := media.Codec != rule.Codec
 	switch {
 	case completed.Skip != "" && completed.QuickHash == op.QuickHash:
@@ -447,11 +610,14 @@ func (p *previewPlanner) planRecipe(ctx context.Context, op *encodingOperation) 
 	case completed.ActionKey == op.ActionKey && completed.QuickHash == op.QuickHash &&
 		(completed.NotSmaller || slices.Contains(op.SceneFiles, completed.OutputFileID)):
 		op.Status, op.Reason = "unchanged", "An encoded version already exists for these settings"
+		if rule.repair() {
+			op.Reason = "Already repaired"
+		}
 		if completed.NotSmaller {
 			op.Reason = "Would not get smaller with these settings"
 		}
 	case rule.repair():
-		return nil // the run finds out what the file needs
+		return nil // its checks find out what the file needs
 	case rule.audioOnly():
 		// Its video is copied.
 	case rule.Action == "resize" && slices.Equal(op.Dimensions, []int{media.Width, media.Height}) && op.FPS == "":

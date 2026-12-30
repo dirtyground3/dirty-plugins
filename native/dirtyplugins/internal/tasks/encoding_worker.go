@@ -17,10 +17,12 @@ import (
 )
 
 var (
-	errEncodingCancel         = encodingError("Cancelled; original retained")
-	errEncodingPause          = encodingError("Encoding paused")
-	errEncodingTriggerChanged = encodingError("Rule trigger changed")
+	errEncodingCancel = encodingError("Cancelled; original retained")
+	errEncodingPause  = encodingError("Encoding paused")
 )
+
+// progressEvery is how often progress is stored: the page asks for it as often.
+const progressEvery = 2 * time.Second
 
 func (s encodingStore) checkRunStop(id string) error {
 	cancelled, err := requested(s.conn, recordCancel, id)
@@ -87,12 +89,12 @@ func (s encodingStore) worker(id string, log io.Writer) (*recordView, error) {
 	switch {
 	case err == nil && run.Status == runRunning:
 		err = s.finishRun(run, runCompleted, "")
-	case errors.Is(err, errEncodingCancel), errors.Is(err, errEncodingTriggerChanged):
+	case errors.Is(err, errEncodingCancel):
 		err = s.finishRun(run, runCancelled, err.Error())
 	case errors.Is(err, errEncodingPause):
 		err = s.finishRun(run, runPaused, "")
 	case err != nil && run.Status == runRunning:
-		err = s.finishRun(run, runFailed, err.Error())
+		err = s.finishRun(run, runFailed, reasonFor(err))
 	}
 	if err != nil {
 		return nil, err
@@ -106,20 +108,34 @@ func (s encodingStore) workRun(ctx context.Context, run *encodingRun, log io.Wri
 		return err
 	}
 	var tools *encodingTools
+	findTools := func() error {
+		if tools != nil {
+			return nil
+		}
+		found, err := s.mediaTools()
+		if err != nil {
+			return err
+		}
+		if found.FFmpeg == "" {
+			return missingTool("ffmpeg")
+		}
+		if found.FFprobe == "" {
+			return missingTool("ffprobe")
+		}
+		tools = &found
+		return nil
+	}
 	for {
 		if err := s.checkRunStop(run.ID); err != nil {
 			return err
 		}
 		if i := slices.IndexFunc(run.Operations, func(op *encodingOperation) bool { return op.Status == "validated" }); i >= 0 {
 			op := run.Operations[i]
-			if err := s.checkEncodingTrigger(run, op); err != nil {
-				return err
-			}
 			err := s.commitEncoding(ctx, run, op, log)
 			if err == nil || errors.Is(err, errEncodingPause) || errors.Is(err, errEncodingCancel) {
 				return err
 			}
-			op.Reason = err.Error()
+			op.Reason = reasonFor(err)
 			if publishing(op) {
 				if _, saveErr := run.transition(s.saveRun, runRecovery); saveErr != nil {
 					return errors.Join(err, saveErr)
@@ -135,18 +151,8 @@ func (s encodingStore) workRun(ctx context.Context, run *encodingRun, log io.Wri
 		}
 		batch, blocked := selectEncodingBatch(run.Operations, limits, freeSpace)
 		if len(batch) > 0 {
-			if tools == nil {
-				found, err := s.mediaTools()
-				if err != nil {
-					return err
-				}
-				if found.FFmpeg == "" {
-					return missingTool("ffmpeg")
-				}
-				if found.FFprobe == "" {
-					return missingTool("ffprobe")
-				}
-				tools = &found
+			if err := findTools(); err != nil {
+				return err
 			}
 			if err := s.prepareEncodingBatch(ctx, run, batch, limits, *tools, log); err != nil {
 				return err
@@ -154,15 +160,10 @@ func (s encodingStore) workRun(ctx context.Context, run *encodingRun, log io.Wri
 			continue
 		}
 		if len(blocked) > 0 && limits.WaitForSpace {
-			for _, op := range blocked {
-				if err := s.checkEncodingTrigger(run, op); err != nil {
-					return err
-				}
-			}
 			if err := s.currentRules(run); err != nil {
 				return err
 			}
-			if err := s.reportEncoding(run.ID, "Waiting for free disk space", nil, log); err != nil {
+			if err := s.reportEncoding(run.ID, "Waiting for free disk space"); err != nil {
 				return err
 			}
 			if err := waitEncoding(ctx, 5*time.Second); err != nil {
@@ -196,10 +197,13 @@ func (s encodingStore) revalidateScene(run *encodingRun, op *encodingOperation) 
 	if err != nil {
 		return err
 	}
+	if scene != nil && op.Rule.repair() {
+		op.SceneFiles = scene.fileIDs() // it is about one file; another one of its scene may have been repaired since
+	}
 	if scene == nil || !slices.Equal(scene.fileIDs(), op.SceneFiles) {
 		return encodingError("Scene files changed since preview")
 	}
-	if !slices.ContainsFunc(scene.Files, func(file indexedEncodingFile) bool { return file.ID == op.FileID && file.Path == op.Source }) {
+	if !slices.ContainsFunc(scene.Files, func(file encodingFile) bool { return file.ID == op.FileID && file.Path == op.Source }) {
 		return encodingError("Original changed since preview; it has been retained")
 	}
 	matching := ""
@@ -246,6 +250,7 @@ type encodingBatch struct {
 	encoders sync.Map
 	mu       sync.Mutex
 	active   map[string]activeEncodingFile
+	reported time.Time
 }
 
 type encodingWork struct {
@@ -254,6 +259,8 @@ type encodingWork struct {
 	measurements map[string]qualityChoice
 	notSmaller   bool
 	skip         string // why the file needs nothing
+	everything   bool   // a repair compares both files in full, whatever its rule looks for
+	everyFrame   bool   // a repair that replaces its original checks more than keyframes
 }
 
 func (w *encodingWork) report(stage string, fraction *float64) {
@@ -268,11 +275,8 @@ func (s encodingStore) prepareEncodingBatch(ctx context.Context, run *encodingRu
 		if err := s.checkRunStop(run.ID); err != nil {
 			return err
 		}
-		if err := s.checkEncodingTrigger(run, op); err != nil {
-			return err
-		}
 		if err := s.revalidateScene(run, op); err != nil {
-			op.Status, op.Reason = runFailed, err.Error()
+			op.Status, op.Reason = runFailed, reasonFor(err)
 			continue
 		}
 		path := op.temporaryOutput()
@@ -315,7 +319,7 @@ func (b *encodingBatch) prepare(ctx context.Context, run *encodingRun, batch []*
 		workers.Go(func() {
 			err := work.prepareFile(ctx)
 			if err != nil && ctx.Err() == nil {
-				work.op.Status, work.op.Reason = runFailed, err.Error()
+				work.op.Status, work.op.Reason = runFailed, reasonFor(err)
 				work.op.discardOutputs()
 			}
 			results <- result{i, work}
@@ -336,24 +340,12 @@ func (b *encodingBatch) prepare(ctx context.Context, run *encodingRun, batch []*
 				return err
 			}
 			work := result.work
-			for key, choice := range work.measurements {
-				if _, err := putRecord(b.conn, recordQualitySearch, key, choice, anyRevision); err != nil {
-					return err
-				}
-			}
-			if work.notSmaller || work.skip != "" {
-				completed := completedEncoding{ActionKey: work.op.ActionKey, QuickHash: work.op.QuickHash, Hash: work.op.SourceHash,
-					NotSmaller: work.notSmaller, Skip: work.skip}
-				if _, err := putRecord(b.conn, recordCompleted, work.op.skipKey(), completed, anyRevision); err != nil {
-					return err
-				}
-			}
 			*batch[result.index] = *work.op
 			b.mu.Lock()
 			delete(b.active, work.op.ID)
 			b.mu.Unlock()
 			pending--
-			if err := b.saveRun(run); err != nil {
+			if err := b.saveRunAnd(run, func() error { return b.remember(work) }); err != nil {
 				return err
 			}
 		case <-ticker.C:
@@ -365,6 +357,28 @@ func (b *encodingBatch) prepare(ctx context.Context, run *encodingRun, batch []*
 		}
 	}
 	return nil
+}
+
+// remember keeps what later previews and runs reuse of a file: measured qualities, and why it needs nothing.
+func (b *encodingBatch) remember(work encodingWork) error {
+	for key, choice := range work.measurements {
+		if _, err := writeRecord(b.conn, recordQualitySearch, key, choice, anyRevision); err != nil {
+			return err
+		}
+	}
+	if !work.notSmaller && work.skip == "" {
+		return nil
+	}
+	completed := completedEncoding{ActionKey: work.op.ActionKey, QuickHash: work.op.QuickHash,
+		NotSmaller: work.notSmaller, Skip: work.skip}
+	if work.skip == noDamage {
+		var err error
+		if completed, err = b.healthy(work.op, work.op.Rule.passes()); err != nil {
+			return err
+		}
+	}
+	_, err := writeRecord(b.conn, recordCompleted, work.op.skipKey(), completed, anyRevision)
+	return err
 }
 
 func (b *encodingBatch) reportBatch(id string, total, pending int, log io.Writer) error {
@@ -380,12 +394,16 @@ func (b *encodingBatch) reportBatch(id string, total, pending int, log io.Writer
 	b.mu.Unlock()
 	slices.SortFunc(active, func(a, b activeEncodingFile) int { return strings.Compare(a.ID, b.ID) })
 	fraction = min(1, fraction/float64(total))
+	reportProgress(log, fraction)
+	if time.Since(b.reported) < progressEvery {
+		return nil
+	}
+	b.reported = time.Now()
 	limits := b.budget.capacity.snapshot()
 	limits["files"], limits["threads"], limits["decode"], limits["perDrive"] = b.limits.Files, b.limits.Threads, b.limits.Decode, b.limits.PerDrive
-	progress := progressRecord{ID: id, Stage: "Preparing files", Progress: &fraction, Heartbeat: seconds(now()), PID: os.Getpid(),
+	progress := progressRecord{ID: id, Stage: "Preparing files", Progress: &fraction,
 		Active: mustJSON(active), Used: mustJSON(b.budget.usage().snapshot()), Limits: mustJSON(limits)}
 	_, err := putRecord(b.conn, recordProgress, id, progress, anyRevision)
-	reportProgress(log, fraction)
 	return err
 }
 
@@ -430,32 +448,36 @@ func (s encodingStore) commitEncoding(ctx context.Context, run *encodingRun, op 
 	if _, err := run.transition(s.saveRun, runReconciling); err != nil {
 		return err
 	}
-	if err := s.reportEncoding(run.ID, "Indexing encoded file", nil, log); err != nil {
+	if err := s.reportEncoding(run.ID, "Indexing encoded file"); err != nil {
 		return err
 	}
-	job, err := s.scan(op.Destination)
-	if err != nil {
-		return err
-	}
-	op.ScanJob = job
-	if err := s.saveRun(run); err != nil {
+	if err := s.scan(op.Destination); err != nil {
 		return err
 	}
 	return s.queue("attach encoded file", map[string]any{"mode": "finalize", "id": run.ID})
+}
+
+const errSourceChanged = encodingError("Original changed since preview; it has been retained")
+
+// unchangedSource compares an original with its preview without reading all of it.
+func unchangedSource(op *encodingOperation) error {
+	identity, err := identifyFile(op.Source)
+	if err != nil || op.Identity == nil || identity != *op.Identity {
+		return errSourceChanged
+	}
+	quick, err := quickHash(op.Source)
+	if err != nil || (op.QuickHash != "" && quick != op.QuickHash) {
+		return errSourceChanged
+	}
+	return nil
 }
 
 func verifyEncodingSource(ctx context.Context, op *encodingOperation, progress func(float64)) error {
 	if err := context.Cause(ctx); err != nil {
 		return err
 	}
-	const changed = encodingError("Original changed since preview; it has been retained")
-	identity, err := identifyFile(op.Source)
-	if err != nil || op.Identity == nil || identity != *op.Identity {
-		return changed
-	}
-	quick, err := quickHash(op.Source)
-	if err != nil || (op.QuickHash != "" && quick != op.QuickHash) {
-		return changed
+	if err := unchangedSource(op); err != nil {
+		return err
 	}
 	hash, err := hashFile(op.Source, func(fraction float64) error {
 		if progress != nil {
@@ -467,7 +489,7 @@ func verifyEncodingSource(ctx context.Context, op *encodingOperation, progress f
 		return err
 	}
 	if op.SourceHash != "" && hash != op.SourceHash {
-		return changed
+		return errSourceChanged
 	}
 	op.SourceHash = hash
 	return nil
@@ -475,6 +497,9 @@ func verifyEncodingSource(ctx context.Context, op *encodingOperation, progress f
 
 func (w *encodingWork) prepareFile(ctx context.Context) error {
 	op, batch := w.op, w.batch
+	if op.CheckOnly {
+		return w.findDamage(ctx)
+	}
 	w.report("Checking original file contents", nil)
 	if err := batch.budget.withSlots(ctx, mediaSlots{budgetHash: 1}, func() error {
 		return verifyEncodingSource(ctx, op, func(fraction float64) { w.report("Checking original file contents", &fraction) })
@@ -496,7 +521,7 @@ func (w *encodingWork) prepareFile(ctx context.Context) error {
 	var output *mediaInfo
 	if err := batch.budget.withSlots(ctx, mediaSlots{budgetProbe: 1}, func() error {
 		var err error
-		output, err = probeMedia(ctx, batch.tools.FFprobe, op.Output, batch.limits.Priority)
+		output, err = op.Rule.probe(ctx, batch.tools.FFprobe, op.Output, batch.limits.Priority)
 		return err
 	}); err != nil {
 		return err
@@ -508,6 +533,7 @@ func (w *encodingWork) prepareFile(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	op.KeepOriginal = op.KeepOriginal || op.Rule.replaces() && op.mayLack(output, identity.Size)
 	converting := op.Rule.Quality == "source" || op.Convert || op.Rule.audioOnly() || op.Rule.repair()
 	if !converting && identity.Size >= op.Identity.Size {
 		w.notSmaller = true
@@ -532,7 +558,7 @@ func (w *encodingWork) prepareFile(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	op.Status, op.OutputSize, op.OutputMedia = "validated", identity.Size, output
+	op.Status, op.OutputSize = "validated", identity.Size
 	return nil
 }
 
@@ -570,7 +596,7 @@ func (w *encodingWork) runMedia(ctx context.Context, stage string, args []string
 		return "", context.Cause(ctx)
 	}
 	if err != nil {
-		return "", ffmpegFailure(stderr)
+		return "", ffmpegFailure(stderr, w.op.Source)
 	}
 	return stderr, nil
 }

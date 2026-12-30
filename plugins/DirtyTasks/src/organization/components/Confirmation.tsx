@@ -1,21 +1,46 @@
 import { React, ui } from "../../runtime";
 import { type Workflow } from "../workflow";
+/** Answers Save while the rules also run by themselves and nobody has reviewed what they would do. */
+export function PreviewNeeded({ workflow }: { workflow: Workflow }) {
+  const close = () => workflow.view({ previewNeeded: false });
+  return (
+    <ui.Dialog
+      open={workflow.state.previewNeeded}
+      ariaLabel="Approve before saving"
+      onClose={close}
+      className="dirty-ui-panel dirty-tasks-confirm"
+    >
+      <h2>Approve before saving</h2>
+      <p>These settings can move and rename many files without asking.</p>
+      <div className="dirty-ui-control-row">
+        <ui.Button onClick={close}>Cancel</ui.Button>
+        <ui.Button
+          tone="primary"
+          disabled={Boolean(workflow.state.busy) || workflow.invalidRules()}
+          onClick={workflow.previewForApproval}
+        >
+          Show changes
+        </ui.Button>
+      </div>
+    </ui.Dialog>
+  );
+}
 export function Confirmation({ workflow }: { workflow: Workflow }) {
-  const { draft, preview, busy, confirming, approve } = workflow.state;
+  const { preview, busy, confirming, error } = workflow.state;
   const summary = preview?.summary || {},
     readyCount = summary.ready || 0,
-    trigger = draft.automationMode !== "manual" && !workflow.hasOverrides();
+    needsApproval = workflow.needsApproval();
   return (
     <ui.Dialog
       open={confirming && Boolean(preview)}
       ariaLabel="Confirm organization plan"
       onClose={() => workflow.view({ confirming: false })}
-      className="dirty-ui-panel dirty-tasks-organization-confirm-dialog"
+      className="dirty-ui-panel dirty-tasks-confirm"
     >
       <h2>
-        {readyCount
-          ? "Apply " + readyCount + (readyCount === 1 ? " file operation?" : " file operations?")
-          : "Approve automation?"}
+        {needsApproval
+          ? "Approve and save?"
+          : "Apply " + readyCount + (readyCount === 1 ? " file operation?" : " file operations?")}
       </h2>
       {readyCount > 0 && (
         <p>
@@ -33,38 +58,38 @@ export function Confirmation({ workflow }: { workflow: Workflow }) {
           sources.
         </p>
       )}
-      {workflow.hasOverrides() && (
-        <p>
-          Source overrides apply only to these files for this run. They do not approve or change automated destinations.
-        </p>
-      )}
       <p className="dirty-tasks-organization-help">
-        {readyCount
-          ? "The strategy is saved first. Files are moved through Stash; progress appears in Tasks."
-          : "The strategy is saved and approved for the scheduled organization actions."}
+        {needsApproval
+          ? "Automatic runs will use these settings without asking, also for future scenes."
+          : "The strategy is saved first. Files are moved through Stash; progress appears in Tasks."}
       </p>
-      {trigger && readyCount > 0 && (
-        <ui.SettingsToggle
-          checked={approve}
-          label="Approve the scheduled organization actions"
-          onChange={value => workflow.view({ approve: value })}
-        />
+      {error && (
+        <p className="dirty-ui-text-error" role="alert">
+          {error}
+        </p>
       )}
       <div className="dirty-ui-control-row">
         <ui.Button onClick={() => workflow.view({ confirming: false })}>Cancel</ui.Button>
-        {trigger && readyCount > 0 && approve && (
-          <ui.Button disabled={Boolean(busy)} onClick={() => workflow.applyPlan(false)}>
-            Approve without running
+        {readyCount > 0 && (
+          <ui.Button
+            tone="danger"
+            busy={busy === "apply"}
+            disabled={Boolean(busy)}
+            onClick={() => workflow.applyPlan(true)}
+          >
+            {needsApproval ? "Approve and run now" : "Run now"}
           </ui.Button>
         )}
-        <ui.Button
-          tone={readyCount ? "danger" : "primary"}
-          busy={busy === "apply"}
-          disabled={Boolean(busy)}
-          onClick={() => workflow.applyPlan(readyCount > 0)}
-        >
-          {readyCount ? "Run now" : "Approve"}
-        </ui.Button>
+        {needsApproval && (
+          <ui.Button
+            tone="primary"
+            busy={busy === "apply"}
+            disabled={Boolean(busy)}
+            onClick={() => workflow.applyPlan(false)}
+          >
+            Approve and save
+          </ui.Button>
+        )}
       </div>
     </ui.Dialog>
   );

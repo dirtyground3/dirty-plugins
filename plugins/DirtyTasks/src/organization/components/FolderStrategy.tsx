@@ -1,4 +1,5 @@
 import { hub, React, ui } from "../../runtime";
+import { Info } from "../../Info";
 import { StrategyRow } from "./StrategyRow";
 import { VariableMenu } from "./VariableMenu";
 import { DestinationSelect, sourceLabel } from "./DestinationSelect";
@@ -18,8 +19,6 @@ function folderPath(root: string, levels: string[]) {
   const separator = root.includes("\\") ? "\\" : "/";
   return [root.replace(/[\\/]+$/, ""), ...folders].join(separator);
 }
-
-export { ruleLabel } from "./RuleList";
 
 function FolderLayout({ workflow, roots, rule }: { workflow: Workflow; roots: string[]; rule: number }) {
   const { hierarchyLevels, destinationRoot } = workflow.layout(rule);
@@ -89,15 +88,7 @@ function FolderLayout({ workflow, roots, rule }: { workflow: Workflow; roots: st
       <p className="dirty-tasks-organization-output">
         <strong>Final folder</strong>{" "}
         <span className="dirty-tasks-organization-template">{folderPath(destinationRoot, hierarchyLevels)}</span>{" "}
-        <span
-          className="dirty-tasks-organization-info"
-          tabIndex={0}
-          role="img"
-          aria-label={FOLDER_HELP}
-          title={FOLDER_HELP}
-        >
-          ⓘ
-        </span>
+        <Info text={FOLDER_HELP} />
       </p>
     </div>
   );

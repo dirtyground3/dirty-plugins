@@ -8,6 +8,7 @@ import {
   repairSummary,
   sizeComparison,
 } from "../domain/rules";
+import { stateTone } from "../domain/workflow";
 import { hidden } from "./RuleField";
 import type { ResultsProps } from "./Results";
 export function OperationTable(props: Pick<ResultsProps, "record" | "capture" | "excluded" | "onExclude" | "onPage">) {
@@ -30,7 +31,7 @@ export function OperationTable(props: Pick<ResultsProps, "record" | "capture" | 
               return (
                 <tr key={op.id}>
                   <td>
-                    {props.onExclude && (
+                    {props.onExclude && (op.status === "found" || (!record.checkOnly && op.status === "ready")) && (
                       <ui.SettingsToggle
                         checked={(props.excluded || []).indexOf(op.sceneId) < 0}
                         label={hidden("Include scene " + op.sceneId)}
@@ -88,10 +89,12 @@ export function OperationTable(props: Pick<ResultsProps, "record" | "capture" | 
                       ? createdFiles(op.addedBytes, op.identity.size, 1)
                       : op.savings && op.identity
                         ? "~" + sizeComparison(op.identity.size - op.savings, op.identity.size)
-                        : "—"}
+                        : op.rule.action === "repair" && ["ready", "found"].includes(op.status)
+                          ? "Not calculated yet"
+                          : "—"}
                   </td>
                   <td>
-                    <ui.Badge>{op.status}</ui.Badge>
+                    <ui.Badge className={"dirty-tasks-encoding-state-" + stateTone(op.status)}>{op.status}</ui.Badge>
                     {op.reason && (
                       <div className="dirty-tasks-encoding-muted">{props.capture ? "Details hidden" : op.reason}</div>
                     )}
@@ -107,7 +110,6 @@ export function OperationTable(props: Pick<ResultsProps, "record" | "capture" | 
         totalPages={record.pages}
         onPageChange={props.onPage}
         ariaLabel="Operation pages"
-        summary={"Page " + record.page + " of " + record.pages}
       />
     </React.Fragment>
   );

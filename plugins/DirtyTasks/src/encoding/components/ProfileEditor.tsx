@@ -28,9 +28,49 @@ function advancedSummary(r: Profile) {
     r.bits && r.bits + "-bit",
     r.encoder !== "auto" && (ENCODERS[r.encoder] || r.encoder.toUpperCase()),
     (r.options || r.filters) && "FFmpeg options",
+    r.direct && "always re-encodes",
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** What a repair looks for, each with what it costs to run. */
+function RepairChecks({ profile, onChange }: { profile: Profile; onChange(values: Partial<Profile>): void }) {
+  const skipped = profile.skipChecks || [];
+  return (
+    <>
+      <h4>Look for</h4>
+      {rules.REPAIR_CHECKS.map(check => {
+        const cost = check.value === "picture" && !profile.check ? "Very expensive" : check.cost;
+        return (
+          <ui.SettingsToggle
+            key={check.value}
+            className="dirty-tasks-encoding-check"
+            label={
+              <span className="dirty-tasks-encoding-check-label" title={check.help}>
+                {check.label}
+                <ui.Badge className={cost === "Cheap" ? undefined : "dirty-tasks-encoding-costly"}>{cost}</ui.Badge>
+              </span>
+            }
+            checked={rules.checksFor(profile, check.value)}
+            onChange={on =>
+              onChange({ skipChecks: on ? skipped.filter(item => item !== check.value) : skipped.concat(check.value) })
+            }
+          />
+        );
+      })}
+      {rules.checksFor(profile, "picture") &&
+        field(
+          profile.id + "-check",
+          "Pictures to check",
+          profile.check || "",
+          v => onChange({ check: v === "quick" ? v : undefined }),
+          rules.PICTURE_CHECKS,
+          rules.PICTURE_HELP,
+        )}
+      <h4>Repair</h4>
+    </>
+  );
 }
 
 /** The rows of one profile. */
@@ -172,22 +212,15 @@ export function ProfileEditor(
       )}
       {kind === "repair" && (
         <>
+          <RepairChecks profile={r} onChange={update} />
           {field(
-            id + "-check",
-            "Check",
-            r.check || "",
-            v => update({ check: v === "quick" ? v : undefined }),
-            rules.CHECKS,
-            rules.CHECK_HELP,
-          )}
-          {field(
-            id + "-direct",
+            id + "-replace",
             "If damaged",
-            r.direct ? "direct" : "",
-            v => update({ direct: v === "direct" || undefined }),
-            rules.REPAIR_STARTS,
-            rules.REPAIR_START_HELP,
+            r.replace ? "replace" : "",
+            v => update({ replace: v === "replace" || undefined }),
+            rules.REPAIR_RESULTS,
           )}
+          {r.replace && <p className="dirty-tasks-encoding-muted">{rules.REPLACE_HELP}</p>}
           {qualityLevel}
           {codec}
           {container}
@@ -197,6 +230,11 @@ export function ProfileEditor(
               <span className="dirty-tasks-encoding-muted">{summary}</span>
             </summary>
             <div className="dirty-tasks-encoding-rows">
+              <ui.SettingsToggle
+                label={<span title={rules.DIRECT_HELP}>Always re-encode what is damaged</span>}
+                checked={Boolean(r.direct)}
+                onChange={direct => update({ direct: direct || undefined })}
+              />
               {encodingSpeed}
               {encoder}
             </div>

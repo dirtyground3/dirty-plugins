@@ -21,8 +21,8 @@ func revision(conn *sql.Conn, id string) (int64, error) {
 	return value, err
 }
 
-func readValues(conn *sql.Conn, id string) (map[string]map[string]json.RawMessage, error) {
-	query := "SELECT plugin_id,setting_key,value_json FROM dirty_plugin_settings"
+func readValues(conn *sql.Conn, table, id string) (map[string]map[string]json.RawMessage, error) {
+	query := "SELECT plugin_id,setting_key,value_json FROM " + table
 	var params []any
 	if id != "" {
 		query += " WHERE plugin_id=?"
@@ -48,7 +48,7 @@ func readValues(conn *sql.Conn, id string) (map[string]map[string]json.RawMessag
 func Snapshot(conn *sql.Conn, id string) (map[string]any, error) {
 	result := map[string]any{}
 	err := transaction(conn, false, func() error {
-		values, err := readValues(conn, id)
+		values, err := readValues(conn, "dirty_plugin_settings", id)
 		if err != nil {
 			return err
 		}
@@ -84,7 +84,7 @@ func Snapshot(conn *sql.Conn, id string) (map[string]any, error) {
 
 // Values reads stored settings inside a caller-owned transaction.
 func Values(conn *sql.Conn, id string) (map[string]json.RawMessage, error) {
-	values, err := readValues(conn, id)
+	values, err := readValues(conn, "dirty_plugin_settings", id)
 	if err != nil {
 		return nil, err
 	}

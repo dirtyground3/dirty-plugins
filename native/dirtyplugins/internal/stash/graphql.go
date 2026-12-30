@@ -38,7 +38,7 @@ func (c *Connection) Call(ctx context.Context, timeout time.Duration, query stri
 		Errors []struct{ Message string }
 		Data   json.RawMessage
 	}
-	if resp.StatusCode != http.StatusOK || decodeResponse(io.LimitReader(resp.Body, 256<<20), &result) != nil {
+	if resp.StatusCode != http.StatusOK || Decode(json.NewDecoder(io.LimitReader(resp.Body, 256<<20)), &result) != nil {
 		return fmt.Errorf("Stash answered with HTTP %d", resp.StatusCode)
 	}
 	if len(result.Errors) > 0 {
@@ -51,13 +51,13 @@ func (c *Connection) Call(ctx context.Context, timeout time.Duration, query stri
 	return json.Unmarshal(result.Data, target)
 }
 
-func decodeResponse(body io.Reader, target any) error {
-	decoder := json.NewDecoder(body)
+// Decode reads one JSON value and refuses anything after it.
+func Decode(decoder *json.Decoder, target any) error {
 	if err := decoder.Decode(target); err != nil {
 		return err
 	}
 	if _, err := decoder.Token(); err != io.EOF {
-		return errors.New("extra data after the Stash response")
+		return errors.New("unexpected data after the JSON value")
 	}
 	return nil
 }

@@ -19,22 +19,37 @@ const PARTS = [
 ] as const;
 const KEEP_HELP =
   "After a successful backup, older DirtyTasks backups in that folder are deleted. 0 keeps all of them.";
+const FOLDER_HELP = "Change it in the General tab.";
 type Part = (typeof PARTS)[number][0];
 /** The number of backups stays text while edited so an invalid entry is visible instead of replaced. */
 export interface BackupDraft extends Record<Part, boolean> {
-  folder: string;
   keep: string;
 }
 interface BackupStatus {
   success?: { time: number; size: number; files: number; removed?: number };
   failure?: { time: number; error: string };
+  /** The backup folder, and what it holds with its newest backup. */
+  path?: string;
+  folder?: { count: number; time?: number; size?: number };
+}
+const newest = ({ time, size }: { time: number; size: number }) =>
+  "Last backup " + when(time) + " · " + megabytes(size);
+function lastBackup({ success, folder }: BackupStatus): string {
+  if (folder?.time)
+    return (
+      newest({ time: folder.time, size: folder.size || 0 }) +
+      " · " +
+      folder.count +
+      (folder.count === 1 ? " backup" : " backups") +
+      " in this folder"
+    );
+  return folder ? "No backup in this folder yet" : success ? newest(success) : "No backup yet";
 }
 
 export function normalizeBackup(value: Record<string, unknown>): BackupDraft {
   const keep = Number.isInteger(value.keep) ? Number(value.keep) : DEFAULTS.keep;
   const part = (key: Part) => (typeof value[key] === "boolean" ? Boolean(value[key]) : DEFAULTS[key]);
   return {
-    folder: typeof value.folder === "string" ? value.folder.trim() : "",
     keep: String(Math.max(0, Math.min(KEEP_MAX, keep))),
     blobs: part("blobs"),
     configuration: part("configuration"),
@@ -43,47 +58,8 @@ export function normalizeBackup(value: Record<string, unknown>): BackupDraft {
   };
 }
 
-const folderProblem = (value: BackupDraft) =>
-  value.folder.trim() && !/^([a-zA-Z]:[\\/]|[\\/])/.test(value.folder.trim())
-    ? "Enter a full folder path, or use Stash's backup folder."
-    : "";
-const samePath = (a: string, b: string) => {
-  const key = (path: string) =>
-    path
-      .trim()
-      .replace(/[\\/]+$/, "")
-      .replace(/\\/g, "/")
-      .toLowerCase();
-  return Boolean(a.trim()) && Boolean(b.trim()) && key(a) === key(b);
-};
-
-/** Stash's own backup folder: Backup directory path in its settings, or the database's folder. */
-function useStashFolder() {
-  const [folder, setFolder] = React.useState("");
-  React.useEffect(() => {
-    let active = true;
-    hub
-      .graphql<{ configuration: { general: { backupDirectoryPath?: string | null; databasePath?: string | null } } }>(
-        "query DirtyTasksBackupFolder { configuration { general { backupDirectoryPath databasePath } } }",
-      )
-      .then(({ configuration: { general } }) => {
-        if (active) setFolder(general.backupDirectoryPath || (general.databasePath || "").replace(/[\\/][^\\/]*$/, ""));
-      })
-      .catch(() => {
-        // The placeholder then names the folder without its path.
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-  return folder;
-}
 const keepProblem = (value: BackupDraft) =>
   !/^\d+$/.test(value.keep) || Number(value.keep) > KEEP_MAX ? "Keep between 0 and " + KEEP_MAX + " backups." : "";
-
-export function validateBackup(value: BackupDraft) {
-  return folderProblem(value) || keepProblem(value);
-}
 
 const megabytes = (size: number) => (size / 1048576).toFixed(1) + " MB";
 const when = (time: number) => new Date(time * 1000).toLocaleString();
@@ -95,16 +71,25 @@ export function Backup(props: {
   onDirtyChange(dirty: boolean): void;
 }) {
   const mounted = React.useRef(true);
+  // The limit this page got or sent last. Sending it back unchanged would make it a choice, and a choice
+  // deletes backups.
+  const limit = React.useRef<number | null>(null);
   const capture = hub.captureEnabled(window.location.search);
   const backup = hub.react.useSettingsDraft<BackupDraft, Record<string, unknown>, Record<string, unknown>, unknown>({
     initialValue: normalizeBackup(props.configuration),
     load: () => loadSettings("backup"),
-    onLoaded: () => props.history.reset("backup"),
+    onLoaded: (_, loaded) => {
+      limit.current = Number(loaded.keep);
+      props.history.reset("backup");
+    },
     normalize: normalizeBackup,
-    validate: validateBackup,
+    validate: keepProblem,
     comparable: JSON.stringify,
-    serialize: value => ({ ...value, folder: value.folder.trim(), keep: Number(value.keep) }),
-    save: value => saveSettings("backup", value),
+    serialize: value => ({ ...value, keep: Number(value.keep) }),
+    save: async ({ keep, ...value }) => {
+      await saveSettings("backup", keep === limit.current ? value : { ...value, keep });
+      limit.current = Number(keep);
+    },
     delay: 500,
     onDirtyChange: props.onDirtyChange,
   });
@@ -124,8 +109,8 @@ export function Backup(props: {
   }, []);
   React.useEffect(() => {
     const onFocus = () => void refresh();
-    void refresh();
     window.addEventListener("focus", onFocus);
+    void refresh();
     return () => {
       mounted.current = false;
       window.removeEventListener("focus", onFocus);
@@ -160,21 +145,15 @@ export function Backup(props: {
   }
   const success = status.success;
   const failure = status.failure;
-  const stashFolder = useStashFolder();
-  const inStash = !draft.folder.trim() || samePath(draft.folder, stashFolder);
   return (
     <div className="dirty-tasks-backup">
-      <div className="dirty-ui-row-main dirty-tasks-backup-row">
+      <div className="dirty-tasks-backup-row">
         <span className="dirty-tasks-backup-title">
           <span className="dirty-ui-row-title">Back up library data</span>
           <span className="dirty-ui-row-detail" role={statusError ? "alert" : undefined}>
-            {statusError ||
-              (success
-                ? "Last backup " + when(success.time) + " · " + megabytes(success.size)
-                : "No backup yet from DirtyTasks")}
+            {statusError || lastBackup(status)}
           </span>
         </span>
-        {props.trigger}
         <ui.Button
           busy={queueing}
           disabled={queueing || backup.dirty || Boolean(backup.invalid)}
@@ -190,48 +169,19 @@ export function Backup(props: {
         </p>
       )}
       <div className="dirty-tasks-backup-options">
-        <ui.Field
-          id="dirty-tasks-backup-folder"
-          label="Backup folder"
-          error={folderProblem(draft)}
-          action={
-            <span className="dirty-tasks-folder-actions">
-              <ui.Button
-                onClick={event =>
-                  hub.ui.pickFolder({
-                    title: "Choose backup folder",
-                    opener: event.currentTarget,
-                    initialPath: () => draft.folder || stashFolder,
-                    onSelect: folder => {
-                      if (mounted.current) set({ folder });
-                    },
-                  })
-                }
-              >
-                Browse…
-              </ui.Button>
-              {draft.folder && (
-                <ui.Button tone="quiet" onClick={() => set({ folder: "" })}>
-                  Use Stash's folder
-                </ui.Button>
-              )}
-            </span>
-          }
-        >
+        <div className="dirty-ui-field" role="group" aria-label="When to back up">
+          <span className="dirty-tasks-backup-label">When</span>
+          {props.trigger}
+        </div>
+        <ui.Field id="dirty-tasks-backup-folder" label="Backup folder" action={<Info text={FOLDER_HELP} />}>
           <input
             type="text"
             readOnly
-            className={"form-control" + (capture ? " dirty-tasks-capture-blur" : "")}
-            placeholder={stashFolder && !capture ? stashFolder + " (Stash's backup folder)" : "Stash's backup folder"}
-            value={draft.folder}
+            className={"form-control dirty-tasks-backup-folder" + (capture ? " dirty-tasks-capture-blur" : "")}
+            title={FOLDER_HELP}
+            value={status.path || ""}
           />
         </ui.Field>
-        {inStash && !folderProblem(draft) && (
-          <p className="dirty-tasks-backup-warning" role="note">
-            Backups are saved in Stash's own folder and are lost with it. Choose a different folder, ideally on an
-            external disk.
-          </p>
-        )}
         <ui.Field
           id="dirty-tasks-backup-keep"
           label="Keep newest backups"
@@ -244,6 +194,7 @@ export function Backup(props: {
             max={KEEP_MAX}
             step={1}
             className="form-control dirty-tasks-backup-keep"
+            disabled={!backup.ready}
             value={draft.keep}
             onChange={event => set({ keep: event.target.value })}
           />
@@ -252,7 +203,12 @@ export function Backup(props: {
           <span className="dirty-ui-field-help">Also include:</span>
           {PARTS.map(([key, label, note]) => (
             <span key={key} className="dirty-tasks-backup-part">
-              <ui.SettingsToggle checked={draft[key]} label={label} onChange={value => set({ [key]: value })} />
+              <ui.SettingsToggle
+                checked={draft[key]}
+                label={label}
+                disabled={!backup.ready}
+                onChange={value => set({ [key]: value })}
+              />
               {note && <Info text={note} />}
             </span>
           ))}

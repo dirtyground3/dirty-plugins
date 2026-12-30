@@ -70,21 +70,27 @@ export function FilenameStrategy({ workflow, trigger }: { workflow: Workflow; tr
       />
       <details className="dirty-tasks-organization-advanced">
         <summary>
-          {"Advanced · max " + draft.maxFilenameLength + " characters · separator “" + draft.multiValueSeparator + "”"}
+          {"Advanced · " +
+            (draft.maxFilenameLength ? "max " + draft.maxFilenameLength + " characters" : "automatic length") +
+            " · separator “" +
+            draft.multiValueSeparator +
+            "”"}
         </summary>
         <div className="dirty-tasks-organization-field-row">
           <ui.Field
             id="dirty-tasks-organization-max-length"
             label="Maximum filename length"
             className="dirty-tasks-organization-field"
+            help="Leave empty for the longest name that suits the system Stash runs on."
           >
             <input
               className="form-control"
+              placeholder="Automatic"
               max={255}
               min={16}
               onChange={event => workflow.changed({ maxFilenameLength: Number(event.target.value) })}
               type="number"
-              value={draft.maxFilenameLength}
+              value={draft.maxFilenameLength || ""}
             />
           </ui.Field>
           <ui.Field

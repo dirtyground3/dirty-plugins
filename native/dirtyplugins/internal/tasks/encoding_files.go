@@ -18,6 +18,16 @@ type encodingError string
 
 func (e encodingError) Error() string { return string(e) }
 
+// reasonFor is an error as the panel shows it. The system's own errors name private paths.
+func reasonFor(err error) string {
+	var pathError *os.PathError
+	var linkError *os.LinkError
+	if errors.As(err, &pathError) || errors.As(err, &linkError) {
+		return "The file is missing or cannot be read"
+	}
+	return err.Error()
+}
+
 // identifyFile reads a source file's identity. Links anywhere in the path and
 // files with more than one name are refused: replacing them could change
 // another name's content.
@@ -29,16 +39,12 @@ func identifyFile(path string) (sourceIdentity, error) {
 	if err != nil {
 		return sourceIdentity{}, err
 	}
-	links, err := linkCount(path)
+	volume, file, links, err := fileIdentity(path)
 	if err != nil {
 		return sourceIdentity{}, err
 	}
 	if !info.Mode().IsRegular() || links != 1 {
 		return sourceIdentity{}, encodingError("Only unshared regular files are supported")
-	}
-	volume, file, err := fileIdentity(path)
-	if err != nil {
-		return sourceIdentity{}, err
 	}
 	return sourceIdentity{Size: info.Size(), Mtime: info.ModTime().UnixNano(),
 		Device: json.Number(strconv.FormatUint(volume, 10)), Inode: json.Number(file)}, nil

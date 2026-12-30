@@ -1,6 +1,12 @@
 import { React, ui } from "../../runtime";
 import type { Act, FileActionMode, WorkflowRecord } from "../types";
 
+const LABELS: Record<FileActionMode, string> = {
+  makePrimary: "Make primary",
+  deleteOriginals: "Delete old files",
+  replaceOriginals: "Replace originals",
+};
+
 export function RunFileActions({ record, busy, onAction }: { record: WorkflowRecord; busy: boolean; onAction: Act }) {
   const [confirm, setConfirm] = React.useState(false);
   const [retry, setRetry] = React.useState(false);
@@ -50,7 +56,7 @@ export function RunFileActions({ record, busy, onAction }: { record: WorkflowRec
       {action && (
         <div role="status" aria-live="polite">
           <p>
-            {(action.mode === "makePrimary" ? "Make primary" : "Delete old files") +
+            {LABELS[action.mode] +
               ": " +
               action.status +
               " · " +
@@ -83,14 +89,10 @@ export function RunFileActions({ record, busy, onAction }: { record: WorkflowRec
         open={confirm}
         ariaLabel="Delete this job's original files"
         onClose={() => setConfirm(false)}
-        className="dirty-ui-panel dirty-tasks-encoding-confirm"
+        className="dirty-ui-panel dirty-tasks-confirm"
       >
         <h2>Delete all old files from this job?</h2>
-        <p>
-          Deletes originals with successful encodes from Stash and disk, using Stash’s configured trash setting.
-          DirtyTasks reads both files in full before deleting an original. Shared or changed files are skipped.
-        </p>
-        <p>If an old file is still primary, its new version is made primary before deletion.</p>
+        <p>Files are checked again before deletion. New files that are not primary yet become primary.</p>
         <div className="dirty-ui-control-row">
           <ui.Button onClick={() => setConfirm(false)}>Keep old files</ui.Button>
           <ui.Button

@@ -1,7 +1,7 @@
 import { hub, queueTask, React, ui } from "../../runtime";
 import { StrategyRow } from "./StrategyRow";
 import type { ReactNode } from "react";
-import { parseSkippedFields, PERFORMER_FIELDS } from "../domain/settings";
+import { missingChoice, parseSkippedFields, PERFORMER_FIELDS } from "../domain/settings";
 import type { Workflow } from "../workflow";
 import type { Settings, UpdateMode } from "../types";
 
@@ -52,6 +52,7 @@ interface Action {
   mode: "tagUpdateMode" | "performerUpdateMode";
   /** The details this action can leave alone. */
   skipped?: "performerSkippedFields";
+  createMissing?: "tagCreateMissing";
   sourceHelp: string;
   modes: Record<UpdateMode, [label: string, help?: string]>;
   notes?: string;
@@ -66,18 +67,16 @@ const ACTIONS: Record<"tags" | "performers", Action> = {
     enabled: "tagUpdateEnabled",
     endpoint: "taggerEndpoint",
     mode: "tagUpdateMode",
-    sourceHelp: "Scenes are matched by their stash ID for this source, or else by file fingerprints.",
+    createMissing: "tagCreateMissing",
+    sourceHelp: "Only scenes with a StashID from this source are updated.",
     modes: {
       merge: ["Merge: add the source's tags"],
       replace: [
         "Replace: use exactly the source's tags",
-        "Tags the source does not have are removed from matched scenes. Unmatched scenes, and scenes whose source " +
-          "has no tags, are left unchanged.",
+        "Removes tags the source does not have. A scene without tags at the source keeps its own.",
       ],
     },
-    notes:
-      "Tags are fetched in batches and successful checks are cached for one day. Missing local tags are created; " +
-      "unmatched or ambiguous scenes are skipped.",
+    notes: "Automatic runs check an unchanged scene at most once a day.",
     operation: "updateTags",
     refreshLabel: "Refresh tags now",
     description: "refresh all scene tags",
@@ -88,7 +87,7 @@ const ACTIONS: Record<"tags" | "performers", Action> = {
     endpoint: "performerEndpoint",
     mode: "performerUpdateMode",
     skipped: "performerSkippedFields",
-    sourceHelp: "Only performers linked to this source by a stash ID are updated.",
+    sourceHelp: "Only performers with a StashID from this source are updated.",
     modes: {
       merge: ["Merge: fill in empty details"],
       replace: [
@@ -169,8 +168,11 @@ function SourceUpdate({
   const change = (update: Partial<Settings>) => workflow.changed(update, false);
   const skipped = action.skipped ? draft[action.skipped] : [];
   const pending =
-    [action.enabled, action.endpoint, action.mode].some(key => draft[key] !== savedSettings[key]) ||
+    [action.enabled, action.endpoint, action.mode, action.createMissing].some(
+      key => key && draft[key] !== savedSettings[key],
+    ) ||
     (action.skipped && String(skipped) !== String(savedSettings[action.skipped]));
+  const missing = missingChoice(enabled, endpoint, skipped);
   const blocked =
     refreshing || loading || Boolean(error) || !enabled || !selected || pending || workflow.state.busy === "tags";
   async function refresh() {
@@ -210,69 +212,80 @@ function SourceUpdate({
       open={open}
       onToggle={() => setOpen(!open)}
     >
-      <ui.Field
-        id={id + "-source"}
-        label="Source"
-        help={action.sourceHelp}
-        error={error || (enabled && !endpoint ? "Choose a stash-box source." : "")}
-      >
-        <select
-          aria-label={action.title + " source"}
-          className="form-control dirty-ui-select"
-          disabled={loading}
-          value={endpoint}
-          onChange={({ target: { value } }) => (value === RELOAD ? retry() : change({ [action.endpoint]: value }))}
+      <div className="dirty-tasks-catalogue-settings">
+        <ui.Field
+          id={id + "-source"}
+          label="Source"
+          help={action.sourceHelp}
+          error={error || (enabled && !endpoint ? "Choose a stash-box source." : "")}
         >
-          <option value="">{loading ? "Loading sources…" : "Choose a source"}</option>
-          {endpoint && !selected && <option value={endpoint}>Saved source (unavailable)</option>}
-          {sources.map(source => (
-            <option key={source.endpoint} value={source.endpoint}>
-              {"stash-box: " + (source.name || source.endpoint)}
-            </option>
-          ))}
-          <option value={RELOAD}>Reload sources</option>
-        </select>
-      </ui.Field>
-      {!loading && !error && sources.length === 0 && (
-        <p className="dirty-tasks-organization-help">Add a stash-box source in Stash Settings → Metadata Providers.</p>
-      )}
-      <ui.Field id={id + "-mode"} label="Existing values" help={action.modes[mode][1]}>
-        <select
-          aria-label={action.title + " existing values"}
-          className="form-control dirty-ui-select"
-          value={mode}
-          onChange={event => change({ [action.mode]: event.target.value as UpdateMode })}
-        >
-          {(Object.keys(action.modes) as UpdateMode[]).map(value => (
-            <option key={value} value={value}>
-              {action.modes[value][0]}
-            </option>
-          ))}
-        </select>
-      </ui.Field>
-      {action.skipped && (
-        <DetailChoice
-          id={id + "-details"}
-          skipped={skipped}
-          onChange={value => change({ performerSkippedFields: parseSkippedFields(value) })}
-        />
-      )}
-      {action.notes && <p className="dirty-tasks-organization-help">{action.notes}</p>}
-      <div className="dirty-ui-control-row">
-        <ui.Button
-          busy={refreshing}
-          disabled={blocked}
-          title={pending ? "Waiting for these settings to save" : undefined}
-          onClick={refresh}
-        >
-          {action.refreshLabel}
-        </ui.Button>
+          <select
+            aria-label={action.title + " source"}
+            className="form-control dirty-ui-select"
+            disabled={loading}
+            value={endpoint}
+            onChange={({ target: { value } }) => (value === RELOAD ? retry() : change({ [action.endpoint]: value }))}
+          >
+            <option value="">{loading ? "Loading sources…" : "Choose a source"}</option>
+            {endpoint && !selected && <option value={endpoint}>Saved source (unavailable)</option>}
+            {sources.map(source => (
+              <option key={source.endpoint} value={source.endpoint}>
+                {"stash-box: " + (source.name || source.endpoint)}
+              </option>
+            ))}
+            <option value={RELOAD}>Reload sources</option>
+          </select>
+        </ui.Field>
+        {!loading && !error && sources.length === 0 && (
+          <p className="dirty-tasks-organization-help">
+            Add a stash-box source in Stash Settings → Metadata Providers.
+          </p>
+        )}
+        <ui.Field id={id + "-mode"} label="Existing values" help={action.modes[mode][1]}>
+          <select
+            aria-label={action.title + " existing values"}
+            className="form-control dirty-ui-select"
+            value={mode}
+            onChange={event => change({ [action.mode]: event.target.value as UpdateMode })}
+          >
+            {(Object.keys(action.modes) as UpdateMode[]).map(value => (
+              <option key={value} value={value}>
+                {action.modes[value][0]}
+              </option>
+            ))}
+          </select>
+        </ui.Field>
+        {action.skipped && (
+          <DetailChoice
+            id={id + "-details"}
+            skipped={skipped}
+            onChange={value => change({ performerSkippedFields: parseSkippedFields(value) })}
+          />
+        )}
+        {action.createMissing && (
+          <ui.SettingsToggle
+            label="Create tags that Stash doesn't have yet"
+            checked={draft[action.createMissing]}
+            onChange={value => change({ tagCreateMissing: value })}
+          />
+        )}
+        {action.notes && <p className="dirty-tasks-organization-help">{action.notes}</p>}
+        <div className="dirty-ui-control-row">
+          <ui.Button
+            busy={refreshing}
+            disabled={blocked}
+            title={missing ? "Choose " + missing : pending ? "Waiting for these settings to save" : undefined}
+            onClick={refresh}
+          >
+            {action.refreshLabel}
+          </ui.Button>
+        </div>
+        {refreshError && (
+          <p className="dirty-ui-text-error" role="alert">
+            {refreshError}
+          </p>
+        )}
       </div>
-      {refreshError && (
-        <p className="dirty-ui-text-error" role="alert">
-          {refreshError}
-        </p>
-      )}
     </StrategyRow>
   );
 }

@@ -68,7 +68,7 @@ func (w *encodingWork) measureSample(ctx context.Context, window sampleWindow, c
 				if sampleCtx.Err() != nil {
 					return "", encodingError("Quality sample timed out")
 				}
-				return "", ffmpegFailure(output)
+				return "", ffmpegFailure(output, op.Source)
 			}
 			return output, nil
 		}

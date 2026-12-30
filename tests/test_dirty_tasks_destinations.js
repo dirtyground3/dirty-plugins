@@ -2,9 +2,8 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { createOrganizationHarness } = require("./tasks_organization_harness");
-const { text } = require("./ui_harness");
+const { findAll, text } = require("./ui_harness");
 const { requireSource } = require("./plugin_paths");
-const { createWorkflow } = requireSource("DirtyTasks", "src/organization/workflow.ts");
 const { previewSlice } = requireSource("DirtyTasks", "src/organization/domain/preview.ts");
 
 const sceneFilter = {
@@ -51,7 +50,7 @@ test("move rules use the native scene dialog, names, compound criteria, destinat
   h.nodes(n => n.props.ariaLabel === "Move rule 1 down")[0].props.onClick();
   await h.flush();
   assert.match(text(h.tree), /Only the last rule can go without a filter/);
-  assert(h.button("Preview").props.disabled);
+  assert(h.button("Run…").props.disabled);
   assert(h.button("Save").props.disabled);
   await h.click("Choose filter");
   const modal = h.nodes(n => n.type === "SceneFilterEditor" && n.props.open)[0];
@@ -66,7 +65,7 @@ test("move rules use the native scene dialog, names, compound criteria, destinat
   second.props.onChange({ find: { q: "another" }, scene: {}, query: "q=another" });
   second.props.onClose();
   await h.flush();
-  assert.equal(h.button("Preview").props.disabled, false);
+  assert.equal(h.button("Run…").props.disabled, false);
   const link = h.nodes(n => n.type === "a" && text(n) === "View scenes")[0];
   assert.equal(link.props.href, "/scenes?q=example&c=first&c=second");
   await h.change("Name of rule 1", "Studios");
@@ -81,7 +80,7 @@ test("move rules use the native scene dialog, names, compound criteria, destinat
   assert.match(text(h.tree), /One folder per level/);
   assert.equal(h.control("Rule 2 · Folder level 1").props.value, "{year}", "a rejected paste leaves the level intact");
   assert(h.button("Save").props.disabled, "invalid folder names block saving");
-  assert(h.button("Preview").props.disabled);
+  assert(h.button("Run…").props.disabled);
   await h.change("Rule 2 · Folder level 1", "{year}");
   assert(h.nodes(n => n.props.ariaLabel === "Move rule 2 · folder level 2 down")[0].props.disabled);
   await h.click("Save");
@@ -101,7 +100,12 @@ test("move rules use the native scene dialog, names, compound criteria, destinat
 
 test("reapplying a filter with Stash's default sorting preserves approval and restoring it undoes a real change", async () => {
   const h = await editor({
-    settings: { moveRequireStashId: true, automationMode: "scan", approvedStrategyHash: "a".repeat(64) },
+    settings: {
+      moveEnabled: true,
+      moveRequireStashId: true,
+      automationMode: "scan",
+      approvedStrategyHash: "a".repeat(64),
+    },
   });
   async function apply(condition) {
     await h.click("Edit filter");
@@ -187,6 +191,36 @@ test("counts and one random example per rule update automatically without saving
   await h.unmount();
 });
 
+test("a rule can leave out a scene's other files", async () => {
+  for (const [key, label, row] of [
+    ["moveRules", "Move only primary files", ""],
+    ["renameRules", "Rename only primary files", "Rename files"],
+  ]) {
+    const { condition, hierarchyLevels } = makeRule();
+    const h = await editor({
+      settings: {
+        moveEnabled: true,
+        moveRules: [{ condition, hierarchyLevels }],
+        renameEnabled: true,
+        renameRules: [{ condition, pattern: "{title}" }],
+      },
+    });
+    if (row) h.nodes(n => n.type === "button" && text(n).startsWith(row))[0].props.onClick();
+    await h.flush();
+    const toggle = () => h.nodes(n => n.type === "SettingsToggle" && text(n.props.label) === label)[0].props;
+    assert.equal(toggle().checked, false);
+    assert(h.nodes(n => n.props.role === "img" && n.props.title.includes("Nothing is overwritten")).length);
+    await h.toggle(label, true);
+    await h.click("Save");
+    assert.equal(h.writes.at(-1)[key][0].primaryOnly, true);
+    assert.equal(toggle().checked, true, "the saved option is read back");
+    await h.toggle(label, false);
+    await h.click("Save");
+    assert.equal("primaryOnly" in h.writes.at(-1)[key][0], false, "off leaves the rule as it was");
+    await h.unmount();
+  }
+});
+
 test("stale counts and examples cannot replace the latest draft", async () => {
   const requests = [];
   const h = await editor({ operation: () => new Promise(resolve => requests.push(resolve)) });
@@ -230,21 +264,19 @@ test("a single rule can filter scenes and rejects invalid characters without cha
     level.props.onBlur();
     await h.flush();
     assert.equal(h.control("Folder level 1").props["aria-invalid"], undefined);
-    assert.equal(h.button("Preview").props.disabled, false);
+    assert.equal(h.button("Run…").props.disabled, false);
   }
   assert.equal(h.writes.length, 0);
   await h.unmount();
 });
 
-test("overriding one file requires an updated preview, does not approve automation, and queues only the reviewed plan", async () => {
+test("the preview names each file's rule and offers no other destination, and queues only the reviewed plan", async () => {
   const h = await editor({
-    settings: { automationMode: "scan", moveRules: [makeRule()] },
+    settings: { moveEnabled: true, automationMode: "scan", moveRules: [makeRule()] },
     operation: args => ({
-      roots,
       settings: args.settings,
-      overrides: args.overrides,
       strategy_hash: "a".repeat(64),
-      plan_digest: (args.overrides["17"] ? "c" : "b").repeat(64),
+      plan_digest: "b".repeat(64),
       summary: { ready: 1, moves: 1, cross_source: 1 },
       total: 1,
       operations: [
@@ -253,8 +285,7 @@ test("overriding one file requires an updated preview, does not approve automati
           scene_id: "9",
           status: "ready",
           source_path: "/current/clip.mp4",
-          destination_path: (args.overrides["17"] || "/archive") + "/Example/2025/clip.mp4",
-          can_route: true,
+          destination_path: "/archive/Example/2025/clip.mp4",
           destination_rule: 1,
           cross_source: true,
           actions: ["move"],
@@ -263,21 +294,15 @@ test("overriding one file requires an updated preview, does not approve automati
       ],
     }),
   });
-  await h.click("Preview");
+  await h.click("Run…");
   await h.click("Show files");
-  assert.match(text(h.tree), /Between sources/);
-  await h.change("Destination for file 17", roots[2]);
-  assert.equal(h.button("Run 1 operation…"), undefined);
-  assert.equal(h.writes.length, 0);
-  await h.click("Update preview");
-  assert.deepEqual(h.calls.at(-1).overrides, { 17: roots[2] });
-  assert.match(text(h.tree), /\/library\/Example\/2025\/clip.mp4/);
-  await h.click("Run 1 operation…");
-  assert.equal(h.button("Approve without running"), undefined);
-  await h.click("Run now");
-  assert.equal(h.requests.at(-1).variables.args.expectedPlanDigest, "c".repeat(64));
-  assert.equal(h.writes[0].approvedStrategyHash, "");
-  assert.equal(h.writes[0].overrides, undefined);
+  const table = h.nodes(n => n.type === "table")[0];
+  assert.match(text(table), /Between sources\/archive\/Example\/2025\/clip.mp4Archive/);
+  assert.equal(findAll(table, n => n.type === "select").length, 0);
+  await h.click("Approve…");
+  await h.click("Approve and run now");
+  assert.equal(h.requests.at(-1).variables.args.expectedPlanDigest, "b".repeat(64));
+  assert.equal(h.writes[0].approvedStrategyHash, "a".repeat(64));
   assert.equal(h.writes[0].moveRules[0].destinationRoot, roots[1]);
   await h.unmount();
 });
@@ -294,29 +319,7 @@ test("capture mode hides source paths and private filter details", async () => {
   await h.unmount();
 });
 
-test("failed override preview cannot run the previous plan and strategy edits clear all overrides", async () => {
-  const calls = [];
-  const w = createWorkflow(
-    {},
-    {
-      runPreview: async (settings, overrides) => {
-        if (Object.keys(overrides).length) throw Error("Unavailable");
-        return { settings, overrides, strategy_hash: "a", plan_digest: "b", operations: [], summary: { ready: 1 } };
-      },
-      configurePlugin: async () => calls.push("save"),
-      queueExecution: async () => calls.push("run"),
-    },
-  );
-  await w.generatePreview();
-  w.overrideDestination("1", roots[1]);
-  await w.generatePreview();
-  w.openConfirmation();
-  await w.applyPlan(true);
-  assert.equal(w.state.confirming, false);
-  assert.deepEqual(calls, []);
-  w.changed({ moveRules: [{ ...makeRule(), destinationRoot: roots[2] }] });
-  assert.equal(w.state.preview, null);
-  assert.deepEqual(copy(w.state.overrides), {});
+test("the preview can list only the files that move between sources", () => {
   const result = previewSlice(
     {
       operations: [
@@ -339,6 +342,18 @@ test("filename rules use their own filters and patterns, and the first matching 
   await h.flush();
   assert.match(text(h.tree), /StashID is set → \{title\}\.ext/, "the former Stash ID requirement is the rule's filter");
   assert.equal(h.control("Filename pattern").props.value, "{title}");
+  assert.match(text(h.tree), /Advanced · automatic length · separator “-”/);
+  const length = () => {
+    const field = h.nodes(n => n.type === "Field" && n.props.label === "Maximum filename length")[0];
+    return findAll(field, n => n.type === "input")[0].props;
+  };
+  assert.equal(length().value, "", "an empty length follows the server's system");
+  length().onChange({ target: { value: "120" } });
+  await h.flush();
+  assert.match(text(h.tree), /Advanced · max 120 characters/);
+  length().onChange({ target: { value: "" } });
+  await h.flush();
+  assert.match(text(h.tree), /Advanced · automatic length/);
   await h.click("+ Add filename rule");
   assert.equal(h.control("Filename rule 2 · Filename pattern").props.value, "{title}");
   await h.change("Filename rule 2 · Filename pattern", "");

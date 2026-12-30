@@ -112,20 +112,6 @@ func (s encodingSection) resolve() (encodingSection, error) {
 
 var errMissingProfile = errors.New("Choose a profile for each rule")
 
-// project adds the trigger execution assigns to each rule, Manual when it has none.
-func (s encodingSection) project(execution executionConfig) encodingSettingsValue {
-	view := encodingSettingsValue{s, true}
-	for i := range s.Rules {
-		rule := &s.Rules[i]
-		rule.Trigger = cmp.Or(execution.Encoding[rule.ID], "manual")
-		rule.raw["trigger"] = rule.Trigger
-		if rule.Enabled && rule.Trigger != "manual" {
-			view.AutomationPaused = false
-		}
-	}
-	return view
-}
-
 type encodingChoice[T comparable] struct{ Value T }
 type encodingSchema struct {
 	FieldOrder  []string
@@ -259,9 +245,6 @@ func (r encodingRule) checkProfile() error {
 	if !slices.Contains([]string{"", "aac", "keep", "only"}, r.Audio) {
 		return errors.New("Invalid audio choice")
 	}
-	if r.Level && r.Audio == "keep" {
-		return errors.New("Leveling the volume changes the audio, so it cannot stay as it is")
-	}
 	if (r.Codec != "h264" && r.Codec != "hevc") || !slices.Contains([]string{"auto", "cpu", "nvenc", "qsv", "amf"}, r.Encoder) {
 		return errors.New("Invalid codec or encoder")
 	}
@@ -277,6 +260,9 @@ func (r encodingRule) checkProfile() error {
 	}
 	if _, constant := constantQuality(r); r.repair() && !constant {
 		return errors.New("Repair needs a constant quality")
+	}
+	if r.repair() && len(r.Skip) == len(repairChecks) {
+		return errors.New("Turn on at least one repair check")
 	}
 	if r.Speed != "" && !validChoice(encodingSpec.Speeds, r.Speed) {
 		return errors.New("Choose an encoding speed")

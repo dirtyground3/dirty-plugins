@@ -597,13 +597,13 @@ def scenario(stash, source):
     saved = stash.op("setSettings", pluginId="dirtyPlugins", settings={"probe": "second save ü"},
                      expectedRevision=saved["revision"])
     check("a second save advances the revision", saved["revision"] == 2)
-    backup = stash.op("backupDatabase")["path"]
-    check("the hub creates an online backup beside the database", stash.exists(Path(backup).name))
     backup_settings = stash.op("getTaskSettings", caller="dirtyTasks", section="backup")
     saved_backup = stash.op("saveTaskSettings", caller="dirtyTasks", section="backup",
                             settings=dict(backup_settings["settings"], folder=str(stash.plugin_dir)),
                             expectedRevision=backup_settings["revision"])
     check("DirtyTasks saves backup options through Go", saved_backup["revision"] == backup_settings["revision"] + 1)
+    backup = stash.op("backupDatabase")["path"]
+    check("the hub creates an online backup in the same folder", stash.exists(Path(backup).name))
     stash.gql("mutation{runPluginTask(plugin_id:\"dirtyTasks\",description:\"DirtyTasks: backup: install probe\",args_map:{task:\"backup\"})}")
     wait_for(lambda: not stash.gql("{jobQueue{id}}")["jobQueue"])
     backup_status = stash.op("backupStatus", caller="dirtyTasks")
@@ -719,7 +719,7 @@ def automation(stash, source):
 
     def configure(schedules, backup_trigger="manual"):
         execution = {"move": "scan", "rename": "identify", "backup": "schedule" if schedules else backup_trigger,
-                     "encoding": {}, "schedules": schedules}
+                     "schedules": schedules}
         current = stash.op("getTaskSettings", caller="dirtyTasks", section="execution")
         stash.op("saveTaskSettings", caller="dirtyTasks", section="execution",
                  settings=execution, expectedRevision=current["revision"])

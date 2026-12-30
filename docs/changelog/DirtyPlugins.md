@@ -2,10 +2,15 @@
 
 Newest first. Each GitHub Release of DirtyPlugins uses the entry that names its version.
 
-- **DirtyPlugins 1.2.5:** the scene filter window works again.
+- **DirtyPlugins 1.2.5:** import a backup, and the scene filter window works again.
+  - **Import a backup…** in the **General** tab brings plugins back to how they were in a backup, either a DirtyTasks
+    backup or one made with **Create backup**. You choose the plugins, and the current database is copied first.
+  - You choose the **Backup folder** in the **General** tab, also for the backups of DirtyTasks. Until you choose one,
+    **Create backup** saves in Stash's own backup folder instead of the DirtyPlugins folder, and a warning says so.
   - In the DirtyTasks settings, **Use filter** could not be clicked, so the filter of a rule could not be changed.
   - Every window with Stash's filters now has the same look: the search, saved filters, the filter button and the
     filters in use.
+  - The settings have no subtitles under plugin names and section titles any more.
   - The tabs of the plugins are in alphabetical order, after **General**.
 
 - **DirtyPlugins 1.2.4:** DirtyFileExtractor can extract a scene titled "NUL" on Windows.

@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
-	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
 
 func TestEncodingAndExecutionShareSettingsButNotRevisions(t *testing.T) {
@@ -23,27 +22,60 @@ func TestEncodingAndExecutionShareSettingsButNotRevisions(t *testing.T) {
 		}
 		first := store("encoding", map[string]any{"rules": []any{map[string]any{
 			"id": "a", "name": "Small", "enabled": true, "action": "reencode", "quality": "custom",
-			"mbps": "1.5", "codec": "hevc", "encoder": "auto", "format": "keep", "trigger": "scan",
+			"mbps": "1.5", "codec": "hevc", "encoder": "auto", "format": "keep",
 		}}})
-		if first.Revision != 1 || !first.Settings.(encodingSettingsValue).AutomationPaused {
-			t.Fatalf("rule supplied its own trigger: %+v", first)
+		if first.Revision != 1 {
+			t.Fatalf("saved %+v", first)
 		}
-		store("execution", map[string]any{"encoding": map[string]any{"a": "identify"}, "schedules": map[string]any{}})
+		store("execution", map[string]any{"backup": "identify", "schedules": map[string]any{}})
 		result, err := taskSettings(conn, "getTaskSettings", taskArgs{Section: "encoding"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		last := result.(sectionSnapshot)
-		if last.Revision != first.Revision || last.Settings.(encodingSettingsValue).AutomationPaused {
-			t.Fatalf("bad projected settings: %+v", last)
-		}
-		actions, err := automatic(conn)
-		if err != nil || len(actions) != 1 || actions[0].key != "encoding:a" || actions[0].trigger != "identify" {
-			t.Fatalf("wrong automatic actions: %v, %v", actions, err)
+		if err != nil || result.(sectionSnapshot).Revision != first.Revision {
+			t.Fatalf("another section changed the rules: %+v, %v", result, err)
 		}
 		revision, err := pluginRevision(conn)
 		if err != nil || revision != 2 {
 			t.Fatalf("plugin revision: %d (%v)", revision, err)
+		}
+	})
+}
+
+// Rules once ran after a Scan, an Identify or on a schedule. What was saved then still loads, without its triggers.
+func TestEarlierEncodingTriggersAreIgnored(t *testing.T) {
+	database(t, func(conn *sql.Conn) {
+		rule := map[string]any{"id": "a", "name": "Small", "enabled": true, "action": "reencode", "quality": "custom",
+			"mbps": "1.5", "codec": "hevc", "encoder": "auto", "format": "keep"}
+		save(t, conn, map[string]any{"encoding": map[string]any{"rules": []any{rule}}})
+		current, err := readEncodingSettings(conn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rule["trigger"], rule["mode"] = "schedule", "scan"
+		week := map[string]any{"time": "03:00", "days": []int{0}}
+		earlier := map[string]any{"backup": "schedule", "encoding": map[string]any{"a": "schedule", "gone": "scan"},
+			"schedules": map[string]any{"backup": week, "encoding:a": week, "encoding:gone": map[string]any{"time": "", "days": []int{}}}}
+		save(t, conn, map[string]any{"encoding": map[string]any{"rules": []any{rule}}, "execution": earlier})
+		again, err := readEncodingSettings(conn)
+		if err != nil || rulesDigest(again.Rules) != rulesDigest(current.Rules) {
+			t.Fatalf("previews and paused runs of a rule that had a trigger no longer count: %+v, %v", again.Rules, err)
+		}
+		if actions, err := automatic(conn); err != nil || len(actions) != 1 || actions[0].key != "backup" {
+			t.Fatalf("an encoding rule runs by itself: %v, %v", actions, err)
+		}
+		want := `{"backup":"schedule","move":"manual","performers":"manual","rename":"manual","schedules":{"backup":{"days":[0],"time":"03:00"}},"tags":"manual"}`
+		read, err := taskSettings(conn, "getTaskSettings", taskArgs{Section: "execution"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A page that was open during the update still sends them.
+		saved, err := taskSettings(conn, "saveTaskSettings", taskArgs{Section: "execution", Settings: mustJSON(earlier), ExpectedRevision: new(int64(0))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, snapshot := range []any{read, saved} {
+			var got any
+			if err := json.Unmarshal(mustJSON(snapshot.(sectionSnapshot).Settings), &got); err != nil || string(mustJSON(got)) != want {
+				t.Fatalf("got %s, want %s", mustJSON(got), want)
+			}
 		}
 	})
 }
@@ -182,11 +214,8 @@ func TestNewInstallStartsWithDisabledRules(t *testing.T) {
 		if reencode.Name != "Re-encode high-bitrate" || reencode.Action != "reencode" || reencode.Codec != "hevc" || !reencode.Condition.hasFilter() || !repair.repair() || repair.Check != "quick" {
 			t.Fatalf("rules = %s", mustJSON(settings))
 		}
-		if reencode.Enabled || repair.Enabled || !settings.AutomationPaused {
+		if reencode.Enabled || repair.Enabled {
 			t.Fatal("a new install must not encode files")
-		}
-		if _, found := encodingSpec.Rules[0].raw["trigger"]; found {
-			t.Fatal("reading the settings changed the shipped rules")
 		}
 		// Shipped rules are like any other: deleted ones stay deleted.
 		save(t, conn, map[string]any{"encoding": map[string]any{"rules": []any{}, "profiles": []any{}}})
@@ -221,19 +250,12 @@ func TestGuideOpensOnFirstVisitOnly(t *testing.T) {
 			t.Fatal("the guide opened for someone who already set up DirtyTasks")
 		}
 	})
-}
-
-func TestNoImportNoticeDoesNotMarkDatabaseMigrated(t *testing.T) {
 	database(t, func(conn *sql.Conn) {
-		for _, dismiss := range []bool{false, true} {
-			result, err := migrationNotice(conn, dismiss)
-			if err != nil || len(result) != 0 {
-				t.Fatalf("unexpected notice: %v, %v", result, err)
-			}
+		if err := SetBackupFolder(conn, t.TempDir()); err != nil {
+			t.Fatal(err)
 		}
-		var marker json.RawMessage
-		if err := storage.Metadata(conn, settingsNamespace, "migrated", &marker); err != nil || marker != nil {
-			t.Fatalf("unexpected import marker: %s (%v)", marker, err)
+		if !guide(conn, "migrationStatus") {
+			t.Fatal("a backup folder chosen in the General tab hid the guide")
 		}
 	})
 }

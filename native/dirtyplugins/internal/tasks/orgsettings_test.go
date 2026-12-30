@@ -15,6 +15,31 @@ import (
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
 
+// Leaving out a scene's other files gives another result, so it needs an approval of its own.
+func TestPrimaryOnlyChangesTheApprovedStrategy(t *testing.T) {
+	hash := func(kind, rule string) string {
+		t.Helper()
+		settings, err := parseOrganization([]byte(`{"moveEnabled":true,"renameEnabled":true,"` + kind + `":[{` + rule + `}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		value, err := strategyHash(settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	for kind, rule := range map[string]string{"renameRules": `"pattern":"{title}"`, "moveRules": `"hierarchyLevels":["{studio}"]`} {
+		all := hash(kind, rule)
+		if all != hash(kind, rule+`,"primaryOnly":false`) {
+			t.Error("an option that is off asks for a new approval")
+		}
+		if all == hash(kind, rule+`,"primaryOnly":true`) {
+			t.Error("an approval for all files covers primary files only")
+		}
+	}
+}
+
 // testdata/strategy.json holds settings with the normalized form and strategy hash
 // saved before 1.2.0. Those approvals must stay valid.
 func TestStrategyKeepsSavedApprovals(t *testing.T) {
@@ -59,8 +84,15 @@ func TestStrategyKeepsSavedApprovals(t *testing.T) {
 			if got, want := canonical(mustJSON(settings)), canonical(c.Normalized); got != want {
 				t.Fatalf("normalized =\n%s\nwant\n%s", got, want)
 			}
-			if hash, err := strategyHash(settings); err != nil || hash != c.Hash {
+			if hash, err := namedStrategyHash(settings); err != nil || hash != c.Hash {
 				t.Fatalf("hash = %s, %v; want %s", hash, err, c.Hash)
+			}
+			settings.ApprovedStrategyHash = c.Hash
+			if settings, err = parseOrganization(mustJSON(settings)); err != nil {
+				t.Fatal(err)
+			}
+			if hash, err := strategyHash(settings); err != nil || hash != settings.ApprovedStrategyHash {
+				t.Fatalf("the approval no longer counts: %s, %v; want %s", settings.ApprovedStrategyHash, err, hash)
 			}
 		})
 	}
@@ -197,14 +229,14 @@ func TestTemplates(t *testing.T) {
 			for _, want := range c.Folders {
 				got := renderFolder("ROOT", want.Levels, variables)
 				same(t, "folder "+strings.Join(want.Levels, "/"), rendered{filepath.ToSlash(got.value),
-					nonNil(sortedNames(got.missing)), nonNil(sortedNames(got.invalid)), nil, got.err}, want.rendered)
+					nonNil(got.missing), nonNil(got.invalid), nil, got.err}, want.rendered)
 			}
 			basename := c.File.Basename
 			if basename == "" {
 				basename = "base.mkv"
 			}
 			for _, want := range c.Filenames {
-				got := renderFilename(basename, want.Pattern, variables, want.MaxLength)
+				got := renderFilename(basename, want.Pattern, variables, filenameLimit("windows", want.MaxLength, ""))
 				same(t, "filename "+want.Pattern, rendered{got.value, nonNil(got.missing), nonNil(got.invalid),
 					nonNil(got.warnings), got.err}, want.rendered)
 			}
@@ -239,6 +271,43 @@ func TestOrganizationRejectsIncompleteRules(t *testing.T) {
 	settings, err := parseOrganization([]byte(`{"maxFilenameLength":180.7}`))
 	if err != nil || settings.MaxFilenameLength != 180 {
 		t.Fatalf("a decimal length truncates like the panel: %d, %v", settings.MaxFilenameLength, err)
+	}
+}
+
+// Without a chosen length, a name is as long as the server's system allows.
+func TestFilenameLimitFollowsTheSystem(t *testing.T) {
+	latin, japanese, emoji := strings.Repeat("a", 300), strings.Repeat("あ", 300), strings.Repeat("😀", 300)
+	folder := `D:\` + strings.Repeat("f", 97) // 100 characters
+	for _, c := range []struct {
+		goos       string
+		chosen     int
+		folder     string
+		name       string
+		characters int
+	}{
+		{"linux", 0, "/" + strings.Repeat("f", 400), latin, 251},
+		{"linux", 0, "/media", japanese, 83},
+		{"darwin", 0, "/media", emoji, 62},
+		{"windows", 0, `D:\`, latin, 251},
+		{"windows", 0, `D:\`, japanese, 251},
+		{"windows", 0, `D:\`, emoji, 125},
+		{"windows", 0, folder, latin, 154}, // 100 + 1 + 154 + 4 = 259
+		{"windows", 0, `D:\` + strings.Repeat("f", 300), latin, 12},
+		// A chosen length counts characters, whatever the folder, but never passes what the system can store.
+		{"windows", 180, folder, latin, 176},
+		{"linux", 180, "/media", latin, 176},
+		{"linux", 180, "/media", japanese, 83},
+		{"linux", 20, "/media", japanese, 16},
+	} {
+		name, err := sanitizeFilename(c.name, ".mp4", filenameLimit(c.goos, c.chosen, c.folder))
+		if got := len([]rune(strings.TrimSuffix(name, ".mp4"))); err != "" || got != min(c.characters, 240) {
+			t.Errorf("%s, chosen %d, folder of %d: %d characters, %q; want %d", c.goos, c.chosen, len(c.folder), got, err, c.characters)
+		}
+	}
+	for input, want := range map[string]int{`{}`: 0, `{"maxFilenameLength":0}`: 0, `{"maxFilenameLength":null}`: 0, `{"maxFilenameLength":5}`: 16, `{"maxFilenameLength":300}`: 255} {
+		if settings, err := parseOrganization([]byte(input)); err != nil || settings.MaxFilenameLength != want {
+			t.Errorf("%s: %d, %v; want %d", input, settings.MaxFilenameLength, err, want)
+		}
 	}
 }
 

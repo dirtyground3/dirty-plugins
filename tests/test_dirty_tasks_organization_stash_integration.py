@@ -72,7 +72,7 @@ def exercise(fixture):
     values = {"moveEnabled": True, "moveRules": move_rules("Organized", "{studio}", "{year}"),
               "renameEnabled": True, "renameRequireStashId": False, "renamePattern": "{title}",
               "maxFilenameLength": 180, "multiValueSeparator": ", ", "automationMode": "manual",
-              "approvedStrategyHash": "", "approvedPlanDigest": "", "tagUpdateEnabled": False, "taggerEndpoint": ""}
+              "approvedStrategyHash": "", "tagUpdateEnabled": False, "taggerEndpoint": ""}
     saved = settings(fixture, values)["settings"]
     destination = fixture.root / "media" / "Organized" / "Unknown" / "Unknown"
     destination.mkdir(parents=True)
@@ -95,7 +95,7 @@ def exercise(fixture):
     try:
         operation(fixture, "dirtyTasks", mode="execute", expectedStrategyHash=plan["strategy_hash"], expectedPlanDigest=plan["plan_digest"])
     except RuntimeError as error:
-        assert "stale" in str(error), error
+        assert "changed after the preview" in str(error), error
     else:
         raise AssertionError("Stale strategy must be rejected")
     assert (fixture.root / "media" / "manual.mp4").exists()
@@ -104,20 +104,27 @@ def exercise(fixture):
     later = synthetic(fixture, "later", "purple")
     hashes[later.name] = hashlib.sha256(later.read_bytes()).hexdigest()
     fixture.scan()
-    later_plan = preview(fixture, values)
-    assert later_plan["strategy_hash"] == plan["strategy_hash"] and later_plan["plan_digest"] != plan["plan_digest"]
-    assert later_plan["summary"]["ready"] == 4, later_plan
     result = operation(fixture, "dirtyTasks", mode="execute", expectedStrategyHash=plan["strategy_hash"], expectedPlanDigest=plan["plan_digest"])
-    assert result["completed"] == 2 and result["failed"] == 0 and result["unreviewed"] == 2, result
+    assert result["completed"] == 2 and result["failed"] == 0, result
     assert later.exists() and missing.exists() and sentinel.read_bytes() == b"synthetic collision sentinel"
     assert (destination / "Manual.mp4").exists() and (destination / "unknown.mp4").exists()
     assert not (fixture.root / "media" / "manual.mp4").exists()
-    print("PASS: stale approval rejected; earlier preview stays immutable after a later preview; native confined move/rename skips restored/new unreviewed files and collisions", flush=True)
+    later_plan = preview(fixture, values)
+    assert later_plan["strategy_hash"] == plan["strategy_hash"] and later_plan["plan_digest"] != plan["plan_digest"]
+    assert later_plan["summary"]["ready"] == 2, later_plan
+    try:
+        operation(fixture, "dirtyTasks", mode="execute", expectedStrategyHash=plan["strategy_hash"], expectedPlanDigest=plan["plan_digest"])
+    except RuntimeError as error:
+        assert "could not be found" in str(error), error
+    else:
+        raise AssertionError("A used preview must not run again")
+    assert later.exists() and missing.exists()
+    print("PASS: stale approval and used preview rejected; native confined move/rename skips restored/new unreviewed files and collisions", flush=True)
 
     automated = dict(values, moveRules=move_rules("Automated", "{studio}"), automationMode="scan",
                      moveTrigger="scan", renameTrigger="identify")
     reviewed = preview(fixture, automated)
-    automated.update(approvedStrategyHash=reviewed["strategy_hash"], approvedPlanDigest=reviewed["plan_digest"])
+    automated.update(approvedStrategyHash=reviewed["strategy_hash"])
     settings(fixture, automated)
     future = synthetic(fixture, "future", "orange")
     hashes[future.name] = hashlib.sha256(future.read_bytes()).hexdigest()
@@ -219,7 +226,7 @@ def exercise_destinations(fixture):
     migrated = preview(fixture, {"moveEnabled": True, "moveRequireStashId": True, "hierarchyLevels": ["Tagged"]})
     assert [op["scene_id"] for op in migrated["operations"] if op["status"] == "ready"] == [tagged], migrated
     print("PASS: the former Stash ID requirement moves only scenes with a Stash ID", flush=True)
-    target, alternate = fixture.root / "archive", fixture.root / "alternate"
+    target = fixture.root / "archive"
     values = {"moveEnabled": True,
               "moveRules": [{"name": "Unorganized", "condition": {"scene": {"organized": False}, "find": {}, "query": ""},
                              "destinationRoot": str(target), "hierarchyLevels": ["By height", "{height}"]}]}
@@ -229,22 +236,18 @@ def exercise_destinations(fixture):
     assert (summary["total"], summary["unmatched"], summary["rules"][0]["count"]) == (2, 0, 2)
     assert summary["rules"][0]["example"]["destination_path"] in {op["destination_path"] for op in planned["operations"]}
     assert planned["summary"]["cross_source"] == 2, planned
-    override = {planned["operations"][0]["file_id"]: str(alternate)}
-    revised = operation(fixture, "dirtyTasks", mode="preview", settings=values, overrides=override)
-    assert planned["plan_digest"] != revised["plan_digest"] and all(path.exists() for path in paths)
-    assert "overrides" not in settings(fixture)
-    result = operation(fixture, "dirtyTasks", mode="execute", expectedStrategyHash=revised["strategy_hash"],
-                       expectedPlanDigest=revised["plan_digest"])
+    assert all(path.exists() for path in paths)
+    result = operation(fixture, "dirtyTasks", mode="execute", expectedStrategyHash=planned["strategy_hash"],
+                       expectedPlanDigest=planned["plan_digest"])
     assert result["completed"] == 2 and result["failed"] == 0, result
     after = scenes(fixture)
     assert {scene["files"][0]["id"]: scene["id"] for scene in after} == before
     for scene in after:
         item = scene["files"][0]
         path = Path(item["path"])
-        expected = alternate if item["id"] in override else target
-        assert path.parent.parent == expected / "By height" and hashlib.sha256(path.read_bytes()).digest() == content[path.name]
+        assert path.parent.parent == target / "By height" and hashlib.sha256(path.read_bytes()).digest() == content[path.name]
     assert not any(path.exists() for path in paths)
-    print("PASS: native moves across three Stash sources preserve file IDs, scenes and content with a one-run override", flush=True)
+    print("PASS: native moves across three Stash sources preserve file IDs, scenes and content", flush=True)
 
 
 def main():

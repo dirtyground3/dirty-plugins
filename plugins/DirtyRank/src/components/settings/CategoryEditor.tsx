@@ -26,10 +26,7 @@ export function CategoryEditor(props: RankSettingsSectionProps) {
   const resetCategoryPool = props.resetCategoryPool!;
   const boxName = boxFor(draft, editingCohort).name;
   return (
-    <ui.SettingsSection
-      title="Rating categories"
-      description="Each category is a separate battle and leaderboard. The weight sets how much it counts towards the overall score. Renaming keeps its ratings."
-    >
+    <ui.SettingsSection title="Rating categories">
       {draft.genderBoxes.length > 1 && (
         <div className="dirty-rank-category-cohort">
           <Field id="dirty-rank-category-cohort" label="Box">

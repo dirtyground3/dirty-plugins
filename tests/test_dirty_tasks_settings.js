@@ -15,18 +15,18 @@ const defaults = {
   ],
   renameEnabled: false,
   renameRules: [{ name: "", condition: { scene: {}, find: {}, query: "" }, pattern: "{date} - {studio} - {title}" }],
-  maxFilenameLength: 180,
-  multiValueSeparator: ", ",
+  maxFilenameLength: 0,
+  multiValueSeparator: "-",
   automationMode: "manual",
   tagUpdateEnabled: false,
   taggerEndpoint: "",
   tagUpdateMode: "merge",
+  tagCreateMissing: true,
   performerUpdateEnabled: false,
   performerEndpoint: "",
   performerUpdateMode: "merge",
   performerSkippedFields: [],
   approvedStrategyHash: "",
-  approvedPlanDigest: "",
 };
 assert.deepEqual(
   clean(a.settingsFromConfiguration(undefined)),
@@ -74,8 +74,8 @@ const empties = a.settingsFromConfiguration({
 });
 assert.deepEqual(clean(empties.moveRules[0].hierarchyLevels), []);
 assert.equal(empties.renameRules[0].pattern, "");
-assert.equal(empties.multiValueSeparator, ", ");
-assert.equal(empties.maxFilenameLength, 180);
+assert.equal(empties.multiValueSeparator, "-");
+assert.equal(empties.maxFilenameLength, 0);
 
 assert.deepEqual(
   clean(a.settingsFromConfiguration({ hierarchyLevels: null }).moveRules[0].hierarchyLevels),
@@ -158,21 +158,25 @@ assert.deepEqual(clean(renameRules), [
   { name: "Mine", condition: { scene: { organized: true }, find: {}, query: "" }, pattern: "{date}" },
   { name: "", condition: { scene: {}, find: {}, query: "" }, pattern: "" },
 ]);
-assert.equal(a.renameRuleError(a.newRenameRule(), false), "");
-assert.deepEqual(a.newRenameRule().condition.scene, { stash_id_endpoint: { modifier: "NOT_NULL" }, organized: true });
-assert.equal(a.newRenameRule().requireVariables, true);
-assert.equal(a.newRule().requireVariables, true);
-assert.match(a.renameRuleError({ ...a.newRenameRule(), condition: {} }, false), /Only the last rule/);
-assert.match(a.renameRuleError({ ...a.newRenameRule(), pattern: " " }, true), /filename pattern/);
-assert.equal(a.patternError({ ...a.newRenameRule(), pattern: "{title}" }), "");
-const unfiltered = { ...a.newRule(), condition: {} };
+assert.equal(a.renameRuleError(a.newRenameRule(true), false), "");
+for (const create of [a.newRule, a.newRenameRule]) {
+  const [first, second] = a.addRule(a.addRule([], create), create);
+  assert.deepEqual(first.condition.scene, { stash_id_endpoint: { modifier: "NOT_NULL" }, organized: true });
+  assert.deepEqual(second.condition, { scene: {}, find: {}, query: "" }, "only the first rule starts with filters");
+  assert(first.requireVariables && second.requireVariables);
+}
+assert.match(a.renameRuleError(a.newRenameRule(false), false), /Only the last rule/);
+assert.match(a.renameRuleError({ ...a.newRenameRule(true), pattern: " " }, true), /filename pattern/);
+assert.equal(a.patternError({ ...a.newRenameRule(true), pattern: "{title}" }), "");
+const unfiltered = a.newRule(false);
 assert.equal(a.ruleError(unfiltered, true), "", "the last rule may take every other scene");
 assert.match(a.ruleError(unfiltered, false), /Only the last rule/);
-const filtered = a.newRule();
+const filtered = a.newRule(true);
 const names = rules => rules.map(rule => (rule === unfiltered ? "all others" : rule === filtered ? "filtered" : "new"));
-assert.deepEqual(names(a.addRule([filtered, unfiltered], a.newRule())), ["filtered", "new", "all others"]);
-assert.deepEqual(names(a.addRule([filtered], a.newRule())), ["filtered", "new"]);
-assert.deepEqual(names(a.addRule([], a.newRule())), ["new"]);
+assert.deepEqual(names(a.addRule([filtered, unfiltered], a.newRule)), ["filtered", "new", "all others"]);
+assert.deepEqual(names(a.addRule([filtered], a.newRule)), ["filtered", "new"]);
+assert.deepEqual(names(a.addRule([unfiltered], a.newRule)), ["new", "all others"]);
+assert.deepEqual(a.addRule([unfiltered], a.newRule)[0].condition, filtered.condition, "it is the first rule now");
 assert.match(a.ruleError({ ...legacy.moveRules[0], hierarchyLevels: ["{studio}/{year}"] }, false), /instead of “\/”/);
 assert.equal(a.levelError("{title} - {year}"), "");
 assert.match(a.levelError("a\\b"), /instead of/);
@@ -183,8 +187,10 @@ for (const [value, expected] of [
   [15, 16],
   [256, 255],
   [123.7, 123],
-  ["123.7", 180],
-  [Infinity, 180],
+  ["123.7", 0],
+  [Infinity, 0],
+  [0, 0],
+  ["0", 0],
   [" -20 ", 16],
 ])
   assert.equal(a.parseMaxFilenameLength(value), expected);
@@ -198,9 +204,8 @@ for (const [value, expected] of [
 ])
   assert.equal(a.parseBoolean(value, false), expected);
 assert.equal(
-  a.settingsFromConfiguration({ approvedStrategyHash: "A".repeat(64), approvedPlanDigest: "invalid" })
-    .approvedStrategyHash,
+  a.settingsFromConfiguration({ approvedStrategyHash: "A".repeat(64) }).approvedStrategyHash,
   "a".repeat(64),
 );
-assert.equal(a.settingsFromConfiguration({ approvedPlanDigest: "invalid" }).approvedPlanDigest, "");
+assert.equal(a.settingsFromConfiguration({ approvedStrategyHash: "invalid" }).approvedStrategyHash, "");
 console.log("DirtyTasks typed normalization, grouping and preview pagination passed");

@@ -71,7 +71,7 @@ func TestInterruptedWriter(t *testing.T) {
 	if _, err = fmt.Fscanln(pipe, &ready); err != nil || ready != "ready" {
 		t.Fatalf("writer did not start: %q, %v", ready, err)
 	}
-	backup, err := WithDatabase(root, Backup)
+	backup, err := WithDatabase(root, func(conn *sql.Conn, path string) (any, error) { return Backup(conn, filepath.Dir(path)) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestInterruptedWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd.Wait()
-	for _, path := range []string{"", backup.(map[string]string)["path"]} {
+	for _, path := range []string{"", backup.(string)} {
 		t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", path)
 		_, err := WithDatabase(root, func(conn *sql.Conn, _ string) (any, error) {
 			if got := pragma(t, conn, "integrity_check"); got != "ok" {
@@ -333,12 +333,14 @@ func TestBackupPathFollowsLinks(t *testing.T) {
 		t.Skipf("symlinks are unavailable: %v", err)
 	}
 	t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", filepath.Join(link, "dirty_plugins.sqlite3"))
-	result, err := open(t, t.TempDir(), Backup)
+	result, err := open(t, t.TempDir(), func(conn *sql.Conn, path string) (any, error) {
+		return Backup(conn, filepath.Dir(path))
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	resolved, _ := filepath.EvalSymlinks(real)
-	if backup := result.(map[string]string)["path"]; filepath.Dir(backup) != resolved {
+	if backup := result.(string); filepath.Dir(backup) != resolved {
 		t.Fatalf("backup = %s, want it in %s", backup, resolved)
 	}
 }
@@ -352,12 +354,12 @@ func TestBackupIncludesCommittedWALChangesAndNeverOverwrites(t *testing.T) {
 		if _, err := os.Stat(path + "-wal"); err != nil {
 			t.Errorf("the write should still be in the WAL: %v", err)
 		}
-		return Backup(conn, path)
+		return Backup(conn, filepath.Dir(path))
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	backup := result.(map[string]string)["path"]
+	backup := result.(string)
 	if filepath.Dir(backup) != root || !strings.HasPrefix(filepath.Base(backup), "dirty_plugins-backup-") {
 		t.Fatalf("backup path = %s", backup)
 	}

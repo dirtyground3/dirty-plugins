@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/big"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -120,6 +121,9 @@ func rounded(value, places float64) float64 { return math.RoundToEven(value*plac
 // browserAudio is the audio that Stash sends to browsers without a live conversion.
 var browserAudio = []string{"aac", "mp3", "opus", "vorbis"}
 
+// browserVideo is the video that browsers play.
+var browserVideo = []string{"h264", "hevc", "vp8", "vp9", "av1"}
+
 func outputCodec(stream mediaStream, rule encodingRule) string {
 	if stream.CodecType == "audio" && stream.CodecName != "" && rule.Audio != "keep" && !rule.repair() &&
 		(rule.Level || !slices.Contains(browserAudio, stream.CodecName)) {
@@ -140,6 +144,37 @@ func convertsAudio(media *mediaInfo, rule encodingRule) bool {
 }
 
 func aacBitrate(stream mediaStream) int { return 96000 * max(1, cmp.Or(stream.Channels, 2)) }
+
+// optional tells whether a repair goes on without a stream that players do not use. FFmpeg writes the text track
+// of chapters itself and seems to copy ID3 tags, but the file then lacks their track.
+// A repair that deletes the original keeps to streams known to be useless.
+func (r encodingRule) optional(stream mediaStream) bool {
+	return r.repair() && stream.CodecType == "data" && !timecodeStream(stream) &&
+		(!r.replaces() || slices.Contains([]string{"rtp ", "text", "mp4s", "ID3 "}, stream.CodecTagString))
+}
+
+// dropsData tells whether a repaired copy lacks data tracks that a repair keeps when it deletes the original.
+func (op *encodingOperation) dropsData() bool {
+	replacing := op.Rule
+	replacing.Replace = true
+	return op.Rule.repair() && op.Media != nil && slices.ContainsFunc(op.Media.Streams, func(stream mediaStream) bool {
+		return op.Rule.optional(stream) && !replacing.optional(stream)
+	})
+}
+
+// mayLack tells whether a repaired file, clearly shorter than its original should be, may miss something
+// the original has: a copy of all that was stored would be as large.
+func (op *encodingOperation) mayLack(output *mediaInfo, size int64) bool {
+	return output.Duration < op.Media.Duration*repairKeeps &&
+		(op.remakes("video") || float64(size) < float64(op.Identity.Size)*repairKeeps)
+}
+
+// makesHints tells whether a repair gives its file streaming hints like the source has. They
+// describe where a file stores its media, so copying them would be wrong.
+func (op *encodingOperation) makesHints() bool {
+	return op.Rule.repair() && !op.NoHints && (op.Muxer == "mp4" || op.Muxer == "mov") &&
+		slices.ContainsFunc(op.Media.Streams, func(stream mediaStream) bool { return stream.CodecTagString == streamingHints })
+}
 
 func timecodeStream(stream mediaStream) bool {
 	return stream.CodecType == "data" && stream.CodecTagString == "tmcd"
@@ -188,7 +223,7 @@ func outputContainer(path string, rule encodingRule, media *mediaInfo) (suffix, 
 		default:
 			if timecodeStream(stream) {
 				timecode = true
-			} else {
+			} else if !rule.optional(stream) {
 				unsupported = append(unsupported, cmp.Or(stream.CodecTagString, stream.CodecName, stream.CodecType, "unknown"))
 			}
 		}
@@ -246,7 +281,7 @@ func (op *encodingOperation) setRecipe() error {
 			op.Status, op.Reason = "unchanged", "No audio"
 			return nil
 		}
-		if !slices.Contains([]string{"h264", "hevc", "vp8", "vp9", "av1"}, media.Codec) {
+		if !slices.Contains(browserVideo, media.Codec) {
 			op.Status, op.Reason = "unchanged", "Browsers cannot play this video; reencode the video instead"
 			return nil
 		}
@@ -279,10 +314,11 @@ func (op *encodingOperation) setRecipe() error {
 	} else if rule.repair() {
 		variant = "repaired"
 	}
-	name := filepath.Base(op.Source)
-	stem := []rune(strings.TrimSuffix(name, filepath.Ext(name)))
-	name = string(stem[:min(len(stem), 140)]) + ".dirtytasks-" + variant + "-" + op.ActionKey[:12] + suffix
-	op.Destination = filepath.Join(filepath.Dir(op.Source), name)
+	folder, name := filepath.Split(op.Source)
+	// The code also tells apart sources that differ only in their extension or in a part that is cut off.
+	ending := ".dirtytasks-" + variant + "-" + digest([]string{op.ActionKey, name})[:12] + suffix
+	stem := filenameLimit(runtime.GOOS, 0, folder).fit(strings.TrimSuffix(name, filepath.Ext(name)), ending)
+	op.Destination = filepath.Join(folder, stem+ending)
 	return nil
 }
 

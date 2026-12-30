@@ -13,26 +13,22 @@ import (
 	"modernc.org/sqlite"
 )
 
-// Backup copies a consistent snapshot including committed WAL pages.
-func Backup(conn *sql.Conn, path string) (any, error) {
-	target := backupPath(path)
-	if err := BackupTo(conn, target); err != nil {
-		return nil, err
-	}
-	return map[string]string{"path": target}, nil
+// Backup saves a consistent snapshot including committed WAL pages in a folder and returns its path.
+func Backup(conn *sql.Conn, folder string) (string, error) {
+	target := filepath.Join(folder, backupName())
+	return target, BackupTo(conn, target)
 }
 
 // BackupBeforeMigration uses a separate reader while the schema writer holds
 // the lock. The snapshot contains the committed state before the migration.
 func BackupBeforeMigration(path string) error {
-	return SnapshotFile(path, backupPath(path))
+	return SnapshotFile(path, filepath.Join(filepath.Dir(path), backupName()))
 }
 
-func backupPath(path string) string {
+func backupName() string {
 	var id [16]byte
 	rand.Read(id[:])
-	name := fmt.Sprintf("dirty_plugins-backup-%s-%x.sqlite3", time.Now().UTC().Format("20060102T150405Z"), id)
-	return filepath.Join(filepath.Dir(path), name)
+	return fmt.Sprintf("dirty_plugins-backup-%s-%x.sqlite3", time.Now().UTC().Format("20060102T150405Z"), id)
 }
 
 // SnapshotFile copies a live SQLite database without opening it for writing.

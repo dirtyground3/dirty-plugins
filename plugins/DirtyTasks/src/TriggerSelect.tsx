@@ -68,6 +68,7 @@ export function TriggerSelect({
               setTime(event.target.value);
               update({ time: event.target.value, days });
             }}
+            onBlur={() => setTime(schedule.time)}
           />
           {WEEKDAYS.map((name, day) => {
             const selected = days.includes(day);

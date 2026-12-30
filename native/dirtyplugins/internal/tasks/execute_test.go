@@ -173,3 +173,20 @@ func TestRuleSelectionPerFile(t *testing.T) {
 		t.Errorf("unmatched scene got rule %d", got)
 	}
 }
+
+// Two scenes with one file would each move it to its own place.
+func TestSharedFilesAreNotMoved(t *testing.T) {
+	previous := call
+	t.Cleanup(func() { call = previous })
+	call = func(_ *stash.Connection, query string, _ map[string]any, target any) error {
+		answer := `{"findScenes":{"count":0,"scenes":[{"files":[{"id":"7"},{"id":"8"}]},{"files":[{"id":"7"}]}]}}`
+		if !strings.Contains(query, "DirtyTasksSharedFiles") {
+			t.Fatalf("unexpected query %s", query)
+		}
+		return json.Unmarshal([]byte(answer), target)
+	}
+	shared, err := sharedFiles(nil)
+	if err != nil || !shared["7"] || shared["8"] {
+		t.Fatalf("%v, %v", shared, err)
+	}
+}

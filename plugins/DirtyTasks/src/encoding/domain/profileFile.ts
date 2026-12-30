@@ -1,11 +1,13 @@
 import type { Profile } from "../types";
 import { CODECS, fitRecipe, newProfile, profileError } from "./rules";
 
+// Not "replace": a shared profile must not delete files.
 const FIELDS = [
   "action",
   "audio",
   "level",
   "check",
+  "skipChecks",
   "direct",
   "width",
   "height",

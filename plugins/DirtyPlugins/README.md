@@ -17,7 +17,7 @@ use; pre-1.0 developer-build APIs such as the HTM `react.html` tag are gone.
 DirtyTasks uses this hub for its rule settings, native scene-filter editor,
 run journals, and attachment progress. Encoding refresh scans are
 identified through the shared backend so they do not trigger another automatic
-organization or encoding run. The package also provides the server program every Dirty plugin runs,
+organization run. The package also provides the server program every Dirty plugin runs,
 `dirty-plugins-hub`, built from the Go module in `native/dirtyplugins/`. It holds the
 Windows one; on Linux and macOS the page installs the package for that system. Keep this
 folder named `dirtyPlugins`, beside the other plugins, so they can find it.
@@ -96,8 +96,30 @@ controls without loading private data or media.
 
 The **General** tab selects one theme for suite-owned UI across all Dirty
 plugins and provides a **Create backup** action for the shared database. The
-backup is saved beside `dirty_plugins.sqlite3` in the installed DirtyPlugins
-folder. Stash's own pages keep the host theme unless DirtyUI is installed.
+backup goes to the **Backup folder**: the one you choose with **Browse…**, or
+Stash's own backup folder (the database's folder unless **Backup directory path**
+is set). While it is Stash's folder, a warning suggests another one, ideally on
+an external disk, so a backup survives the loss of Stash's drive. DirtyTasks, if
+you have it, saves its backups in the same folder.
+
+**Import a backup…** brings plugins back to how they were in a backup. It lists
+the backups in that folder by date, those of DirtyTasks included. **Other
+folder…** looks elsewhere, for example in the installed DirtyPlugins folder,
+where earlier versions saved their copies. Tick the plugins you want, or
+**Everything**. For each one, the settings in the backup replace the current ones:
+
+- DirtyRank also gets its battles back. Battles from before DirtyRank 1.1.4 are
+  stored in another way; then only its settings are imported.
+- DirtyMultiscreen also gets its saved grids and layouts back.
+- DirtyTasks file organization needs your approval again before it runs by itself.
+  Encoding runs stay as they are.
+
+The current database is copied to the backup folder first, so you can undo an
+import by importing that copy. If the folder is not available, the copy goes to
+the installed DirtyPlugins folder. The backup itself is only read, and Stash's
+own data is not part of an import.
+
+Stash's own pages keep the host theme unless DirtyUI is installed.
 `DirtyPlugins.theme.defaultKey` is `destijl-dark` (De Stijl Dark). An existing DirtyStats
 theme remains effective until a suite theme is saved; unknown values display
 De Stijl Dark without rewriting storage. `DirtyPlugins.theme.subscribe` signals

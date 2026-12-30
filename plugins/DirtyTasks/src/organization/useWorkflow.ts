@@ -1,6 +1,7 @@
 import { React, hub, queueTask, runTask } from "../runtime";
 import { loadSettings, saveSettings } from "../settings";
 import { createWorkflow, type Workflow } from "./workflow";
+import type { RunMode } from "../execution";
 import type { Preview, SettingsProps } from "./types";
 
 export function useWorkflow(props: SettingsProps): Workflow {
@@ -13,7 +14,7 @@ export function useWorkflow(props: SettingsProps): Workflow {
     ref.current = createWorkflow(props.configuration, {
       history: props.history,
       getSettings: () => loadSettings("organization"),
-      runPreview: (settings, overrides) => runTask<Preview>("organization", "preview", { settings, overrides }),
+      runPreview: settings => runTask<Preview>("organization", "preview", { settings }),
       configurePlugin: settings => saveSettings("organization", settings),
       queueExecution: (strategyHash, planDigest) =>
         queueTask("organization", "apply confirmed file organization plan", {
@@ -24,12 +25,20 @@ export function useWorkflow(props: SettingsProps): Workflow {
       notify: message => hub.ui.notify(message),
     });
   const workflow = ref.current;
+  // Like on the server, the first enabled action that runs by itself decides.
+  const { moveEnabled, renameEnabled } = workflow.state.draft;
+  const modes = props.executionModes;
+  const running = (enabled: boolean, mode?: RunMode) => (enabled && mode !== "manual" ? mode : undefined);
+  const runMode: RunMode | undefined =
+    modes && (running(moveEnabled, modes.move) || running(renameEnabled, modes.rename) || "manual");
+  const latestMode = React.useRef(runMode);
+  latestMode.current = runMode;
   React.useEffect(() => {
     const unsubscribe = workflow.subscribe(() => {
       if (mounted.current) render(value => value + 1);
     });
     void workflow.load().then(() => {
-      if (latest.current.executionMode) workflow.setRunMode(latest.current.executionMode);
+      if (latestMode.current) workflow.setRunMode(latestMode.current);
     });
     return () => {
       mounted.current = false;
@@ -40,8 +49,8 @@ export function useWorkflow(props: SettingsProps): Workflow {
     };
   }, []);
   React.useEffect(() => {
-    if (props.executionMode) workflow.setRunMode(props.executionMode);
-  }, [props.executionMode]);
+    if (runMode) workflow.setRunMode(runMode);
+  }, [runMode]);
   const { busy, draft, catalogueError } = workflow.state;
   const tagsDirty = workflow.tagsDirty() || busy === "tags";
   const dirty = workflow.strategyDirty() || (!props.onTagsDirtyChange && tagsDirty);

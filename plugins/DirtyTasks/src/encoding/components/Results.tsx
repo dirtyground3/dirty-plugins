@@ -3,14 +3,14 @@ import { bytes, sizeComparison, timeLeft } from "../domain/rules";
 import { OperationTable } from "./OperationTable";
 import { RunFileActions } from "./RunFileActions";
 import { LiveProgress } from "./LiveProgress";
-import { FINISHED } from "../domain/workflow";
+import { FINISHED, countFiles, previewWork, promise } from "../domain/workflow";
 import type { ReactNode } from "react";
 import type { Act, WorkflowRecord } from "../types";
 export interface ResultsProps {
   kind: "preview" | "run";
   record: WorkflowRecord;
   title: string;
-  description: string;
+  status: string;
   onPage(page: number): void;
   capture: boolean;
   excluded?: string[];
@@ -18,27 +18,58 @@ export interface ResultsProps {
   actions?: ReactNode;
   busy?: boolean;
   onFileAction?: Act;
+  onClose?(): void;
 }
 export function Results(props: ResultsProps) {
   const { useState } = React;
   let record = props.record,
     counts = record.counts || {};
-  const [showFiles, setShowFiles] = useState(false);
-  let skipped = (counts.blocked || 0) + (counts.unchanged || 0) + (counts.manual || 0);
+  const [files, setFiles] = useState<boolean>();
+  const showFiles = files ?? Boolean(counts.found);
+  let skipped = (counts.blocked || 0) + (counts.unchanged || 0) - (record.healthy || 0);
+  const checks = record.readyActions?.repair || 0;
+  const { repairs, encodes } = previewWork(record);
+  const safe = promise(props.kind, record);
+  // What a repair writes is not known before it runs.
+  const estimate =
+    record.status === "queued" || (repairs && !record.estimatedSavings)
+      ? "Not calculated yet"
+      : bytes(record.estimatedSavings) + (repairs ? " without repairs" : "");
   let metrics =
     props.kind === "preview"
       ? [
-          ["Ready", (counts.ready || 0) + (counts.ready === 1 ? " file" : " files")],
-          ["Estimated size difference", bytes(record.estimatedSavings)],
+          ...(repairs ? [["Need a repair", countFiles(counts.found || 0)]] : []),
+          ...(counts.repaired ? [["Repaired", countFiles(counts.repaired)]] : []),
+          ...(checks ? [["To check in full", countFiles(checks)]] : []),
+          ...(encodes || !repairs ? [["Ready", countFiles((counts.ready || 0) - checks)]] : []),
+          ...(record.healthy ? [["No damage found", countFiles(record.healthy)]] : []),
+          ["Estimated size difference", estimate],
           ["Skipped", String(skipped)],
         ]
-      : [
-          ["Done", (counts.completed || 0) + " of " + record.total],
-          ["New files", record.addedBytes ? sizeComparison(record.addedBytes, record.originalBytes) : "—"],
-          ["Failed", String(counts.failed || 0)],
-        ];
+      : record.checkOnly
+        ? [
+            ["Checked", (record.checked || 0) + " of " + (record.toCheck || 0)],
+            ["Need a repair", String(counts.found || 0)],
+            ...(counts.repaired ? [["Repaired", String(counts.repaired)]] : []),
+            ["Failed", String(counts.failed || 0)],
+          ]
+        : [
+            ["Done", (counts.completed || 0) + " of " + record.total],
+            ["New files", record.addedBytes ? sizeComparison(record.addedBytes, record.originalBytes) : "—"],
+            ["Failed", String(counts.failed || 0)],
+          ];
   return (
-    <ui.SettingsSection className="dirty-tasks-encoding-results" title={props.title} description={props.description}>
+    <ui.SettingsSection className="dirty-tasks-encoding-results" title={props.title} status={props.status}>
+      {props.onClose && (
+        <ui.IconButton
+          compact
+          className="dirty-tasks-encoding-close"
+          ariaLabel="Close"
+          fallback="×"
+          onClick={props.onClose}
+        />
+      )}
+      {safe && <p className="dirty-tasks-encoding-safe">{"✓ " + safe}</p>}
       {record.error && (
         <ui.StateView
           title={props.kind === "preview" ? "Planning failed" : "Encoding needs attention"}
@@ -89,10 +120,9 @@ export function Results(props: ResultsProps) {
       <div className="dirty-ui-control-row dirty-tasks-encoding-results-actions">
         {record.total > 0 && (
           <ui.Button
-            tone="quiet"
             pressed={showFiles}
             onClick={() => {
-              setShowFiles(!showFiles);
+              setFiles(!showFiles);
             }}
           >
             {showFiles ? "Hide files" : "Show files"}

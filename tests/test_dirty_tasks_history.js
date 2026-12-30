@@ -44,7 +44,6 @@ test("task tabs keep unsaved drafts, group typing, and scope shortcuts to the ac
     organization: {
       hierarchyLevels: ["{studio}"],
       approvedStrategyHash: "a".repeat(64),
-      approvedPlanDigest: "b".repeat(64),
     },
   });
   assert.deepEqual(h.visible(), ["dirty-tasks-panel-organization"]);
@@ -120,7 +119,7 @@ test("undo and redo of a strategy discard its old preview without starting a job
   h.nodes(n => n.type === "button" && text(n).startsWith("Move into folders"))[0].props.onClick();
   await h.flush();
   await h.click("+ Add folder level");
-  await h.click("Preview");
+  await h.click("Run…");
   assert(h.button("Run 1 operation…"));
   await h.select("tags");
   await h.select("organization");
@@ -178,41 +177,43 @@ test("rule edits, performance, backup and trigger undo/redo use existing seriali
   await h.click("Add rule");
   await h.advance(500);
   const rule = h.writes.at(-1).rules[0];
-  await trigger(rule.name, "schedule");
-  await h.advance(500);
   await h.select("backup");
-  await trigger("Back up library data", "scan");
+  await trigger("Back up library data", "schedule");
   await h.advance(500);
   await h.select("encoding");
   await h.shortcut("z");
   await h.advance(500);
-  assert.deepEqual(h.writes.at(-1).encoding, {});
-  assert.deepEqual(h.writes.at(-1).schedules, {});
-  assert.equal(h.writes.at(-1).backup, "scan");
-  await h.shortcut("z");
-  await h.advance(500);
-  assert.deepEqual(h.writes.at(-1).rules, []);
+  assert.deepEqual(h.writes.at(-1).rules, [], "undo on one tab leaves another tab's trigger alone");
   await h.shortcut("y");
   await h.advance(500);
   assert.equal(h.writes.at(-1).rules[0].id, rule.id);
-  await h.shortcut("y");
-  await h.advance(500);
-  assert.equal(h.writes.at(-1).schedules["encoding:" + rule.id].time, "03:00");
   const scheduleTips = () => h.nodes(n => n.props.role === "img" && n.props.title?.includes("10 minutes late")).length;
   assert.equal(scheduleTips(), 1);
+  await h.select("backup");
+  await h.shortcut("z");
+  await h.advance(500);
+  assert.equal(h.writes.at(-1).backup, "manual");
+  assert.deepEqual(h.writes.at(-1).schedules, {});
+  assert.equal(scheduleTips(), 0);
+  await h.shortcut("y");
+  await h.advance(500);
+  assert.equal(h.writes.at(-1).schedules.backup.time, "03:00");
+  assert.equal(scheduleTips(), 1);
+  await h.select("encoding");
   const menu = h.nodes(node => node.type === "ActionMenu" && node.props.ariaLabel === "Actions for " + rule.name)[0];
   menu.props.items.find(item => item.label === "Delete rule").onSelect();
   await h.flush();
+  const menus = () => h.nodes(node => node.type === "ActionMenu" && node.props.ariaLabel === menu.props.ariaLabel);
   await h.click("Delete rule");
-  assert.equal(scheduleTips(), 0, "a deleted rule loses its tooltip");
+  assert.equal(menus().length, 0);
   await h.shortcut("z");
-  assert.equal(scheduleTips(), 1, "undo restores the scheduled rule and its tooltip");
-  await h.field("Performance profile", "balanced");
+  assert.equal(menus().length, 1, "undo restores the rule");
+  await h.field("Performance profile", "sequential");
   await h.shortcut("z");
-  assert(text(h.tree).includes("PerformanceSequential"));
+  assert(text(h.tree).includes("PerformanceBalanced"));
   await h.shortcut("y");
   await h.advance(500);
-  assert.equal(h.writes.at(-1).performance.profile, "balanced");
+  assert.equal(h.writes.at(-1).performance.profile, "sequential");
   await h.select("backup");
   await h.field("Keep newest backups", "7");
   await h.advance(500);

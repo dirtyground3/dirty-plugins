@@ -29,6 +29,9 @@ func Run(mode string, request protocol.Request, root string) (any, error) {
 	if isGridMode(mode) {
 		return runGridMode(root, mode, request)
 	}
+	if isBackupMode(mode) {
+		return runBackupMode(root, mode, request)
+	}
 	if _, ok := stashDBModes[mode]; ok {
 		return runStashDB(mode, request, root, stashDBEndpoint)
 	}
@@ -57,7 +60,7 @@ func Run(mode string, request protocol.Request, root string) (any, error) {
 	result, err := storage.WithDatabase(root, func(conn *sql.Conn, path string) (any, error) {
 		switch mode {
 		case "backupDatabase":
-			return storage.Backup(conn, path)
+			return saveCopy(conn, path, request.ServerConnection)
 		case "setSettings":
 			return storage.Replace(conn, args.PluginID, args.Settings, args.ExpectedRevision)
 		case "getSettings":

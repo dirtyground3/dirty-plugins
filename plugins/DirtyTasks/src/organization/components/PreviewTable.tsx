@@ -1,8 +1,7 @@
 import { React, hub } from "../../runtime";
 import type { Operation } from "../types";
 import type { Workflow } from "../workflow";
-import { DestinationSelect } from "./DestinationSelect";
-import { ruleLabel } from "./FolderStrategy";
+import { ruleLabel } from "./RuleList";
 export function PreviewNotes({ operation }: { operation: Operation }) {
   const warnings = operation.warnings || [],
     blockedScenes = operation.blocked_scenes || [];
@@ -24,6 +23,7 @@ export function PreviewNotes({ operation }: { operation: Operation }) {
               </a>
             </React.Fragment>
           ))}
+          {operation.blocked_scenes_total && ` and ${operation.blocked_scenes_total - blockedScenes.length} more`}
         </div>
       )}
     </div>
@@ -31,8 +31,7 @@ export function PreviewNotes({ operation }: { operation: Operation }) {
 }
 export function PreviewTable({ operations, workflow }: { operations: Operation[]; workflow: Workflow }) {
   const docsCapture = hub.captureEnabled(window.location.search);
-  const { preview, overrides, busy } = workflow.state;
-  const roots = preview?.roots || [];
+  const { moveRules, renameRules } = workflow.state.draft;
   if (!operations.length) return <p className="dirty-tasks-organization-empty">No operations match this filter.</p>;
   return (
     <div className="dirty-tasks-organization-preview-table-wrap dirty-ui-table-wrap">
@@ -54,36 +53,15 @@ export function PreviewTable({ operations, workflow }: { operations: Operation[]
               <td className="dirty-tasks-organization-path">{docsCapture ? "Path hidden" : operation.source_path}</td>
               <td className="dirty-tasks-organization-path">
                 {operation.cross_source && <div className="dirty-tasks-organization-cross">Between sources</div>}
-                {docsCapture
-                  ? "Path hidden"
-                  : overrides[operation.file_id] !== preview?.overrides?.[operation.file_id]
-                    ? "Update preview to see the new path"
-                    : operation.destination_path}
-                {!docsCapture && operation.rename_rule && workflow.state.draft.renameRules.length > 1 && (
+                {docsCapture ? "Path hidden" : operation.destination_path}
+                {!docsCapture && operation.rename_rule && renameRules.length > 1 && (
                   <div className="dirty-tasks-organization-help">
-                    {"Filename: " +
-                      ruleLabel(workflow.state.draft.renameRules[operation.rename_rule - 1], operation.rename_rule - 1)}
+                    {"Filename: " + ruleLabel(renameRules[operation.rename_rule - 1], operation.rename_rule - 1)}
                   </div>
                 )}
-                {!docsCapture && operation.can_route && (
-                  <div className="dirty-tasks-organization-override">
-                    <span>
-                      {ruleLabel(
-                        workflow.state.draft.moveRules[(operation.destination_rule || 1) - 1],
-                        (operation.destination_rule || 1) - 1,
-                      )}
-                      {overrides[operation.file_id] ? " · Override" : ""}
-                    </span>
-                    {(roots.length > 1 || overrides[operation.file_id] || operation.cross_source) && (
-                      <DestinationSelect
-                        label={"Destination for file " + operation.file_id}
-                        automatic="Use rule destination"
-                        roots={roots}
-                        disabled={Boolean(busy)}
-                        value={overrides[operation.file_id] || ""}
-                        onChange={value => workflow.overrideDestination(operation.file_id, value)}
-                      />
-                    )}
+                {!docsCapture && operation.destination_rule && (
+                  <div className="dirty-tasks-organization-help">
+                    {ruleLabel(moveRules[operation.destination_rule - 1], operation.destination_rule - 1)}
                   </div>
                 )}
               </td>

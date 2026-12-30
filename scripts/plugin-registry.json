@@ -24,6 +24,9 @@
     "directory": "DirtyPlugins",
     "id": "dirtyPlugins",
     "entry": "dirtyPlugins.js",
+    "chunks": {
+      "src/components/ImportBackup.tsx": "assets/dirtyPluginsImport.js"
+    },
     "generatedImports": [
       "dirtyPlugins"
     ]

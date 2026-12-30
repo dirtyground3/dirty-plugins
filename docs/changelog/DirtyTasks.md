@@ -2,17 +2,52 @@
 
 Newest first. Each GitHub Release of DirtyTasks uses the entry that names its version.
 
-- **DirtyTasks 1.2.2:** a guide for your first visit, safer starting settings and a weekly backup.
+- **DirtyTasks 1.2.2:** a guide for your first visit, repairs you check first, safer starting settings and a weekly backup.
   - The first time you open DirtyTasks, a short guide points at the page's own buttons and explains them. The **?** beside
     the tabs opens it again.
   - **Back up library data** now runs every Monday at 03:00, also for you if you never chose a trigger in DirtyTasks.
   - A new installation keeps the newest two backups. If you already have backups, all of them are kept, new ones too,
     until you choose a number in **Keep newest backups** in the **Backup** tab.
-  - The last folder or filename rule can go without a filter. It then takes every scene the other rules left.
+  - The last folder or filename rule can go without a filter. It then takes every scene the other rules left. Only your
+    first rule starts with the StashID and Organized filters.
+  - The **Backup** tab shows the backup folder, and you choose it in the **General** tab of the DirtyPlugins settings.
   - In a new installation, moving files is off until you turn it on, and a last folder rule sends all other scenes to
     `unknown`. Encoding has two rules to start from, both disabled: one for high-bitrate videos and one for repairs.
+  - **Run…** replaces **Preview**. It still shows a preview first, and nothing changes until you start it.
+  - Repair profiles let you choose what to look for, each marked cheap or expensive: sound that browsers cannot play,
+    videos that fail to jump to a later point, a missing ending, damaged sound and damaged pictures.
+  - Repairs have two steps. The preview does the cheap checks at once. **Check** reads the other files in full, with an
+    estimate of the time, and **Repair** then repairs what was found.
+  - A repair can add a repaired copy or replace the original file. An original is deleted only after its repair passed a
+    check of every frame, and it stays if the repair may lack something.
+  - Repaired files keep their data tracks when the file type allows it.
+  - In **Encoding**, a green line tells when your original files are kept, and files have a colour for their state.
+  - The database stays small: a run saves only what changed and keeps only its results. Old previews are deleted; your
+    run history stays.
   - The list of files to encode shows the current and the new bitrate, such as **21 → ~12 Mbps**.
-  - New repair profiles use the quick check. **Every frame** is still there.
+  - Encoding runs only when you start it. A trigger or schedule that an encoding rule had before no longer does anything.
+  - Two videos that differ only in their file type, such as `clip.avi` and `clip.wmv`, no longer get the same new file name.
+  - A new file is no longer rejected for good because it could not be read for a moment. A check that got no answer
+    counts as failed instead of **No damage found**.
+  - A scene deleted from Stash no longer blocks **Make all new files primary** and **Delete all old files…** for the others.
+  - Repairs read a damaged file only once where possible, and previews of encodes and of large file moves are faster.
+    If many files would get the same name, the preview names the first scenes and counts the rest.
+  - The **Encoding** tab asks for news only while something is going on, and its messages no longer show folder paths.
+  - The filename length and separator show what was really saved.
+  - If files cannot be moved after you confirm, the window tells you why. Settings that did not load can no longer
+    overwrite the saved ones.
+  - **Balanced 1080p** uses H.265 in a new installation. **Performance** uses **Balanced** unless you chose a profile.
+  - Folder and filename rules that run by themselves are saved only once you approve their changes. Changing only the
+    name of a rule needs no approval.
+  - A wide list of files scrolls by itself and no longer makes the whole page wider than the window.
+  - In a new installation, the longest filename is automatic and `-` separates multiple values.
+  - Folder rules can **Move only primary files**, and filename rules can **Rename only primary files**. Both are off
+    until you turn them on. The scene's other files then stay as they are, and the new name has no number.
+  - A file whose filename variables are all missing really keeps its name, also when its scene has several files.
+  - A file that belongs to several scenes is no longer moved or renamed.
+  - **Update scene tags** updates only scenes with a StashID from the source. It can leave out tags that Stash doesn't
+    have yet.
+  - The **Backup** tab shows how many backups the folder holds. A backup that lacks a part you chose deletes no older one.
   - **Encoding** comes before **Catalogue**, and **Reload sources** is the last entry in the list of sources.
 
 - **DirtyTasks 1.2.1:** long lists of scenes and performers load faster. Two of the plugin's style rules made the browser

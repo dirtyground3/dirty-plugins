@@ -20,19 +20,12 @@ const help: Partial<Record<LimitKey, string>> = {
   space: "Extra space to leave free after reserving estimated output sizes. At least 64 MiB stays free.",
 };
 
-export function LimitField(props: {
-  name: LimitKey;
-  value?: number;
-  id?: string;
-  label?: string;
-  help?: string;
-  onChange(value?: number): void;
-}) {
+function LimitField(props: { name: LimitKey; value?: number; onChange(value?: number): void }) {
   const { name, value } = props;
   const { label, min, max } = spec.fields[name];
-  const id = props.id || "dirty-tasks-encoding-limit-" + name;
+  const id = "dirty-tasks-encoding-limit-" + name;
   return (
-    <ui.Field id={id} label={props.label || label} error={limitError(name, value)}>
+    <ui.Field id={id} label={label} error={limitError(name, value)}>
       <input
         id={id}
         type="number"
@@ -41,7 +34,7 @@ export function LimitField(props: {
         max={max}
         step="1"
         placeholder="Auto"
-        title={props.help || help[name]}
+        title={help[name]}
         value={value ?? ""}
         onChange={event => props.onChange(event.target.value === "" ? undefined : Number(event.target.value))}
       />
@@ -184,15 +177,16 @@ export function Performance({
         ))}
         {rules.length > 0 && <h4>Files at once per rule</h4>}
         {rules.map(rule => (
-          <LimitField
-            key={rule.id}
-            name="files"
-            id={rule.id + "-limit"}
-            label={rule.name}
-            help="A lower number keeps a heavy rule from taking every slot. It cannot raise the overall limit."
-            value={rule.maxFiles}
-            onChange={maxFiles => onRule({ ...rule, maxFiles })}
-          />
+          <React.Fragment key={rule.id}>
+            {field(
+              rule.id + "-limit",
+              rule.name,
+              rule.maxFiles ?? "",
+              count => onRule({ ...rule, maxFiles: Number(count) || undefined }),
+              [["", "Auto"], ...folderOptions],
+              "A lower number keeps a heavy rule from taking every slot. It cannot raise the overall limit.",
+            )}
+          </React.Fragment>
         ))}
       </div>
     </details>

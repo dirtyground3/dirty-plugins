@@ -1,7 +1,9 @@
 import { constants as allConstants } from "@generated/dirtyTasks.settings";
 const constants = allConstants.organization;
 import type { SceneCondition } from "../../../../DirtyPlugins/src/types";
-import type { AutomationMode, MoveRule, RenameRule, Settings, UpdateMode, Variable } from "../types";
+import { copy } from "../../encoding/domain/rules";
+import type { RunMode } from "../../execution";
+import type { MoveRule, RenameRule, Settings, UpdateMode, Variable } from "../types";
 
 export const NAME_LENGTH = constants.ruleNameLength;
 
@@ -31,10 +33,11 @@ export function filterError(rule: { condition: SceneCondition }, last: boolean) 
   return !last && !hasFilter(rule.condition) ? "Only the last rule can go without a filter." : "";
 }
 
-/** Adds a rule at the end, but above one that takes every remaining scene. */
-export function addRule<T extends { condition: SceneCondition }>(rules: T[], rule: T): T[] {
+/** Adds a rule at the end, but above one that takes every remaining scene. Only a first rule gets filters. */
+export function addRule<T extends { condition: SceneCondition }>(rules: T[], create: (first: boolean) => T): T[] {
   const last = rules[rules.length - 1];
-  return last && !hasFilter(last.condition) ? [...rules.slice(0, -1), rule, last] : [...rules, rule];
+  const index = last && !hasFilter(last.condition) ? rules.length - 1 : rules.length;
+  return [...rules.slice(0, index), create(index === 0), ...rules.slice(index)];
 }
 
 export function ruleError(rule: MoveRule, last: boolean) {
@@ -56,16 +59,17 @@ export function levelError(level: string) {
   return "";
 }
 
-function defaultFilters(): { condition: SceneCondition; requireVariables: true } {
-  return JSON.parse(JSON.stringify(constants.defaultFilters));
+function startingFilters(first: boolean): { condition: SceneCondition; requireVariables: boolean } {
+  const filters = copy(constants.defaultFilters);
+  return first ? filters : { ...filters, condition: { scene: {}, find: {}, query: "" } };
 }
 
-export function newRule(): MoveRule {
-  return { name: "", ...defaultFilters(), destinationRoot: "", hierarchyLevels: [] };
+export function newRule(first: boolean): MoveRule {
+  return { name: "", ...startingFilters(first), destinationRoot: "", hierarchyLevels: [] };
 }
 
-export function newRenameRule(): RenameRule {
-  return { name: "", ...defaultFilters(), pattern: "{title}" };
+export function newRenameRule(first: boolean): RenameRule {
+  return { name: "", ...startingFilters(first), pattern: "{title}" };
 }
 
 function parseBase(rule: Record<string, unknown> | null) {
@@ -74,6 +78,7 @@ function parseBase(rule: Record<string, unknown> | null) {
     name: typeof rule?.name === "string" ? rule.name.trim().slice(0, NAME_LENGTH) : "",
     condition: { scene: condition.scene || {}, find: condition.find || {}, query: condition.query || "" },
     ...(rule?.requireVariables === true ? { requireVariables: true } : {}),
+    ...(rule?.primaryOnly === true ? { primaryOnly: true } : {}),
   };
 }
 
@@ -97,7 +102,7 @@ function parseRenameRules(source: Record<string, unknown>): RenameRule[] {
     {
       name: "",
       condition: parseBoolean(source.renameRequireStashId, false)
-        ? JSON.parse(JSON.stringify(constants.stashIdCondition))
+        ? copy(constants.stashIdCondition)
         : { scene: {}, find: {}, query: "" },
       pattern: parseRenamePattern(source),
     },
@@ -112,13 +117,16 @@ export function parseSkippedFields(value: unknown): string[] {
   return Array.isArray(value) ? PERFORMER_FIELDS.map(([key]) => key).filter(key => value.includes(key)) : [];
 }
 
-/** An enabled action saves only once it has a source and something to update. */
-export function performerUpdateIncomplete(settings: Settings): boolean {
-  return (
-    settings.performerUpdateEnabled &&
-    (!settings.performerEndpoint || settings.performerSkippedFields.length === PERFORMER_FIELDS.length)
-  );
+/** What an enabled action still needs before it saves, if anything. */
+export function missingChoice(enabled: boolean, endpoint: string, skippedFields: string[] = []): string {
+  if (!enabled) return "";
+  if (!endpoint) return "a source";
+  return skippedFields.length === PERFORMER_FIELDS.length ? "at least one detail" : "";
 }
+export const missingSceneChoice = (settings: Settings) =>
+  missingChoice(settings.tagUpdateEnabled, settings.taggerEndpoint);
+export const missingPerformerChoice = (settings: Settings) =>
+  missingChoice(settings.performerUpdateEnabled, settings.performerEndpoint, settings.performerSkippedFields);
 
 /** Settings saved before move rules held one destination and an optional Stash ID requirement. */
 function parseMoveRules(source: Record<string, unknown>): MoveRule[] {
@@ -131,7 +139,7 @@ function parseMoveRules(source: Record<string, unknown>): MoveRule[] {
     {
       name: "",
       condition: parseBoolean(source.moveRequireStashId, false)
-        ? JSON.parse(JSON.stringify(constants.stashIdCondition))
+        ? copy(constants.stashIdCondition)
         : { scene: {}, find: {}, query: "" },
       destinationRoot: typeof source.destinationRoot === "string" ? source.destinationRoot : "",
       hierarchyLevels: legacy,
@@ -140,7 +148,7 @@ function parseMoveRules(source: Record<string, unknown>): MoveRule[] {
 }
 // Defaults and the variable menu are generated from schemas/dirtyTasks.settings.json,
 // which the Go server reads as well.
-export const DEFAULT_SETTINGS = constants.defaultSettings as Settings;
+export const DEFAULT_SETTINGS = constants.defaultSettings;
 /** What a performer update can change: [key, label]. */
 export const PERFORMER_FIELDS = constants.performerFields as unknown as [string, string][];
 // [token, label, menu group]. Order within a group is the menu order.
@@ -158,13 +166,13 @@ export function parseLevels(value: unknown): string[] {
   return value.map((item: unknown) => (typeof item === "string" ? item.trim() : "")).filter(Boolean);
 }
 
-/** @param {*} value @returns {number} */
+/** 0 follows the limit of the system Stash runs on. */
 export function parseMaxFilenameLength(value: unknown): number {
   let number;
   if (typeof value === "number" && Number.isFinite(value)) number = Math.trunc(value);
   else if (typeof value === "string" && /^[+-]?\d+$/.test(value.trim())) number = parseInt(value.trim(), 10);
   else return DEFAULT_SETTINGS.maxFilenameLength;
-  return Math.max(16, Math.min(255, number));
+  return number && Math.max(16, Math.min(255, number));
 }
 
 export function parseSeparator(value: unknown): string {
@@ -194,11 +202,11 @@ export function parseBoolean(value: unknown, fallback: boolean): boolean {
   return Boolean(value);
 }
 
-export function parseAutomationMode(value: unknown): AutomationMode {
+export function parseAutomationMode(value: unknown): RunMode {
   const mode = String(value == null ? "" : value)
     .trim()
     .toLowerCase();
-  return ["manual", "scan", "identify", "schedule"].indexOf(mode) >= 0 ? (mode as AutomationMode) : "manual";
+  return ["manual", "scan", "identify", "schedule"].indexOf(mode) >= 0 ? (mode as RunMode) : "manual";
 }
 
 export function parseApprovalHash(value: unknown): string {
@@ -226,11 +234,11 @@ export function settingsFromConfiguration(configuration: unknown): Settings {
     tagUpdateEnabled: parseBoolean(source.tagUpdateEnabled, DEFAULT_SETTINGS.tagUpdateEnabled),
     taggerEndpoint: typeof source.taggerEndpoint === "string" ? source.taggerEndpoint.trim() : "",
     tagUpdateMode: parseUpdateMode(source.tagUpdateMode),
+    tagCreateMissing: parseBoolean(source.tagCreateMissing, DEFAULT_SETTINGS.tagCreateMissing),
     performerUpdateEnabled: parseBoolean(source.performerUpdateEnabled, false),
     performerEndpoint: typeof source.performerEndpoint === "string" ? source.performerEndpoint.trim() : "",
     performerUpdateMode: parseUpdateMode(source.performerUpdateMode),
     performerSkippedFields: parseSkippedFields(source.performerSkippedFields),
     approvedStrategyHash: parseApprovalHash(source.approvedStrategyHash),
-    approvedPlanDigest: parseApprovalHash(source.approvedPlanDigest),
   };
 }

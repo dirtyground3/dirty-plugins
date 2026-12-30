@@ -18,6 +18,7 @@ function createHubHarness(options = {}) {
   let route,
     timerId = 0,
     now = 0;
+  let backupFolder = "D:\\backups";
   const timers = new Map(),
     requests = [],
     registrations = [],
@@ -168,6 +169,12 @@ function createHubHarness(options = {}) {
       settings[args.pluginId] = copy(args.settings);
       output = { settings: copy(args.settings), revision: ++revisions[args.pluginId] };
     } else if (args.mode === "backupDatabase") output = { path: "controlled/backup.sqlite3" };
+    else if (args.mode === "backupFolder" || args.mode === "setBackupFolder")
+      output = {
+        folder: (backupFolder = args.folder ?? backupFolder) || "C:\\stash",
+        chosen: Boolean(backupFolder),
+        inStash: !backupFolder,
+      };
     else if (args.mode === "migrationStatus") output = {};
     else if (args.mode === "organizationRecoveryStatus") output = { required: false };
     else if (args.mode === "getTaskSettings")

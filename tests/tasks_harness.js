@@ -49,8 +49,9 @@ function createTasksHarness(options = {}) {
     appPatch,
     now = 0,
     nextTimer = 0;
-  let settings = copy(options.settings || { rules: [], automationPaused: true });
-  let execution = copy(options.execution || { move: "manual", rename: "manual", tags: "manual", encoding: {} });
+  let jobs = 0;
+  let settings = copy(options.settings || { rules: [] });
+  let execution = copy(options.execution || { move: "manual", rename: "manual", tags: "manual" });
   let backup = copy(options.backup || {});
   const backupWrites = [];
   let preview = options.preview || null,
@@ -58,35 +59,17 @@ function createTasksHarness(options = {}) {
   let event = null;
   const timers = new Map(),
     calls = [],
+    queries = [],
     writes = [],
     dirty = [];
   const folderPickers = [];
   const notifications = [],
-    players = [],
     registrations = [],
     patches = [];
   const listeners = new Map();
   const renderer = createRenderer({
     host(node) {
-      // Video elements get a fake media element; Field and StateView render their action slots.
-      if (node.type === "video" && node.props.ref && !node.props.ref.current) {
-        const player = {
-          paused: 0,
-          cleared: 0,
-          loaded: 0,
-          pause() {
-            this.paused++;
-          },
-          removeAttribute(name) {
-            if (name === "src") this.cleared++;
-          },
-          load() {
-            this.loaded++;
-          },
-        };
-        node.props.ref.current = player;
-        players.push(player);
-      }
+      // Field and StateView render their action slots.
       if (node.type === "Field") return [node.props.action];
       if (node.type === "Dialog") return [node.props.backdrop];
       if (/^(dirty-ui-dialog )?dirty-tasks-guide/.test(node.props.className) && node.props.ref)
@@ -114,7 +97,6 @@ function createTasksHarness(options = {}) {
   };
   const ui = Object.fromEntries(
     [
-      "SettingsCard",
       "SettingsSection",
       "SettingsToggle",
       "Badge",
@@ -130,7 +112,6 @@ function createTasksHarness(options = {}) {
       "IconButton",
     ].map(name => [name, name]),
   );
-  ui.usePageTitle = () => {};
   const hub = {
     react: ui,
     notifyConfigurationChanged() {},
@@ -142,19 +123,23 @@ function createTasksHarness(options = {}) {
       panel = component;
       options.register?.(id, component);
     },
-    graphql: async () => ({
-      configuration: { general: { stashes: [], stashBoxes: [] } },
-      findScenes: {
-        count: 1,
-        filesize: 100e6,
-        scenes: [
-          { files: [{ size: 100e6, duration: 100, width: 1920, height: 1080, bit_rate: 50e6, frame_rate: 30 }] },
-        ],
-      },
-    }),
+    graphql: async query => (
+      queries.push(query),
+      {
+        configuration: { general: { stashes: [], stashBoxes: [] } },
+        findScenes: {
+          count: 1,
+          filesize: 100e6,
+          scenes: [
+            { files: [{ size: 100e6, duration: 100, width: 1920, height: 1080, bit_rate: 50e6, frame_rate: 30 }] },
+          ],
+        },
+      }
+    ),
     runPluginOperation: async (id, args) => {
       if (id !== "dirtyTasks") throw Error("Unexpected plugin ID");
-      if (args.mode === "getTaskSettings")
+      if (args.mode === "getTaskSettings") {
+        if (options.loadSettings) await options.loadSettings(args.section);
         return {
           settings: copy(
             args.section === "organization"
@@ -167,6 +152,7 @@ function createTasksHarness(options = {}) {
           ),
           revision: writes.length,
         };
+      }
       if (args.mode === "saveTaskSettings") {
         if (args.section === "execution") {
           writes.push(copy(args.settings));
@@ -180,7 +166,7 @@ function createTasksHarness(options = {}) {
         }
         if (args.section === "backup") {
           backupWrites.push(copy(args.settings));
-          backup = copy(args.settings);
+          backup = { ...backup, ...copy(args.settings) };
           return { revision: backupWrites.length };
         }
         if (args.section !== "encoding") throw Error("Unexpected settings section");
@@ -202,6 +188,8 @@ function createTasksHarness(options = {}) {
             total: 0,
             unmatched: 0,
           };
+        case "backupStatus":
+          return { path: "D:/Backups", folder: { count: 2, time: 1767225600, size: 2097152 } };
         case "organizationRecoveryStatus":
           return { required: false };
         case "listRuns":
@@ -215,9 +203,18 @@ function createTasksHarness(options = {}) {
         case "preview":
           return preview;
         case "startRun":
+          preview = null;
           return run;
+        case "startRepair":
+          return run;
+        case "cancelPreview":
+          preview = { ...preview, cancelRequested: true };
+          return { requested: true };
+        case "discardPreview":
+          preview = null;
+          return {};
         case "capabilities":
-          return { encoders: { h264: ["cpu", "nvenc"], hevc: ["cpu"] } };
+          return { encoders: { h264: ["cpu", "nvenc"], hevc: ["cpu", "nvenc"] } };
         default:
           return {};
       }
@@ -346,6 +343,7 @@ function createTasksHarness(options = {}) {
     flush,
     advance,
     calls,
+    queries,
     writes,
     backupWrites,
     dirty,
@@ -353,7 +351,6 @@ function createTasksHarness(options = {}) {
     folderPickers,
     document,
     clicked,
-    players,
     registrations,
     patches,
     timers,
@@ -395,11 +392,15 @@ function createTasksHarness(options = {}) {
     },
     async preview(value) {
       preview = value;
-      await advance(2000);
+      await this.encodingJob();
     },
     async run(value) {
       run = value;
-      await advance(2000);
+      await this.encodingJob();
+    },
+    // Stash tells every page about each step of a job.
+    async encodingJob(description = "Running plugin task: DirtyTasks: encoding: next file") {
+      await this.event({ type: "ADD", job: { id: String(++jobs), status: "RUNNING", description } });
     },
     unmount() {
       renderer.unmount();

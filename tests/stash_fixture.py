@@ -110,13 +110,10 @@ class Fixture:
     def op(self, mode, **args):
         return self.operation("dirtyTasks", mode, **{"task": "encoding", **args})
 
-    def settings(self, rules, paused=True, performance=None):
-        execution = self.op("getTaskSettings", section="execution")
-        self.op("saveTaskSettings", section="execution", expectedRevision=execution["revision"],
-                settings={**execution["settings"], "encoding": {str(r["id"]): "manual" if paused else "scan" for r in rules}})
+    def settings(self, rules, performance=None):
         revision = self.op("getTaskSettings", section="encoding")["revision"]
         return self.op("saveTaskSettings", section="encoding", expectedRevision=revision,
-                       settings={"rules": rules, "automationPaused": paused, "performance": performance or {}})
+                       settings={"rules": rules, "performance": performance or {}})
 
     def scan(self):
         self.gql("mutation($input:ScanMetadataInput!){metadataScan(input:$input)}", {"input": {"paths": [str(self.root / "media")], "scanGenerateCovers": False}})

@@ -11,7 +11,8 @@ import (
 )
 
 // testdata/encoding_digests.json holds the hashes of rules saved before 1.2.0.
-// Existing completed outputs, quality searches and runs are found by them.
+// Existing completed outputs and quality searches are found by them. The digest of a
+// rule set is of its rules without the triggers they once had; it is compared, never looked up.
 func TestEncodingDigestsMatchSavedRecords(t *testing.T) {
 	raw, err := os.ReadFile("testdata/encoding_digests.json")
 	if err != nil {

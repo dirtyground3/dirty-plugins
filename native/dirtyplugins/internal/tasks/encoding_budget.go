@@ -125,7 +125,7 @@ func selectEncodingBatch(operations []*encodingOperation, limits encodingLimits,
 			continue
 		}
 		if op.Identity == nil || op.Media == nil || len(op.Dimensions) != 2 || op.Identity.Size < 0 {
-			op.Status, op.Reason = runFailed, "Preview lacks source information. Run Preview again."
+			op.Status, op.Reason = runFailed, "Preview lacks source information. Press Run… again."
 			continue
 		}
 		keys := limits.fileLimits(op)
@@ -134,6 +134,16 @@ func selectEncodingBatch(operations []*encodingOperation, limits encodingLimits,
 			available = available && counts[key] < key.count
 		}
 		if !available {
+			continue
+		}
+		if op.CheckOnly { // writes nothing
+			for _, key := range keys {
+				counts[key]++
+			}
+			batch = append(batch, op)
+			if len(batch) == limits.Files {
+				break
+			}
 			continue
 		}
 		disk := string(op.Identity.Device)

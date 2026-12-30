@@ -82,10 +82,13 @@ func (c checkCache) save(checks []check) error {
 	})
 }
 
-// identity hashes a value's compact ASCII JSON with sorted keys. Saved checks are
-// found by it, so the text must not change.
-func identity(value any) string {
-	encoded, _ := protocol.JSON(value, true)
+// digest hashes the compact ASCII JSON of strings, lists and maps, with sorted keys. Saved checks,
+// completed outputs, quality searches and rule sets are found by it, so the text must not change.
+func digest(value any) string {
+	encoded, err := protocol.JSON(value, true)
+	if err != nil {
+		panic(err)
+	}
 	sum := sha256.Sum256(encoded)
 	return hex.EncodeToString(sum[:])
 }

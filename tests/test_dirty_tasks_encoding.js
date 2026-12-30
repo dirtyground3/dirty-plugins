@@ -24,7 +24,7 @@ assert.deepEqual(
   ]),
   [
     ["Re-encode high-bitrate", false, "Bitrate > 20 Mbps", "Smaller files"],
-    ["Repair damaged videos", false, "All scenes", "Repair"],
+    ["Find and repair damaged videos", false, "All scenes", "Repair"],
   ],
 );
 assert.equal(a.findProfile(fresh.rules[1].profile, fresh.profiles).check, "quick", "repairs check the keyframes only");
@@ -58,7 +58,7 @@ assert.equal(check(profile), "", "profiles without a quality use their custom bi
   const plan = changes => a.planKey({ ...value, ...changes });
   assert.equal(plan({ profiles: [{ ...own, name: "Renamed" }] }), a.planKey(value));
   assert.equal(plan({ rules: [{ ...value.rules[0], maxFiles: 1 }] }), a.planKey(value));
-  assert.notEqual(plan({ profiles: [{ ...own, codec: "hevc" }] }), a.planKey(value));
+  assert.notEqual(plan({ profiles: [{ ...own, codec: "h264" }] }), a.planKey(value));
   assert.notEqual(plan({ rules: [{ ...value.rules[0], profile: "profile-smaller" }] }), a.planKey(value));
 }
 {
@@ -112,6 +112,7 @@ assert.equal(rulesApi.timeLeft(45), "less than a minute left");
 assert.equal(rulesApi.timeLeft(25 * 60 + 10), "about 25 min left");
 assert.equal(rulesApi.timeLeft(3 * 3600 + 5 * 60), "about 3 h 5 min left");
 assert.equal(rulesApi.timeLeft(2 * 3600), "about 2 h left");
+assert.equal(rulesApi.duration(80 * 3600), "about 3 days");
 const hd = { size: 100e6, duration: 100, width: 1920, height: 1080, bit_rate: 50e6, frame_rate: 30 };
 const balanced = { action: "reencode", codec: "h264", quality: "balanced" };
 assert.equal(
@@ -172,12 +173,18 @@ assert.equal(repair.quality, "balanced");
 for (const key of ["audio", "fps", "bits", "level", "options"])
   assert(!(key in repair), key + " has no use in a repair");
 assert.equal(check(repair), "");
-assert.equal(a.actionSummary(repair), "Repair · re-encodes only what stays damaged");
+assert.equal(a.actionSummary(repair), "Repair · all checks, every frame · adds a repaired copy");
 assert(!("check" in repair) && !("direct" in repair));
 const quick = a.normalize({ profiles: [{ ...repair, check: "quick", direct: true }] }).profiles[0];
-assert.equal(a.actionSummary(quick), "Repair · quick check · re-encodes what is damaged");
-const video = a.normalize({ profiles: [{ ...quick, action: "reencode" }] }).profiles[0];
-assert(!("check" in video) && !("direct" in video));
+assert.equal(a.actionSummary(quick), "Repair · all checks · adds a repaired copy");
+const some = checks => a.normalize({ profiles: [{ ...quick, skipChecks: checks }] }).profiles[0];
+assert.equal(JSON.stringify(some(["picture", "other", "audio"]).skipChecks), '["audio","picture"]');
+assert.equal(a.actionSummary(some(["picture", "audio"])), "Repair · 3 cheap checks · adds a repaired copy");
+assert.equal(a.actionSummary(some(["sound", "jumps"])), "Repair · 3 of 5 checks · adds a repaired copy");
+for (const none of [[], "sound", ["other"]]) assert(!("skipChecks" in some(none)));
+assert.match(check(some(["sound", "jumps", "ending", "audio", "picture"])), /at least one check/);
+const video = a.normalize({ profiles: [{ ...some(["sound"]), action: "reencode" }] }).profiles[0];
+assert(!("check" in video) && !("direct" in video) && !("skipChecks" in video));
 assert.equal(rulesApi.fileSaving(repair, hd), 0);
 // The list shows the bitrate that the filter used, which includes the sound, next to the expected one.
 const planned = {
@@ -195,7 +202,7 @@ assert.equal(
 );
 assert.equal(rulesApi.bitrateChange({ ...planned, convert: true, mbps: 4.2 }), "4.2 Mbps (original bitrate)");
 assert.equal(rulesApi.bitrateChange({ ...planned, media: undefined }), "~12 Mbps", "an unknown bitrate is left out");
-assert.equal(rulesApi.repairSummary({ status: "ready" }), "Checked when run");
+assert.equal(rulesApi.repairSummary({ status: "ready" }), "Not checked yet");
 assert.equal(rulesApi.repairSummary({ status: "completed" }), "Copied into a clean file");
 assert.equal(rulesApi.repairSummary({ status: "unchanged" }), "Nothing to repair");
 assert.equal(rulesApi.repairSummary({ status: "completed", remade: "audio" }), "Audio re-encoded");
@@ -251,10 +258,10 @@ const visual = Object.assign(a.newProfile(), {
 });
 assert.equal(check(visual), "");
 assert.match(check(Object.assign({}, visual, { vmaf: 80 })), /visual quality target/);
-assert.equal(a.actionSummary(visual), "Reencode · H.264 · visual match VMAF 95");
+assert.equal(a.actionSummary(visual), "Reencode · H.265 · visual match VMAF 95");
 assert.equal(
   a.targetMbps(Object.assign({}, visual, { vmaf: 97 }), 1920, 1080),
-  8,
+  5,
   "visual estimates follow the nearest preset",
 );
 assert.match(

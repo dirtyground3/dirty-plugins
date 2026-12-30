@@ -21,7 +21,7 @@ function setup(options = {}) {
     configurePlugin: async settings => {
       writes.push(settings);
       events.push("save");
-      if (options.save) await options.save(settings);
+      if (options.save) return options.save(settings);
     },
     runPreview:
       options.preview ||
@@ -48,14 +48,14 @@ const rename = pattern => [{ name: "", condition: { scene: {}, find: {}, query: 
   const h = setup(),
     w = h.workflow;
   await w.load();
-  assert.equal(w.dirty(), false);
+  assert.equal(w.strategyDirty(), false);
   w.changed({ renameEnabled: true, renameRules: rename("  {title}  ") });
-  assert.equal(w.dirty(), true);
+  assert.equal(w.strategyDirty(), true);
   assert.equal(h.writes.length, 0);
   await w.generatePreview();
   assert.equal(h.writes.length, 0, "preview never persists a draft");
   assert.equal(w.state.draft.renameRules[0].pattern, "{title}");
-  assert.equal(w.dirty(), true);
+  assert.equal(w.strategyDirty(), true);
   w.openConfirmation();
   assert.equal(w.state.confirming, true);
   w.view({ confirming: false });
@@ -65,7 +65,7 @@ const rename = pattern => [{ name: "", condition: { scene: {}, find: {}, query: 
   await apply;
   assert.deepEqual(h.events, ["save", "queue"]);
   assert.deepEqual(h.queued[0], { hash: "a".repeat(64), digest: "b".repeat(64) });
-  assert.equal(w.dirty(), false);
+  assert.equal(w.strategyDirty(), false);
   assert.equal(w.state.preview, null);
   assert.equal(w.state.confirming, false);
   assert.match(w.state.status, /Queued as Stash job 123/);
@@ -92,7 +92,7 @@ const rename = pattern => [{ name: "", condition: { scene: {}, find: {}, query: 
   assert.equal(secondTab.workflow.state.confirming, false, "a new preview requires a new confirmation");
   assert.equal(secondTab.workflow.state.preview.plan_digest, "3".repeat(64));
 
-  const isolated = setup({ settings: { tagUpdateEnabled: false } });
+  const isolated = setup({ settings: { moveEnabled: true, tagUpdateEnabled: false } });
   isolated.workflow.changed({ renameRules: rename("{title}") });
   const loadingPlan = isolated.workflow.generatePreview();
   isolated.workflow.changed({ tagUpdateEnabled: true, taggerEndpoint: "https://example.test/graphql" }, false);
@@ -107,31 +107,29 @@ const rename = pattern => [{ name: "", condition: { scene: {}, find: {}, query: 
   assert.equal(isolated.workflow.strategyDirty(), false);
   assert.equal(isolated.workflow.state.draft.taggerEndpoint, "https://example.test/graphql");
 
-  const automation = setup({ settings: { automationMode: "scan" } });
+  const automation = setup({ settings: { moveEnabled: true, automationMode: "scan" } });
   await automation.workflow.generatePreview();
   await automation.workflow.applyPlan(false);
   assert.equal(automation.writes[0].approvedStrategyHash, "a".repeat(64));
-  assert.equal(automation.writes[0].approvedPlanDigest, "b".repeat(64));
   assert.equal(automation.queued.length, 0);
-  assert.match(automation.workflow.state.status, /Scheduled organization actions are approved/);
-  automation.workflow.changed({ automationMode: "generate" }, false);
+  assert.match(automation.workflow.state.status, /Automatic runs are approved/);
+  automation.workflow.changed({ automationMode: "identify" }, false);
   assert.ok(automation.workflow.state.preview);
   assert.equal(automation.workflow.state.draft.approvedStrategyHash, "a".repeat(64));
   automation.workflow.changed({ tagUpdateEnabled: true, taggerEndpoint: "https://stashdb.org/graphql" }, false);
   assert.ok(automation.workflow.state.preview, "tag settings preserve the reviewed file plan");
   assert.equal(automation.workflow.state.draft.approvedStrategyHash, "a".repeat(64));
   await automation.workflow.applyPlan(false);
-  assert.equal(automation.writes[1].automationMode, "generate");
+  assert.equal(automation.writes[1].automationMode, "identify");
   automation.workflow.changed({ renameRules: rename("new") });
   assert.equal(automation.workflow.state.preview, null);
-  assert.equal(automation.workflow.state.draft.approvedPlanDigest, "");
+  assert.equal(automation.workflow.state.draft.approvedStrategyHash, "");
   const original = automation.workflow.state.savedSettings;
   automation.workflow.updateLevel(0, "{title} - test", 0);
   automation.workflow.changed({ renameRules: rename(original.renameRules[0].pattern) });
   assert.equal(automation.workflow.state.draft.approvedStrategyHash, "", "a partial revert still needs approval");
   automation.workflow.updateLevel(0, original.moveRules[0].hierarchyLevels[0], 0);
   assert.equal(automation.workflow.state.draft.approvedStrategyHash, original.approvedStrategyHash);
-  assert.equal(automation.workflow.state.draft.approvedPlanDigest, original.approvedPlanDigest);
   assert.equal(automation.workflow.strategyDirty(), false);
   automation.workflow.updateLevel(0, "{title}/test", 0);
   assert.equal(automation.workflow.strategyDirty(), false, "a rejected character never changes the strategy");
@@ -143,23 +141,61 @@ const rename = pattern => [{ name: "", condition: { scene: {}, find: {}, query: 
 
   const replacing = deferred();
   const pending = setup({ settings: original, save: () => replacing.promise });
+  pending.workflow.setRunMode("manual");
   pending.workflow.changed({ renameRules: rename("new strategy") });
   const replacement = pending.workflow.saveStrategy();
+  pending.workflow.setRunMode("scan");
   pending.workflow.changed({ renameRules: rename(original.renameRules[0].pattern) });
   assert.equal(pending.workflow.state.draft.approvedStrategyHash, original.approvedStrategyHash);
   replacing.resolve();
   await replacement;
   assert.equal(pending.workflow.state.draft.approvedStrategyHash, "", "a new save supersedes the old approval");
-  assert.equal(pending.workflow.state.draft.approvedPlanDigest, "");
   assert.equal(pending.workflow.strategyDirty(), true);
   pending.workflow.changed({ renameRules: rename("new strategy") });
   assert.equal(pending.workflow.strategyDirty(), false);
   assert.equal(pending.workflow.state.draft.approvedStrategyHash, "", "reverting cannot grant a new approval");
-  const unapproved = setup({ settings: { automationMode: "scan" } });
-  await unapproved.workflow.generatePreview();
-  unapproved.workflow.view({ approve: false });
-  await unapproved.workflow.applyPlan(true);
-  assert.equal(unapproved.writes[0].approvedStrategyHash, "");
+
+  // A name only labels a rule: it saves like any edit and leaves the approval as it is.
+  const labelled = setup({ settings: { ...original, automationMode: "scan" } });
+  await labelled.workflow.load();
+  const named = rules => rules.map(rule => ({ ...rule, name: "Another name" }));
+  labelled.workflow.changed({ moveRules: named(original.moveRules), renameRules: named(original.renameRules) });
+  assert.equal(labelled.workflow.strategyDirty(), true);
+  assert.equal(labelled.workflow.needsApproval(), false);
+  await labelled.workflow.saveStrategy();
+  assert.equal(labelled.writes[0].moveRules[0].name, "Another name");
+  assert.equal(labelled.writes[0].approvedStrategyHash, original.approvedStrategyHash);
+  labelled.workflow.changed({ renameRules: rename("{title} other") });
+  assert.equal(labelled.workflow.needsApproval(), true, "what a rule does still needs one");
+
+  // Rules that run by themselves are never saved without their approval.
+  const scanned = { ...original, automationMode: "scan" };
+  const guarded = setup({ settings: scanned }),
+    g = guarded.workflow;
+  g.changed({ renameRules: rename("changed") });
+  assert.equal(g.needsApproval(), true);
+  await g.saveStrategy();
+  assert.equal(guarded.writes.length, 0, "Save asks for a preview instead of saving");
+  assert.equal(g.state.previewNeeded, true);
+  await g.previewForApproval();
+  assert.equal(g.state.previewNeeded, false);
+  assert.equal(guarded.writes.length, 0);
+  await g.saveStrategy();
+  assert.equal(g.state.confirming, true, "with a preview, Save goes straight to the approval");
+  assert.equal(guarded.writes.length, 0);
+  await g.applyPlan(true);
+  assert.equal(guarded.writes.length, 1);
+  assert.equal(guarded.writes[0].approvedStrategyHash, "a".repeat(64), "running saves the approval too");
+  assert.equal(guarded.queued.length, 1);
+  assert.equal(g.needsApproval(), false);
+  g.changed({ moveEnabled: false, renameEnabled: false });
+  assert.equal(g.needsApproval(), false, "rules that are switched off can be saved without a preview");
+  await g.saveStrategy();
+  assert.equal(guarded.writes.length, 2);
+  const outdated = setup({ settings: { ...scanned, approvedStrategyHash: "f".repeat(64) } });
+  assert.equal(outdated.workflow.needsApproval(), false);
+  await outdated.workflow.generatePreview();
+  assert.equal(outdated.workflow.needsApproval(), true, "an approval of other rules does not count");
 
   const save = deferred(),
     saving = setup({ save: () => save.promise });
@@ -172,7 +208,7 @@ const rename = pattern => [{ name: "", condition: { scene: {}, find: {}, query: 
   await pendingSave;
   assert.equal(saving.workflow.state.draft.renameRules[0].pattern, "second");
   assert.equal(saving.workflow.state.savedSettings.renameRules[0].pattern, "first");
-  assert.equal(saving.workflow.dirty(), true);
+  assert.equal(saving.workflow.strategyDirty(), true);
   const result = deferred(),
     previewing = setup({ preview: () => result.promise });
   const pendingPreview = previewing.workflow.generatePreview();
@@ -191,9 +227,45 @@ const rename = pattern => [{ name: "", condition: { scene: {}, find: {}, query: 
     loading = setup({ load: () => load.promise });
   const pendingLoad = loading.workflow.load();
   await loading.workflow.generatePreview();
-  load.resolve({ renamePattern: "stale load" });
+  assert.ok(loading.workflow.state.preview);
+  load.resolve({ renamePattern: "stored" });
   await pendingLoad;
-  assert.notEqual(loading.workflow.state.draft.renameRules[0].pattern, "stale load");
+  assert.equal(loading.workflow.state.draft.renameRules[0].pattern, "stored");
+  assert.equal(loading.workflow.state.preview, null, "a plan for other rules than the stored ones cannot be approved");
+
+  // Another page saved since; what was edited here while it loaded stays on top.
+  const newer = deferred(),
+    rebased = setup({ settings: { moveEnabled: true, renameRules: rename("old") }, load: () => newer.promise });
+  const rebasing = rebased.workflow.load();
+  rebased.workflow.changed({ multiValueSeparator: "_" });
+  newer.resolve({ moveEnabled: true, renameEnabled: true, renameRules: rename("saved elsewhere") });
+  await rebasing;
+  const merged = rebased.workflow.state;
+  assert.deepEqual(
+    [merged.draft.renameRules[0].pattern, merged.draft.renameEnabled, merged.draft.multiValueSeparator],
+    ["saved elsewhere", true, "_"],
+  );
+  assert.equal(merged.savedSettings.renameRules[0].pattern, "saved elsewhere");
+  assert.equal(rebased.workflow.strategyDirty(), true);
+
+  // The server corrects values, so the page shows what was stored, but never over an edit made meanwhile.
+  const correcting = deferred(),
+    corrected = setup({ save: () => correcting.promise });
+  corrected.workflow.changed({ maxFilenameLength: 5, multiValueSeparator: "", renameRules: rename("{title}") });
+  const correction = corrected.workflow.saveStrategy();
+  corrected.workflow.changed({ renameRules: rename("{date}") });
+  corrected.workflow.changed({ tagCreateMissing: false }, false);
+  correcting.resolve({ settings: { ...corrected.writes[0], maxFilenameLength: 16, multiValueSeparator: "-" } });
+  await correction;
+  const shown = corrected.workflow.state.draft;
+  assert.deepEqual(
+    [shown.maxFilenameLength, shown.multiValueSeparator, shown.renameRules[0].pattern, shown.tagCreateMissing],
+    [16, "-", "{date}", false],
+  );
+  assert.equal(corrected.workflow.state.savedSettings.renameRules[0].pattern, "{title}");
+  assert.equal(corrected.workflow.strategyDirty(), true);
+  corrected.workflow.changed({ renameRules: rename("{title}") });
+  assert.equal(corrected.workflow.strategyDirty(), false, "nothing else is unsaved");
 
   for (const phase of ["save", "preview", "apply"]) {
     const wait = deferred(),
@@ -225,8 +297,8 @@ const rename = pattern => [{ name: "", condition: { scene: {}, find: {}, query: 
   staleSave.resolve();
   await pendingApply;
   assert.equal(edited.queued.length, 0);
-  assert.equal(edited.workflow.dirty(), true);
-  assert.match(edited.workflow.state.status, /Generate a new preview/);
+  assert.equal(edited.workflow.strategyDirty(), true);
+  assert.match(edited.workflow.state.status, /Press Run… again/);
   const conflict = setup({
     save: () => {
       throw Error("revision conflict");
@@ -246,7 +318,7 @@ const rename = pattern => [{ name: "", condition: { scene: {}, find: {}, query: 
   await failedQueue.workflow.generatePreview();
   failedQueue.workflow.openConfirmation();
   await failedQueue.workflow.applyPlan(true);
-  assert.equal(failedQueue.workflow.dirty(), false);
+  assert.equal(failedQueue.workflow.strategyDirty(), false);
   assert.ok(failedQueue.workflow.state.preview);
   assert.equal(failedQueue.workflow.state.confirming, true);
   assert.match(failedQueue.workflow.state.error, /stale plan/);

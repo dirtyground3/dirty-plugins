@@ -59,10 +59,6 @@ func perform(conn *sql.Conn, path string, connection *stash.Connection, plan Pla
 			record(action, result, err)
 		}
 	}
-	if rules := encodingActionIDs(plan.Actions); len(rules) > 0 {
-		result, err := (encodingStore{conn, connection}).encodingAutomation(plan, rules, log)
-		record("encoding", result, err)
-	}
 	return results, failures
 }
 
@@ -142,24 +138,15 @@ func operation(mode string, args taskArgs, request protocol.Request, log io.Writ
 		}
 	case "migrationStatus":
 		return func(conn *sql.Conn, _ string) (any, error) {
-			status, err := migrationNotice(conn, false)
-			if err != nil {
-				return nil, err
-			}
-			if first, err := firstVisit(conn); err != nil || !first {
-				return status, err
-			}
-			status["guide"] = true
-			return status, nil
+			first, err := firstVisit(conn)
+			return map[string]any{"guide": first}, err
 		}
-	case "dismissMigrationNotice":
-		return func(conn *sql.Conn, _ string) (any, error) { return migrationNotice(conn, true) }
 	case "closeGuide":
 		return func(conn *sql.Conn, _ string) (any, error) {
 			return true, storage.PutMetadata(conn, settingsNamespace, guideClosed, true)
 		}
 	case "backupStatus":
-		return func(conn *sql.Conn, _ string) (any, error) { return backupStatus(conn) }
+		return func(conn *sql.Conn, _ string) (any, error) { return backupView(conn, connection) }
 	case "organizationRecoveryStatus":
 		return func(conn *sql.Conn, _ string) (any, error) {
 			found, err := interruptedOrganization(conn, connection)
@@ -190,11 +177,15 @@ func automation(conn *sql.Conn, path string, connection *stash.Connection, args 
 	}
 	var plan Plan
 	if key := args.Source; key != "" {
-		source, scenes, found, err := take(conn, key)
+		source, recorded, found, err := take(conn, key)
 		if err != nil || !found {
 			return map[string]any{"skipped": "nothing recorded"}, err
 		}
-		if scenes, err = existingScenes(connection, scenes); err != nil {
+		scenes, err := existingScenes(connection, recorded)
+		if err != nil {
+			for _, id := range recorded { // the next Scan takes them
+				err = errors.Join(err, recordEdit(conn, id))
+			}
 			return nil, err
 		}
 		plan = Plan{Trigger: source.trigger, JobID: source.id, StartTime: source.startTime, Scenes: scenes}

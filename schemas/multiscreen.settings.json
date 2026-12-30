@@ -231,7 +231,6 @@
   "sections": [
     {
       "title": "Grid",
-      "description": "Rows and columns are chosen in the player's edit mode.",
       "settings": [
         "rows",
         "columns",
@@ -243,7 +242,6 @@
     },
     {
       "title": "Scenes",
-      "description": "Which scene each pane plays next.",
       "settings": [
         "sceneOrder",
         "spreadScenes",

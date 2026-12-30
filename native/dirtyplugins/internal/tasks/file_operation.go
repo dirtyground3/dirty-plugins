@@ -23,7 +23,7 @@ func sourceFingerprint(path string) (fileFingerprint, error) {
 	if !info.Mode().IsRegular() {
 		return fileFingerprint{}, errors.New("source is not a regular file")
 	}
-	volume, file, err := fileIdentity(path)
+	volume, file, _, err := fileIdentity(path)
 	if err != nil {
 		return fileFingerprint{}, err
 	}
@@ -76,22 +76,21 @@ type blockedScene struct {
 // Routing fields are present only when a folder rule matched, including
 // cross_source=false for a move within the current source.
 type routing struct {
-	CanRoute        bool `json:"can_route"`
 	DestinationRule int  `json:"destination_rule"`
 	CrossSource     bool `json:"cross_source"`
 }
 
 type fileOperation struct {
 	SceneID             string          `json:"scene_id"`
-	SceneTitle          string          `json:"scene_title"`
+	SceneTitle          string          `json:"-"`
 	FileID              string          `json:"file_id"`
-	Source              string          `json:"source"`
+	Source              string          `json:"-"`
 	SourcePath          string          `json:"source_path"`
-	SourceBasename      string          `json:"source_basename"`
-	Fingerprint         fileFingerprint `json:"source_fingerprint,omitzero"`
-	DestinationRoot     string          `json:"destination_root"`
-	DestinationFolder   string          `json:"destination_folder"`
-	DestinationBasename string          `json:"destination_basename"`
+	SourceBasename      string          `json:"-"`
+	Fingerprint         fileFingerprint `json:"-"`
+	DestinationRoot     string          `json:"-"`
+	DestinationFolder   string          `json:"-"`
+	DestinationBasename string          `json:"-"`
 	DestinationPath     string          `json:"destination_path"`
 	*routing
 	RenameRule    int            `json:"rename_rule,omitempty"`
@@ -99,6 +98,7 @@ type fileOperation struct {
 	Status        string         `json:"status"`
 	Warnings      []string       `json:"warnings"`
 	BlockedScenes []blockedScene `json:"blocked_scenes,omitzero"`
+	BlockedTotal  int            `json:"blocked_scenes_total,omitempty"` // when only the first are listed
 }
 
 func (op *fileOperation) crossesSources() bool { return op.routing != nil && op.CrossSource }
@@ -119,10 +119,8 @@ type planSummary struct {
 }
 
 type organizationPlan struct {
-	StrategyHash string            `json:"strategy_hash"`
-	PlanDigest   string            `json:"plan_digest"`
-	Roots        []string          `json:"roots"`
-	Overrides    map[string]string `json:"overrides"`
+	StrategyHash string `json:"strategy_hash"`
+	PlanDigest   string `json:"plan_digest"`
 	// Settings are the normalized draft; the panel adopts them after a preview.
 	Settings   organizationSettings `json:"settings"`
 	Total      int                  `json:"total"`

@@ -1,10 +1,10 @@
 import { constants as allConstants } from "@generated/dirtyTasks.settings";
 const constants = allConstants.encoding;
+import type { SceneCondition } from "../../../../DirtyPlugins/src/types";
 import { extrasProblem } from "./extras";
 import type {
   FileOperation,
   AudioMode,
-  Condition,
   Profile,
   Quality,
   Recipe,
@@ -14,6 +14,7 @@ import type {
   Sample,
   Option,
   LimitKey,
+  RepairCheck,
 } from "../types";
 export const performanceSpec = constants.performance;
 export const limitKeys = Object.keys(performanceSpec.fields) as LimitKey[];
@@ -56,19 +57,27 @@ export const AUDIO_HELP: Record<AudioMode, string> = {
 };
 
 export const REPAIR_HELP =
-  "Checks each whole video for damage and skips healthy ones. A damaged one is copied into a clean file without losing quality. Only what is still damaged, the video or the audio, is re-encoded. Missing parts cannot be brought back.";
-export const CHECKS: Option[] = [
-  ["quick", "Quick · keyframes only"],
+  "Finds videos with the problems you choose and skips healthy ones. A damaged video is copied into a clean file without losing quality. Only what a copy cannot fix, the video or the audio, is re-encoded. Missing parts cannot be brought back.";
+export const REPAIR_CHECKS = constants.repairChecks as {
+  value: RepairCheck;
+  label: string;
+  cost: string;
+  help: string;
+}[];
+export const checksFor = (rule: Pick<Recipe, "skipChecks">, check: RepairCheck) => !rule.skipChecks?.includes(check);
+export const PICTURE_CHECKS: Option[] = [
+  ["quick", "Key pictures"],
   ["", "Every frame"],
 ];
-export const CHECK_HELP =
-  "Quick decodes all the audio but only the keyframes of the video, usually one every few seconds. It is often several times faster and still finds videos that were cut off, but can miss small damage.";
-export const REPAIR_STARTS: Option[] = [
-  ["", "Copy first"],
-  ["direct", "Re-encode right away"],
+export const PICTURE_HELP =
+  "Key pictures are the complete pictures in a video, usually one every few seconds. Checking only those is many times faster but can miss small damage.";
+export const REPAIR_RESULTS: Option[] = [
+  ["", "Add a repaired copy"],
+  ["replace", "Replace the original file"],
 ];
-export const REPAIR_START_HELP =
-  "Copying takes seconds, keeps the quality and is often enough. Re-encoding right away saves that attempt and its check when you know that copying does not help.";
+export const REPLACE_HELP =
+  "When the run ends, each original whose repair passed a check of every frame is deleted, or moved to Stash's trash folder if you set one.";
+export const DIRECT_HELP = "Skips the lossless copy that a repair tries first. Turn it on when that copy did not help.";
 /** A file's current Mbps with its sound, which is what Stash shows and filters by. Planning uses the video's alone. */
 export const fileMbps = ({ identity, media }: Pick<FileOperation, "identity" | "media">) =>
   !media ? 0 : (identity && media.duration ? (identity.size * 8) / media.duration : media.bitrate) / 1e6;
@@ -85,7 +94,14 @@ export function bitrateChange(op: FileOperation) {
 export function repairSummary(op: { status: string; remade?: string }) {
   if (op.remade)
     return (op.remade === "both" ? "Video and audio" : op.remade === "video" ? "Video" : "Audio") + " re-encoded";
-  return { completed: "Copied into a clean file", unchanged: "Nothing to repair" }[op.status] || "Checked when run";
+  return (
+    {
+      completed: "Copied into a clean file",
+      unchanged: "Nothing to repair",
+      found: "Needs a repair",
+      repaired: "Repaired",
+    }[op.status] || "Not checked yet"
+  );
 }
 export const LEVEL_HELP =
   "Raises quiet videos and lowers loud ones to a similar volume. Quiet and loud moments keep their difference. Videos that are already level are skipped or keep their audio.";
@@ -166,15 +182,14 @@ export function normalize(value: Partial<SettingsValue>): SettingsValue {
     schemaVersion: 1,
     performance: { profile: performanceSpec.defaultProfile, ...value.performance },
     profiles: (Array.isArray(value.profiles) ? value.profiles : DEFAULT_PROFILES).map(fitRecipe),
-    rules: list.map(({ trigger: _trigger, ...rule }) => fitCondition(rule)),
-    automationPaused: value.automationPaused !== false,
+    rules: list.map(fitCondition),
   };
 }
 
 /** The scene filter editor's All scenes flag is an empty filter here. */
 function fitCondition(rule: Rule): Rule {
   if (!rule.condition || !("all" in rule.condition)) return rule;
-  const { all: _all, ...condition } = rule.condition as Condition & { all?: boolean };
+  const { all: _all, ...condition } = rule.condition;
   return { ...rule, condition };
 }
 
@@ -193,8 +208,19 @@ export function fitRecipe(profile: Profile): Profile {
     const { check: _check, ...rest } = next;
     next = rest;
   }
+  if ("skipChecks" in next) {
+    const { skipChecks: chosen, ...rest } = next;
+    const skipChecks = REPAIR_CHECKS.map(check => check.value).filter(
+      check => next.action === "repair" && Array.isArray(chosen) && chosen.includes(check),
+    );
+    next = skipChecks.length ? { ...rest, skipChecks } : rest;
+  }
   if ("direct" in next && (next.action !== "repair" || next.direct !== true)) {
     const { direct: _direct, ...rest } = next;
+    next = rest;
+  }
+  if ("replace" in next && (next.action !== "repair" || next.replace !== true)) {
+    const { replace: _replace, ...rest } = next;
     next = rest;
   }
   if (next.action === "repair") {
@@ -294,6 +320,8 @@ function recipeError(r: Recipe): string {
   if (r.audio != null && (r.action !== "reencode" || !(r.audio in AUDIO_HELP)))
     return "choose what happens to the audio.";
   if (r.level != null && (typeof r.level !== "boolean" || r.audio === "keep")) return "check Level volume.";
+  if (r.action === "repair" && !REPAIR_CHECKS.some(check => checksFor(r, check.value)))
+    return "turn on at least one check.";
   if (r.speed != null && !SPEEDS.some(item => item[0] === r.speed)) return "choose an encoding speed.";
   if (r.fps != null && !FRAME_RATES.some(item => Number(item[0]) === r.fps)) return "choose a frame rate limit.";
   if (r.bits != null && r.bits !== 8 && !(r.bits === 10 && r.codec === "hevc"))
@@ -602,14 +630,16 @@ export function describeCriterion(
     : label + ": " + formatValue(type, value);
 }
 
-export function timeLeft(seconds: number): string {
-  if (seconds < 60) return "less than a minute left";
+export function duration(seconds: number): string {
+  if (seconds < 60) return "less than a minute";
   let minutes = Math.round(seconds / 60);
-  if (minutes < 60) return "about " + minutes + " min left";
+  if (minutes < 60) return "about " + minutes + " min";
   let hours = Math.floor(minutes / 60),
     rest = minutes % 60;
-  return "about " + hours + " h" + (rest ? " " + rest + " min" : "") + " left";
+  if (hours >= 48) return "about " + Math.round(minutes / 1440) + " days";
+  return "about " + hours + " h" + (rest ? " " + rest + " min" : "");
 }
+export const timeLeft = (seconds: number) => duration(seconds) + " left";
 
 export function braces(text: string): string {
   let quoted = false,
@@ -641,7 +671,7 @@ export function queryCriteria(query?: string): Criterion[] {
     .filter(criterion => criterion && typeof criterion.type === "string");
 }
 
-export function filterSummary(condition: Condition, hideNames?: boolean): string {
+export function filterSummary(condition: SceneCondition, hideNames?: boolean): string {
   let labels = queryCriteria(condition.query).map(c =>
     describeCriterion(c.type, c.modifier, c.value, Boolean(hideNames)),
   );
@@ -660,13 +690,23 @@ export function filterSummary(condition: Condition, hideNames?: boolean): string
   return labels.join(" · ") || "All scenes";
 }
 
+function checkSummary(rule: Recipe): string {
+  const on = REPAIR_CHECKS.filter(check => checksFor(rule, check.value));
+  return (
+    (on.length === REPAIR_CHECKS.length
+      ? "all checks"
+      : on.every(check => check.cost === "Cheap")
+        ? on.length + " cheap check" + (on.length === 1 ? "" : "s")
+        : on.length + " of " + REPAIR_CHECKS.length + " checks") +
+    (checksFor(rule, "picture") && !rule.check ? ", every frame" : "")
+  );
+}
+
 export function actionSummary(rule: Recipe): string {
   if (audioOnly(rule)) return "Audio for browsers" + (rule.level ? " · volume leveled" : "") + " · video copied";
   if (rule.action === "repair")
     return (
-      "Repair · " +
-      (rule.check ? "quick check · " : "") +
-      (rule.direct ? "re-encodes what is damaged" : "re-encodes only what stays damaged")
+      "Repair · " + checkSummary(rule) + " · " + (rule.replace ? "replaces the original file" : "adds a repaired copy")
     );
   let parts = [ACTIONS[rule.action]];
   if (rule.action === "resize")

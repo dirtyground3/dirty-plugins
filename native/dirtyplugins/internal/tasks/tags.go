@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"errors"
 	"io"
 	"regexp"
 	"slices"
@@ -10,11 +11,6 @@ import (
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/stash"
 )
-
-type fingerprint struct {
-	Algorithm string `json:"algorithm"`
-	Hash      string `json:"hash"`
-}
 
 type stashID struct {
 	Endpoint string `json:"endpoint"`
@@ -27,67 +23,35 @@ type tagScene struct {
 	Tags     []struct {
 		ID string `json:"id"`
 	} `json:"tags"`
-	Files []struct {
-		Fingerprints []struct {
-			Type  string `json:"type"`
-			Value string `json:"value"`
-		} `json:"fingerprints"`
-	} `json:"files"`
 }
 
-const tagSceneFields = "id stash_ids { endpoint stash_id } tags { id } files { fingerprints { type value } }"
+const tagSceneFields = "id stash_ids { endpoint stash_id } tags { id }"
 
-type sceneInputs struct {
-	links        []string
-	fingerprints []fingerprint
-}
-
-func inputsOf(scene tagScene, endpoint string) sceneInputs {
+// linksOf returns the StashIDs a scene or performer has from one source, its only match with it.
+func linksOf(stashIDs []stashID, endpoint string) []string {
 	links := []string{}
-	for _, link := range scene.StashIDs {
+	for _, link := range stashIDs {
 		if link.Endpoint == endpoint && link.StashID != "" && !slices.Contains(links, link.StashID) {
 			links = append(links, link.StashID)
 		}
 	}
 	slices.Sort(links)
-	prints := []fingerprint{}
-	for _, file := range scene.Files {
-		for _, fp := range file.Fingerprints {
-			kind := strings.ToUpper(fp.Type)
-			value := fingerprint{kind, fp.Value}
-			if (kind == "MD5" || kind == "OSHASH" || kind == "PHASH") && fp.Value != "" && !slices.Contains(prints, value) {
-				prints = append(prints, value)
-			}
-		}
-	}
-	slices.SortFunc(prints, func(a, b fingerprint) int {
-		return strings.Compare(a.Algorithm+"\x00"+a.Hash, b.Algorithm+"\x00"+b.Hash)
-	})
-	return sceneInputs{links, prints}
+	return links
 }
 
 // checkIdentity changes only when what a check depends on changes: moving files
-// and unrelated metadata edits do not invalidate it. Merge keeps the identity
-// checks had before Replace existed.
-func checkIdentity(inputs sceneInputs, patterns []string, mode string) string {
-	prints := inputs.fingerprints
-	if len(inputs.links) > 0 {
-		prints = []fingerprint{}
-	}
-	value := []any{inputs.links, prints, patterns}
-	if mode != "merge" {
-		value = append(value, mode)
-	}
-	return identity(value)
+// and unrelated metadata edits do not invalidate it.
+func (u *sourceUpdate) checkIdentity(links, patterns []string) string {
+	return digest([]any{links, patterns, u.mode, u.create})
 }
 
 // fold compares tag names without case or surrounding space.
 func fold(name string) string { return casefold(trimText(name)) }
 
-// trimText trims Unicode spaces and U+001C to U+001F.
-func trimText(text string) string {
-	return strings.TrimFunc(text, func(r rune) bool { return unicode.IsSpace(r) || r >= 0x1c && r <= 0x1f })
-}
+// isSpace accepts Unicode spaces and U+001C to U+001F.
+func isSpace(r rune) bool { return unicode.IsSpace(r) || r >= 0x1c && r <= 0x1f }
+
+func trimText(text string) string { return strings.TrimFunc(text, isSpace) }
 
 // localTags matches source IDs first, then names and aliases, without per-tag reads.
 type localTags struct {
@@ -153,7 +117,7 @@ func (l *localTags) matched(tag stashBoxTag) (string, error) {
 		values = l.aliases[fold(tag.Name)]
 	}
 	if len(values) > 1 {
-		return "", sourceError("A source tag matches multiple local tags; resolve the duplicate mapping first.")
+		return "", errors.New("A source tag matches multiple local tags; resolve the duplicate mapping first.")
 	}
 	if len(values) == 0 {
 		return "", nil
@@ -161,9 +125,9 @@ func (l *localTags) matched(tag stashBoxTag) (string, error) {
 	return values[0], nil
 }
 
-// resolve finds the local tag for a source tag, creating it when it is missing.
-func (l *localTags) resolve(tag stashBoxTag) (string, error) {
-	if existing, err := l.matched(tag); err != nil || existing != "" {
+// resolve finds the local tag for a source tag. A missing one is created, or gives no ID.
+func (l *localTags) resolve(tag stashBoxTag, create bool) (string, error) {
+	if existing, err := l.matched(tag); err != nil || existing != "" || !create {
 		return existing, err
 	}
 	created := localTag{Name: trimText(tag.Name), StashIDs: []stashID{{l.endpoint, tag.ID}}}
@@ -175,7 +139,7 @@ func (l *localTags) resolve(tag stashBoxTag) (string, error) {
 	err := call(l.connection, "mutation DirtyTasksCreateTag($input:TagCreateInput!) { tagCreate(input:$input) { id } }",
 		map[string]any{"input": map[string]any{"name": created.Name, "stash_ids": created.StashIDs}}, &data)
 	if err == nil && data.TagCreate.ID == "" {
-		err = sourceError("Stash did not return the created tag ID.")
+		err = errors.New("Stash did not return the created tag ID.")
 	}
 	if err != nil {
 		// Another task may have created the same name since the snapshot.
@@ -192,49 +156,31 @@ func (l *localTags) resolve(tag stashBoxTag) (string, error) {
 	return created.ID, nil
 }
 
-// sceneTags is one scene's source answer: its tags, skip when nothing matches once, or an error.
+// sceneTags is one scene's source answer: its tags, skip without a StashID the source knows, or an error.
 type sceneTags struct {
 	tags []stashBoxTag
 	skip bool
 	err  error
 }
 
-func fetchPage(source *tagSource, scenes []tagScene, inputs map[string]sceneInputs) map[string]sceneTags {
+func fetchPage(source *tagSource, scenes []tagScene, links map[string][]string) map[string]sceneTags {
 	var remoteIDs []string
-	var unlinked []tagScene
 	for _, scene := range scenes {
-		for _, id := range inputs[scene.ID].links {
+		for _, id := range links[scene.ID] {
 			if !slices.Contains(remoteIDs, id) {
 				remoteIDs = append(remoteIDs, id)
 			}
 		}
-		if len(inputs[scene.ID].links) == 0 && len(inputs[scene.ID].fingerprints) > 0 {
-			unlinked = append(unlinked, scene)
-		}
 	}
 	slices.Sort(remoteIDs)
 	linked := source.byIDs(remoteIDs)
-	prints := make([][]fingerprint, len(unlinked))
-	for i, scene := range unlinked {
-		prints[i] = inputs[scene.ID].fingerprints
-	}
-	byPrints := map[string]remoteMatch{}
-	for i, match := range source.byFingerprints(prints) {
-		byPrints[unlinked[i].ID] = match
-	}
 	results := map[string]sceneTags{}
 	for _, scene := range scenes {
-		var candidates []remoteMatch
-		if links := inputs[scene.ID].links; len(links) > 0 {
-			for _, id := range links {
-				candidates = append(candidates, linked[id])
-			}
-		} else if match, ok := byPrints[scene.ID]; ok {
-			candidates = []remoteMatch{match}
-		} else {
-			candidates = []remoteMatch{{scenes: []stashBoxScene{}}}
+		var found []remoteMatch
+		for _, id := range links[scene.ID] {
+			found = append(found, linked[id])
 		}
-		results[scene.ID] = sceneResult(candidates)
+		results[scene.ID] = sceneResult(found)
 	}
 	return results
 }
@@ -245,19 +191,17 @@ func sceneResult(candidates []remoteMatch) sceneTags {
 			return sceneTags{err: c.err}
 		}
 	}
-	for _, c := range candidates {
-		if len(c.scenes) != 1 {
-			return sceneTags{skip: true} // Missing or ambiguous matches make no scene writes.
-		}
+	if len(candidates) == 0 || slices.ContainsFunc(candidates, func(c remoteMatch) bool { return len(c.scenes) != 1 }) {
+		return sceneTags{skip: true}
 	}
 	tags := []stashBoxTag{}
 	for _, c := range candidates {
 		if c.scenes[0].Tags == nil {
-			return sceneTags{err: sourceError("The tagger returned an incomplete tag list.")}
+			return sceneTags{err: errors.New("The tagger returned an incomplete tag list.")}
 		}
 		for _, tag := range *c.scenes[0].Tags {
 			if tag.ID == "" || trimText(tag.Name) == "" {
-				return sceneTags{err: sourceError("The tagger returned an invalid tag.")}
+				return sceneTags{err: errors.New("The tagger returned an invalid tag.")}
 			}
 			tags = append(tags, tag)
 		}
@@ -285,28 +229,27 @@ func (u *sourceUpdate) updateTags(patterns []string, only []int64) error {
 	exclusions := exclusionPatterns(patterns, u.log)
 	var local *localTags
 	return eachScenePage(u.connection, only, tagSceneFields, func(scenes []tagScene, total int) error {
-		inputs := map[string]sceneInputs{}
+		links := map[string][]string{}
 		items := make([]check, len(scenes))
 		for i, scene := range scenes {
-			inputs[scene.ID] = inputsOf(scene, u.source.endpoint)
-			items[i] = check{id: scene.ID, identity: checkIdentity(inputs[scene.ID], patterns, u.mode)}
+			links[scene.ID] = linksOf(scene.StashIDs, u.source.endpoint)
+			items[i] = check{id: scene.ID, identity: u.checkIdentity(links[scene.ID], patterns)}
 		}
 		var fetched map[string]sceneTags
 		return u.page(items, total, func(fresh map[string]bool) {
-			fetched = fetchPage(u.source, slices.DeleteFunc(slices.Clone(scenes), func(s tagScene) bool { return fresh[s.ID] }), inputs)
+			fetched = fetchPage(u.source, slices.DeleteFunc(slices.Clone(scenes), func(s tagScene) bool { return fresh[s.ID] }), links)
 		}, func(i int) error {
-			return updateScene(u.connection, u.source.endpoint, u.mode, scenes[i], fetched[scenes[i].ID], exclusions, &local, u.result)
+			return u.updateScene(scenes[i], fetched[scenes[i].ID], exclusions, &local)
 		})
 	})
 }
 
-func updateScene(connection *stash.Connection, endpoint, mode string, scene tagScene, fetched sceneTags,
-	exclusions []*regexp.Regexp, local **localTags, result *counters) error {
+func (u *sourceUpdate) updateScene(scene tagScene, fetched sceneTags, exclusions []*regexp.Regexp, local **localTags) error {
 	if fetched.err != nil {
 		return fetched.err
 	}
 	if fetched.skip {
-		result.add("skipped", 1)
+		u.result.add("skipped", 1)
 		return nil
 	}
 	var tags []stashBoxTag
@@ -316,7 +259,7 @@ func updateScene(connection *stash.Connection, endpoint, mode string, scene tagS
 		}
 	}
 	if len(tags) > 0 && *local == nil {
-		loaded, err := loadLocalTags(connection, endpoint)
+		loaded, err := loadLocalTags(u.connection, u.source.endpoint)
 		if err != nil {
 			return err
 		}
@@ -328,11 +271,13 @@ func updateScene(connection *stash.Connection, endpoint, mode string, scene tagS
 	}
 	wanted := map[string]bool{}
 	for _, tag := range tags {
-		id, err := (*local).resolve(tag)
+		id, err := (*local).resolve(tag, u.create)
 		if err != nil {
 			return err
 		}
-		wanted[id] = true
+		if id != "" {
+			wanted[id] = true
+		}
 	}
 	var additions, removals []string
 	for id := range wanted {
@@ -341,7 +286,7 @@ func updateScene(connection *stash.Connection, endpoint, mode string, scene tagS
 		}
 	}
 	// Replace never clears a scene whose source has no tags.
-	if mode == "replace" && len(wanted) > 0 {
+	if u.mode == "replace" && len(wanted) > 0 {
 		for id := range existing {
 			if !wanted[id] {
 				removals = append(removals, id)
@@ -349,7 +294,7 @@ func updateScene(connection *stash.Connection, endpoint, mode string, scene tagS
 		}
 	}
 	if len(additions) == 0 && len(removals) == 0 {
-		result.add("unchanged", 1)
+		u.result.add("unchanged", 1)
 		return nil
 	}
 	slices.Sort(additions)
@@ -368,7 +313,7 @@ func updateScene(connection *stash.Connection, endpoint, mode string, scene tagS
 			ID string `json:"id"`
 		} `json:"bulkSceneUpdate"`
 	}
-	if err := call(connection, "mutation DirtyTasksMergeTags($input:BulkSceneUpdateInput!) { bulkSceneUpdate(input:$input) { id } }",
+	if err := call(u.connection, "mutation DirtyTasksMergeTags($input:BulkSceneUpdateInput!) { bulkSceneUpdate(input:$input) { id } }",
 		map[string]any{"input": map[string]any{"ids": []string{scene.ID}, "tag_ids": change}}, &data); err != nil {
 		return err
 	}
@@ -377,10 +322,10 @@ func updateScene(connection *stash.Connection, endpoint, mode string, scene tagS
 	}) bool {
 		return item.ID == scene.ID
 	}) {
-		return sourceError("Stash did not confirm the scene tag update.")
+		return errors.New("Stash did not confirm the scene tag update.")
 	}
-	result.add("completed", 1)
-	result.add("tags_added", len(additions))
-	result.add("tags_removed", len(removals))
+	u.result.add("completed", 1)
+	u.result.add("tags_added", len(additions))
+	u.result.add("tags_removed", len(removals))
 	return nil
 }

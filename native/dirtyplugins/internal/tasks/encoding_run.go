@@ -1,111 +1,75 @@
 package tasks
 
 import (
+	"database/sql"
 	"errors"
 	"io"
-	"os"
 	"slices"
 	"strconv"
 
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
 
+var errActiveEncodingRun = encodingError("Resolve or cancel the active encoding run first.")
+
 type activeEncoding struct {
 	ID string `json:"id"`
 }
 
-func (s encodingStore) startRun(id string, excluded []string, triggerID string) (any, error) {
+// startRun applies a ready preview, which is then used up. With checkOnly it finds which of its repairs are
+// needed and changes nothing: a person checks first and starts the repair of what was found.
+func (s encodingStore) startRun(id string, excluded []string, checkOnly bool) (any, error) {
 	run := &encodingRun{ID: newOwner(), Status: runQueued, Created: seconds(now()), Operations: []*encodingOperation{}}
 	err := storage.Write(s.conn, func() error {
-		if triggerID != "" {
-			var triggered activeEncoding
-			if _, err := getRecord(s.conn, recordTrigger, triggerID, &triggered); err != nil {
-				return err
-			}
-			if triggered.ID != "" {
-				run = nil
-				return nil
-			}
-		}
 		preview, err := s.preview(id)
 		if err != nil {
 			return err
-		}
-		if preview.RunID != "" {
-			return encodingError("This preview was already used. Run Preview again.")
-		}
-		if triggerID != "" && preview.Status == runFailed && preview.Error != "" {
-			return encodingError(preview.Error)
 		}
 		settings, err := readEncodingSettings(s.conn)
 		if err != nil {
 			return err
 		}
-		currentDigest := rulesDigest(settings.Rules)
-		if preview.Status != "ready" || currentDigest != rulesDigest(preview.Settings.Rules) {
+		if preview.Status != "ready" || rulesDigest(settings.Rules) != rulesDigest(preview.Settings.Rules) {
 			return encodingError("Preview is not ready or rules changed")
-		}
-		var current *reservation
-		if err := storage.Metadata(s.conn, workNamespace, "active", &current); err != nil {
-			return err
-		}
-		if current != nil {
-			return errFileTaskActive
-		}
-		var active activeEncoding
-		if _, err := getRecord(s.conn, recordControl, "active", &active); err != nil {
-			return err
-		}
-		if active.ID != "" {
-			var existing encodingRun
-			revision, err := getRecord(s.conn, recordRun, active.ID, &existing)
-			if err != nil {
-				return err
-			}
-			if revision >= 0 && !terminal(existing.Status) {
-				return errActiveEncodingRun
-			}
 		}
 		rules := map[string]encodingRule{}
 		for _, rule := range settings.Rules {
 			rules[rule.ID] = rule
 		}
-		run.Settings, run.RulesDigest = settings, currentDigest
-		run.Automatic = triggerID != ""
-		run.AutomationTrigger = optional(preview.AutomationTrigger)
+		if checkOnly { // what the preview found stays with what the check will find
+			run.ReadPace = preview.ReadPace
+			found, err := s.repairable(preview.Operations)
+			if err != nil {
+				return err
+			}
+			for _, op := range found {
+				if !slices.Contains(excluded, op.SceneID) {
+					op.CheckOnly = true
+					run.Operations = append(run.Operations, op)
+				}
+			}
+		}
+		carried := len(run.Operations)
 		for _, op := range preview.Operations {
-			if op.Status == "ready" && !slices.Contains(excluded, op.SceneID) {
+			if op.Status == "ready" && !slices.Contains(excluded, op.SceneID) && op.Rule.repair() == checkOnly {
 				rule, found := rules[op.Rule.ID]
 				if !found {
 					return encodingError("Preview contains a rule that no longer exists")
 				}
-				op.Rule = rule
+				op.Rule, op.CheckOnly = rule, checkOnly
 				run.Operations = append(run.Operations, op)
 			}
 		}
-		preview.RunID = run.ID
-		run.revision, err = writeRecord(s.conn, recordRun, run.ID, run, -1)
-		if err != nil {
+		if len(run.Operations) == carried {
+			return encodingError("None of the selected files are ready for this. Reload the page if its buttons look different.")
+		}
+		if err := s.reserveRun(run, settings); err != nil {
 			return err
 		}
-		if _, err := writeRecord(s.conn, recordPreview, preview.ID, preview, preview.revision); err != nil {
-			return err
-		}
-		if _, err := writeRecord(s.conn, recordControl, "active", activeEncoding{run.ID}, anyRevision); err != nil {
-			return err
-		}
-		if triggerID != "" {
-			if _, err := writeRecord(s.conn, recordTrigger, triggerID, map[string]string{"id": run.ID}, anyRevision); err != nil {
-				return err
-			}
-		}
-		return storage.PutMetadata(s.conn, workNamespace, "active", reservation{"encoding", run.ID})
+		return s.deletePreview(preview.ID)
 	})
 	if err != nil {
 		return nil, err
-	}
-	if run == nil {
-		return map[string]bool{"duplicate": true}, nil
 	}
 	if err := s.queue("apply rules", map[string]any{"mode": "worker", "id": run.ID}); err != nil {
 		return nil, errors.Join(err, s.finishRun(run, runFailed, err.Error()))
@@ -113,40 +77,171 @@ func (s encodingStore) startRun(id string, excluded []string, triggerID string) 
 	return map[string]string{"id": run.ID}, nil
 }
 
-type indexedEncodingFile struct {
-	ID     string `json:"id"`
-	Path   string `json:"path"`
-	Size   int64  `json:"size"`
-	Width  int    `json:"width"`
-	Height int    `json:"height"`
+// reserveRun writes a new run and gives it the files, unless other work has them.
+func (s encodingStore) reserveRun(run *encodingRun, settings encodingSection) error {
+	var current *reservation
+	if err := storage.Metadata(s.conn, workNamespace, "active", &current); err != nil {
+		return err
+	}
+	if current != nil {
+		return errFileTaskActive
+	}
+	var active activeEncoding
+	if _, err := getRecord(s.conn, recordControl, "active", &active); err != nil {
+		return err
+	}
+	if active.ID != "" {
+		var existing encodingRun // its state is enough
+		revision, err := getRecord(s.conn, recordRun, active.ID, &existing)
+		if err != nil {
+			return err
+		}
+		if revision >= 0 && !terminal(existing.Status) {
+			return errActiveEncodingRun
+		}
+	}
+	run.Settings, run.RulesDigest = settings, rulesDigest(settings.Rules)
+	run.revision = -1
+	stored, err := writeRun(s.conn, run)
+	if err != nil {
+		return err
+	}
+	stored() // the run is dropped if the rest fails
+	if _, err := writeRecord(s.conn, recordControl, "active", activeEncoding{run.ID}, anyRevision); err != nil {
+		return err
+	}
+	return storage.PutMetadata(s.conn, workNamespace, "active", reservation{"encoding", run.ID})
 }
 
-type encodingSceneFiles struct {
-	ID    string                `json:"id"`
-	Files []indexedEncodingFile `json:"files"`
+// repairStates tells what later runs made of the files that a check or preview found: "repaired",
+// "repairing", or "unchanged" when a closer look found nothing wrong.
+func repairStates(conn *sql.Conn, operations []*encodingOperation) (map[string]string, error) {
+	states, loaded := map[string]string{}, map[string]bool{}
+	for _, op := range operations {
+		if op.RepairID == "" || loaded[op.RepairID] {
+			continue
+		}
+		loaded[op.RepairID] = true
+		repair, err := loadRun(conn, op.RepairID)
+		if err != nil {
+			return nil, err
+		}
+		if repair == nil {
+			continue
+		}
+		for _, done := range repair.Operations {
+			switch {
+			case done.Status == "completed":
+				states[done.ID] = "repaired"
+			case done.Status == "unchanged":
+				states[done.ID] = "unchanged"
+			case !terminal(repair.Status):
+				states[done.ID] = "repairing"
+			}
+		}
+	}
+	return states, nil
 }
 
-func (s encodingStore) sceneFiles(id string) (*encodingSceneFiles, error) {
-	var data struct{ FindScene *encodingSceneFiles }
+// repairable lists the files found to need a repair that no run has repaired or is repairing.
+func (s encodingStore) repairable(operations []*encodingOperation) (found []*encodingOperation, err error) {
+	states, err := repairStates(s.conn, operations)
+	for _, op := range operations {
+		if op.Status == "found" && states[op.ID] == "" {
+			found = append(found, op)
+		}
+	}
+	return found, err
+}
+
+// findings are the files that a finished check or an unused preview found to need a repair,
+// the rules it followed and how to save it.
+func (s encodingStore) findings(id string) (found []*encodingOperation, rules []encodingRule, save func() error, err error) {
+	preview, previewErr := s.preview(id)
+	if previewErr == nil {
+		if preview.Status != "ready" {
+			return nil, nil, nil, encodingError("This preview is not ready")
+		}
+		found, err = s.repairable(preview.Operations)
+		return found, preview.Settings.Rules, func() error {
+			_, err := writeRecord(s.conn, recordPreview, preview.ID, preview, preview.revision)
+			return err
+		}, err
+	}
+	check, err := s.run(id)
+	if err != nil {
+		return nil, nil, nil, previewErr
+	}
+	if terminal(check.Status) {
+		found, err = s.repairable(check.Operations)
+	}
+	return found, check.Settings.Rules, func() error {
+		_, err := writeRun(s.conn, check)
+		return err
+	}, err
+}
+
+// startRepair repairs what a preview or a check found. expected is the number of files the page listed.
+func (s encodingStore) startRepair(id string, excluded []string, expected *int) (any, error) {
+	run := &encodingRun{ID: newOwner(), Status: runQueued, Created: seconds(now()), Operations: []*encodingOperation{}}
+	err := storage.Write(s.conn, func() error {
+		found, rules, save, err := s.findings(id)
+		if err != nil {
+			return err
+		}
+		settings, err := readEncodingSettings(s.conn)
+		if err != nil {
+			return err
+		}
+		if rulesDigest(settings.Rules) != rulesDigest(rules) {
+			return encodingError("Rules changed since then. Press Run… again; healthy files are remembered.")
+		}
+		if expected != nil && *expected != len(found) {
+			return encodingError("The list of files to repair has changed. Look at it again, then repair.")
+		}
+		for _, op := range found {
+			if slices.Contains(excluded, op.SceneID) {
+				continue
+			}
+			op.RepairID = run.ID
+			repair := *op
+			repair.Status, repair.RepairID, repair.CheckOnly, repair.Playable, repair.Output = "ready", "", false, false, ""
+			for _, rule := range settings.Rules {
+				if rule.ID == op.Rule.ID {
+					repair.Rule = rule
+				}
+			}
+			run.Operations = append(run.Operations, &repair)
+		}
+		if len(run.Operations) == 0 {
+			return encodingError("Nothing is left to repair here")
+		}
+		if err := s.reserveRun(run, settings); err != nil {
+			return err
+		}
+		return save()
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := s.queue("repair files", map[string]any{"mode": "worker", "id": run.ID}); err != nil {
+		return nil, errors.Join(err, s.finishRun(run, runFailed, err.Error()))
+	}
+	return map[string]string{"id": run.ID}, nil
+}
+
+func (s encodingStore) sceneFiles(id string) (*encodingScene, error) {
+	var data struct{ FindScene *encodingScene }
 	err := call(s.connection, "query($id:ID!){findScene(id:$id){id files{id path size width height}}}", map[string]any{"id": id}, &data)
 	return data.FindScene, err
 }
 
-func (scene *encodingSceneFiles) fileIDs() []string {
-	ids := make([]string, len(scene.Files))
-	for i, file := range scene.Files {
-		ids[i] = file.ID
-	}
-	slices.Sort(ids)
-	return ids
-}
-
-func indexedOutputMatches(file indexedEncodingFile, op *encodingOperation) bool {
+func indexedOutputMatches(file encodingFile, op *encodingOperation) bool {
 	return file.ID != "" && file.ID != op.FileID && len(op.Dimensions) == 2 &&
 		file.Size == op.OutputSize && file.Width == op.Dimensions[0] && file.Height == op.Dimensions[1]
 }
 
-func (s encodingStore) attachOutput(scene *encodingSceneFiles, op *encodingOperation) (string, error) {
+func (s encodingStore) attachOutput(scene *encodingScene, op *encodingOperation) (string, error) {
 	for _, file := range scene.Files {
 		if file.Path == op.Destination {
 			if !indexedOutputMatches(file, op) {
@@ -158,7 +253,7 @@ func (s encodingStore) attachOutput(scene *encodingSceneFiles, op *encodingOpera
 	var data struct {
 		FindScenes struct {
 			Count  int
-			Scenes []encodingSceneFiles
+			Scenes []encodingScene
 		}
 	}
 	err := call(s.connection, "query($scene:SceneFilterType!){findScenes(scene_filter:$scene,filter:{per_page:2}){count scenes{id files{id path size width height}}}}",
@@ -216,7 +311,7 @@ func (s encodingStore) finalize(id string, log io.Writer) (*recordView, error) {
 	}
 	op := run.Operations[index]
 	if err := s.finalizeOutput(run, op, log); err != nil {
-		run.Operations[index].Reason = err.Error()
+		run.Operations[index].Reason = reasonFor(err)
 		if _, err := run.transition(s.saveRun, runRecovery); err != nil {
 			return nil, err
 		}
@@ -250,52 +345,72 @@ func (s encodingStore) finalizeOutput(run *encodingRun, op *encodingOperation, l
 	if err := s.saveRun(run); err != nil {
 		return err
 	}
-	if err := s.reportEncoding(run.ID, "Attaching encoded file", nil, log); err != nil {
+	if err := s.reportEncoding(run.ID, "Attaching encoded file"); err != nil {
 		return err
 	}
 	fileID, err := s.attachOutput(scene, op)
 	if err != nil {
 		return err
 	}
+	var healthy *encodingOperation // a repaired file has passed the check that would look at it next
+	if op.Rule.repair() {
+		if quick, err := quickHash(op.Destination); err == nil {
+			healthy = &encodingOperation{FileID: fileID, Rule: op.Rule, QuickHash: quick, Identity: &info}
+		}
+	}
+	var stored func()
 	err = storage.Write(s.conn, func() error {
 		generated := map[string]string{"sourceFileId": op.FileID, "actionKey": op.ActionKey, "outputHash": op.OutputHash}
 		if _, err := writeRecord(s.conn, recordGenerated, fileID, generated, anyRevision); err != nil {
 			return err
 		}
-		completed := completedEncoding{ActionKey: op.ActionKey, QuickHash: op.QuickHash, OutputFileID: fileID, Hash: op.SourceHash}
+		completed := completedEncoding{ActionKey: op.ActionKey, QuickHash: op.QuickHash, OutputFileID: fileID}
 		if _, err := writeRecord(s.conn, recordCompleted, op.completedKey(), completed, anyRevision); err != nil {
 			return err
 		}
-		actual := int64(0)
-		op.Status, op.OutputFileID, op.AddedBytes, op.ActualSavings, op.Reason = "completed", fileID, op.OutputSize, &actual, ""
+		if healthy != nil {
+			// A repair ends with a full check of its output.
+			passed := union(op.Rule.passes(), []string{"ending", "audio", "picture"})
+			if op.Rule.replaces() {
+				passed = union(passed, []string{"every frame"})
+			}
+			record, err := s.healthy(healthy, passed)
+			if err != nil {
+				return err
+			}
+			if _, err := writeRecord(s.conn, recordCompleted, healthy.skipKey(), record, anyRevision); err != nil {
+				return err
+			}
+		}
+		op.Status, op.OutputFileID, op.AddedBytes, op.Reason = "completed", fileID, op.OutputSize, ""
+		if op.KeepOriginal {
+			op.Reason = "The original was kept, because it should be longer than what could be read of it"
+		}
 		for _, other := range run.Operations {
 			if other.SceneID == op.SceneID {
 				other.SceneFiles = union(other.SceneFiles, []string{fileID})
 			}
 		}
 		run.Status = runQueued
-		run.revision, err = writeRecord(s.conn, recordRun, run.ID, run, run.revision)
+		stored, err = writeRun(s.conn, run)
 		return err
 	})
 	if err != nil {
 		// The merge may already have succeeded. Recover from the committed
 		// journal, which still records the pending attachment.
-		stored, readErr := s.run(run.ID)
+		saved, readErr := s.run(run.ID)
 		if readErr != nil {
 			return errors.Join(err, readErr)
 		}
-		*run = *stored
+		*run = *saved
 		return err
 	}
+	stored()
 	return s.queue("next file", map[string]any{"mode": "worker", "id": run.ID})
 }
 
-func (s encodingStore) reportEncoding(id, stage string, fraction *float64, log io.Writer) error {
-	progress := progressRecord{ID: id, Stage: stage, Progress: fraction, Heartbeat: seconds(now()), PID: os.Getpid()}
-	_, err := putRecord(s.conn, recordProgress, id, progress, anyRevision)
-	if fraction != nil {
-		reportProgress(log, *fraction)
-	}
+func (s encodingStore) reportEncoding(id, stage string) error {
+	_, err := putRecord(s.conn, recordProgress, id, progressRecord{ID: id, Stage: stage}, anyRevision)
 	return err
 }
 
@@ -306,7 +421,7 @@ func (s encodingStore) currentRules(run *encodingRun) error {
 	}
 	digest := rulesDigest(rules)
 	if digest != run.RulesDigest && digest != rulesDigest(run.Settings.Rules) {
-		return encodingError("Rules changed. Discard this output and generate a new preview.")
+		return encodingError("Rules changed. Discard this output and press Run… again.")
 	}
 	return nil
 }

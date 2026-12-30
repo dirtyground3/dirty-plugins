@@ -1,5 +1,5 @@
 import { React, ui } from "../../runtime";
-import type { ReactNode, ChangeEvent } from "react";
+import type { ChangeEvent } from "react";
 import type { NumericDraft, Option } from "../types";
 /** One row of a list: the label, then the control. The help is its tooltip, so rows stay one line. */
 export function field(
@@ -9,7 +9,6 @@ export function field(
   change: (value: string) => void,
   options?: Option[],
   help?: string,
-  action?: ReactNode,
 ) {
   let props = {
     value,
@@ -31,7 +30,7 @@ export function field(
     <input {...Object.assign(props, { type: /-(width|height|rate)$/.test(id) ? "number" : "text", step: "any" })} />
   );
   return (
-    <ui.Field id={id} label={label} action={action}>
+    <ui.Field id={id} label={label}>
       {control}
     </ui.Field>
   );

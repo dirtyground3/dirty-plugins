@@ -31,8 +31,6 @@ CREATE TABLE IF NOT EXISTS dirty_tasks_automation_scenes (
 // A source whose job never ran, for example after a Stash restart, is dropped after a week.
 const abandoned = 7 * 24 * time.Hour
 
-const internalScans = storage.InternalScansNamespace
-
 // editedSource keeps the scenes edited since the last Scan. The next Scan's job
 // takes them too, so a scene matched after its Scan is still moved or renamed.
 const editedSource = "edited"
@@ -44,14 +42,11 @@ func hook(conn *sql.Conn, connection *stash.Connection, scene protocol.Hook) (an
 	if scene.Type != "Scene.Create.Post" && scene.Type != "Scene.Update.Post" || scene.ID <= 0 {
 		return map[string]any{"ignored": "not a scene hook"}, nil
 	}
-	scan, err := triggerUsed(conn, "scan")
+	actions, err := automatic(conn)
 	if err != nil {
 		return nil, err
 	}
-	identify, err := triggerUsed(conn, "identify")
-	if err != nil {
-		return nil, err
-	}
+	scan, identify := triggerUsed(actions, "scan"), triggerUsed(actions, "identify")
 	// Ask Stash nothing unless an action runs after Scan or Identify.
 	if !scan && !identify {
 		return map[string]any{"ignored": "no action runs after Scan or Identify"}, nil
@@ -98,10 +93,10 @@ func afterScan(conn *sql.Conn, connection *stash.Connection, source job) (any, e
 	if source.id == "" || source.startTime == "" {
 		return nil, errors.New("The finished Scan's job ID and start time are required.")
 	}
-	if used, err := triggerUsed(conn, "scan"); err != nil || !used {
+	actions, err := automatic(conn)
+	if err != nil || !triggerUsed(actions, "scan") {
 		return map[string]any{"skipped": "no action runs after Scan"}, err
 	}
-	var err error
 	if source.addTime, err = jobAddTime(connection, source); err != nil {
 		return nil, err
 	}
@@ -119,9 +114,8 @@ func afterScan(conn *sql.Conn, connection *stash.Connection, source job) (any, e
 	return map[string]any{"queuedJobId": queued}, nil
 }
 
-func triggerUsed(conn *sql.Conn, trigger string) (bool, error) {
-	actions, err := automatic(conn)
-	return slices.ContainsFunc(actions, func(a action) bool { return a.trigger == trigger }), err
+func triggerUsed(actions []action, trigger string) bool {
+	return slices.ContainsFunc(actions, func(a action) bool { return a.trigger == trigger })
 }
 
 // ownUpdate recognizes the scene updates of Dirty plugin jobs, which need no second

@@ -82,7 +82,7 @@ def exercise(fixture):
     assert source.read_bytes() == original
     output = next(f for f in current["files"] if f["id"] != scene["files"][0]["id"])
     assert (output["width"], output["height"]) == (320, 180)
-    assert Path(output["path"]).exists() and run["addedBytes"] > 0 and run["actualSavings"] == 0
+    assert Path(output["path"]).exists() and run["addedBytes"] > 0
     assert fixture.gql("{findScenes{count}}") ["findScenes"]["count"] == 1, "No duplicate scene remains"
     preview = fixture.op("preview")
     preview = fixture.wait_record("getPreview", preview["id"], {"ready"})
@@ -93,18 +93,15 @@ def exercise(fixture):
     fixture.settings([rule])
     execution = fixture.op("getTaskSettings", section="execution")
     fixture.op("saveTaskSettings", section="execution", settings={**execution["settings"], "encoding": {rule["id"]: "identify"}}, expectedRevision=execution["revision"])
+    assert "encoding" not in fixture.op("getTaskSettings", section="execution")["settings"]
     identify_scene(fixture, scene["id"])
-    automatic = wait_for(lambda: next((r for r in fixture.op("listRuns") if r["automatic"]), None))
-    automatic = fixture.wait_record("getRun", automatic["id"], {"completed"})
-    assert automatic["counts"].get("completed") == 1, automatic
-    assert len([r for r in fixture.op("listRuns") if r["automatic"]]) == 1
+    assert [r["id"] for r in fixture.op("listRuns")] == [run["id"]], "Encoding rules run only by hand"
+    preview = fixture.wait_record("getPreview", fixture.op("preview")["id"], {"ready"})
+    second = fixture.wait_record("getRun", fixture.op("startRun", id=preview["id"])["id"], {"completed"})
+    assert second["counts"].get("completed") == 1, second
     assert len(fixture.gql("query($id:ID!){findScene(id:$id){files{id}}}", {"id": scene["id"]})["findScene"]["files"]) == 3
-    execution = fixture.op("getTaskSettings", section="execution")
-    fixture.op("saveTaskSettings", section="execution", settings={**execution["settings"], "encoding": {rule["id"]: "manual"}}, expectedRevision=execution["revision"])
-    identify_scene(fixture, scene["id"])
-    assert len([r for r in fixture.op("listRuns") if r["automatic"]]) == 1
     assert source.read_bytes() == original
-    print("PASS: per-rule Identify trigger runs encoding, deduplicates events and Manual blocks automation", flush=True)
+    print("PASS: an earlier Identify trigger is ignored and nothing encodes by itself", flush=True)
 
     def manage(mode, run_id):
         queued = fixture.op(mode, id=run_id, **({"confirmed": True} if mode == "deleteOriginals" else {}))
@@ -126,7 +123,7 @@ def exercise(fixture):
     assert manage("deleteOriginals", run["id"])["changed"] == 0
     assert source.exists()
     source.write_bytes(original)
-    assert manage("makePrimary", automatic["id"])["changed"] == 1
+    assert manage("makePrimary", second["id"])["changed"] == 1
     assert manage("deleteOriginals", run["id"])["changed"] == 1
     assert not source.exists(), "Only the original is deleted from disk"
     current = fixture.gql("query($id:ID!){findScene(id:$id){title details rating100 files{id path}}}", {"id": scene["id"]})["findScene"]
@@ -141,7 +138,6 @@ def exercise(fixture):
         assert "No eligible files" in str(error)
     print("PASS: job-scoped primary changes, already-primary skip, changed-original retention and native old-file deletion", flush=True)
     exercise_parallel(fixture, dict(rule, width=320, height=180))
-    exercise_scan(fixture, dict(rule, width=160, height=90))
     exercise_audio(fixture, rule)
     exercise_volume(fixture, rule)
     exercise_repair(fixture, rule)
@@ -178,32 +174,6 @@ def exercise_parallel(fixture, rule):
     print("PASS: two-file batch attached both outputs, preserved primary originals and skipped repeat work", flush=True)
 
 
-def exercise_scan(fixture, rule):
-    query = "{findScenes(filter:{per_page:-1}){scenes{id files{id path width height}}}}"
-    previous = fixture.gql(query)["findScenes"]["scenes"]
-    previous_files = {scene["id"]: scene["files"] for scene in previous}
-    automatic = {run["id"] for run in fixture.op("listRuns") if run["automatic"]}
-    fixture.settings([rule], paused=False)
-    source = fixture.root / "media" / "scan-only.mp4"
-    subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=480x270:rate=25",
-                    "-vf", "hue=h=270", "-t", "3", "-c:v", "libx264", "-crf", "5", str(source)], check=True)
-    original = source.read_bytes()
-    fixture.scan()
-    new_runs = [run for run in fixture.op("listRuns") if run["automatic"] and run["id"] not in automatic]
-    assert len(new_runs) == 1, new_runs
-    run = fixture.wait_record("getRun", new_runs[0]["id"], {"completed"})
-    assert run["counts"].get("completed") == 1 and run["total"] == 1, run
-    scenes = fixture.gql(query)["findScenes"]["scenes"]
-    assert len(scenes) == len(previous) + 1, scenes
-    assert {scene["id"]: scene["files"] for scene in scenes if scene["id"] in previous_files} == previous_files
-    new_scene, = [scene for scene in scenes if scene["id"] not in previous_files]
-    assert len(new_scene["files"]) == 2 and new_scene["files"][0]["path"] == str(source), new_scene
-    assert source.read_bytes() == original
-    fixture.scan()
-    assert {run["id"] for run in fixture.op("listRuns") if run["automatic"]} == automatic | {run["id"]}
-    print("PASS: one Scan job encoded only the changed scene; its internal Scan and a no-change Scan queued no extra run", flush=True)
-
-
 def exercise_audio(fixture, rule):
     fixture.settings([])
     path = fixture.root / "media" / "audio-only.mkv"
@@ -217,7 +187,7 @@ def exercise_audio(fixture, rule):
         "value": int(scene["id"]), "modifier": "EQUALS"}}})
     fixture.settings([rule])
     preview = fixture.wait_record("getPreview", fixture.op("preview")["id"], {"ready"})
-    assert preview["readyActions"]["audio"] == 1, preview
+    assert preview["counts"]["ready"] == 1, preview
     run = fixture.wait_record("getRun", fixture.op("startRun", id=preview["id"])["id"], {"completed"})
     output = run["operations"][0]["destination"]
     assert run["counts"].get("completed") == 1 and path.read_bytes() == original, run
@@ -242,7 +212,7 @@ def exercise_volume(fixture, rule):
     fixture.settings([dict(rule, id=name, name=name, action="reencode", audio="only", level=True, condition={"scene": {"id": {
         "value": ids[str(path)], "modifier": "EQUALS"}}}) for name, path in paths.items()])
     preview = fixture.wait_record("getPreview", fixture.op("preview")["id"], {"ready"})
-    assert preview["readyActions"]["audio"] == 2, preview
+    assert preview["counts"]["ready"] == 2, preview
     run = fixture.wait_record("getRun", fixture.op("startRun", id=preview["id"])["id"], {"completed"})
     results = {operation["rule"]["id"]: operation for operation in run["operations"]}
     assert results["quiet"]["status"] == "completed" and results["quiet"]["gains"][0] > 5, run
@@ -258,7 +228,8 @@ def exercise_volume(fixture, rule):
 
 
 def exercise_repair(fixture, rule):
-    """Each damaged file gets the smallest repair that works; a healthy one is skipped and remembered."""
+    """Each damaged file gets the smallest repair that works; a healthy one is skipped and remembered.
+    Only repairs that replace their original delete it, once the run ends."""
     fixture.settings([])
     media = fixture.root / "media"
     ffmpeg = [shutil.which("ffmpeg"), "-v", "error"]
@@ -286,29 +257,57 @@ def exercise_repair(fixture, rule):
     fixture.scan()
     scenes = fixture.gql("{findScenes(filter:{per_page:-1}){scenes{id files{path}}}}")["findScenes"]["scenes"]
     ids = {scene["files"][0]["path"]: int(scene["id"]) for scene in scenes}
-    choices = {"healthy": {"check": "quick"}, "picture": {"check": "quick"}, "sound": {"direct": True}}
-    fixture.settings([dict(rule, id=name, name=name, action="repair", quality="balanced", codec="h264", encoder="cpu", format="allow", **choices.get(name, {}),
-                           condition={"scene": {"id": {"value": ids[str(path)], "modifier": "EQUALS"}}}) for name, path in paths.items()])
+    replaced = ("cut", "picture")
+    choices = {"healthy": {"check": "quick", "replace": True}, "cut": {"replace": True}, "picture": {"check": "quick", "replace": True}, "sound": {"direct": True}}
+    def repairs(**more):
+        fixture.settings([dict(rule, id=name, name=name, action="repair", quality="balanced", codec="h264", encoder="cpu", format="allow", **choices.get(name, {}), **more,
+                               condition={"scene": {"id": {"value": ids[str(path)], "modifier": "EQUALS"}}}) for name, path in paths.items()])
+
+    repairs(skipChecks=["audio", "picture"])
     preview = fixture.wait_record("getPreview", fixture.op("preview")["id"], {"ready"})
-    assert preview["readyActions"]["repair"] == 4, preview
-    run = fixture.wait_record("getRun", fixture.op("startRun", id=preview["id"])["id"], {"completed"})
+    assert preview["counts"] == {"found": 1, "unchanged": 3} and (preview["repairable"], preview["healthy"]) == (1, 3), preview
+    assert preview["operations"][0]["reason"] == "Its ending is missing" and "checkSeconds" not in preview, preview
+    repairs()
+    preview = fixture.wait_record("getPreview", fixture.op("preview")["id"], {"ready"})
+    assert preview["readyActions"]["repair"] == 3 and preview["repairable"] == 1 and preview["checkSeconds"] >= 0, preview
+    try:
+        fixture.op("startRun", id=preview["id"])
+        raise AssertionError("A repair must not start without a check")
+    except RuntimeError as error:
+        assert "None of the selected files" in str(error), error
+    check = fixture.wait_record("getRun", fixture.op("startRun", id=preview["id"], checkOnly=True)["id"], {"completed"})
+    assert check["checkOnly"] and check["replaces"] and check["counts"] == {"found": 3, "unchanged": 1}, check
+    assert check["repairable"] == 3 and (check["checked"], check["toCheck"]) == (3, 3), check
+    assert [operation["status"] for operation in check["operations"]] == ["found"] * 3 + ["unchanged"], check
+    assert all(path.read_bytes() == originals[name] for name, path in paths.items()), "A check changes nothing"
+    preview = fixture.wait_record("getPreview", fixture.op("preview")["id"], {"ready"})
+    assert preview["counts"] == {"ready": 2, "found": 1, "unchanged": 1} and preview["healthy"] == 1, "A check remembers healthy files"
+    run = fixture.wait_record("getRun", fixture.op("startRepair", id=check["id"])["id"], {"completed"})
+    assert not fixture.op("getRun", id=check["id"]).get("repairable"), "Nothing is left to repair"
     results = {operation["rule"]["id"]: operation for operation in run["operations"]}
-    assert results["healthy"]["status"] == "unchanged" and results["healthy"]["reason"] == "No damage found", run
     assert {name: results[name].get("remade") for name in ("cut", "picture", "sound")} == {"cut": None, "picture": "video", "sound": "audio"}, run
     for name in ("cut", "picture", "sound"):
         assert results[name]["status"] == "completed", results[name]
         errors = subprocess.run([*ffmpeg, "-xerror", "-i", results[name]["destination"], "-f", "null", "-"], capture_output=True, text=True)
         assert errors.returncode == 0 and not errors.stderr.strip(), (name, errors.stderr)
-    assert all(path.read_bytes() == originals[name] for name, path in paths.items())
+    action = wait_for(lambda: next((a for a in [fixture.op("getRun", id=run["id"])["fileAction"]] if a["status"] == "completed"), None))
+    assert (action["mode"], action["changed"], action["skipped"], action["failed"]) == ("replaceOriginals", 2, 0, 0), action
+    assert not any(paths[name].exists() for name in replaced), "Repaired originals are deleted"
+    assert all(path.read_bytes() == originals[name] for name, path in paths.items() if name not in replaced)
+    for name, path in paths.items():
+        files = fixture.gql("query($id:ID!){findScene(id:$id){files{path}}}", {"id": ids[str(path)]})["findScene"]["files"]
+        expected = [results[name]["destination"]] if name in replaced else [str(path)] + ([results[name]["destination"]] if name == "sound" else [])
+        assert [file["path"] for file in files] == expected, (name, files)
     preview = fixture.wait_record("getPreview", fixture.op("preview")["id"], {"ready"})
     assert not preview["counts"].get("ready"), preview
-    print("PASS: repairs copied a cut-off video, re-encoded only the damaged picture or sound, skipped a healthy one and repeat nothing", flush=True)
+    assert ["Already repaired", 1] in preview["skipReasons"], preview
+    print("PASS: a check found the damaged files and changed nothing; repairs copied a cut-off video, re-encoded only the damaged picture or sound, skipped a healthy one, replaced only the chosen originals and repeat nothing", flush=True)
 
 
 def exercise_shipped_profiles(fixture):
     """The other steps save rules from before profiles; these use each profile that settings start with."""
     fixture.settings([])
-    expected = {"profile-1080p": ("h264", 1920, 1080), "profile-smaller": ("hevc", 2560, 1440),
+    expected = {"profile-1080p": ("hevc", 1920, 1080), "profile-smaller": ("hevc", 2560, 1440),
                 "profile-everywhere": ("h264", 2560, 1440)}
     paths = {profile: fixture.root / "media" / (profile + ".wmv") for profile in expected}
     for index, path in enumerate(paths.values()):
@@ -366,7 +365,10 @@ def exercise_profile_parameters(fixture):
         video = streams[0]
         rate = float(Fraction(video["avg_frame_rate"]))
         assert abs(rate - 29.97) < 0.1 and ("10" in video["pix_fmt"]) == (profiles[key]["bits"] == 10), video
-        assert operation["crf"] == profiles[key].get("crf", operation["crf"]), operation
+        if key == "visual":  # the search picks the level that reaches the wanted match
+            assert 0 < operation["crf"] <= 51 and operation["vmaf"] >= profiles[key]["vmaf"], operation
+        else:
+            assert operation["crf"] == profiles[key]["crf"], operation
         print(f"PASS: {key} profile: {video['codec_name']} {video['pix_fmt']} {rate:.2f} fps, CRF {operation['crf']:g}"
               + (f", VMAF {operation['vmaf']}" if operation.get("vmaf") else ""), flush=True)
 

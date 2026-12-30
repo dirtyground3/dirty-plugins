@@ -17,10 +17,7 @@ export function BoxEditor(props: RankSettingsSectionProps) {
   const filterBox = draft.genderBoxes.find(box => box.id === props.filterBoxId);
   return (
     <React.Fragment>
-      <ui.SettingsSection
-        title="Boxes"
-        description="Performers only battle and rank against others in the same box. A box holds the performers that match its Stash filter, and has its own categories and ratings. Renaming a box or changing its filter keeps its ratings; new boxes start unrated."
-      >
+      <ui.SettingsSection title="Boxes">
         <div className="dirty-rank-category-list">
           {draft.genderBoxes.map(box => {
             const nameError = !String(box.name || "").trim()

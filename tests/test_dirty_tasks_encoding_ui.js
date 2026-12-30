@@ -1,13 +1,14 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { requireSource } = require("./plugin_paths");
+const { requireSource, runSource } = require("./plugin_paths");
 const { createTasksHarness } = require("./tasks_harness");
 const { text } = require("./ui_harness");
 const rules = requireSource("DirtyTasks", "src/encoding/domain/rules.ts");
+const { promise, stateTone } = requireSource("DirtyTasks", "src/encoding/domain/workflow.ts");
 const profile = { ...rules.newProfile(), name: "Fixture profile" };
 const rule = { ...rules.newRule(), condition: { all: true }, name: "Fixture rule", profile: profile.id };
-const settings = { profiles: [profile], rules: [rule], automationPaused: true };
+const settings = { profiles: [profile], rules: [rule] };
 const file = {
   id: "op",
   sceneId: "1",
@@ -26,7 +27,7 @@ const preview = {
   pages: 2,
   operations: [file],
   counts: { ready: 1, unchanged: 12, blocked: 3 },
-  readyActions: { resize: 1, reencode: 0, delete: 0 },
+  readyActions: { repair: 0 },
   skipReasons: [
     ["Already at or below target bitrate", 12],
     ["Scene has files shared with another scene", 3],
@@ -41,6 +42,11 @@ const deferred = () => {
   });
   return { promise, resolve, reject };
 };
+
+async function close(h) {
+  h.nodes(node => node.type === "IconButton" && node.props.ariaLabel === "Close")[0].props.onClick();
+  await h.flush();
+}
 
 /** Opens a rule or profile by clicking its row, which shows every setting at once. */
 async function open(h, name) {
@@ -80,7 +86,7 @@ async function editingAndSaving() {
   await h.field("Quality", "custom");
   await h.field("Video bitrate (Mbps)", "");
   assert.equal(h.dirty.at(-1), true);
-  assert.equal(h.button("Preview").props.disabled, true);
+  assert.equal(h.button("Run…").props.disabled, true);
   assert.equal(h.nodes(node => node.type === "SaveStatus")[0].props.state, "invalid");
   await h.advance(500);
   assert.equal(h.writes.length, 0, "invalid raw input cannot persist");
@@ -184,6 +190,140 @@ async function serializedSavesAndFailures() {
   broken.unmount();
 }
 
+async function checkThenRepair() {
+  const metric = (h, label) => h.nodes(node => node.type === "Metric" && node.props.label === label)[0]?.props.value;
+  const operation = { ...file, savings: 0, rule: { action: "repair", name: "Repair" } };
+  const repairs = {
+    ...preview,
+    operations: [operation],
+    readyActions: { repair: 1 },
+  };
+  const h = createTasksHarness({ settings, preview });
+  h.load();
+  await h.flush();
+  assert.equal(h.button("Check 1 file"), undefined, "offered only when a repair is ready");
+  await h.preview({ ...repairs, counts: { ready: 3 }, estimatedSavings: 2048 });
+  assert(h.button("Check 1 file") && h.button("Encode 2 files"), "repairs are checked, the other files encoded");
+  assert.equal(metric(h, "Estimated size difference"), "2.00 KiB without repairs");
+  await h.preview(repairs);
+  assert.equal(h.button("Encode 1 file"), undefined, "a repair starts only from what was found");
+  assert.deepEqual(
+    [metric(h, "Need a repair"), metric(h, "To check in full"), metric(h, "Estimated size difference")],
+    ["0 files", "1 file", "Not calculated yet"],
+  );
+  assert.equal(h.button("Check 1 file").props.tone, "primary");
+  assert.equal(h.button("Repair 2 files"), undefined);
+  // The preview has already found some; the others still have to be read in full.
+  await h.preview({
+    ...repairs,
+    total: 9,
+    counts: { ready: 1, found: 2, unchanged: 5, blocked: 1 },
+    healthy: 4,
+    repairable: 2,
+    replaces: true,
+    checkSeconds: 7200,
+    skipReasons: [["Too damaged to read", 1]],
+  });
+  assert.deepEqual(
+    ["Need a repair", "To check in full", "No damage found", "Skipped"].map(label => metric(h, label)),
+    ["2 files", "1 file", "4 files", "2"],
+  );
+  assert.equal(metric(h, "Ready"), undefined);
+  const about = h.nodes(node => node.props?.title === "Preview")[0].props.status;
+  assert(
+    about.startsWith("Looked at 9 files and left out those that need no repair or cannot be repaired. Nothing has"),
+  );
+  assert(
+    about.includes("Check reads 1 file in full to find damage inside, which takes about 2 h.") &&
+      about.includes("will replace their originals"),
+  );
+  assert.deepEqual(
+    [h.button("Repair 2 files").props.tone, h.button("Check 1 file").props.tone],
+    ["primary", "secondary"],
+  );
+  await h.click("Repair 2 files");
+  const repair = h.calls.find(call => call.mode === "startRepair");
+  assert.deepEqual([repair.id, repair.expected], [preview.id, 2], "the server compares what the page listed");
+  assert(h.button("Check 1 file"), "the preview stays for its check");
+  h.calls.length = 0;
+  await h.preview(repairs);
+  await h.click("Show files");
+  assert(text(h.nodes(node => node.type === "table")[0]).includes("Not calculated yet"));
+  const check = {
+    ...run,
+    checkOnly: true,
+    status: "completed",
+    total: 2,
+    counts: { found: 1, unchanged: 1 },
+    repairable: 1,
+    replaces: true,
+    operations: [
+      { ...operation, status: "found", reason: "Damaged or cut off" },
+      { ...operation, id: "fine", sceneId: "2", status: "unchanged", reason: "No damage found" },
+    ],
+    fileActions: undefined,
+  };
+  await h.run(check);
+  await h.click("Check 1 file");
+  const started = h.calls.find(call => call.mode === "startRun" && call.task === "encoding");
+  assert.deepEqual([started.id, started.checkOnly], [preview.id, true]);
+  assert(text(h.tree).includes("Damaged or cut off"), "the findings are listed at once");
+  assert(h.nodes(node => node.props?.status?.includes("Repaired files will replace their originals.")).length);
+  assert.equal(h.button("Make all new files primary"), undefined);
+  const choices = h.nodes(
+    node => node.type === "SettingsToggle" && /^Include scene/.test(text(node.props.label) || ""),
+  );
+  assert.equal(choices.length, 1, "only what the check found can be left out");
+  await h.click("Repair 1 file");
+  assert.equal(h.calls.find(call => call.mode === "startRepair").id, run.id);
+  const says = () => h.nodes(node => /^Check/.test(node.props?.title || ""))[0].props.status;
+  const later = { ...check, repairable: undefined, replaces: undefined };
+  await h.run({ ...later, counts: { repaired: 1, unchanged: 1 } });
+  assert.equal(h.button("Repair 1 file"), undefined, "a repaired file is not offered again");
+  assert.deepEqual([metric(h, "Repaired"), says()], ["1", "Nothing is left to repair."]);
+  await h.run({ ...later, repairable: 1, counts: { repaired: 1, found: 1 } });
+  assert.equal(says(), "1 file left to repair.");
+  await h.run({ ...later, counts: { failed: 2, unchanged: 1 } });
+  assert.equal(says(), "2 files could not be checked. No other file needs a repair.");
+  await h.run({ ...later, counts: { unchanged: 3 } });
+  assert.equal(says(), "No file needs a repair.");
+}
+
+/** The preview and a check can be open together, and scenes may be in both. */
+async function separateLists() {
+  const found = { ...file, status: "found", rule: { action: "repair", name: "Repair" } };
+  const checked = {
+    ...run,
+    checkOnly: true,
+    status: "completed",
+    counts: { found: 1 },
+    repairable: 1,
+    operations: [found],
+  };
+  const h = createTasksHarness({
+    settings,
+    preview: { ...preview, operations: [found], counts: { found: 1 }, readyActions: {}, repairable: 1 },
+    run: { ...checked, fileActionPending: true, fileAction: { mode: "replaceOriginals", status: "running" } },
+  });
+  h.load();
+  await h.flush();
+  await h.advance(2000);
+  const closes = () => h.nodes(node => node.type === "IconButton" && node.props.ariaLabel === "Close").length;
+  assert.equal(closes(), 0, "a run whose files are still being replaced opens by itself and stays");
+  await h.run(checked);
+  assert.equal(closes(), 1);
+  const lists = () => h.nodes(node => node.type === "SettingsToggle" && /^Include scene/.test(text(node.props.label)));
+  assert.equal(lists().length, 2);
+  lists()[0].props.onChange(false);
+  await h.flush();
+  assert.deepEqual(
+    Array.from(lists(), node => node.props.checked),
+    [false, true],
+  );
+  assert.deepEqual([Boolean(h.button("Repair selected files")), Boolean(h.button("Repair 1 file"))], [true, true]);
+  h.unmount();
+}
+
 async function jobsReviewAndCleanup() {
   const planning = { ...preview, status: "planning", progress: { stage: "Checking synthetic files", progress: 0.2 } };
   const h = createTasksHarness({ settings, preview: planning });
@@ -195,7 +335,13 @@ async function jobsReviewAndCleanup() {
   await h.click("Cancel preview");
   assert.equal(h.button("Stopping…").props.disabled, true);
   assert(h.calls.some(call => call.mode === "cancelPreview" && call.id === preview.id));
+  await h.preview(null);
+  assert.equal(h.nodes(node => node.props?.title === "Preview").length, 0, "a preview that is gone closes");
+  assert.equal(h.nodes(node => node.props?.title === "Encoding needs attention").length, 0);
   await h.preview(preview);
+  assert(h.button("Show files"), "a preview from another page opens");
+  await h.click("Run…");
+  await h.advance(2000); // the fixture's new preview has the same ID
   await h.click("Show files");
   const include = h.nodes(node => node.type === "SettingsToggle" && /Include scene/.test(text(node.props.label)))[0];
   include.props.onChange(false);
@@ -210,7 +356,7 @@ async function jobsReviewAndCleanup() {
   await h.click("Retry recovery");
   assert(h.calls.some(call => call.mode === "retryRecovery"));
   assert.equal(h.button("Restore original"), undefined);
-  await h.run({ ...run, status: "running", review: undefined });
+  await h.run({ ...run, status: "running" });
   await h.click("Cancel run");
   assert(h.calls.some(call => call.mode === "cancelRun"));
   await h.click("Pause");
@@ -248,7 +394,7 @@ async function jobsReviewAndCleanup() {
   assert(!/B added|Added to disk/.test(text(h.tree)));
   assert.equal(rules.createdFiles(1100, 1000, 3), "Created 10% larger files");
   assert.equal(rules.sizeComparison(1000, 1000), "the same size");
-  await h.click("Close");
+  await close(h);
   const historyButton = h.nodes(node => node.type === "Button" && text(node).startsWith("View run · "))[0];
   assert(historyButton);
   historyButton.props.onClick();
@@ -284,6 +430,163 @@ async function jobsReviewAndCleanup() {
   assert.equal(stale.dirty.at(-1), false);
 }
 
+/** Each look at a finished run asks Stash and reads files, so an idle page only looks when something may have changed. */
+async function looksOnlyWhenSomethingGoesOn() {
+  let failing = false,
+    slow = null;
+  const h = createTasksHarness({
+    settings,
+    operation: async args => {
+      if (args.mode === "listRuns" && slow) await slow.promise;
+      if (args.mode === "listRuns" && failing) throw Error("Controlled refresh failure");
+      if (args.mode === "preview") throw Error("Controlled preview failure");
+    },
+  });
+  const looks = async work => {
+    const before = h.calls.filter(call => call.mode === "listRuns").length;
+    await work();
+    return h.calls.filter(call => call.mode === "listRuns").length - before;
+  };
+  const wait = () => h.advance(10000);
+  const attention = () => h.nodes(node => node.type === "StateView" && /attention/.test(node.props.title))[0];
+  const saveState = () => h.nodes(node => node.type === "SaveStatus")[0].props;
+  h.load();
+  await h.flush();
+  assert.equal(await looks(wait), 0, "nothing goes on");
+  assert.equal(await looks(() => h.focus()), 1);
+  assert.equal(await looks(() => h.encodingJob("Scanning...")), 0);
+  assert.equal(await looks(() => h.encodingJob()), 1);
+  await h.run(run);
+  assert(h.button("Pause"), "a run from another page opens");
+  assert.equal(await looks(wait), 5);
+  for (const waiting of ["paused", "recovery"]) {
+    await h.run({ ...run, status: waiting });
+    assert.equal(await looks(wait), 0, waiting + " runs wait for the user");
+  }
+  const finished = { ...run, status: "completed", counts: { completed: 1 } };
+  await h.run({ ...finished, fileAction: { mode: "makePrimary", status: "running", reasons: [] } });
+  assert.equal(await looks(wait), 5, "a file action goes on");
+  await h.run({ ...finished, fileActions: { error: "Could not check available files. Retrying…" } });
+  assert.equal(await looks(wait), 5);
+  await h.run(finished);
+  assert.equal(await looks(wait), 0);
+  await h.preview({ ...preview, status: "planning" });
+  assert.equal(await looks(wait), 5);
+  await h.preview(preview);
+  assert.equal(await looks(wait), 0);
+  // A job that ends during a request may be missing from its answer.
+  slow = deferred();
+  await h.focus();
+  await h.encodingJob();
+  assert.equal(
+    await looks(async () => {
+      slow.resolve();
+      await h.flush();
+    }),
+    1,
+  );
+  slow = null;
+  // A look that failed is repeated until one succeeds.
+  failing = true;
+  await h.focus();
+  assert.match(attention().props.detail, /refresh failure/);
+  assert.deepEqual([saveState().state, saveState().message], ["saved", "Saved"], "the settings are saved");
+  failing = false;
+  assert.equal(await looks(wait), 1);
+  assert.equal(attention(), undefined);
+  await h.click("Run…");
+  await h.focus();
+  await h.advance(4000);
+  assert.match(attention().props.detail, /preview failure/, "an error of the user's own action stays");
+  assert.equal(saveState().state, "saved");
+  h.unmount();
+  assert.equal(h.timers.size, 0);
+  assert.equal(await looks(() => h.focus()), 0);
+}
+
+/** Saving over settings this page never showed would undo another page's changes. */
+async function savesNeedALoad() {
+  const calls = [];
+  const window = {
+    DirtyPlugins: {
+      runPluginOperation: async (_, args) => calls.push(args.mode) && { settings: {}, revision: 3 },
+      notifyConfigurationChanged() {},
+    },
+    PluginApi: { React: {} },
+  };
+  const { loadSettings, saveSettings } = runSource("DirtyTasks", "src/settings.ts", { window });
+  await assert.rejects(saveSettings("backup", {}), /did not load/);
+  assert.deepEqual(calls, []);
+  await loadSettings("backup");
+  await saveSettings("backup", {});
+  assert.deepEqual(calls, ["getTaskSettings", "saveTaskSettings"]);
+  window.DirtyPlugins.runPluginOperation = async () => {
+    throw Error("offline");
+  };
+  await assert.rejects(loadSettings("backup"), /offline/);
+  await assert.rejects(saveSettings("backup", {}), /did not load/, "an earlier load does not count for a later one");
+}
+
+/** A run opened while an action on another one goes on stays open, and a failed discard keeps the preview. */
+async function actionsKeepWhatIsShown() {
+  const fileActions = { makePrimary: true, deleteOriginals: true };
+  const completed = { ...run, status: "completed", counts: { completed: 1 }, fileActions };
+  const other = { ...completed, id: "other-run", created: 86400 * 365 };
+  let answer;
+  const h = createTasksHarness({
+    settings,
+    preview,
+    run: completed,
+    operation: async args => {
+      if (args.mode === "listRuns") return [completed, other];
+      if (args.mode === "getRun") return args.id === other.id ? other : completed;
+      if (args.mode === "makePrimary") await new Promise(resolve => (answer = resolve));
+      if (args.mode === "discardPreview") throw Error("Controlled discard failure");
+    },
+  });
+  h.load();
+  await h.flush();
+  const view = index => h.nodes(node => node.type === "Button" && text(node).startsWith("View run"))[index];
+  const shown = () => h.nodes(node => node.type === "SettingsSection" && /^Run/.test(node.props.title))[0].props.title;
+  view(0).props.onClick();
+  await h.flush();
+  await h.click("Make all new files primary");
+  view(1).props.onClick();
+  await h.flush();
+  assert.match(shown(), /1971/);
+  answer();
+  await h.flush();
+  assert.match(shown(), /1971/);
+  await h.click("Discard");
+  assert(h.button("Discard"), "the preview that still exists stays");
+  assert(h.nodes(node => node.props?.detail === "Controlled discard failure").length);
+  h.unmount();
+}
+
+/** Before the stored settings are there, an edit would be lost when they arrive. */
+async function editsWaitForTheLoad() {
+  let arrive;
+  const h = createTasksHarness({ settings, loadSettings: () => new Promise(resolve => (arrive = resolve)) });
+  h.load();
+  await h.flush();
+  assert.equal(h.button("Add rule"), undefined);
+  arrive();
+  await h.flush();
+  assert(h.button("Add rule"));
+  h.unmount();
+  const failed = createTasksHarness({
+    settings,
+    loadSettings: async () => {
+      throw Error("Controlled load failure");
+    },
+  });
+  failed.load();
+  await failed.flush();
+  assert(failed.button("Reload saved settings"));
+  assert.equal(failed.button("Add rule"), undefined);
+  failed.unmount();
+}
+
 async function workflowErrorAfterSave() {
   const h = createTasksHarness({
     settings,
@@ -293,7 +596,7 @@ async function workflowErrorAfterSave() {
   });
   h.load();
   await h.flush();
-  await h.click("Preview");
+  await h.click("Run…");
   assert(h.nodes(node => node.type === "StateView" && /attention/.test(node.props.title)).length);
   await open(h, "Fixture rule");
   await h.field("Name", "Edited after preview failure");
@@ -320,7 +623,7 @@ async function finishedJobFileActions() {
     fileActions: { makePrimary: true, deleteOriginals: true },
   };
   await h.run(completed);
-  const details = h.nodes(node => node.type === "SettingsSection" && /^Manual run/.test(node.props.title))[0];
+  const details = h.nodes(node => node.type === "SettingsSection" && /^Run/.test(node.props.title))[0];
   assert(text(details).includes("Make all new files primary"), "the buttons belong to job details");
   assert(text(details).includes("Delete all old files…"));
   await h.click("Make all new files primary");
@@ -333,7 +636,7 @@ async function finishedJobFileActions() {
     node => node.type === "Dialog" && node.props.ariaLabel === "Delete this job's original files",
   )[0];
   assert.equal(dialog.props.open, true);
-  assert(text(dialog).includes("using Stash’s configured trash setting"));
+  assert(text(dialog).includes("Files are checked again before deletion."));
   assert(!h.calls.some(call => call.mode === "deleteOriginals"), "deletion waits for confirmation");
   await h.click("Keep old files");
   assert(!h.calls.some(call => call.mode === "deleteOriginals"));
@@ -379,7 +682,7 @@ async function finishedJobFileActions() {
   });
   assert(text(h.tree).includes("Could not check files"));
   assert.equal(h.button("Delete all old files…").props.disabled, true);
-  await h.click("Close");
+  await close(h);
   assert.equal(h.button("Make all new files primary"), undefined, "closing details hides both actions");
   h.unmount();
 }
@@ -431,15 +734,14 @@ async function performanceAndProgress() {
   const h = createTasksHarness({ settings, combined: true });
   h.load();
   await h.flush();
-  assert(text(h.tree).includes("PerformanceSequential"));
-  await h.field("Performance profile", "balanced");
+  assert(text(h.tree).includes("PerformanceBalanced"));
+  await h.field("Performance profile", "sequential");
   await h.advance(500);
-  assert.equal(h.writes.at(-1).performance.profile, "balanced");
+  assert.equal(h.writes.at(-1).performance.profile, "sequential");
   await h.field("Performance profile", "custom");
   await h.field("Simultaneous files", "17");
   await h.advance(500);
   assert.equal(h.writes.length, 1, "invalid limits cannot be saved");
-  assert(h.nodes(n => n.type === "Button" && text(n) === "Preview" && n.props.disabled).length);
   await h.field("Simultaneous files", "4");
   await h.field("FFmpeg processes", "2");
   await h.field("NVIDIA GPU index", "0");
@@ -497,6 +799,15 @@ async function performanceAndProgress() {
     assert(visible.includes("30 min left") && visible.includes("Validating") && visible.includes("60%"));
     assert.equal(visible.includes("private.mp4"), !capture);
     assert.equal(visible.includes("/mnt/archive"), !capture);
+    await view.run({ ...live, checkOnly: true, total: 1700, checked: 2, toCheck: 1689, counts: { found: 11 } });
+    assert.deepEqual(
+      view.nodes(node => node.type === "Metric").map(node => node.props.value),
+      ["2 of 1689", "11", "0"],
+      "what the preview found is not counted as checked",
+    );
+    assert(text(view.tree).includes("Checking 2 / 3 files"));
+    await view.run({ ...live, checkOnly: true, filesPerHour: undefined, progress: undefined });
+    assert(text(view.tree).includes("about 30 min left"), "the preview's estimate shows from the start");
     view.unmount();
   }
 }
@@ -526,7 +837,7 @@ async function sharedProfiles() {
   const labels = items => Array.from(items, item => item.label);
   const last = () => h.writes.at(-1);
   assert(text(h.tree).includes("All scenes → Fixture profile"));
-  assert(text(h.tree).includes("Resize · max 1080p · H.264 · balanced · 2 rules"));
+  assert(text(h.tree).includes("Resize · max 1080p · H.265 · balanced · 2 rules"));
   assert.deepEqual(labels(menu("Profile actions for Balanced 1080p")), ["Duplicate", "Export", "Delete profile"]);
   const removal = menu("Profile actions for Fixture profile").at(-1);
   assert.equal(removal.label, "Delete profile (2 rules)");
@@ -537,7 +848,7 @@ async function sharedProfiles() {
   await open(h, "2 rules");
   await h.field("Name", "Shared");
   assert.equal(shown(), 1);
-  await h.field("Quality level", 48 - 25);
+  await h.field("Quality level", 52 - 27);
   assert.equal(shown(), 0);
   await h.advance(500);
   assert.equal(last().profiles[0].quality, "small");
@@ -548,7 +859,7 @@ async function sharedProfiles() {
   await open(h, "Fixture rule");
   const copy = h.nodes(node => node.type === "option" && text(node) === "Shared copy")[0].props.value;
   await h.field("Profile", copy);
-  await h.field("Quality level", 48 - 19);
+  await h.field("Quality level", 52 - 21);
   await h.advance(500);
   const shared = last().profiles[0],
     copied = last().profiles[1];
@@ -557,7 +868,7 @@ async function sharedProfiles() {
 
   // The profiles that settings start with can change like any other.
   await h.field("Profile", "profile-smaller");
-  await open(h, "H.265");
+  await open(h, "Reencode · H.265");
   await h.field("Quality level", 52 - 27);
   await h.advance(500);
   const smaller = () => last().profiles.find(item => item.id === "profile-smaller");
@@ -619,14 +930,36 @@ async function sharedProfiles() {
   await h.advance(500);
   assert.deepEqual([smaller().action, smaller().check], ["repair", "quick"]);
   assert(fields().includes("Quality level") && !fields().includes("Quality") && !fields().includes("Resolution"));
-  await h.field("Check", "quick");
-  await h.field("If damaged", "direct");
+  const toggle = label =>
+    h.nodes(node => node.type === "SettingsToggle" && text(node.props.label)?.startsWith(label))[0].props;
+  const turn = async (label, on) => {
+    toggle(label).onChange(on);
+    await h.flush();
+  };
+  assert.equal(text(toggle("Missing ending").label), "Missing endingCheap", "each check shows what it costs");
+  assert.equal(text(toggle("Damaged picture").label), "Damaged pictureExpensive");
+  await turn("Always re-encode", true);
+  await h.field("If damaged", "replace");
+  await turn("Damaged sound", false);
+  await turn("Damaged picture", false);
   await h.advance(500);
-  assert.deepEqual([smaller().check, smaller().direct], ["quick", true]);
-  await h.field("Check", "");
+  assert.deepEqual([smaller().direct, smaller().replace], [true, true]);
+  assert.deepEqual(Array.from(smaller().skipChecks), ["audio", "picture"]);
+  assert(!fields().includes("Pictures to check"), "offered only when pictures are checked");
+  assert(text(h.tree).includes("Repair · 3 cheap checks · replaces the original file"));
+  const writes = h.writes.length;
+  for (const label of ["Sound browsers", "Jumping", "Missing ending"]) await turn(label, false);
+  await h.advance(500);
+  assert.equal(h.writes.length, writes, "a repair that looks for nothing is not saved");
+  for (const label of ["Sound browsers", "Jumping", "Missing ending", "Damaged sound", "Damaged picture"])
+    await turn(label, true);
+  await turn("Always re-encode", false);
   await h.field("If damaged", "");
+  await h.field("Pictures to check", "");
   await h.advance(500);
-  assert(!("check" in smaller()) && !("direct" in smaller()), "checking every frame and copying first are not stored");
+  assert.equal(text(toggle("Damaged picture").label), "Damaged pictureVery expensive");
+  for (const key of ["check", "direct", "replace", "skipChecks"])
+    assert(!(key in smaller()), key + " is not stored by default");
   await press("Audio only");
   await press("Video");
   await h.advance(500);
@@ -687,17 +1020,64 @@ async function sharedProfiles() {
   h.unmount();
 }
 
+/** What the page promises about the original files, and the colours of their states. */
+async function promisesAndColours() {
+  const kept = "Your original files are kept.";
+  const read = "Your files are only read, not changed.";
+  const cases = [
+    ["preview", { status: "planning", replaces: true }, read],
+    ["preview", { status: "ready", counts: { ready: 2 } }, kept],
+    ["preview", { status: "ready", counts: {}, repairable: 1 }, kept],
+    ["preview", { status: "ready", counts: { ready: 2 }, replaces: true }, ""],
+    ["preview", { status: "ready", counts: { unchanged: 2 } }, ""],
+    ["preview", { status: "failed", counts: {} }, ""],
+    ["run", { status: "running", checkOnly: true, replaces: true }, read],
+    ["run", { status: "completed", checkOnly: true, repairable: 1 }, kept],
+    ["run", { status: "completed", checkOnly: true, repairable: 1, replaces: true }, ""],
+    ["run", { status: "completed", checkOnly: true }, ""],
+    ["run", { status: "running" }, kept],
+    ["run", { status: "queued" }, kept],
+    ["run", { status: "running", replaces: true }, ""],
+    ["run", { status: "completed" }, ""], // its originals may be deleted from here
+  ];
+  for (const [kind, record, want] of cases) assert.equal(promise(kind, record), want, JSON.stringify([kind, record]));
+  assert.deepEqual(["completed", "encoding", "ready", "found", "failed", "unchanged"].map(stateTone), [
+    "success",
+    "info",
+    "waiting",
+    "warning",
+    "danger",
+    "muted",
+  ]);
+  const h = createTasksHarness({ settings, run });
+  h.load();
+  await h.flush();
+  await h.run(run);
+  assert(text(h.tree).includes(kept));
+  await h.click("Show files");
+  const badge = h.nodes(node => node.type === "Badge" && text(node) === "ready")[0];
+  assert.equal(badge.props.className, "dirty-tasks-encoding-state-waiting");
+  h.unmount();
+}
+
 async function main() {
   await sharedProfiles();
+  await promisesAndColours();
   await performanceAndProgress();
   await editingAndSaving();
   await serializedSavesAndFailures();
+  await checkThenRepair();
+  await separateLists();
   await jobsReviewAndCleanup();
+  await savesNeedALoad();
+  await actionsKeepWhatIsShown();
+  await editsWaitForTheLoad();
+  await looksOnlyWhenSomethingGoesOn();
   await workflowErrorAfterSave();
   await finishedJobFileActions();
   await viewFilteredScenes();
   console.log(
-    "DirtyTasks compiled TSX, host React, settings, filters, serialized writes, cancellation, attachment, automation and cleanup passed",
+    "DirtyTasks compiled TSX, host React, settings, filters, serialized writes, cancellation, attachment and cleanup passed",
   );
 }
 main().catch(error => {

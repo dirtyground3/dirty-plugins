@@ -10,7 +10,7 @@ export function WorkflowDialogs(props: WorkflowDialogsProps) {
       open={Boolean(props.removing)}
       ariaLabel={"Delete " + (props.removing?.kind || "rule")}
       onClose={props.onCloseRemove}
-      className="dirty-ui-panel dirty-tasks-encoding-confirm"
+      className="dirty-ui-panel dirty-tasks-confirm"
     >
       <h2>{"Delete " + (props.removing?.kind || "rule") + ": " + (props.removing?.name || "") + "?"}</h2>
       <p>{"Only the " + (props.removing?.kind || "rule") + " is removed. Media files are not affected."}</p>

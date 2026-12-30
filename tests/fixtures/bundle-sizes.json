@@ -14,8 +14,14 @@
       "budget": 172032
     },
     "DirtyPlugins": {
-      "measured": 68598,
-      "budget": 73728
+      "measured": 72431,
+      "budget": 76800,
+      "chunks": {
+        "assets/dirtyPluginsImport.js": {
+          "measured": 3868,
+          "budget": 4096
+        }
+      }
     },
     "DirtyRank": {
       "measured": 134998,
@@ -36,12 +42,12 @@
       }
     },
     "DirtyTasks": {
-      "measured": 5078,
+      "measured": 5431,
       "budget": 6144,
       "chunks": {
         "assets/dirtyTasksPanel.js": {
-          "measured": 134998,
-          "budget": 141312
+          "measured": 142288,
+          "budget": 149504
         }
       }
     },

@@ -1,19 +1,20 @@
 import {
   filterError,
   levelError,
-  performerUpdateIncomplete,
+  missingPerformerChoice,
+  missingSceneChoice,
   renameRuleError,
   ruleError,
   settingsFromConfiguration,
 } from "./domain/settings";
-import type { DestinationOverrides, Preview, PreviewFilter, Settings } from "./types";
+import type { Preview, PreviewFilter, Settings } from "./types";
 import type { TaskHistory } from "../history";
-export const TRIGGER_LABELS = { manual: "", scan: "Scan", identify: "Identify", schedule: "Schedule" };
 export interface WorkflowDependencies {
   history?: TaskHistory;
   getSettings(): Promise<Record<string, unknown>>;
-  runPreview(settings: Settings, overrides: DestinationOverrides): Promise<Preview>;
-  configurePlugin(settings: Settings): Promise<unknown>;
+  runPreview(settings: Settings): Promise<Preview>;
+  /** Answers with the settings as they were stored. */
+  configurePlugin(settings: Settings): Promise<{ settings?: Record<string, unknown> } | void>;
   queueExecution(strategyHash: string, planDigest: string): Promise<string>;
   notify(message: string): void;
 }
@@ -21,7 +22,6 @@ export interface WorkflowState {
   draft: Settings;
   savedSettings: Settings;
   preview: Preview | null;
-  overrides: DestinationOverrides;
   busy: "" | "save" | "tags" | "preview" | "apply";
   catalogueError: string;
   status: string;
@@ -32,7 +32,7 @@ export interface WorkflowState {
   rejectedLevel: { rule: number; index: number; message: string } | null;
   showFiles: boolean;
   confirming: boolean;
-  approve: boolean;
+  previewNeeded: boolean;
   destroyed: boolean;
 }
 /** File organization deliberately retains manual saves and explicit reviewed-plan confirmation. */
@@ -42,7 +42,6 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
     draft: initial,
     savedSettings: initial,
     preview: null,
-    overrides: {},
     busy: "",
     catalogueError: "",
     status: "",
@@ -53,25 +52,20 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
     rejectedLevel: null,
     showFiles: false,
     confirming: false,
-    approve: true,
+    previewNeeded: false,
     destroyed: false,
   };
   const listeners = new Set<() => void>();
   let version = 0,
-    loadRequest = 0,
-    interacted = false;
-  const signature = ({
-    automationMode: _mode,
-    approvedStrategyHash: _hash,
-    approvedPlanDigest: _digest,
-    ...settings
-  }: Settings) => JSON.stringify(settings);
-  const dirty = () => signature(state.draft) !== signature(state.savedSettings);
+    loadRequest = 0;
+  const signature = ({ automationMode: _mode, approvedStrategyHash: _hash, ...settings }: Settings) =>
+    JSON.stringify(settings);
   // Both editors share a server revision. Only include saved values from the other tab.
   const tags = ({
     tagUpdateEnabled,
     taggerEndpoint,
     tagUpdateMode,
+    tagCreateMissing,
     performerUpdateEnabled,
     performerEndpoint,
     performerUpdateMode,
@@ -80,6 +74,7 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
     tagUpdateEnabled,
     taggerEndpoint,
     tagUpdateMode,
+    tagCreateMissing,
     performerUpdateEnabled,
     performerEndpoint,
     performerUpdateMode,
@@ -89,13 +84,14 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
   // while the other one is incomplete.
   function catalogueDraft() {
     const { draft, savedSettings } = state;
-    const scene = draft.tagUpdateEnabled && !draft.taggerEndpoint ? savedSettings : draft;
-    const performer = performerUpdateIncomplete(draft) ? savedSettings : draft;
+    const scene = missingSceneChoice(draft) ? savedSettings : draft;
+    const performer = missingPerformerChoice(draft) ? savedSettings : draft;
     return {
       ...savedSettings,
       tagUpdateEnabled: scene.tagUpdateEnabled,
       taggerEndpoint: scene.taggerEndpoint,
       tagUpdateMode: scene.tagUpdateMode,
+      tagCreateMissing: scene.tagCreateMissing,
       performerUpdateEnabled: performer.performerUpdateEnabled,
       performerEndpoint: performer.performerEndpoint,
       performerUpdateMode: performer.performerUpdateMode,
@@ -115,22 +111,28 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
     state.draft.renameRules.some((rule, index, rules) =>
       (state.draft.renameEnabled ? renameRuleError : filterError)(rule, index === rules.length - 1),
     );
-  const overridesPending = () => {
-    const saved = state.preview?.overrides || {};
-    return (
-      Object.keys(state.overrides).length !== Object.keys(saved).length ||
-      Object.entries(state.overrides).some(([id, root]) => saved[id] !== root)
-    );
-  };
-  const hasOverrides = () => Object.keys(state.overrides).length > 0;
+  // Rule names only label the rules, so the server leaves them out of an approval too.
+  const unnamed = <T extends { name: string }>(rules: T[]) => rules.map(rule => ({ ...rule, name: "" }));
+  const planned = (settings: Settings) =>
+    signature({
+      ...settings,
+      moveRules: unnamed(settings.moveRules),
+      renameRules: unnamed(settings.renameRules),
+    });
   // Approval belongs only to the current saved rules, regardless of how the user restored them.
   function syncApproval() {
-    const matches = !strategyDirty();
-    state.draft = {
-      ...state.draft,
-      approvedStrategyHash: matches ? state.savedSettings.approvedStrategyHash : "",
-      approvedPlanDigest: matches ? state.savedSettings.approvedPlanDigest : "",
-    };
+    const matches = planned(strategyDraft()) === planned(state.savedSettings);
+    state.draft = { ...state.draft, approvedStrategyHash: matches ? state.savedSettings.approvedStrategyHash : "" };
+  }
+  const automated = () =>
+    state.draft.automationMode !== "manual" && (state.draft.moveEnabled || state.draft.renameEnabled);
+  // Automatic runs never ask, so rules that run by themselves are saved only together with their approval.
+  function needsApproval() {
+    const { draft, preview } = state;
+    return (
+      automated() &&
+      (!draft.approvedStrategyHash || Boolean(preview && preview.strategy_hash !== draft.approvedStrategyHash))
+    );
   }
   function publish() {
     Array.from(listeners).forEach(listener => listener());
@@ -139,7 +141,7 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
     update: Partial<
       Pick<
         WorkflowState,
-        "previewFilter" | "previewPage" | "openRow" | "showFiles" | "confirming" | "approve" | "rejectedLevel"
+        "previewFilter" | "previewPage" | "openRow" | "showFiles" | "confirming" | "previewNeeded" | "rejectedLevel"
       >
     >,
   ) {
@@ -158,15 +160,14 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
   }
   function applyEdit(update: Partial<Settings>, affectsStrategy: boolean) {
     if (state.destroyed) return;
-    interacted = true;
     state.draft = { ...state.draft, ...update };
     if (affectsStrategy) {
       version++;
       state.rejectedLevel = null;
       syncApproval();
       state.preview = null;
-      state.overrides = {};
       state.confirming = false;
+      state.previewNeeded = false;
       state.previewFilter = "all";
       state.previewPage = 1;
       state.showFiles = false;
@@ -211,39 +212,41 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
   function addLevel(rule: number) {
     setLevels([...layout(rule).hierarchyLevels, "{title}"], rule);
   }
-  function overrideDestination(fileId: string, root: string) {
-    if (state.destroyed || state.busy || !state.preview) return;
-    const next = { ...state.overrides };
-    if (root) next[fileId] = root;
-    else delete next[fileId];
-    state.overrides = next;
-    state.confirming = false;
-    state.error = "";
-    publish();
+  // Shows what is stored now; what the user changed since `base` stays on top of it.
+  function adopt(stored: Settings, base: Settings) {
+    const edited = Object.entries(state.draft).filter(
+      ([key, value]) => JSON.stringify(value) !== JSON.stringify(base[key]),
+    );
+    state.savedSettings = stored;
+    state.draft = { ...stored, ...Object.fromEntries(edited) };
   }
-  function clearOverrides() {
-    if (state.destroyed || state.busy) return;
-    state.overrides = {};
-    state.confirming = false;
-    state.error = "";
-    publish();
+  async function store(settings: Settings, base: Settings) {
+    const result = await dependencies.configurePlugin(settings);
+    if (state.destroyed) return;
+    // The server may correct values, such as a filename length that is too short.
+    const stored = result?.settings ? settingsFromConfiguration(result.settings) : settings;
+    adopt({ ...stored, automationMode: state.draft.automationMode }, base);
   }
   async function load() {
     const request = ++loadRequest;
     try {
-      const settings = await dependencies.getSettings();
-      if (!state.destroyed && !interacted && request === loadRequest) {
-        state.draft = settingsFromConfiguration(settings);
-        state.savedSettings = state.draft;
-        publish();
+      const loaded = settingsFromConfiguration(await dependencies.getSettings());
+      if (state.destroyed || request !== loadRequest) return;
+      const before = signature(strategyDraft());
+      adopt(loaded, state.savedSettings);
+      syncApproval();
+      if (signature(strategyDraft()) !== before) {
+        version++;
+        state.preview = null;
+        state.confirming = false;
       }
+      publish();
     } catch {
       /* The hub-provided configuration remains a usable fallback. */
     }
   }
   function begin(kind: WorkflowState["busy"]) {
     if (state.destroyed || state.busy) return false;
-    interacted = true;
     state.busy = kind;
     if (kind === "tags") state.catalogueError = "";
     else {
@@ -271,11 +274,8 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
     if ((part === "save" && invalidRules()) || !begin(part)) return;
     const draft = part === "tags" ? catalogueDraft() : strategyDraft();
     try {
-      await dependencies.configurePlugin(draft);
-      if (!state.destroyed) {
-        state.savedSettings = { ...draft, automationMode: state.draft.automationMode };
-        if (part === "save") state.status = "Strategy saved.";
-      }
+      await store(draft, draft);
+      if (part === "save") state.status = "Strategy saved.";
     } catch (failure) {
       if (part === "tags") state.catalogueError = failure instanceof Error ? failure.message : String(failure);
       else failed(failure);
@@ -290,11 +290,9 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
       revision = version;
     state.status = "";
     try {
-      const updating = overridesPending();
-      const result = await dependencies.runPreview(draft, state.overrides);
+      const result = await dependencies.runPreview(draft);
       if (!state.destroyed && revision === version) {
         state.preview = result;
-        state.overrides = result.overrides || {};
         // Server normalization is authoritative and does not persist the draft.
         if (result?.settings)
           state.draft = {
@@ -304,7 +302,7 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
           };
         state.previewFilter = "all";
         state.previewPage = 1;
-        state.showFiles = updating;
+        state.showFiles = false;
         state.openRow = "";
       }
     } catch (failure) {
@@ -317,12 +315,17 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
     view({ previewFilter: value, previewPage: 1, showFiles: true });
   }
   function openConfirmation() {
-    if (state.preview && !state.busy && !overridesPending()) view({ approve: !hasOverrides(), confirming: true });
+    if (state.busy) return;
+    if (state.preview) view({ confirming: true });
+    else if (needsApproval()) view({ previewNeeded: true });
+  }
+  function previewForApproval() {
+    view({ previewNeeded: false });
+    return generatePreview();
   }
   function discard() {
     if (state.busy) return;
     state.preview = null;
-    state.overrides = {};
     view({ showFiles: false, confirming: false });
   }
   function setRunMode(automationMode: Settings["automationMode"]) {
@@ -339,33 +342,26 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
     const preview = state.preview,
       draft = strategyDraft(),
       revision = version;
-    if (!preview || overridesPending() || (hasOverrides() && !runNow) || !begin("apply")) return;
-    const automated = draft.automationMode !== "manual" && state.approve && !hasOverrides();
-    const approvedSettings = automated
-      ? { ...draft, approvedStrategyHash: preview.strategy_hash, approvedPlanDigest: preview.plan_digest }
-      : draft;
+    if (!preview || !begin("apply")) return;
+    const approving = automated();
+    const approvedSettings = approving ? { ...draft, approvedStrategyHash: preview.strategy_hash } : draft;
     try {
-      await dependencies.configurePlugin(approvedSettings);
+      await store(approvedSettings, draft);
       if (state.destroyed) return;
-      state.savedSettings = { ...approvedSettings, automationMode: state.draft.automationMode };
       if (revision !== version) {
-        state.status = "Strategy saved. Generate a new preview before running the changed strategy.";
+        state.status = "Strategy saved without your last changes. Press Run… again.";
         return;
       }
-      state.draft = { ...state.savedSettings, ...tags(state.draft) };
       const jobId = runNow ? await dependencies.queueExecution(preview.strategy_hash, preview.plan_digest) : null;
       if (state.destroyed) return;
       state.confirming = false;
       const automationText =
-        automated && state.draft.automationMode !== "manual" ? " Scheduled organization actions are approved." : "";
+        approving && state.draft.automationMode !== "manual" ? " Automatic runs are approved." : "";
       state.status = jobId
         ? "Queued as Stash job " + jobId + "; progress is in Tasks." + automationText
         : "Strategy saved." + automationText;
       dependencies.notify(jobId ? "DirtyTasks execution queued." : "DirtyTasks strategy saved.");
-      if (jobId) {
-        state.preview = null;
-        state.overrides = {};
-      }
+      if (jobId) state.preview = null;
     } catch (failure) {
       failed(failure);
     } finally {
@@ -374,14 +370,11 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
   }
   return {
     state,
-    dirty,
     strategyDirty,
+    automated,
+    needsApproval,
     tagsDirty,
     invalidRules,
-    overridesPending,
-    hasOverrides,
-    overrideDestination,
-    clearOverrides,
     layout,
     view,
     changed,
@@ -390,10 +383,11 @@ export function createWorkflow(configuration: unknown, dependencies: WorkflowDep
     removeLevel,
     addLevel,
     load,
-    saveStrategy: () => savePart("save"),
+    saveStrategy: async () => (needsApproval() ? openConfirmation() : savePart("save")),
     pendingCatalogue,
     saveTags: () => pendingCatalogue() && savePart("tags"),
     generatePreview,
+    previewForApproval,
     changePreviewFilter,
     openConfirmation,
     discard,

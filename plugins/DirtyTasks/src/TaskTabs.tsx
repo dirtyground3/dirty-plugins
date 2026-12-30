@@ -84,17 +84,7 @@ export function TaskTabs(props: {
 }
 
 // Hidden panels stay mounted so drafts, ongoing saves and previews survive tab switches.
-export function TaskPanel({
-  tab,
-  active,
-  description,
-  children,
-}: {
-  tab: TaskTab;
-  active: TaskTab;
-  description: string;
-  children?: ReactNode;
-}) {
+export function TaskPanel({ tab, active, children }: { tab: TaskTab; active: TaskTab; children?: ReactNode }) {
   return (
     <div
       role="tabpanel"
@@ -102,9 +92,7 @@ export function TaskPanel({
       aria-labelledby={"dirty-tasks-tab-" + tab}
       hidden={tab !== active}
     >
-      <ui.SettingsSection title={TASK_TABS.find(([id]) => id === tab)![1]} description={description}>
-        {children}
-      </ui.SettingsSection>
+      <ui.SettingsSection title={TASK_TABS.find(([id]) => id === tab)![1]}>{children}</ui.SettingsSection>
     </div>
   );
 }

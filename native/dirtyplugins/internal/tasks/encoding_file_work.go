@@ -10,6 +10,10 @@ import (
 	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/storage"
 )
 
+// deletes tells whether the action deletes original files: all of the run's, or
+// only those of repairs that replace them.
+func (a *fileAction) deletes() bool { return a.Mode != "makePrimary" }
+
 func (s encodingStore) queueFileAction(id, mode string, confirmed, retry bool) (*recordView, error) {
 	run, err := s.run(id)
 	if err != nil {
@@ -23,6 +27,9 @@ func (s encodingStore) queueFileAction(id, mode string, confirmed, retry bool) (
 	}
 	previous := run.FileAction
 	interrupted := previous != nil && (previous.Status == "queued" || previous.Status == "running")
+	if mode == "replaceOriginals" && !interrupted {
+		return nil, encodingError("This run has no interrupted file action")
+	}
 	recoverOwner := ""
 	if previous != nil {
 		active, err := s.tasksActive()
@@ -52,6 +59,7 @@ func (s encodingStore) queueFileAction(id, mode string, confirmed, retry bool) (
 	action := &fileAction{ID: newOwner(), Mode: mode, Status: "queued", Reasons: [][]any{}}
 	run.FileAction = action
 	owner := run.ID + ":" + action.ID
+	var stored func()
 	err = storage.Write(s.conn, func() error {
 		var current *reservation
 		if err := storage.Metadata(s.conn, workNamespace, "active", &current); err != nil {
@@ -60,39 +68,42 @@ func (s encodingStore) queueFileAction(id, mode string, confirmed, retry bool) (
 		if current != nil && (recoverOwner == "" || *current != (reservation{"encoding", recoverOwner})) {
 			return errFileTaskActive
 		}
-		revision, err := writeRecord(s.conn, recordRun, run.ID, run, run.revision)
-		if err != nil {
+		if stored, err = writeRun(s.conn, run); err != nil {
 			return err
 		}
-		run.revision = revision
 		return storage.PutMetadata(s.conn, workNamespace, "active", reservation{"encoding", owner})
 	})
 	if err != nil {
 		return nil, err
 	}
-	label := "make new files primary"
-	if mode == "deleteOriginals" {
-		label = "delete old files"
-	}
-	if err := s.queue(label, map[string]any{"mode": "runFileAction", "id": run.ID, "actionId": action.ID}); err != nil {
-		return nil, errors.Join(err, s.finishFileAction(run, owner, "failed"))
+	stored()
+	if err := s.queueFileTask(run); err != nil {
+		return nil, err
 	}
 	return runView(s.conn, run, 1)
 }
 
-func (s encodingStore) actionScene(id string) (actionScene, error) {
+// queueFileTask queues the run's saved file action, which already holds the files.
+func (s encodingStore) queueFileTask(run *encodingRun) error {
+	action := run.FileAction
+	label := map[string]string{"makePrimary": "make new files primary", "deleteOriginals": "delete old files",
+		"replaceOriginals": "replace repaired originals"}[action.Mode]
+	err := s.queue(label, map[string]any{"mode": "runFileAction", "id": run.ID, "actionId": action.ID})
+	if err != nil {
+		return errors.Join(err, s.finishFileAction(run, run.ID+":"+action.ID, "failed"))
+	}
+	return nil
+}
+
+func (s encodingStore) actionScene(id string) (encodingScene, error) {
 	scene, err := s.sceneFiles(id)
 	if err != nil {
-		return actionScene{}, err
+		return encodingScene{}, err
 	}
 	if scene == nil || len(scene.Files) == 0 {
-		return actionScene{}, encodingError("Scene no longer exists or has no files")
+		return encodingScene{}, encodingError("Scene no longer exists or has no files")
 	}
-	result := actionScene{ID: scene.ID, Files: make([]actionFile, len(scene.Files))}
-	for i, file := range scene.Files {
-		result.Files[i] = actionFile{ID: file.ID, Path: file.Path, Size: file.Size}
-	}
-	return result, nil
+	return *scene, nil
 }
 
 func (s encodingStore) setPrimary(sceneID, fileID string) error {
@@ -129,7 +140,7 @@ func (s encodingStore) runFileAction(id, actionID string, log io.Writer) (*recor
 	if err := s.finishFileAction(run, owner, "completed"); err != nil {
 		return nil, err
 	}
-	if action.Mode == "deleteOriginals" {
+	if action.deletes() {
 		reportProgress(log, 1)
 	}
 	return runView(s.conn, run, 1)
@@ -138,11 +149,14 @@ func (s encodingStore) runFileAction(id, actionID string, log io.Writer) (*recor
 func (s encodingStore) finishFileAction(run *encodingRun, owner, status string) error {
 	run.FileAction.Status = status
 	if err := s.saveRunAnd(run, func() error {
+		if err := deleteRecords(s.conn, run.ID, recordFileActionProgress); err != nil {
+			return err
+		}
 		return deleteReservation(s.conn, reservation{"encoding", owner})
 	}); err != nil {
 		return err
 	}
-	return s.queueReleasedFiles(true)
+	return queuePending(s.conn, s.connection)
 }
 
 func (s encodingStore) applyFileAction(run *encodingRun, log io.Writer) error {
@@ -162,14 +176,22 @@ func (s encodingStore) applyFileAction(run *encodingRun, log io.Writer) error {
 			reasons[failure]++
 		}
 	}
+	keeps := func(op *encodingOperation) bool { return action.Mode == "replaceOriginals" && !op.replacesOriginal() }
 	total := 0
 	for _, list := range groups {
-		total += len(list)
+		for _, op := range list {
+			if !keeps(op) {
+				total++
+			}
+		}
 	}
 	for _, id := range ids {
 		operations := groups[id]
-		if action.Mode == "deleteOriginals" {
+		if action.deletes() {
 			for _, op := range operations {
+				if keeps(op) {
+					continue
+				}
 				progress := func(stage string, fraction *float64, within float64) error {
 					return s.reportDeletion(run, total, stage, fraction, within, log)
 				}
@@ -229,7 +251,7 @@ func (s encodingStore) deleteOriginal(op *encodingOperation, outputIDs []string,
 	verify := func(path, stage string, offset float64) (string, error) {
 		var last time.Time
 		return hashFile(path, func(fraction float64) error {
-			if time.Since(last) >= 500*time.Millisecond || fraction >= 1 {
+			if time.Since(last) >= progressEvery || fraction >= 1 {
 				last = time.Now()
 				return progress(stage, &fraction, offset+0.45*fraction)
 			}
@@ -279,7 +301,7 @@ func (s encodingStore) deleteOriginal(op *encodingOperation, outputIDs []string,
 	if err != nil {
 		return err
 	}
-	for _, expected := range []*actionFile{source, replacement} {
+	for _, expected := range []*encodingFile{source, replacement} {
 		if file := current.file(expected.ID); file == nil || file.Path != expected.Path {
 			return encodingError("Scene files changed since preview")
 		}

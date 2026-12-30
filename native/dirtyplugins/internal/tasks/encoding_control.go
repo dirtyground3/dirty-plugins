@@ -22,20 +22,21 @@ type encodingStore struct {
 }
 
 func (s encodingStore) run(id string) (*encodingRun, error) {
-	run := &encodingRun{}
-	revision, err := getRecord(s.conn, recordRun, id, run)
-	if err == nil && revision < 0 {
-		err = encodingError("Record not found")
+	run, err := loadRun(s.conn, id)
+	if err == nil && run == nil {
+		err = encodingError("This run no longer exists")
 	}
-	run.revision = revision
 	return run, err
 }
+
+// errNoPreview tells that a preview was cancelled, discarded, used by a run or replaced by a newer one.
+const errNoPreview = encodingError("This preview was already used or replaced. Press Run… again.")
 
 func (s encodingStore) preview(id string) (*encodingPreview, error) {
 	preview := &encodingPreview{}
 	revision, err := getRecord(s.conn, recordPreview, id, preview)
 	if err == nil && revision < 0 {
-		err = encodingError("Record not found")
+		err = errNoPreview
 	}
 	preview.revision = revision
 	return preview, err
@@ -43,11 +44,58 @@ func (s encodingStore) preview(id string) (*encodingPreview, error) {
 
 // saveRun writes the journal, refusing it when another session changed the run.
 func (s encodingStore) saveRun(run *encodingRun) error {
-	revision, err := putRecord(s.conn, recordRun, run.ID, run, run.revision)
-	if err == nil {
-		run.revision = revision
+	return s.saveRunAnd(run, func() error { return nil })
+}
+
+// deletePreview forgets a preview and what was kept while it was calculated.
+func (s encodingStore) deletePreview(id string) error {
+	return deleteRecords(s.conn, id, recordPreview, recordProgress, recordCancel)
+}
+
+// tidy removes what earlier versions and stopped tasks left behind, reduces finished runs of earlier
+// versions to their results and gives the space back. It waits for a time when no run holds the files.
+func (s encodingStore) tidy() error {
+	type oldRun struct{ id, updated string }
+	var old []oldRun
+	if err := storage.Write(s.conn, func() error {
+		var current *reservation
+		if err := storage.Metadata(s.conn, workNamespace, "active", &current); err != nil || current != nil {
+			return err
+		}
+		var active activeEncoding // it may be paused
+		if _, err := getRecord(s.conn, recordControl, "active", &active); err != nil {
+			return err
+		}
+		if _, err := s.conn.ExecContext(ctx(), `DELETE FROM dirty_tasks_encoding_records WHERE kind IN ('preview', 'runSummary')
+ OR kind IN (?, ?, ?, ?) AND id<>? AND id NOT IN (SELECT id FROM dirty_tasks_encoding_records WHERE kind=?)
+ OR kind='trigger' OR kind=? AND id<>'active'`, // of the automatic encoding of earlier versions
+			recordProgress, recordCancel, recordPause, recordFileActionProgress, active.ID, recordPreview, recordControl); err != nil {
+			return err
+		}
+		var err error
+		old, err = storage.Query(s.conn, func(row storage.Row, run *oldRun) error { return row.Scan(&run.id, &run.updated) },
+			`SELECT id, updated_at FROM dirty_tasks_encoding_records run WHERE kind=? AND NOT EXISTS
+ (SELECT 1 FROM dirty_tasks_encoding_records files WHERE files.kind=? AND files.id=run.id||':000000')`, recordRun, recordRunFiles)
+		return err
+	}); err != nil {
+		return err
 	}
-	return err
+	for _, listed := range old {
+		run, err := s.run(listed.id)
+		if err != nil {
+			return err
+		}
+		if !terminal(run.Status) || len(run.Operations) == 0 {
+			continue
+		}
+		if err := s.saveRunAnd(run, func() error { // the history is sorted by the last change
+			_, err := s.conn.ExecContext(ctx(), "UPDATE dirty_tasks_encoding_records SET updated_at=? WHERE kind=? AND id=?", listed.updated, recordRun, run.ID)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	return storage.Shrink(s.conn)
 }
 
 func (s encodingStore) savePreview(preview *encodingPreview) error {
@@ -58,8 +106,8 @@ func (s encodingStore) savePreview(preview *encodingPreview) error {
 	return err
 }
 
-func (s encodingStore) request(kind, id string, value bool) error {
-	_, err := putRecord(s.conn, kind, id, map[string]bool{"requested": value}, anyRevision)
+func (s encodingStore) request(kind, id string) error {
+	_, err := putRecord(s.conn, kind, id, map[string]bool{"requested": true}, anyRevision)
 	return err
 }
 
@@ -73,19 +121,18 @@ func (s encodingStore) queue(description string, args map[string]any) error {
 // tasksActive tells whether an encoding task is queued or running in Stash.
 func (s encodingStore) tasksActive() (bool, error) { return taskActive(s.connection, encodingPrefix) }
 
-// saveRunAnd commits a journal change and its reservation update together.
+// saveRunAnd commits a journal change and what belongs to it together.
 func (s encodingStore) saveRunAnd(run *encodingRun, update func() error) error {
-	var revision int64
+	var stored func()
 	err := storage.Write(s.conn, func() error {
 		var err error
-		revision, err = writeRecord(s.conn, recordRun, run.ID, run, run.revision)
-		if err != nil {
+		if stored, err = writeRun(s.conn, run); err != nil {
 			return err
 		}
 		return update()
 	})
 	if err == nil {
-		run.revision = revision
+		stored()
 	}
 	return err
 }
@@ -96,8 +143,7 @@ func (s encodingStore) saveReservedRun(run *encodingRun, owner string, resume bo
 			return err
 		}
 		if resume {
-			_, err := writeRecord(s.conn, recordPause, run.ID, map[string]bool{"requested": false}, anyRevision)
-			return err
+			return deleteRecords(s.conn, run.ID, recordPause)
 		}
 		return nil
 	})
@@ -109,14 +155,6 @@ func (s encodingStore) checkRunRevision(run *encodingRun) error {
 		recordRun, run.ID).Scan(&revision)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && revision != run.revision {
 		return errChangedElsewhere
-	}
-	return err
-}
-
-func (s encodingStore) queueReleasedFiles(encoding bool) error {
-	err := queuePending(s.conn, s.connection)
-	if encoding {
-		return errors.Join(err, s.queueWaitingAutomatic())
 	}
 	return err
 }
@@ -171,12 +209,13 @@ func (s encodingStore) saveOutcome(run *encodingRun, status, reason string, save
 }
 
 // finishRun ends a run, releases its files and starts work that waited for them.
+// A completed run whose repairs replace their originals keeps the files until those are deleted.
 func (s encodingStore) finishRun(run *encodingRun, status, reason string) error {
 	if slices.ContainsFunc(run.Operations, publishing) {
 		return encodingError("Recover attachment before ending this run")
 	}
 	previous := run.Status
-	var revision int64
+	var stored func()
 	owner := reservation{"encoding", run.ID}
 	err := storage.Write(s.conn, func() error {
 		// Check before removing temporary files. Another tab may already
@@ -190,23 +229,39 @@ func (s encodingStore) finishRun(run *encodingRun, status, reason string) error 
 			}
 		}
 		if err := s.saveOutcome(run, status, reason, func(run *encodingRun) error {
+			if run.Status == runCompleted && slices.ContainsFunc(run.Operations, func(op *encodingOperation) bool {
+				return op.Status == "completed" && op.replacesOriginal()
+			}) {
+				run.FileAction = &fileAction{ID: newOwner(), Mode: "replaceOriginals", Status: "queued", Reasons: [][]any{}}
+			}
 			var err error
-			revision, err = writeRecord(s.conn, recordRun, run.ID, run, run.revision)
+			stored, err = writeRun(s.conn, run)
 			return err
 		}); err != nil {
 			return err
 		}
-		if _, err := writeRecord(s.conn, recordPause, run.ID, map[string]bool{"requested": false}, anyRevision); err != nil {
+		if err := deleteRecords(s.conn, run.ID, recordPause, recordProgress); err != nil {
 			return err
 		}
-		return deleteReservation(s.conn, owner)
+		if terminal(run.Status) {
+			if err := deleteRecords(s.conn, run.ID, recordCancel); err != nil {
+				return err
+			}
+		}
+		if err := deleteReservation(s.conn, owner); err != nil || run.FileAction == nil {
+			return err
+		}
+		return writeReservation(s.conn, reservation{"encoding", run.ID + ":" + run.FileAction.ID})
 	})
 	if err != nil {
-		run.Status = previous
+		run.Status, run.FileAction = previous, nil
 		return err
 	}
-	run.revision = revision
-	return s.queueReleasedFiles(terminal(run.Status))
+	stored()
+	if run.FileAction != nil {
+		return s.queueFileTask(run)
+	}
+	return queuePending(s.conn, s.connection)
 }
 
 // parkStranded pauses a queued or running run that no Stash task runs, for
@@ -249,7 +304,7 @@ func (s encodingStore) cancelRun(id string) (any, error) {
 	if terminal(run.Status) {
 		return map[string]bool{"requested": false}, nil
 	}
-	if _, err := putRecord(s.conn, recordCancel, id, map[string]bool{"requested": true}, anyRevision); err != nil {
+	if err := s.request(recordCancel, id); err != nil {
 		return nil, err
 	}
 	// Without a Stash task nothing would see the request, so stop a stranded run here.
@@ -302,7 +357,7 @@ func (s encodingStore) pauseRun(id string) (any, error) {
 		return nil, encodingError("Retry recovery or cancel the run before pausing it")
 	}
 	// The encoder stops at its next check; a published file finishes attaching first.
-	if err := s.request(recordPause, id, true); err != nil {
+	if err := s.request(recordPause, id); err != nil {
 		return nil, err
 	}
 	// Without a Stash task nothing would see the request, so a stranded run pauses
@@ -390,12 +445,7 @@ func (s encodingStore) recover(run *encodingRun) error {
 			if _, err := run.transition(s.saveRun, runReconciling); err != nil {
 				return err
 			}
-			job, err := s.scan(op.Destination)
-			if err != nil {
-				return err
-			}
-			op.ScanJob = job
-			if err := s.saveRun(run); err != nil {
+			if err := s.scan(op.Destination); err != nil {
 				return err
 			}
 			return s.queue("retry attachment", map[string]any{"mode": "finalize", "id": run.ID})
@@ -424,7 +474,7 @@ func (s encodingStore) recover(run *encodingRun) error {
 
 // scan asks Stash to index one published output and marks the Scan as the
 // plugin's own, so Scan automation ignores it.
-func (s encodingStore) scan(path string) (string, error) {
+func (s encodingStore) scan(path string) error {
 	var data struct {
 		MetadataScan string `json:"metadataScan"`
 	}
@@ -432,99 +482,29 @@ func (s encodingStore) scan(path string) (string, error) {
 		"paths": []string{path}, "rescan": true, "scanGenerateCovers": false, "scanGeneratePreviews": false,
 		"scanGenerateImagePreviews": false, "scanGenerateSprites": false, "scanGeneratePhashes": false}}, &data)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if data.MetadataScan == "" {
-		return "", encodingError("Stash did not return a Scan job ID")
+		return encodingError("Stash did not return a Scan job ID")
 	}
-	err = storage.RegisterInternalScan(s.conn, data.MetadataScan, now())
-	return data.MetadataScan, err
-}
-
-// pendingAutomatic is an automatic evaluation that waited for the files.
-type pendingAutomatic struct {
-	Trigger           *string  `json:"trigger"`
-	AutomationTrigger string   `json:"automationTrigger,omitempty"`
-	RuleIDs           []string `json:"ruleIds,omitempty"`
-	Scenes            []int64  `json:"scenes,omitzero"`
-}
-
-// queueWaitingAutomatic queues the automatic evaluations that waited for a run to finish.
-func (s encodingStore) queueWaitingAutomatic() error {
-	var rules []encodingRule
-	loaded := false
-	for _, key := range []string{"pending", "pending:scan", "pending:identify", "pending:schedule"} {
-		var waiting pendingAutomatic
-		revision, err := getRecord(s.conn, recordControl, key, &waiting)
-		if err != nil {
-			return err
-		}
-		if revision < 0 || waiting.Trigger == nil || *waiting.Trigger == "" {
-			continue
-		}
-		if !loaded {
-			rules, err = readEncodingRules(s.conn)
-			if err != nil {
-				return err
-			}
-			loaded = true
-		}
-		kind := cmp.Or(waiting.AutomationTrigger, "scan")
-		if len(automaticRules(rules, kind, waiting.RuleIDs)) > 0 {
-			args := map[string]any{"mode": "pendingAutomatic", "trigger": *waiting.Trigger, "automationTrigger": kind}
-			if kind == "schedule" {
-				args["ruleIds"] = waiting.RuleIDs
-			} else {
-				args["scenes"] = waiting.Scenes
-			}
-			if err := s.queue("pending automatic evaluation", args); err != nil {
-				return err
-			}
-		}
-		// A trigger that arrived during the queue call stays pending. Continue
-		// with the other triggers instead of failing the completed task.
-		if _, err := putRecord(s.conn, recordControl, key, pendingAutomatic{}, revision); err != nil && !errors.Is(err, errChangedElsewhere) {
-			return err
-		}
-	}
-	return nil
-}
-
-// automaticRules are the enabled rules of an automatic trigger; a schedule names
-// the rules whose slot is due.
-func automaticRules(rules []encodingRule, kind string, ruleIDs []string) []encodingRule {
-	var result []encodingRule
-	for _, rule := range rules {
-		if rule.Enabled && rule.Trigger == kind && (kind != "schedule" || slices.Contains(ruleIDs, rule.ID)) {
-			result = append(result, rule)
-		}
-	}
-	return result
+	return storage.RegisterInternalScan(s.conn, data.MetadataScan, now())
 }
 
 // readEncodingSettings is the encoding section as previews and runs snapshot
-// it: each rule carries its profile's recipe and the trigger execution assigns it.
-func readEncodingSettings(conn *sql.Conn) (encodingSettingsValue, error) {
-	var settings encodingSettingsValue
-	execution, err := readExecution(conn)
-	if err != nil {
-		return settings, err
-	}
+// it: each rule carries its profile's recipe.
+func readEncodingSettings(conn *sql.Conn) (encodingSection, error) {
 	raw, err := storedSection(conn, "encoding")
 	if err != nil {
-		return settings, err
+		return encodingSection{}, err
 	}
 	stored, err := decodeEncoding(raw)
 	if err == nil {
 		err = stored.check()
 	}
-	if err == nil {
-		stored, err = stored.resolve()
-	}
 	if err != nil {
-		return settings, err
+		return encodingSection{}, err
 	}
-	return stored.project(execution), nil
+	return stored.resolve()
 }
 
 func readEncodingRules(conn *sql.Conn) ([]encodingRule, error) {

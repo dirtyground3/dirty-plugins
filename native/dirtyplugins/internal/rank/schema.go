@@ -26,19 +26,21 @@ func (r repository) ensureSchema() error {
 	if err != nil || version == schemaVersion {
 		return err
 	}
-	return storage.Write(r.conn, func() error {
-		version, err := r.schemaVersion()
-		if err != nil || version == schemaVersion {
-			return err
-		}
-		if version != 0 {
-			return fmt.Errorf("DirtyRank cannot read database schema %d", version)
-		}
-		if err := r.exec(rankSchema); err != nil {
-			return err
-		}
-		return r.exec("INSERT INTO dirty_schema_versions(plugin_id,version,applied_at) VALUES (?,?,?)", PluginID, schemaVersion, timestamp())
-	})
+	return storage.Write(r.conn, r.createSchema)
+}
+
+func (r repository) createSchema() error {
+	version, err := r.schemaVersion()
+	if err != nil || version == schemaVersion {
+		return err
+	}
+	if version != 0 {
+		return fmt.Errorf("DirtyRank cannot read database schema %d", version)
+	}
+	if err := r.exec(rankSchema); err != nil {
+		return err
+	}
+	return r.exec("INSERT INTO dirty_schema_versions(plugin_id,version,applied_at) VALUES (?,?,?)", PluginID, schemaVersion, timestamp())
 }
 
 // Keep the existing table names and columns. Verdicts are oriented from low_id

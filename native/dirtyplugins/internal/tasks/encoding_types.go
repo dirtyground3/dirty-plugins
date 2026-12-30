@@ -1,16 +1,13 @@
 package tasks
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/dirtyground3/dirty-plugins/native/dirtyplugins/internal/protocol"
 )
 
 // Run states. A run moves between them only along runTransitions.
@@ -64,17 +61,18 @@ type encodingRule struct {
 	ID        string        `json:"-"` // text or a number
 	Name      string        `json:"name"`
 	Enabled   bool          `json:"enabled"`
-	Trigger   string        `json:"trigger"` // older runs stored the trigger in the rule
-	Action    string        `json:"action"`  // resize, reencode or repair
-	Audio     string        `json:"audio"`   // reencode only: aac (default), keep or only
-	Check     string        `json:"check"`   // repair only: quick decodes keyframes; empty decodes every frame
-	Direct    bool          `json:"direct"`  // repair only: re-encode without trying a copy first
-	Level     bool          `json:"level"`   // even out the volume; not with audio keep
-	Codec     string        `json:"codec"`   // h264 or hevc
-	Encoder   string        `json:"encoder"` // auto, cpu, nvenc, qsv or amf
-	Format    string        `json:"format"`  // keep or allow
-	Quality   string        `json:"quality"` // high, balanced, small, crf, visual, source or custom
-	CRF       number        `json:"crf"`     // with quality crf only
+	Action    string        `json:"action"`     // resize, reencode or repair
+	Audio     string        `json:"audio"`      // reencode only: aac (default), keep or only
+	Check     string        `json:"check"`      // repair only: quick decodes keyframes; empty decodes every frame
+	Skip      []string      `json:"skipChecks"` // repair only: the repairChecks that are off
+	Direct    bool          `json:"direct"`     // repair only: re-encode without trying a copy first
+	Replace   bool          `json:"replace"`    // repair only: delete the original once its repair is attached
+	Level     bool          `json:"level"`      // even out the volume; not with audio keep
+	Codec     string        `json:"codec"`      // h264 or hevc
+	Encoder   string        `json:"encoder"`    // auto, cpu, nvenc, qsv or amf
+	Format    string        `json:"format"`     // keep or allow
+	Quality   string        `json:"quality"`    // high, balanced, small, crf, visual, source or custom
+	CRF       number        `json:"crf"`        // with quality crf only
 	VMAF      number        `json:"vmaf"`
 	Mbps      number        `json:"mbps"`
 	Width     number        `json:"width"`
@@ -110,7 +108,7 @@ func (r *encodingRule) UnmarshalJSON(data []byte) error {
 
 // ruleKeys are the fields of a rule that do not change what it does to a file.
 // Every other field belongs to its profile's recipe.
-var ruleKeys = []string{"id", "name", "mode", "trigger", "enabled", "condition", "maxFiles"}
+var ruleKeys = []string{"id", "name", "enabled", "condition", "maxFiles"}
 
 func ruleFromFields(raw map[string]any) (encodingRule, error) {
 	var rule encodingRule
@@ -127,6 +125,29 @@ func (r encodingRule) audioOnly() bool { return r.Action == "reencode" && r.Audi
 // stays damaged.
 func (r encodingRule) repair() bool { return r.Action == "repair" }
 
+// replaces tells whether the originals of successful repairs are deleted when a run ends.
+func (r encodingRule) replaces() bool { return r.repair() && r.Replace }
+
+// checks tells whether a repair looks for one of the repairChecks.
+func (r encodingRule) checks(name string) bool { return !slices.Contains(r.Skip, name) }
+
+// reads tells whether a repair has checks that read whole files. The others take a moment.
+func (r encodingRule) reads() bool { return r.checks("audio") || r.checks("picture") }
+
+// passes lists what a file has shown when these checks find nothing.
+func (r encodingRule) passes() []string {
+	passed := slices.DeleteFunc(slices.Clone(repairChecks), func(name string) bool { return !r.checks(name) })
+	if r.checks("picture") && r.Check != "quick" {
+		passed = append(passed, "every frame")
+	}
+	return passed
+}
+
+// quickPasses lists what a file has shown when only the checks that take a moment find nothing.
+func (r encodingRule) quickPasses() []string {
+	return slices.DeleteFunc(r.passes(), func(name string) bool { return slices.Contains([]string{"audio", "picture", "every frame"}, name) })
+}
+
 // kind groups the rules that compete for a scene, in the order they are tried.
 func (r encodingRule) kind() int {
 	switch {
@@ -139,9 +160,11 @@ func (r encodingRule) kind() int {
 }
 
 // fitRule reads rules saved before the audio action and the All scenes switch
-// became a Reencode audio choice and an empty filter.
+// became a Reencode audio choice and an empty filter, or with the trigger they once had.
 func fitRule(rule map[string]any) map[string]any {
 	rule = maps.Clone(rule)
+	delete(rule, "trigger")
+	delete(rule, "mode")
 	if rule["action"] == "audio" {
 		rule["action"], rule["audio"] = "reencode", "only"
 	}
@@ -166,8 +189,22 @@ func fitRule(rule map[string]any) map[string]any {
 	if rule["action"] != "repair" || rule["check"] != "quick" {
 		delete(rule, "check")
 	}
+	skip := []any{}
+	if chosen, ok := rule["skipChecks"].([]any); ok && rule["action"] == "repair" {
+		for _, name := range repairChecks {
+			if slices.Contains(chosen, any(name)) {
+				skip = append(skip, name)
+			}
+		}
+	}
+	if delete(rule, "skipChecks"); len(skip) > 0 {
+		rule["skipChecks"] = skip
+	}
 	if rule["action"] != "repair" || rule["direct"] != true {
 		delete(rule, "direct")
+	}
+	if rule["action"] != "repair" || rule["replace"] != true {
+		delete(rule, "replace")
 	}
 	return rule
 }
@@ -222,7 +259,7 @@ type encodingOperation struct {
 	SceneID               string          `json:"sceneId"`
 	Title                 string          `json:"title"`
 	Rule                  encodingRule    `json:"rule"`
-	SceneFiles            []string        `json:"sceneFiles"`
+	SceneFiles            []string        `json:"sceneFiles,omitempty"`
 	FileID                string          `json:"fileId"`
 	Source                string          `json:"source"`
 	Status                string          `json:"status"`
@@ -238,8 +275,13 @@ type encodingOperation struct {
 	VMAF                  *float64        `json:"vmaf,omitempty"`
 	MeasuredWith          string          `json:"measuredWith,omitempty"`
 	Convert               bool            `json:"convert,omitempty"`
-	Gains                 []float64       `json:"gains,omitempty"`  // dB for each audio track, once measured
-	Remade                string          `json:"remade,omitempty"` // what a repair re-encoded: video, audio or both
+	Gains                 []float64       `json:"gains,omitempty"`        // dB for each audio track, once measured
+	NoHints               bool            `json:"noHints,omitempty"`      // a repair with streaming hints failed
+	Remade                string          `json:"remade,omitempty"`       // what a repair re-encoded: video, audio or both
+	CheckOnly             bool            `json:"checkOnly,omitempty"`    // find whether a repair is needed, change nothing
+	Playable              bool            `json:"playable,omitempty"`     // the quick checks of its repair found nothing
+	KeepOriginal          bool            `json:"keepOriginal,omitempty"` // its repair may lack something the original has
+	RepairID              string          `json:"repairId,omitempty"`     // the run that repairs what a check found
 	ActionKey             string          `json:"actionKey,omitempty"`
 	Destination           string          `json:"destination,omitempty"`
 	Muxer                 string          `json:"muxer,omitempty"`
@@ -248,12 +290,9 @@ type encodingOperation struct {
 	Fallback              bool            `json:"fallback,omitempty"`
 	SourceHash            string          `json:"sourceHash,omitempty"`
 	OutputHash            string          `json:"outputHash,omitempty"`
-	OutputMedia           *mediaInfo      `json:"outputMedia,omitempty"`
 	OutputSize            int64           `json:"outputSize,omitempty"`
-	ScanJob               string          `json:"scanJob,omitempty"`
 	OutputFileID          string          `json:"outputFileId,omitempty"`
 	AddedBytes            int64           `json:"addedBytes,omitempty"`
-	ActualSavings         *int64          `json:"actualSavings,omitempty"` // 0 once attached
 	CleanupPending        bool            `json:"cleanupPending,omitempty"`
 	InvalidOutputIdentity *sourceIdentity `json:"invalidOutputIdentity,omitempty"`
 	InvalidSourceIdentity *sourceIdentity `json:"invalidSourceIdentity,omitempty"`
@@ -267,27 +306,16 @@ type encodingSection struct {
 	Performance   json.RawMessage `json:"performance,omitempty"`
 }
 
-// encodingSettingsValue is the section with the triggers execution assigns, as
-// the panel reads it and a preview or run snapshots it.
-type encodingSettingsValue struct {
-	encodingSection
-	AutomationPaused bool `json:"automationPaused"`
-}
-
 // encodingPreview is a planned set of operations that a run may apply.
 type encodingPreview struct {
-	ID                string                `json:"id"`
-	Status            string                `json:"status"`
-	Settings          encodingSettingsValue `json:"settings"`
-	Automatic         bool                  `json:"automatic"`
-	AutomationTrigger string                `json:"automationTrigger,omitempty"`
-	RuleIDs           []string              `json:"ruleIds,omitempty"`
-	Scenes            []int64               `json:"scenes,omitzero"`
-	Created           float64               `json:"created"`
-	Operations        []*encodingOperation  `json:"operations,omitzero"`
-	RunID             string                `json:"runId,omitempty"`
-	Error             string                `json:"error,omitempty"`
-	revision          int64
+	ID         string               `json:"id"`
+	Status     string               `json:"status"`
+	Settings   encodingSection      `json:"settings"`
+	Created    float64              `json:"created"`
+	Operations []*encodingOperation `json:"operations,omitzero"`
+	ReadPace   float64              `json:"readPace,omitempty"` // seconds a check needs for each byte, from a short trial
+	Error      string               `json:"error,omitempty"`
+	revision   int64
 }
 
 // fileAction is a run's latest Make primary or Delete originals action.
@@ -308,23 +336,65 @@ type pendingStop struct {
 }
 
 // encodingRun is the journal of one run: its settings snapshot and every
-// operation's state. One worker at a time writes it.
+// operation's state, which are stored apart. One worker at a time writes it.
 type encodingRun struct {
-	ID                string                `json:"id"`
-	Status            string                `json:"status"`
-	Created           float64               `json:"created"`
-	Started           float64               `json:"started,omitempty"`
-	PausedAt          float64               `json:"pausedAt,omitempty"`
-	PausedSeconds     float64               `json:"pausedSeconds,omitempty"`
-	Settings          encodingSettingsValue `json:"settings"`
-	RulesDigest       string                `json:"rulesDigest"`
-	Automatic         bool                  `json:"automatic"`
-	AutomationTrigger *string               `json:"automationTrigger"`
-	Operations        []*encodingOperation  `json:"operations"`
-	FileAction        *fileAction           `json:"fileAction,omitempty"`
-	PendingStop       *pendingStop          `json:"pendingStop,omitempty"`
-	Error             string                `json:"error,omitempty"`
-	revision          int64
+	ID            string               `json:"id"`
+	Status        string               `json:"status"`
+	Created       float64              `json:"created"`
+	Started       float64              `json:"started,omitempty"`
+	PausedAt      float64              `json:"pausedAt,omitempty"`
+	PausedSeconds float64              `json:"pausedSeconds,omitempty"`
+	Settings      encodingSection      `json:"settings"`
+	RulesDigest   string               `json:"rulesDigest"`
+	Operations    []*encodingOperation `json:"operations,omitempty"`
+	PerRecord     int                  `json:"perRecord,omitempty"` // how many files a record holds
+	Summary       *runSummary          `json:"summary,omitempty"`   // for the history, which reads no files
+	ReadPace      float64              `json:"readPace,omitempty"`  // of its preview
+	FileAction    *fileAction          `json:"fileAction,omitempty"`
+	PendingStop   *pendingStop         `json:"pendingStop,omitempty"`
+	Error         string               `json:"error,omitempty"`
+	revision      int64
+	stored        []encodingOperation // its files as they are stored; nothing changes their media in place
+}
+
+// result is what a finished run keeps of a file: what became of it. A file that was encoded also keeps what
+// its file actions compare, and one that a check found everything its repair starts from.
+func (op *encodingOperation) result() *encodingOperation {
+	if op.Status == "found" {
+		return op
+	}
+	kept := &encodingOperation{ID: op.ID, SceneID: op.SceneID, Title: op.Title, Rule: op.Rule, FileID: op.FileID, Source: op.Source,
+		Status: op.Status, Reason: op.Reason, CheckOnly: op.CheckOnly, Playable: op.Playable}
+	if op.Status != "completed" {
+		return kept
+	}
+	kept.Destination, kept.Identity, kept.Dimensions, kept.Mbps, kept.CRF, kept.VMAF = op.Destination, op.Identity, op.Dimensions, op.Mbps, op.CRF, op.VMAF
+	kept.Convert, kept.Gains, kept.Remade, kept.KeepOriginal = op.Convert, op.Gains, op.Remade, op.KeepOriginal
+	kept.OutputFileID, kept.OutputSize, kept.OutputHash, kept.SourceHash = op.OutputFileID, op.OutputSize, op.OutputHash, op.SourceHash
+	kept.AddedBytes = op.AddedBytes
+	kept.InvalidOutputIdentity, kept.InvalidSourceIdentity = op.InvalidOutputIdentity, op.InvalidSourceIdentity
+	if op.Media != nil {
+		media := *op.Media
+		media.Chapters, media.Format, media.Streams = nil, nil, nil
+		for _, stream := range op.Media.Streams {
+			if op.Rule.optional(stream) { // an original with data that its copy lacks is never deleted
+				media.Streams = append(media.Streams, stream)
+			}
+		}
+		kept.Media = &media
+	}
+	return kept
+}
+
+// replacesOriginal tells whether the original goes once its repair is attached.
+func (op *encodingOperation) replacesOriginal() bool { return op.Rule.replaces() && !op.KeepOriginal }
+
+// awaitsCheck tells a file of a preview that its repair has yet to read in full.
+func (op *encodingOperation) awaitsCheck() bool { return op.Status == "ready" && op.Rule.repair() }
+
+// checkOnly tells a run that only finds which files need a repair.
+func (run *encodingRun) checkOnly() bool {
+	return slices.ContainsFunc(run.Operations, func(op *encodingOperation) bool { return op.CheckOnly })
 }
 
 // transition moves the run to status and saves it. With expected, it changes
@@ -351,31 +421,14 @@ func (run *encodingRun) transition(save func(*encodingRun) error, status string,
 
 // progressRecord is the latest stage of a preview or run, for the panel.
 type progressRecord struct {
-	ID        string          `json:"id"`
-	Stage     string          `json:"stage"`
-	Progress  *float64        `json:"progress"`
-	Heartbeat float64         `json:"heartbeat"`
-	PID       int             `json:"pid"`
-	Started   float64         `json:"started,omitempty"`
-	Active    json.RawMessage `json:"active,omitempty"`
-	Used      json.RawMessage `json:"used,omitempty"`
-	Limits    json.RawMessage `json:"limits,omitempty"`
-	ETA       *int64          `json:"eta,omitempty"`
-}
-
-// digest is the SHA-256 of sorted ASCII JSON that names completed outputs,
-// quality searches and rule sets. Earlier versions stored the same hashes.
-func digest(value any) string {
-	var canonical any
-	if err := decodeJSON(mustJSON(value), &canonical); err != nil {
-		panic(err)
-	}
-	encoded, err := protocol.JSON(canonical, true)
-	if err != nil {
-		panic(err)
-	}
-	sum := sha256.Sum256(encoded)
-	return hex.EncodeToString(sum[:])
+	ID       string          `json:"id"`
+	Stage    string          `json:"stage"`
+	Progress *float64        `json:"progress"`
+	Started  float64         `json:"started,omitempty"`
+	Active   json.RawMessage `json:"active,omitempty"`
+	Used     json.RawMessage `json:"used,omitempty"`
+	Limits   json.RawMessage `json:"limits,omitempty"`
+	ETA      *int64          `json:"eta,omitempty"`
 }
 
 // rulesDigest identifies a rule set. Scheduling limits do not change output
@@ -403,6 +456,8 @@ func (r encodingRule) actionKey() string {
 	for _, key := range ruleKeys {
 		delete(value, key)
 	}
+	delete(value, "replace") // the repaired file is the same
+	delete(value, "skipChecks")
 	if value["audio"] == "aac" {
 		delete(value, "audio")
 	}
@@ -413,18 +468,10 @@ func (r encodingRule) actionKey() string {
 func (op *encodingOperation) completedKey() string { return digest([]any{op.FileID, op.ActionKey}) }
 
 // skipKey names why a run left a file alone. A healthy file stays healthy when
-// the settings of a repair change.
+// the settings of a repair change, for the checks its record lists.
 func (op *encodingOperation) skipKey() string {
 	if op.Rule.repair() {
-		return op.healthKey(op.Rule.Check)
+		return digest([]any{op.FileID, "repair", "passed checks"})
 	}
 	return op.completedKey()
-}
-
-func (op *encodingOperation) healthKey(check string) string {
-	key := []any{op.FileID, "repair"}
-	if check != "" {
-		key = append(key, check)
-	}
-	return digest(key)
 }

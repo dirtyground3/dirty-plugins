@@ -119,8 +119,6 @@ def pause_automation(path):
     """Keep scans in the copy from starting automatic tasks."""
     connection = sqlite3.connect(path)
     try:
-        connection.execute("UPDATE dirty_plugin_settings SET value_json='true' "
-                           "WHERE plugin_id='dirtyCompactor' AND setting_key='automationPaused'")
         connection.execute("UPDATE dirty_plugin_settings SET value_json='\"manual\"' "
                            "WHERE plugin_id='dirtyTidy' AND setting_key='automationMode'")
         connection.execute("UPDATE dirty_plugin_settings SET value_json='false' "
@@ -129,10 +127,8 @@ def pause_automation(path):
             value = json.loads(raw)
             if key == "organization":
                 value.update(automationMode="manual", tagUpdateEnabled=False)
-            elif key == "encoding":
-                value["automationPaused"] = True
             elif key == "execution":
-                value = {"move": "manual", "rename": "manual", "tags": "manual", "encoding": {key: "manual" for key in value.get("encoding", {})}}
+                value = {"move": "manual", "rename": "manual", "tags": "manual"}
             else:
                 continue
             connection.execute("UPDATE dirty_plugin_settings SET value_json=? WHERE plugin_id='dirtyTasks' AND setting_key=?", (json.dumps(value), key))

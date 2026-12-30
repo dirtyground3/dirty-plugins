@@ -57,11 +57,22 @@ func FuzzOrganizedNames(f *testing.F) {
 				checkName(t, name, 240)
 			}
 		}
-		most := max(16, int(length))
-		if name := renderFilename(file.Basename, pattern, variables, most); name.err == "" && name.value != file.Basename {
+		chosen, most := 0, maxFilename
+		if length > 0 {
+			chosen = max(minFilename, int(length))
+			most = chosen
+		}
+		for _, goos := range []string{"windows", "linux"} {
+			name := renderFilename(file.Basename, pattern, variables, filenameLimit(goos, chosen, root))
+			if name.err != "" || name.value == file.Basename {
+				continue
+			}
 			checkName(t, name.value, most)
 			if !strings.HasSuffix(name.value, ".mp4") {
 				t.Errorf("%q lost its extension", name.value)
+			}
+			if goos == "linux" && len(name.value) > maxFilename {
+				t.Errorf("%q takes %d bytes", name.value, len(name.value))
 			}
 		}
 	})

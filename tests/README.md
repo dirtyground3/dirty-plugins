@@ -144,8 +144,8 @@ Rebuild after changing plugin source, schemas or scripts: tests read
   to check explicit saves, confirmation, approval, capture masking, dirty reports and the
   stash-box tagger picker.
   `python -B tests/test_dirty_tasks_organization_stash_integration.py --binary /path/to/stash`
-  checks native moves across three disposable video sources with a scene filter
-  and a per-file override, confined moves/renames, unknown metadata/missing files,
+  checks native moves across three disposable video sources with a scene filter,
+  confined moves/renames, unknown metadata/missing files,
   collisions, stale/unreviewed plans, approved Scan automation and deduplication,
   byte/entity preservation and the exact served bundle. A local synthetic stash-box
   source also verifies tag matching/creation, preservation of existing tags and

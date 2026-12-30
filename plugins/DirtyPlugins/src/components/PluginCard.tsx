@@ -83,7 +83,7 @@ export function PluginCard({ plugin, draft = {}, status, actionRevision, onField
       ) : sections.length ? (
         <div className="dirty-plugins-sections">
           {sections.map(section => (
-            <SettingsSection key={section.title} title={section.title} description={section.description}>
+            <SettingsSection key={section.title} title={section.title}>
               {section.settings.map(input)}
             </SettingsSection>
           ))}

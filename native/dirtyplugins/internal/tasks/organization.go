@@ -16,6 +16,7 @@ type sourceUpdate struct {
 	connection *stash.Connection
 	source     *tagSource
 	mode       string   // merge or replace
+	create     bool     // create source tags that Stash does not have
 	skipped    []string // performer fields the user left out
 	item       string   // names one item in the log
 	force      bool     // also update what was checked within the last day
@@ -61,7 +62,7 @@ func runSource(conn *sql.Conn, connection *stash.Connection, action, trigger str
 	if err != nil {
 		return nil, err
 	}
-	update := &sourceUpdate{connection: connection, source: source, mode: mode, skipped: settings.PerformerSkippedFields, item: item, force: force, checks: checks, log: log,
+	update := &sourceUpdate{connection: connection, source: source, mode: mode, create: settings.TagCreateMissing, skipped: settings.PerformerSkippedFields, item: item, force: force, checks: checks, log: log,
 		result: newCounters(append(append([]string{"completed", "failed", "skipped", "unchanged", "cached"}, counted...), "requests")...)}
 	if action == "performers" {
 		err = update.updatePerformers()

@@ -36,10 +36,6 @@ func stubSource(t *testing.T, reply string) *tagSource {
 }
 
 func TestNullSourceItemsFail(t *testing.T) {
-	matches := stubSource(t, `{"data":{"matches":[null,[]]}}`).byFingerprints([][]fingerprint{{{"MD5", "a"}}, {{"MD5", "b"}}})
-	if matches[0].err == nil || matches[1].err != nil || matches[1].scenes == nil {
-		t.Fatalf("a null match must fail and an empty one must not: %+v", matches)
-	}
 	for _, performer := range []string{`{"id":"r1","urls":[null]}`, `{"id":"r1","tattoos":[null]}`,
 		`{"id":"r1","piercings":[null]}`, `{"id":"r1","aliases":[null]}`, `{"id":"r1","height":"tall"}`} {
 		found := fetchPerformers(stubSource(t, `{"data":{"p0":`+performer+`}}`), []string{"r1"})["r1"]

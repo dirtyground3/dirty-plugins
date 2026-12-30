@@ -1,7 +1,9 @@
 import { React, ui } from "../../runtime";
 import { createdFiles } from "../domain/rules";
+import { foundFiles } from "../domain/workflow";
 import type { WorkflowRecord } from "../types";
 function outcome(run: WorkflowRecord): string {
+  if (run.checkOnly) return " · " + foundFiles(run);
   return run.addedBytes
     ? " · " +
         createdFiles(run.addedBytes, run.originalBytes || 0, (run.counts && run.counts.completed) || 1).toLowerCase()
@@ -29,7 +31,7 @@ export function RunHistory({ history, onSelect }: { history: WorkflowRecord[]; o
                 View run · {new Date((item.created || 0) * 1000).toLocaleString()}
               </ui.Button>
               <span className="dirty-tasks-encoding-muted">
-                {(item.automatic ? "Automatic" : "Manual") + " · " + item.status + outcome(item)}
+                {(item.checkOnly ? "Check" : "Run") + " · " + item.status + outcome(item)}
               </span>
             </li>
           );

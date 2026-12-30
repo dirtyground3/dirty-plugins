@@ -3,7 +3,7 @@ const assert = require("node:assert/strict"),
   { createOrganizationHarness } = require("./tasks_organization_harness"),
   { text } = require("./ui_harness");
 (async () => {
-  const h = createOrganizationHarness({ settings: { automationMode: "scan" } });
+  const h = createOrganizationHarness({ settings: { moveEnabled: true, automationMode: "scan" } });
   h.load();
   await h.flush();
   assert.equal(h.dirty.at(-1), false);
@@ -13,6 +13,8 @@ const assert = require("node:assert/strict"),
   await h.input("Folder level 1", "{title}");
   assert.equal(h.dirty.at(-1), true);
   assert.equal(h.writes.length, 0);
+  const status = () => h.nodes(node => node.type === "SaveStatus")[0]?.props.message;
+  assert.equal(status(), "Unsaved changes");
   const menu = h.nodes(
     node => node.type === "ActionMenu" && node.props.ariaLabel === "Insert variable into folder level 1",
   )[0];
@@ -23,24 +25,32 @@ const assert = require("node:assert/strict"),
     h.nodes(node => node.type === "input" && node.props["aria-label"] === "Folder level 1")[0].props.value,
     "{title}{year}",
   );
-  await h.click("Preview");
+  await h.click("Save");
+  assert.equal(h.nodes(node => node.type === "Dialog")[0].props.ariaLabel, "Approve before saving");
+  await h.click("Cancel");
+  assert.equal(h.nodes(node => node.type === "Dialog").length, 0);
+  assert.equal(h.calls.length, 0);
+  await h.click("Save");
+  await h.click("Show changes");
+  assert.equal(h.nodes(node => node.type === "Dialog").length, 0);
   assert.equal(h.calls[0].mode, "preview");
   assert.equal(h.calls[0].task, "organization");
   assert.equal(h.writes.length, 0);
   await h.click("Show files");
   assert.match(text(h.tree), /\/old\/a.mp4/);
-  await h.click("Run 1 operation…");
+  await h.click("Approve…");
   assert.equal(h.nodes(node => node.type === "Dialog")[0].props.ariaLabel, "Confirm organization plan");
   await h.click("Cancel");
   assert.equal(h.requests.length, 0);
   assert.equal(h.writes.length, 0);
-  await h.click("Run 1 operation…");
-  await h.click("Approve without running");
+  await h.click("Save");
+  assert.ok(h.button("Approve and run now"));
+  await h.click("Approve and save");
+  assert.equal(status(), "Saved");
   assert.equal(h.writes[0].approvedStrategyHash, "b".repeat(64));
-  assert.equal(h.writes[0].approvedPlanDigest, "c".repeat(64));
   assert.equal(h.requests.length, 0);
   assert.equal(h.dirty.at(-1), false);
-  await h.mode("generate");
+  await h.mode("identify");
   assert.equal(h.dirty.at(-1), false, "the shared mode is not an organization draft edit");
   assert.ok(h.button("Run 1 operation…"));
   await h.click("Run 1 operation…");
@@ -48,6 +58,19 @@ const assert = require("node:assert/strict"),
   assert.equal(h.requests[0].variables.args.mode, "execute");
   assert.equal(h.requests[0].variables.args.expectedStrategyHash, "b".repeat(64));
   assert.equal(h.requests[0].variables.args.expectedPlanDigest, "c".repeat(64));
+  const refused = createOrganizationHarness({
+    settings: { moveEnabled: true },
+    queue: () => {
+      throw Error("The library changed after the preview");
+    },
+  });
+  refused.load();
+  await refused.flush();
+  await refused.click("Run…");
+  await refused.click("Run 1 operation…");
+  await refused.click("Run now");
+  const open = refused.nodes(node => node.type === "Dialog")[0];
+  assert.match(text(open), /The library changed after the preview/, "the open window tells why nothing ran");
   assert.equal(h.dirty.at(-1), false);
   assert.match(text(h.tree), /Queued as Stash job 10/);
   const writesBeforeRevert = h.writes.length;
@@ -64,6 +87,17 @@ const assert = require("node:assert/strict"),
   assert.equal(h.requests.length, 1);
   await h.unmount();
   assert.equal(h.dirty.at(-1), false, "unmounting the panel clears its dirty report");
+  const stored = createOrganizationHarness({ settings: { moveEnabled: true, automationMode: "scan" } });
+  stored.load();
+  await stored.flush();
+  assert.match(text(stored.tree), /Needs approval/);
+  assert.equal(
+    stored.nodes(node => node.type === "SaveStatus").length,
+    1, // of the Catalogue tab
+    "stored rules without an approval are not shown as saved",
+  );
+  assert.equal(stored.button("Save").props.disabled, false);
+  await stored.unmount();
   const capture = createOrganizationHarness({
     capture: true,
     operation: args => ({
@@ -87,7 +121,7 @@ const assert = require("node:assert/strict"),
   });
   capture.load();
   await capture.flush();
-  await capture.click("Preview");
+  await capture.click("Run…");
   await capture.click("Show files");
   assert.ok(text(capture.tree).includes("Path hidden"));
   assert.ok(text(capture.tree).includes("Details hidden for documentation"));
@@ -111,15 +145,16 @@ const assert = require("node:assert/strict"),
           actions: [],
           warnings: ["Collision"],
           blocked_scenes: [{ id: "7", title: "First" }, { id: "8" }],
+          blocked_scenes_total: 42,
         },
       ],
     }),
   });
   blocked.load();
   await blocked.flush();
-  await blocked.click("Preview");
+  await blocked.click("Run…");
   await blocked.click("Show files");
-  assert.match(text(blocked.tree), /CollisionBlocked scenes: First, Scene 8/);
+  assert.match(text(blocked.tree), /CollisionBlocked scenes: First, Scene 8 and 40 more/);
   assert.deepEqual(
     blocked.nodes(node => node.type === "a").map(node => node.props.href),
     ["/scenes/7", "/scenes/8"],
@@ -137,6 +172,9 @@ const assert = require("node:assert/strict"),
   assert.match(text(tags.tree), /stash-box: stashdb/);
   await tags.tick();
   assert.equal(tags.writes.length, 0, "enabling tags requires a source");
+  const saveStatus = () => tags.nodes(node => node.type === "SaveStatus").at(-1).props.message;
+  assert.equal(saveStatus(), "Choose a source to save changes");
+  assert.equal(tags.button("Refresh tags now").props.title, "Choose a source");
   assert.equal(tags.button("Save tags"), undefined);
   const select = label => tags.nodes(node => node.type === "select" && node.props["aria-label"] === label)[0];
   select("Update scene tags source").props.onChange({ target: { value: "https://stashdb.org/graphql" } });
@@ -145,7 +183,7 @@ const assert = require("node:assert/strict"),
   assert.match(
     tags.nodes(node => node.type === "Field" && node.props.id === "dirty-tasks-organization-updateTags-mode")[0].props
       .help,
-    /Tags the source does not have are removed/,
+    /Removes tags the source does not have/,
   );
   await tags.toggle("Update performer details", true);
   await tags.tick();
@@ -171,7 +209,6 @@ const assert = require("node:assert/strict"),
   );
   assert.equal(tags.writes[0].approvedStrategyHash, "a".repeat(64));
   assert.equal(tags.dirty.at(-1), false);
-  assert.match(text(tags.tree), /cached for one day/);
   await tags.click("Refresh tags now");
   assert.equal(tags.requests[0].variables.args.mode, "updateTags");
   assert.equal(tags.requests[0].variables.args.force, true);
@@ -187,12 +224,16 @@ const assert = require("node:assert/strict"),
   await tags.flush();
   assert.match(text(tags.tree), /merge · 13 of 15 details/);
   assert.equal(tags.button("Refresh performers now").props.disabled, true, "a refresh waits for the choice to save");
+  assert.equal(tags.button("Refresh performers now").props.title, "Waiting for these settings to save");
   await tags.tick();
+  assert.equal(tags.button("Refresh performers now").props.title, undefined);
   assert.deepEqual([...tags.writes.at(-1).performerSkippedFields], ["career", "urls"]);
   assert.equal(tags.writes.at(-1).approvedStrategyHash, "a".repeat(64), "the file strategy stays approved");
   await tags.click("Select all");
   await tags.click("Clear all");
-  assert.match(text(tags.tree), /Choose at least one detail/);
+  assert.match(text(tags.tree), /Choose at least one detail\./);
+  assert.equal(saveStatus(), "Choose at least one detail to save changes");
+  assert.equal(tags.button("Refresh performers now").props.title, "Choose at least one detail");
   const writes = tags.writes.length;
   await tags.tick();
   assert.equal(tags.writes.length, writes, "an update without details is not saved");
