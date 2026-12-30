@@ -1,6 +1,6 @@
 name: DirtyUI
 description: Colours Stash's own pages with the Dirty Plugins theme, adds a theme menu and lets you choose what cards and the menu bar show, without replacing any page.
-version: 1.0.1-rc
+version: 1.0.1
 ui:
   requires:
     - dirtyPlugins
