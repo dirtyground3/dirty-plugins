@@ -12,7 +12,8 @@ settings are in **Settings → Dirty Plugins → DirtyUI** and save automaticall
 
 - Stash's pages, menus and dialogs use the theme you choose for Dirty Plugins. **StockStash** keeps Stash's own colours.
 - **Theme** in the header switches the theme from any page.
-- Stash's menu pages have icons that match the theme.
+- Stash's menu pages have icons that match the theme. An icon that another plugin adds in a single colour gets two of the
+  theme's; one with colours of its own keeps them.
 - **Fine-tune → Pages** leaves the colours to Stash or another theme plugin. DirtyUI then only arranges cards and bars.
 
 ### Cards
@@ -36,6 +37,8 @@ settings are in **Settings → Dirty Plugins → DirtyUI** and save automaticall
 ### Menu bar
 
 - Pages show icons, names or both. Click an entry in the settings to hide it, drag it to move it.
+- The buttons of your other Dirty plugins are listed too, also while they are turned off. Clicking one that is off turns
+  it on in its own plugin's settings.
 - Phones, and any window narrower than 1200 pixels, can have their own.
 
 ## How it works

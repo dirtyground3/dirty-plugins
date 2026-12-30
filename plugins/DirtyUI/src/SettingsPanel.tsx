@@ -8,7 +8,8 @@ import { PartEditor } from "./components/PartEditor";
 import { Preview } from "./components/Preview";
 import { readSections, readTools } from "./filters";
 import { AREAS, writeLayout, type CardKind, type Layout } from "./layout";
-import { readMenu, type MenuEntry } from "./menu";
+import { readMenu, shownIn, type MenuEntry } from "./menu";
+import { turnOn, usePluginButtons, type PluginButton } from "./pluginButtons";
 import { CRITERION, CRITERION_MARK } from "./rating";
 import { remember, remembered } from "./remembered";
 import { hub, PLUGIN_ID, PluginApi, React, ui } from "./runtime";
@@ -169,6 +170,7 @@ export function SettingsPanel({ plugin, onShow, onDirtyChange }: SettingsPanelPr
   const set = (name: DisplayName, value: Display[DisplayName]) => change({ ...draft, [name]: value });
   const ratingFields = useRatingFields();
   const theme = useTheme();
+  const buttons = usePluginButtons();
   const intl = PluginApi.libraries.Intl.useIntl();
   /** The entries of the bar that this pair of settings hides and orders. */
   const entries: Partial<Record<string, () => MenuEntry[][]>> = {
@@ -234,6 +236,11 @@ export function SettingsPanel({ plugin, onShow, onDirtyChange }: SettingsPanelPr
     const first = own && !draft.menuPhoneHidden && !draft.menuPhoneOrder;
     const copy = first && { menuPhoneHidden: draft.menuHidden, menuPhoneOrder: draft.menuOrder };
     change({ ...draft, ...copy, menuPhone: own });
+  }
+
+  function showButton(button: PluginButton) {
+    void turnOn(button);
+    change({ ...draft, ...shownIn(phone, button.selector, draft) });
   }
 
   /** Whether the cards that a setting is for stand in columns. */
@@ -476,6 +483,8 @@ export function SettingsPanel({ plugin, onShow, onDirtyChange }: SettingsPanelPr
                       order={String(draft[names[1]])}
                       onHide={value => set(names[0], value)}
                       onOrder={value => set(names[1], value)}
+                      buttons={names[0].startsWith("menu") ? buttons : undefined}
+                      onTurnOn={showButton}
                     />
                   ) : hasSwitches(names) ? (
                     <React.Fragment>

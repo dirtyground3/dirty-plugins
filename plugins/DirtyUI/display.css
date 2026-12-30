@@ -1430,6 +1430,31 @@
   }
 }
 
+/*
+ * An icon that another plugin draws in one colour gets two of the theme's, like the icons around it. Stash's own
+ * buttons keep theirs.
+ */
+:root[data-dui~="menuIcons:theme"]:not([data-dui~="pageColors:stash"], .dirty-ui-theme-stockstash) {
+  .dui-entry-icon > .dui-two-colours,
+  .top-nav
+    :is(.navbar-nav, .navbar-buttons)
+    svg:not(
+      .dui-page-icon,
+      [data-icon="circle-question"],
+      :is(.donate, .logout-button, .navbar-toggler, .dirty-ui-nav-icon, .dui-theme-menu, .dui-menu-more) *
+    ) {
+    &[fill="currentColor"],
+    [fill="currentColor"] {
+      fill: url("#dui-two-colours");
+    }
+
+    &[viewBox="0 0 24 24"][stroke="currentColor"],
+    &[viewBox="0 0 24 24"] [stroke="currentColor"] {
+      stroke: url("#dui-two-colours-lines");
+    }
+  }
+}
+
 /* The gear turns while Stash works on a task, as Stash's own does. */
 @media (prefers-reduced-motion: no-preference) {
   .dui-turning .dui-gear {
@@ -1797,7 +1822,8 @@
 }
 
 /* The copy keeps its drawing but not the size and place it has in the bar. */
-.dui-entry-icon > * {
+.dui-entry-icon > *,
+.dui-entry-icon > .dirty-ui-nav-icon > svg {
   display: block !important;
   height: 100% !important;
   margin: 0 !important;
@@ -1870,6 +1896,22 @@ select.dui-chip > option {
 
 .dui-dragging * {
   cursor: grabbing !important;
+}
+
+.dui-donate {
+  background: var(--dirty-ui-surface-raised);
+  color: var(--dirty-ui-text);
+  max-width: 100%;
+  padding: 1.5rem;
+}
+
+.dui-donate h2 {
+  font-size: 1.35rem;
+}
+
+.dui-donate > .dirty-ui-control-row {
+  justify-content: flex-end;
+  margin-top: 1rem;
 }
 
 .dui-choices input.dui-slider {

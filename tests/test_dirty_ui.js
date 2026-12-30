@@ -39,6 +39,7 @@ function start({
 } = {}) {
   const classes = new Set();
   const styles = [];
+  const added = [];
   const numbers = {};
   const values = new Map(Object.entries(kept));
   const patches = {};
@@ -87,6 +88,7 @@ function start({
         styles.push(style);
       },
     },
+    body: { append: part => added.push(part) },
     documentElement: {
       dataset: {},
       style: { setProperty: (name, value) => (numbers[name] = value) },
@@ -107,7 +109,7 @@ function start({
   /** The settings the page shows, as its styles read them. */
   const shown = () => Object.fromEntries(document.documentElement.dataset.dui.split(" ").map(pair => pair.split(":")));
   const { Bootstrap } = PluginApi.libraries;
-  return { classes, values, patches, panels, listeners, shown, styles, numbers, events, timers, Bootstrap };
+  return { classes, values, patches, panels, listeners, shown, styles, added, numbers, events, timers, Bootstrap };
 }
 
 test("labels and small windows open where the window has room for them", () => {
@@ -1548,9 +1550,18 @@ test("the menu list names every entry by what stays the same on each page", () =
         ? inner.find(part => part.getAttribute("data-action")) || null
         : attributes.icon || null,
   });
+  /** An icon of the bar, whose drawing the styles paint like this. */
+  const icon = (fill, copy = new Set()) => ({
+    fill: "none",
+    stroke: "none",
+    querySelectorAll: () => [{ fill, stroke: "none" }],
+    cloneNode: () => ({ classList: copy }),
+  });
   const pages = [
-    element({ icon: { cloneNode: () => "a copy" } }, "Scenes", [element({ href: "/scenes" })]),
-    element({ id: "binge-nav" }, "Binge", [element({ href: "/plugin/binge?start=1" })]),
+    element({ icon: icon("rgb(0, 0, 0)") }, "Scenes", [element({ href: "/scenes" })]),
+    element({ id: "binge-nav", icon: icon('url("#dui-two-colours")') }, "Binge", [
+      element({ href: "/plugin/binge?start=1" }),
+    ]),
   ];
   const logo = element({ class: "navbar-brand", href: "/" }, "Stash");
   const buttons = [
@@ -1564,11 +1575,14 @@ test("the menu list names every entry by what stays the same on each page", () =
       querySelectorAll: selector =>
         selector.includes(":first-child") ? pages : selector.includes("brand") ? [logo] : [...buttons, ...extra],
     };
-    const { readMenu } = runSource("DirtyUI", "src/menu.ts", { document, CSS: { escape: value => value } });
+    const globals = { document, CSS: { escape: value => value }, getComputedStyle: part => part };
+    const { readMenu } = runSource("DirtyUI", "src/menu.ts", globals);
     const menu = readMenu();
     const pairs = list => Array.from(list, ({ selector, name }) => [selector, name]);
     // The bar's own icon is drawn again with every theme.
-    assert.equal(menu.pages[1].icon, "a copy");
+    assert.deepEqual([...menu.pages[1].icon.classList], []);
+    // Away from the bar only this says that the styles gave it two colours there.
+    assert.deepEqual([...menu.pages[2].icon.classList], ["dui-two-colours"]);
     return [pairs(menu.pages), pairs(menu.buttons)];
   };
   const [shownPages, shownButtons] = read([]);
@@ -1610,6 +1624,163 @@ test("a moved menu entry takes the other one's place, and one that is missing ri
   // A new plugin's entry comes after the ordered ones.
   const names = inOrder([...pages, entry("binge")], ["tags", "images", "scenes"]).map(item => item.name);
   assert.deepEqual(Array.from(names), ["stash", "tags", "images", "scenes", "binge"]);
+});
+
+test("hiding the donation button asks about donating, and hides it whatever the answer", () => {
+  const { createRenderer, element, find, findAll, text } = require("./ui_harness");
+  const renderer = createRenderer();
+  const react = { Dialog: "dialog", Button: "button" };
+  const PluginApi = { React: { ...renderer.hooks, createElement: element, Fragment: "fragment" }, libraries: {} };
+  const document = { documentElement: { classList: { toggle() {}, remove() {} } } };
+  const { MenuEntries } = runSource("DirtyUI", "src/components/MenuEntries.tsx", {
+    window: { PluginApi, DirtyPlugins: { react } },
+    document,
+  });
+  const page = "https://opencollective.com/stashapp";
+  const donate = `[href="${page}"]`;
+  const entries = [donate, '[title="Help"]'].map(selector => ({ selector, name: selector, icon: null }));
+  let hidden = "";
+  const props = { read: () => [entries], order: "", onHide: value => (hidden = value), onOrder() {} };
+  const show = () => renderer.render(element(MenuEntries, { ...props, hidden }));
+  const click = selector => find(show(), node => node.props?.["data-entry"] === selector).props.onClick();
+  const dialog = () => find(show(), node => node.type === "dialog");
+
+  click('[title="Help"]');
+  assert.equal(dialog(), undefined, "other entries ask nothing");
+  click(donate);
+  assert.deepEqual(hidden.split("\n"), ['[title="Help"]', donate]);
+  assert.match(text(dialog()), /^Did you consider donating\?/);
+  assert.equal(find(dialog(), node => node.type === "a").props.href, page);
+  const buttons = findAll(dialog(), node => node.type === "button");
+  assert.deepEqual(
+    buttons.map(button => text(button)),
+    ["Yes"],
+  );
+  buttons[0].props.onClick();
+  assert.equal(dialog(), undefined);
+  assert(hidden.includes(donate));
+  click(donate);
+  assert.equal(hidden, '[title="Help"]');
+  assert.equal(dialog(), undefined, "showing it again asks nothing");
+});
+
+test("the buttons of the running Dirty plugins are listed while their plugin leaves them out of the bar", async () => {
+  const { createRenderer, element, find, findAll, text, events } = require("./ui_harness");
+  const window = events();
+  const stored = { dirtyRank: { showBattlesInMenu: false, other: 1 }, dirtyPlugins: {} };
+  const renderer = createRenderer();
+  const hub = {
+    react: { NavIcon: "nav-icon" },
+    captureUrl: to => to,
+    graphql: async () => ({
+      plugins: [
+        { id: "dirtyPlugins", enabled: true },
+        { id: "dirtyRank", enabled: true },
+        { id: "dirtyStats", enabled: false },
+      ],
+    }),
+    getPluginSettings: async id => ({ ...stored[id] }),
+    configurePlugin: async (id, settings) => void (stored[id] = settings),
+    notifyConfigurationChanged: pluginId =>
+      window.emit("dirty-plugins:configuration-changed", { detail: { pluginId } }),
+  };
+  const PluginApi = { React: { ...renderer.hooks, createElement: element, Fragment: "fragment" }, libraries: {} };
+  Object.assign(window, { PluginApi, DirtyPlugins: hub });
+  const document = { documentElement: { classList: { toggle() {}, remove() {} } } };
+  const { usePluginButtons, turnOn } = runSource("DirtyUI", "src/pluginButtons.ts", { window });
+  const { MenuEntries } = runSource("DirtyUI", "src/components/MenuEntries.tsx", { window, document });
+  const battles = '[href="/plugins/dirty-rank"]';
+  const settings = '[href="/plugins/dirty-plugins"]';
+  const help = { selector: '[title="Help"]', name: "Help", icon: null };
+  const inBar = { selector: settings, name: "Dirty Plugins settings", icon: null };
+  let turned;
+  let hidden = "";
+  function Panel() {
+    const props = { read: () => [[], [help, inBar]], order: battles, hidden, onOrder() {} };
+    const onTurnOn = button => (turned = turnOn(button));
+    return element(MenuEntries, {
+      ...props,
+      buttons: usePluginButtons(),
+      onHide: value => (hidden = value),
+      onTurnOn,
+    });
+  }
+  const show = () => renderer.render(element(Panel));
+  const chips = () =>
+    findAll(show(), node => node.props?.["data-entry"]).map(node => [text(node), node.props["aria-pressed"]]);
+  const click = selector => find(show(), node => node.props?.["data-entry"] === selector).props.onClick();
+
+  assert.deepEqual(chips(), [
+    ["Help", true],
+    ["Dirty Plugins settings", true],
+  ]);
+  await settled();
+  // In the place its order gives it; a plugin that does not run has no button to show.
+  assert.deepEqual(chips(), [
+    ["DirtyRank performer battles", false],
+    ["Help", true],
+    ["Dirty Plugins settings", true],
+    ["DirtyRank leaderboards", true],
+  ]);
+  assert.equal(find(show(), node => node.type === "nav-icon").props.name, "battles");
+  click(battles);
+  await turned;
+  await settled();
+  assert.deepEqual({ ...stored.dirtyRank }, { showBattlesInMenu: true, other: 1 });
+  assert.equal(hidden, "");
+  assert.deepEqual(chips()[0], ["DirtyRank performer battles", true]);
+  // Hiding it again is DirtyUI's own choice and leaves the plugin's switch on.
+  click(battles);
+  assert.equal(hidden, battles);
+  assert.equal(stored.dirtyRank.showBattlesInMenu, true);
+  assert.deepEqual(chips()[0], ["DirtyRank performer battles", false]);
+  // A switch in the plugin's own settings shows here as well.
+  hidden = "";
+  stored.dirtyPlugins = { showSettingsInMenu: false };
+  hub.notifyConfigurationChanged("dirtyPlugins");
+  await settled();
+  assert.deepEqual(chips()[2], ["Dirty Plugins settings", false]);
+  // Nav Hub shows the buttons in its own menu.
+  window.NavHub = {};
+  stored.dirtyPlugins.useNavHub = true;
+  hub.notifyConfigurationChanged("dirtyPlugins");
+  await settled();
+  assert.equal(chips().length, 2);
+});
+
+test("each Dirty plugin's button has the switch of its plugin, and is on until it is turned off", async () => {
+  const { createRenderer, element, events } = require("./ui_harness");
+  const window = events();
+  const ids = suite.constants.managedPluginIds;
+  const renderer = createRenderer();
+  const hub = {
+    captureUrl: to => to,
+    graphql: async () => ({ plugins: ids.map(id => ({ id, enabled: true })) }),
+    getPluginSettings: async () => ({}),
+  };
+  Object.assign(window, { DirtyPlugins: hub, PluginApi: { React: { ...renderer.hooks, createElement: element } } });
+  const { usePluginButtons } = runSource("DirtyUI", "src/pluginButtons.ts", { window });
+  let buttons;
+  const Probe = () => void (buttons = usePluginButtons());
+  renderer.render(element(Probe));
+  await settled();
+  renderer.render(element(Probe));
+  const switches = ids.flatMap(id =>
+    Object.keys(require(`../schemas/${id}.settings.json`).settings)
+      .filter(name => /^show.*InMenu$/.test(name))
+      .map(name => `${id}.${name}`),
+  );
+  assert.deepEqual(Array.from(buttons, ({ plugin, setting }) => `${plugin}.${setting}`).sort(), switches.sort());
+  for (const { plugin, setting, on } of buttons)
+    assert.equal(on, require(`../schemas/${plugin}.settings.json`).settings[setting].default);
+});
+
+test("a button that its plugin shows again stays out of the menu that was not being edited", () => {
+  const { shownIn } = runSource("DirtyUI", "src/menu.ts", {});
+  const display = { menuPhone: true, menuHidden: "a\nb", menuPhoneHidden: "c" };
+  assert.deepEqual({ ...shownIn(false, "b", display) }, { menuHidden: "a", menuPhoneHidden: "c\nb" });
+  assert.deepEqual({ ...shownIn(true, "b", display) }, { menuPhoneHidden: "c", menuHidden: "a\nb" });
+  assert.deepEqual({ ...shownIn(false, "b", { ...display, menuPhone: false }) }, { menuHidden: "a" });
 });
 
 /** Parts of a bar: each with the place and size the browser would give it. */
@@ -2732,6 +2903,14 @@ test("every style that reads a setting names a real one", () => {
   }
   for (const [, name] of css.matchAll(/--dui-((?:card|scene|performer|filter)[A-Z]\w+)/g))
     assert.equal(schema.settings[name]?.type, name === "cardTitleCustom" ? "STRING" : "NUMBER", name);
+});
+
+test("every paint the styles use is on the page", () => {
+  const css = fs.readFileSync(sourcePath("DirtyUI", "display.css"), "utf8");
+  const [page] = start().added;
+  const used = new Set([...css.matchAll(/url\("#([\w-]+)"\)/g)].map(([, id]) => id));
+  assert.equal(used.size, 2);
+  for (const id of used) assert(page.innerHTML.includes(`<linearGradient id="${id}"`), id);
 });
 
 test("a page starts with this browser's last theme and remembers the hub's", async () => {

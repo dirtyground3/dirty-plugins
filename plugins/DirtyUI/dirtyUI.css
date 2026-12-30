@@ -19,6 +19,7 @@
   --dui-accent-hover: var(--dirty-theme-primary-strong);
   --dui-accent-soft: color-mix(in srgb, var(--dui-accent) 40%, transparent);
   --dui-on-accent: var(--dirty-theme-on-accent);
+  --dui-icon-top: var(--dirty-theme-accent);
   --dui-chip: color-mix(in srgb, var(--dirty-theme-primary) 20%, var(--dirty-theme-panel-alt));
   --dui-on-chip: var(--dirty-theme-text);
   --dui-danger: var(--dirty-ui-danger);
@@ -52,6 +53,11 @@
 .dirty-ui-theme-destijl,
 .dirty-ui-theme-destijl-dark {
   --dui-theme-font: Bahnschrift, "Avenir Next", Futura, "Century Gothic", "Franklin Gothic Medium", sans-serif;
+}
+
+/* Paper's yellow is too pale on its cream without an outline. */
+.dirty-ui-theme-paper {
+  --dui-icon-top: var(--dirty-theme-highlight);
 }
 
 /* Light themes write in dark ink, which needs lightening over a picture. */

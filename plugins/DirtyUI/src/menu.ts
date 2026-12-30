@@ -1,3 +1,7 @@
+import type { PluginButton } from "./pluginButtons";
+import { lines, type Display } from "./settings";
+import { copyIcon } from "./twoColours";
+
 /** One entry of Stash's menu bar: what it shows, and the selector that finds it on every page. */
 export interface MenuEntry {
   selector: string;
@@ -6,6 +10,8 @@ export interface MenuEntry {
   icon: Element | null;
   /** The Stash button stands before the pages, outside the part whose entries can change places. */
   fixed?: boolean;
+  /** Set for a Dirty plugin's button that is not in the bar, so there is no icon to copy. */
+  button?: PluginButton;
 }
 
 const NEW_BUTTON = '[data-action="new"]';
@@ -33,7 +39,7 @@ function readEntry(item: Element): MenuEntry | null {
   const label = parts.map(part => part.getAttribute("title") || part.getAttribute("aria-label")).find(Boolean) || "";
   // A count is not a name, and a title may end with one: "DirtyMultiscreen (14 scenes)".
   const name = /\p{L}/u.test(text) ? text : label.replace(/ \([^)]*\)$/, "");
-  const icon = (item.querySelector("svg, img")?.cloneNode(true) as Element | undefined) || null;
+  const icon = copyIcon(item.querySelector("svg, img"));
   return selector && name ? { selector, name, icon } : null;
 }
 
@@ -55,6 +61,28 @@ export function readMenu() {
   if (!buttons.some(entry => entry.selector === NEW_BUTTON))
     buttons.unshift({ selector: NEW_BUTTON, name: "New", icon: null });
   return { pages, buttons };
+}
+
+/** The parts of the bar, the last one with every button that its Dirty plugin leaves out of it. */
+export function withButtons(groups: MenuEntry[][], buttons: PluginButton[]): MenuEntry[][] {
+  const listed = new Set(groups.flat().map(entry => entry.selector));
+  const missing = buttons
+    .filter(({ selector }) => !listed.has(selector))
+    .map(button => ({ selector: button.selector, name: button.name, icon: null, button }));
+  return groups.map((group, index) => (index === groups.length - 1 ? [...group, ...missing] : group));
+}
+
+/** What the menus hide once a plugin shows its button, which it does in both: the one not being edited stays as it was. */
+export function shownIn(phone: boolean, selector: string, display: Display): Partial<Display> {
+  const without = (hidden: string) => lines(hidden).filter(entry => entry !== selector);
+  const [edited, other] = phone
+    ? (["menuPhoneHidden", "menuHidden"] as const)
+    : (["menuHidden", "menuPhoneHidden"] as const);
+  return {
+    [edited]: without(display[edited]).join("\n"),
+    // Without a menu of their own, phones have the computer's.
+    ...(display.menuPhone && { [other]: [...without(display[other]), selector].join("\n") }),
+  };
 }
 
 /** The entries as the bar shows them: the ordered ones first, then the rest where Stash or a plugin put them. */

@@ -1,7 +1,9 @@
 import type { KeyboardEvent, PointerEvent } from "react";
-import { inOrder, moveEntry, type MenuEntry } from "../menu";
-import { React } from "../runtime";
+import { inOrder, moveEntry, withButtons, type MenuEntry } from "../menu";
+import type { PluginButton } from "../pluginButtons";
+import { React, ui } from "../runtime";
 import { lines } from "../settings";
+import { DONATE, DonateDialog } from "./DonateDialog";
 
 function EntryIcon({ icon }: { icon: Element }) {
   const show = React.useCallback((holder: HTMLElement | null) => holder?.replaceChildren(icon), [icon]);
@@ -18,13 +20,19 @@ interface MenuEntriesProps {
   order: string;
   onHide(hidden: string): void;
   onOrder(order: string): void;
+  /** The Dirty plugins' buttons, which are listed also while their plugin leaves them out of the bar. */
+  buttons?: PluginButton[];
+  /** Shows a button that its plugin leaves out. */
+  onTurnOn?(button: PluginButton): void;
 }
 
 /** Every entry of a bar with its icon and name: a click hides or shows it, dragging moves it. */
-export function MenuEntries({ read, look, hidden, order, onHide, onOrder }: MenuEntriesProps) {
+export function MenuEntries(props: MenuEntriesProps) {
+  const { read, look, hidden, order, onHide, onOrder, buttons = [], onTurnOn } = props;
   const [parts, setParts] = React.useState(read);
   React.useEffect(() => setParts(read()), [look]);
   const [moving, setMoving] = React.useState("");
+  const [asking, setAsking] = React.useState(false);
   // The closed hand stays wherever the pointer goes while it holds an entry.
   React.useEffect(() => {
     document.documentElement.classList.toggle("dui-dragging", Boolean(moving));
@@ -32,7 +40,7 @@ export function MenuEntries({ read, look, hidden, order, onHide, onOrder }: Menu
   }, [moving]);
   const dragged = React.useRef(false);
   const off = lines(hidden);
-  const groups = parts.map(group => inOrder(group, lines(order)));
+  const groups = withButtons(parts, buttons).map(group => inOrder(group, lines(order)));
   const latest = React.useRef({ groups, order });
   latest.current = { groups, order };
 
@@ -80,8 +88,9 @@ export function MenuEntries({ read, look, hidden, order, onHide, onOrder }: Menu
     <React.Fragment>
       {groups.map((group, row) => (
         <div className="dui-chips" key={row}>
-          {group.map(({ selector, name, icon, fixed }, index) => {
-            const shown = !off.includes(selector);
+          {group.map(({ selector, name, icon, fixed, button }, index) => {
+            const leftOut = buttons.find(button => button.selector === selector && !button.on);
+            const shown = !leftOut && !off.includes(selector);
             return (
               <button
                 type="button"
@@ -98,16 +107,24 @@ export function MenuEntries({ read, look, hidden, order, onHide, onOrder }: Menu
                 onClick={() => {
                   // Letting go after dragging is not a click.
                   if (dragged.current) return;
+                  if (leftOut) return onTurnOn?.(leftOut);
+                  if (shown && selector === DONATE) setAsking(true);
                   onHide((shown ? [...off, selector] : off.filter(other => other !== selector)).join("\n"));
                 }}
               >
                 {icon && <EntryIcon icon={icon} />}
+                {button && (
+                  <span className="dui-entry-icon">
+                    <ui.NavIcon name={button.icon} />
+                  </span>
+                )}
                 {name}
               </button>
             );
           })}
         </div>
       ))}
+      {asking && <DonateDialog onClose={() => setAsking(false)} />}
     </React.Fragment>
   );
 }

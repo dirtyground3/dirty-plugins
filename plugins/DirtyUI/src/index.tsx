@@ -27,6 +27,7 @@ import { startKeys } from "./keys";
 import { applyLastTheme } from "./lastTheme";
 import { hub, PLUGIN_ID, PluginApi, React } from "./runtime";
 import type { SettingsPanelProps } from "./SettingsPanel";
+import { addTwoColours } from "./twoColours";
 
 /** Puts something before or after one of Stash's own parts, which stays as Stash made it. */
 function addTo(part: string, add: (props: NativeProps) => { before?: ReactNode; after?: ReactNode }) {
@@ -76,6 +77,7 @@ if (!hub) showMissingHub();
 hub?.registerPlugin(PLUGIN_ID, () => {
   applyLastTheme();
   startDisplay();
+  addTwoColours();
   startHolding();
   startGoingBack();
   startKeys();

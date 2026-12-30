@@ -2,7 +2,14 @@
 
 Newest first. Each GitHub Release of DirtyUI uses the entry that names its version.
 
-- **DirtyUI 1.0.1:** tables that load as you scroll, labels that stay in view, and faster Masonry.
+- **DirtyUI 1.0.1:** a menu bar that knows your other plugins, tables that load as you scroll, labels that stay in view,
+  and faster Masonry.
+  - The menu bar's **Entries** also list the buttons of your Dirty plugins that are turned off, such as DirtyRank's
+    battles or the Dirty Plugins settings. Click one to turn it on.
+  - Icons that other plugins add to the menu bar in a single colour get two colours of your theme. To keep them plain,
+    set **Page icons** to **Stash's own**.
+  - Hiding the donation button asks whether you considered donating to Stash, with a link to its page.
+  - In De Stijl, the settings gear rests at the bottom of the menu bar's icons and rises while Stash works on a task.
   - In table mode, infinite scrolling loads the next page when you come near the last row. Before, it loaded the whole
     list by itself.
   - The labels of the buttons in the filter bar are no longer cut off when it is in the menu bar. On every page, labels
