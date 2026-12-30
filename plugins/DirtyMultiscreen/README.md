@@ -56,10 +56,10 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   - A **scene** plays at once and brings the list it was shown in as the screen's queue, so
     Previous/Next follow that list. A scene without a list plays in the screen's current queue, or
     in the session's queue on a new screen, and a **marker** starts its scene at the marker.
-  - A screen's **performer buttons** can be dragged to another screen too, for all that performer's scenes.
+  - A screen's **performer and studio buttons** can be dragged to another screen too, for all their scenes.
   - Any link to these works, not only cards. Both tabs must open Stash at the same address.
   - Drag a card by its picture or title. While cards are selected, dragging over cards selects them, as Stash does.
-- Drag a screen's picture with the mouse, or its scene button (the first at its top left), to a Multiscreen open in
+- Drag a screen's picture with the mouse, or its scene button (at its top left), to a Multiscreen open in
   another tab or window to take the whole screen there: its queue, the video and time it is at, and its crop, rotation
   and other picture options. A small picture of the screen with its title follows the pointer, and the same docking
   guide appears as when you move a screen inside its grid:
@@ -70,21 +70,24 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   - Hold **Ctrl** (**Option** on a Mac) while dropping to copy instead: the first Multiscreen stays as it is, and the
     middle icon replaces the screen under the pointer. This also copies a screen inside its own grid.
   - Previous/Next go on through the same queue in the same order. Release between targets to cancel.
-- The menu button, between the O counter and Close in the top-right corner, holds **Edit screens**,
+- The menu button in the top-right corner holds **Edit screens**,
   **Grid**, **Add a screen**, **Saved grids**, **Screenshot**, **Presentation mode**,
   **Reshuffle** and **Playback**. Grid, Reshuffle and Playback open submenus in a shaded panel beneath them, where a
   check in the icon column marks what is on. Reshuffle's lists the scene orders, the current one checked. Choosing
   an order reshuffles every screen: the current order loads a new random sample, and another order
   reshuffles with that order and saves it as the **Scene order** setting. A list launched in its plugin's own order
   shows **List order** checked until you choose another.
-- **Playback** in the menu switches **Start muted**, **Random start**, **Loop scenes**, **Skip seen videos**,
+- **Playback** in the menu switches **Start muted**, **Keep one audio on**, **Random start**, **Loop scenes**, **Skip seen videos**,
   **Pause when hidden** and **TV mode**, checked while on. Each saves its setting and applies to the playing screens without reshuffling them. Loop
   scenes shows a dash while some screens loop on their own; choosing it when off or mixed makes every screen
   loop, and choosing it when on stops every screen looping.
+- **Keep one audio on** (off by default) lets one screen play sound at a time: turning on a screen's sound mutes the
+  others.
 - When Stash is opened over HTTP/2 or HTTP/3, a screen keeps its current video until the next one can play, so it does not go
   black in between. A small spinner shows while it loads, and after five seconds the next video shows anyway;
   **Longest wait for the next video** in the settings changes that time. Over plain HTTP the next video replaces the
   current one at once, because loading both could use up the browser's [connections to Stash](#plain-http-plays-five-screens).
+  A screen's buttons stay those of the last video until the next one can play.
 - **Next** and **Previous** are dimmed and do nothing while a screen's video loads. They work again once it can play, or
   after the **Longest wait for the next video**.
 - **Skip seen videos** makes each screen skip what the other screens have already played in the session when it moves
@@ -279,7 +282,7 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   opened for the first time starts with the grid chosen last at any address, and
   a new session starts with the grid chosen last at its own.
 - Each screen's buttons form one group at its top left: the scene link, the
-  performer portraits, search (a magnifying glass), then, after a thin
+  performer portraits, the studio, search (a magnifying glass), then, after a thin
   separator, the scene's O button. The window's top-right corner is left to the
   main buttons. The link opens the scene page in a new tab (the scene title is
   its tooltip). The buttons and portraits
@@ -288,8 +291,9 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   three seconds after it moves away, leaves the window, or after the player
   opens. Keyboard focus keeps them, a touch shows them for three seconds, and
   edit mode keeps them visible. **Buttons on every screen** in the Navigation
-  settings draws these four buttons: click one to hide it on every screen, and
-  again to show it.
+  settings draws these buttons: click one to hide it on every screen, and again
+  to show it. Drag one, or press the left and right arrow keys on it, to change
+  their order.
 - Each performer has a small round portrait button with a Next badge on its
   corner. Click a portrait to move to another scene featuring that
   performer anywhere in its cast. When the scene list was filtered by performer,
@@ -306,14 +310,22 @@ DirtyMultiscreen adds an immersive multiscreen playback grid to Stash. It can la
   explicit choices can play a scene already on another screen, like search
   results. Scenes without performers show no portrait buttons; no-match results
   preserve playback with a message that clears after a second. Documentation capture loads no portraits.
+- The studio button, off by default, shows the studio's logo with the same Next
+  badge and moves the screen to the next scene from that studio, as a portrait
+  does for a performer. A studio without a logo shows a video icon, and a scene
+  without a studio shows no button.
 - A screen's O button adds one O to the scene it is playing, and only that
   scene; each press adds another and briefly shows the new count.
 - The O-counter button at the top right, drawn as several drops, adds one O to
   every visible scene and fades away after one click per playback session.
   Failed saves can be retried without incrementing scenes that already succeeded.
-  Hide it with **Show the O button for every screen** in the Navigation settings.
+- The pause button at the top right pauses every screen. Once none plays, it
+  starts them all. A video still loading at the pause stays paused too, until you
+  use its screen or start them all.
 - The main buttons stand in a row in the top-right corner: the O counter, the
-  menu, and Close in the corner, so the O counter leaving moves nothing. They show while
+  menu, pause, and Close in the corner. **Buttons at the top right** in the
+  Navigation settings hides, shows and orders them like the buttons on every
+  screen. Without Close, the browser's Back button leaves the player. They show while
   the mouse is near them, and hide three seconds after it moves away, leaves
   the window, or after the player opens; moving the mouse elsewhere does not
   show them. Keyboard focus and an open menu keep them; a touch shows
@@ -339,8 +351,8 @@ performer buttons stay sharp.
 
 Settings are grouped into Grid, Scenes, Playback, Navigation and Saved grids: grid
 geometry, scene order and sharing between panes, starting, looping, muting,
-marker length and hidden-tab pausing, the buttons on every screen and the Stash
-header button, and how many autosaves to keep.
+marker length and hidden-tab pausing, the buttons on every screen, at the top
+right and in the Stash header, and how many autosaves to keep.
 
 ## Installation
 
@@ -388,7 +400,7 @@ runtime files and Stash's package-provenance `manifest` during a local update.
 ## Configuration
 
 Rows and columns are chosen in the player's edit mode, not on the settings
-page. The DirtyMultiscreen tab of the Dirty Plugins settings has six groups:
+page. The DirtyMultiscreen tab of the Dirty Plugins settings has five groups:
 
 - **Grid:** **Fit screens to videos** (enabled by default), the same choice as
   **Fit videos** in the player's menu, **Move and resize screens without
@@ -398,16 +410,16 @@ page. The DirtyMultiscreen tab of the Dirty Plugins settings has six groups:
 - **Scenes:** scene order, described beneath it as you choose one, **Spread
   performers and studios**, **Split scenes between panes** and **Avoid the same
   scene on several screens**.
-- **Playback:** **Start muted**, **Random start**, **Loop scenes**, **Skip videos
+- **Playback:** **Start muted**, **Keep one audio on**, **Random start**, **Loop scenes**, **Skip videos
   already seen on another screen**, **Pause when hidden** and **TV mode** (also
   in the player's Playback menu). Set **TV mode duration** in seconds, from 10
   to 600, and **Longest wait for the next video**, from 0 (change at once) to
   60. This group also sets **Marker length without an end time (seconds)**.
-- **Navigation:** **Buttons on every screen** shows the scene page, performer,
-  search and O buttons as they look on a screen; click one to hide or show it.
-  All four show by default. **Show the O button for every screen** shows the
-  drops button at the top right (on by default), and **Show in the Stash
-  header** shows the grid button in Stash's top bar.
+- **Navigation:** **Buttons on every screen** draws the scene page, performer,
+  studio, search and O buttons as they look on a screen, and **Buttons at the top
+  right** the O counter, menu, pause and Close. Click one to hide or show it, and
+  drag it to change the order. All show by default except the studio. **Show in
+  the Stash header** shows the grid button in Stash's top bar.
 - **Saved grids:** **Autosaves to keep**, from 0 to 10 (5 by default).
 
 Up to 10,000 items are taken from another plugin's list.

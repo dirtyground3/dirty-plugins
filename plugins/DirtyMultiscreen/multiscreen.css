@@ -752,6 +752,13 @@
   font-weight: 600;
 }
 
+/* Cropped to the circle around their middle, like the logos in DirtyStats, and outlined: the dark button would hide a
+   dark logo. */
+.ms-studio-logo {
+  object-position: center;
+  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.85));
+}
+
 .ms-performer-next-mark {
   position: absolute;
   right: -0.2rem;
@@ -856,6 +863,21 @@
   border-radius: 1px;
   background: currentColor;
   transform: rotate(-45deg);
+}
+
+/* A finger dragging sideways moves a button; up and down still scrolls the page. */
+#root .ms-screen-buttons .ms-screen-button-choice {
+  touch-action: pan-y;
+  user-select: none;
+}
+
+#root .ms-screen-buttons-moving,
+#root .ms-screen-buttons-moving .ms-screen-button-choice {
+  cursor: grabbing;
+}
+
+#root .ms-screen-buttons .ms-dragged-button .ms-screen-button-icon {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
 }
 
 /* Level with the round icons rather than the names beneath them. */

@@ -2,8 +2,8 @@ import { showMissingHub } from "../../DirtyPlugins/src/shared/missingHub";
 import { letCardsDrag } from "./components/Drops";
 import { MultiscreenNavLink } from "./components/Navigation";
 import { MultiscreenRoute } from "./components/Route";
-import { ScreenButtonsSetting } from "./components/ScreenButtonsSetting";
-import { SCREEN_BUTTON_SETTINGS } from "./domain/settings";
+import { CornerButtonsSetting, ScreenButtonsSetting } from "./components/ScreenButtonsSetting";
+import { buttonSettings, CORNER_BUTTONS, SCREEN_BUTTONS } from "./domain/settings";
 import { contexts, DirtyPlugins, PLUGIN_ID, PluginApi, React } from "./runtime";
 
 function captureList(component: string, path: string, key: string) {
@@ -48,6 +48,7 @@ DirtyPlugins?.registerPlugin(PLUGIN_ID, () => {
       ),
     },
   ]);
-  // An older hub without setting controls shows the four buttons' settings as checkboxes.
-  DirtyPlugins.registerSettingControl?.(PLUGIN_ID, Object.values(SCREEN_BUTTON_SETTINGS), ScreenButtonsSetting);
+  // An older hub without setting controls shows the buttons' settings as plain fields.
+  DirtyPlugins.registerSettingControl?.(PLUGIN_ID, buttonSettings(SCREEN_BUTTONS), ScreenButtonsSetting);
+  DirtyPlugins.registerSettingControl?.(PLUGIN_ID, buttonSettings(CORNER_BUTTONS), CornerButtonsSetting);
 });

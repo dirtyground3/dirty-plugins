@@ -1,14 +1,23 @@
 import type * as R from "react";
 import { searchCatalog } from "../catalog";
 import { getSceneTitle } from "../domain/items";
+import { SCREEN_BUTTONS } from "../domain/settings";
 import { CONTROLS_IDLE_MS, useIdle } from "../hooks";
 import { DirtyPlugins, PluginApi, React } from "../runtime";
 import { SEARCH_PAGE_SIZE } from "../queries";
 import type { SceneCondition } from "../../../DirtyPlugins/src/types";
-import type { CatalogChoice, Item, ScreenButtons, SearchCondition, SessionSearch, SessionSearchResult } from "../types";
+import type {
+  CatalogChoice,
+  Item,
+  Related,
+  ScreenButton,
+  SearchCondition,
+  SessionSearch,
+  SessionSearchResult,
+} from "../types";
 import { icon, PluginIconButton } from "./Controls";
 import { SceneOCounterButton } from "./Counter";
-import { PerformerNavigation } from "./PerformerNavigation";
+import { PerformerNavigation, StudioNextButton } from "./RelatedNavigation";
 
 /** Start from a random slot across every page, skipping pages without playable results. */
 async function randomResult(
@@ -260,11 +269,11 @@ export function PaneHeader({
   onSelect,
   sceneMove,
   searchSession,
-  onNavigatePerformer,
+  onNavigateRelated,
 }: {
   busy: boolean;
-  /** The buttons the settings show. */
-  buttons: ScreenButtons;
+  /** The buttons the settings show, in order. */
+  buttons: ScreenButton[];
   editing: boolean;
   item?: Item;
   screenIndex: number;
@@ -272,7 +281,7 @@ export function PaneHeader({
   /** Lets the scene button drag the screen to another Multiscreen. */
   sceneMove: Pick<R.HTMLAttributes<HTMLElement>, "onDragStart" | "onDragEnd">;
   searchSession: SessionSearch;
-  onNavigatePerformer(performerId: string): void;
+  onNavigateRelated(related: Related): void;
 }) {
   const [open, setOpen] = React.useState(false);
   const openerRef = React.useRef<HTMLButtonElement>(null);
@@ -285,52 +294,65 @@ export function PaneHeader({
     if (!open && openedWithoutFocusRing.current) openerRef.current?.blur();
   }, [open]);
   const performers = item?.scene.performers ?? [];
-  // The separator only divides the O button from buttons before it.
-  const beforeO = buttons.sceneLink || (buttons.performers && performers.length > 0) || buttons.search;
-  // One group at the screen's top left: the scene link, the performers, search, then the scene's O button.
+  const studio = item?.scene.studio;
+  const views: Record<ScreenButton, R.ReactNode> = {
+    sceneLink: item && (
+      <PluginApi.libraries.ReactRouterDOM.NavLink
+        aria-label={`Open scene page for ${item.title}`}
+        className="dirty-ui-icon-button ms-button ms-scene-link"
+        rel="noopener noreferrer"
+        target="_blank"
+        title={`Open scene page: ${item.title}. Drag to another Multiscreen to move this screen there, or hold Ctrl to copy it.`}
+        {...sceneMove}
+        to={`/scenes/${item.scene.id}`}
+      >
+        <DirtyPlugins.react.Glyph icon={icon("scene")} fallback="↗" />
+      </PluginApi.libraries.ReactRouterDOM.NavLink>
+    ),
+    performers: performers.length > 0 && (
+      <PerformerNavigation
+        performers={performers}
+        screenIndex={screenIndex}
+        busy={busy}
+        onNext={id => onNavigateRelated({ kind: "performer", id })}
+      />
+    ),
+    studio: studio && (
+      <StudioNextButton
+        studio={studio}
+        screenIndex={screenIndex}
+        busy={busy}
+        onNext={() => onNavigateRelated({ kind: "studio", id: studio.id })}
+      />
+    ),
+    search: (
+      <PluginIconButton
+        ariaLabel={`Search scenes for screen ${screenIndex + 1}`}
+        fallback="⌕"
+        icon={icon("search")}
+        buttonRef={openerRef}
+        onClick={() => {
+          openedWithoutFocusRing.current = !openerRef.current?.matches(":focus-visible");
+          setOpen(true);
+        }}
+      />
+    ),
+    oCounter: item && <SceneOCounterButton key={item.scene.id} sceneId={item.scene.id} screenIndex={screenIndex} />,
+  };
+  const shown = buttons.filter(button => views[button]);
+  // One group at the screen's top left, where a line sets the scene's O button apart from its neighbours.
   return (
     <>
       <div className="ms-pane-header">
         <div className={"ms-pane-navigation" + (idle ? " ms-idle" : "")} ref={groupRef}>
-          {item && buttons.sceneLink && (
-            <PluginApi.libraries.ReactRouterDOM.NavLink
-              aria-label={`Open scene page for ${item.title}`}
-              className="dirty-ui-icon-button ms-button ms-scene-link"
-              rel="noopener noreferrer"
-              target="_blank"
-              title={`Open scene page: ${item.title}. Drag to another Multiscreen to move this screen there, or hold Ctrl to copy it.`}
-              {...sceneMove}
-              to={`/scenes/${item.scene.id}`}
-            >
-              <DirtyPlugins.react.Glyph icon={icon("scene")} fallback="↗" />
-            </PluginApi.libraries.ReactRouterDOM.NavLink>
-          )}
-          {buttons.performers && (
-            <PerformerNavigation
-              performers={performers}
-              screenIndex={screenIndex}
-              busy={busy}
-              onNext={onNavigatePerformer}
-            />
-          )}
-          {buttons.search && (
-            <PluginIconButton
-              ariaLabel={`Search scenes for screen ${screenIndex + 1}`}
-              fallback="⌕"
-              icon={icon("search")}
-              buttonRef={openerRef}
-              onClick={() => {
-                openedWithoutFocusRing.current = !openerRef.current?.matches(":focus-visible");
-                setOpen(true);
-              }}
-            />
-          )}
-          {item && buttons.oCounter && (
-            <>
-              {beforeO && <span className="ms-pane-separator" aria-hidden="true" />}
-              <SceneOCounterButton key={item.scene.id} sceneId={item.scene.id} screenIndex={screenIndex} />
-            </>
-          )}
+          {shown.map((button, index) => (
+            <React.Fragment key={button}>
+              {index > 0 && (button === SCREEN_BUTTONS.apart || shown[index - 1] === SCREEN_BUTTONS.apart) && (
+                <span className="ms-pane-separator" aria-hidden="true" />
+              )}
+              {views[button]}
+            </React.Fragment>
+          ))}
         </div>
       </div>
       {open && (

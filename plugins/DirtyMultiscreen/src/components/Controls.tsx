@@ -18,7 +18,9 @@ const ICON_NAMES = {
   next: ["faForwardStep", "faStepForward"],
   oCounter: ["faDroplet", "faTint"],
   overwrite: ["faFloppyDisk", "faSave"],
+  pause: ["faPause", "faPause"],
   performer: ["faUser", "faUser"],
+  play: ["faPlay", "faPlay"],
   playback: ["faCirclePlay", "faPlayCircle"],
   present: ["faDesktop", "faDesktop"],
   previous: ["faBackwardStep", "faStepBackward"],
@@ -31,6 +33,7 @@ const ICON_NAMES = {
   search: ["faMagnifyingGlass", "faSearch"],
   shuffle: ["faShuffle", "faRandom"],
   sound: ["faVolumeHigh", "faVolumeUp"],
+  studio: ["faVideo", "faVideo"],
   success: ["faCheck", "faCheck"],
   swap: ["faRightLeft", "faExchangeAlt"],
 };

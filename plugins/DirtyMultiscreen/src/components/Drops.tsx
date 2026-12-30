@@ -7,7 +7,7 @@ import { isPane } from "../domain/session";
 import { DirtyPlugins, PLUGIN_ID, queries, React } from "../runtime";
 import { screenPicture } from "../screenshot";
 import type { SceneCondition } from "../../../DirtyPlugins/src/types";
-import type { LaunchContext, ReadDrop, SavedPane, ScreenOffer, SearchCondition, Settings } from "../types";
+import type { LaunchContext, ReadDrop, Related, SavedPane, ScreenOffer, SearchCondition, Settings } from "../types";
 
 const LINK = "text/uri-list";
 /** Marks a link as a whole screen and carries it: Multiscreens show where it can go instead of playing the link. */
@@ -31,9 +31,9 @@ export function letCardsDrag(event: DragEvent) {
     event.stopPropagation();
 }
 
-/** Drags a performer like their card in Stash, so a screen it is dropped on plays all their scenes. */
-export function carryPerformer(event: R.DragEvent, performerId: string) {
-  event.dataTransfer.setData(LINK, new URL(`/performers/${performerId}`, window.location.origin).href);
+/** Drags a performer or studio like its card in Stash, so a screen it is dropped on plays all its scenes. */
+export function carryRelated(event: R.DragEvent, { kind, id }: Related) {
+  event.dataTransfer.setData(LINK, new URL(`/${kind}s/${id}`, window.location.origin).href);
 }
 
 /** A link dropped between the screens would open in this tab and end the session. Text fields still take one. */

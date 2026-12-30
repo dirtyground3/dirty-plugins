@@ -2,6 +2,16 @@
 
 Newest first. Each GitHub Release of DirtyMultiscreen uses the entry that names its version.
 
+- **DirtyMultiscreen 1.2.5:** pause every screen at once, and arrange the buttons your way.
+  - A new button at the top right pauses every screen, then starts them all.
+  - In the Navigation settings, drag the buttons on every screen into the order you like. The buttons at the top right
+    have a row of their own there, to hide, show and order them too.
+  - A new button moves a screen to the next scene from the same studio. It shows the studio's logo and is off by default.
+    Drag it to another screen to play all the studio's scenes there.
+  - **Keep one audio on**, in the Playback settings and menu, mutes the other screens when you turn one screen's sound on.
+    It is off by default.
+  - A screen's buttons no longer change before its next video is ready.
+
 - **DirtyMultiscreen 1.2.4:** videos with sound no longer start paused, and a double-click evens out two screens.
   - After a refresh, a browser that blocks sound left your screens with sound paused. They now start muted, with a **Turn
     on sound** button for five seconds. A click or key press later turns the sound on too.

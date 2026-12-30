@@ -1,6 +1,7 @@
 import type * as R from "react";
-import { catalogPageCount, findOwnPage, findOwnPerformer, loadOwnPage, searchOwnQueue } from "../catalog";
+import { catalogPageCount, findOwnPage, findOwnRelated, loadOwnPage, searchOwnQueue } from "../catalog";
 import { DirtyPlugins, React } from "../runtime";
+import { isRelated } from "../domain/items";
 import { nearestEdge } from "../domain/custom";
 import type { Edge } from "../domain/custom";
 import { panCrop, zoomCrop } from "../domain/layout";
@@ -19,12 +20,14 @@ import type {
   PictureControls,
   QueueHandle,
   QueuePlace,
+  Related,
   SavedPane,
   SessionSearch,
   SwapControls,
 } from "../types";
 import { dropProblem, NOTHING_TO_PLAY, useScreenCarry } from "./Drops";
 import { NativePlayerTile } from "./NativePlayerTile";
+import { performerName, studioName } from "./RelatedNavigation";
 import { ScreenControls, useScreenDrag } from "./ScreenControls";
 import { ScreenMenu } from "./ScreenMenu";
 import type { MenuPoint } from "./ScreenMenu";
@@ -48,10 +51,11 @@ interface PaneProps extends Pick<
   | "searchSession"
   | "findPage"
   | "readDrop"
-  | "findPerformer"
+  | "findRelated"
   | "screenButtons"
 > {
   playlist: Item[];
+  keepMuted: boolean;
   /** The offer to turn on the sound, when only this screen lost it. */
   soundNote: R.ReactNode;
   /** The pane's own index: its queue, saved state and player follow it. */
@@ -70,7 +74,15 @@ interface PaneProps extends Pick<
   onAudioChange(index: number, audio: AudioState): void;
   onPositionChange(index: number, seconds: number): void;
   onAbLoopChange(index: number, abLoop: AbLoop | undefined): void;
-  onSceneChange(index: number, item: Item | null, page: number, rotation: number, catalog?: CatalogQueue): void;
+  /** `played` is the item whose video could play last, which the buttons count for while the next one loads. */
+  onSceneChange(
+    index: number,
+    item: Item | null,
+    played: Item | null,
+    page: number,
+    rotation: number,
+    catalog?: CatalogQueue,
+  ): void;
   onViewChange(index: number, view: PaneView): void;
   /** A drop is about to replace what plays here. */
   onQueueChange(index: number, before: QueuePlace): void;
@@ -91,7 +103,7 @@ interface PaneProps extends Pick<
   /** Where this pane was in a resumed session. */
   saved?: SavedPane | null;
 }
-type QueueStep = { direction: 1 | -1 } | { performerId: string } | { pane: SavedPane };
+type QueueStep = { direction: 1 | -1 } | { related: Related } | { pane: SavedPane };
 /** Presses that belong to the player's controls or the pane's own buttons never move the screen. */
 const PANE_CONTROLS =
   "button, a, input, select, textarea, [role='slider'], .vjs-control-bar, .vjs-menu, .vjs-modal-dialog, .ms-pane-header, .ms-queue-status, .ms-screen-controls, .ms-screen-menu";
@@ -109,7 +121,7 @@ export function NativePlayerPane({
   editing,
   fitVideos,
   findPage,
-  findPerformer,
+  findRelated,
   holdVideos,
   readDrop,
   moveWithoutEditing,
@@ -247,13 +259,15 @@ export function NativePlayerPane({
   const canSkip = !video.loading && !(state.busy && "direction" in retry.current);
   // The picture people see: its rotation, flip and crop stay until the next video takes its place.
   const shown = video.held?.item ?? item;
+  // The screen's buttons change with the video, not while it loads.
+  const played = video.played?.item;
   const rotation = shown && view.rotation?.itemId === shown.id ? view.rotation.turns : 0;
   React.useEffect(() => {
     if (item && item.id !== resumeAt.current?.itemId) resumeAt.current = null;
     if (item) skipped.delete(item.id);
-    onSceneChange(screenIndex, item || null, state.page, rotation, state.catalog);
+    onSceneChange(screenIndex, item || null, played || null, state.page, rotation, state.catalog);
     // Also when the video on show changes, so the grid takes its shape then.
-  }, [onSceneChange, screenIndex, item, shown, state.page, rotation, state.catalog]);
+  }, [onSceneChange, screenIndex, item, shown, played, state.page, rotation, state.catalog]);
   const navigate = async (direction: 1 | -1) => {
     const previous = current.current;
     if (previous.busy && "direction" in retry.current && direction === retry.current.direction) return;
@@ -327,14 +341,14 @@ export function NativePlayerPane({
       ? loadOwnPage(catalog, page, signal)
       : { lanes: (await continuation?.loadPage(page)) ?? [], screen: screenIndex };
   /**
-   * Moves to the performer's next item in this screen's queue, wherever that is, so Next and Previous go on from there.
-   * Like search, it may be playing elsewhere.
+   * Moves to the performer's or studio's next item in this screen's queue, wherever that is, so Next and Previous go on
+   * from there. Like search, it may be playing elsewhere.
    */
-  const nextFeaturing = async (performerId: string) => {
+  const nextRelated = async (related: Related) => {
     const previous = current.current;
     const { catalog, items, page: here } = previous;
     const revision = ++request.current;
-    retry.current = { performerId };
+    retry.current = { related };
     setNotice("");
     const publish = (next: typeof state) => {
       if (revision !== request.current) return;
@@ -343,11 +357,12 @@ export function NativePlayerPane({
     };
     lookup.current?.abort();
     const playing = items[previous.cursor];
-    const features = (item: Item) =>
-      item.scene.id !== playing?.scene.id && !!item.scene.performers?.some(performer => performer.id === performerId);
+    // Another press while a video loads goes on from that one, and never back to the video whose button was pressed.
+    const matches = ({ scene }: Item) =>
+      scene.id !== playing?.scene.id && scene.id !== played?.scene.id && isRelated(scene, related);
     // Unless the screens split each page, this screen's list holds all of it and needs no lookup.
     const whole = !(catalog ? catalog.session?.deal.split : continuation?.split);
-    const ahead = whole ? items.findIndex((item, index) => index > previous.cursor && features(item)) : -1;
+    const ahead = whole ? items.findIndex((item, index) => index > previous.cursor && matches(item)) : -1;
     if (ahead >= 0) {
       publish({ ...previous, cursor: ahead, busy: false, error: "" });
       return;
@@ -356,8 +371,8 @@ export function NativePlayerPane({
     publish({ ...previous, busy: true, error: "" });
     try {
       const { pages, outside } = catalog
-        ? await findOwnPerformer(catalog, performerId, signal)
-        : await findPerformer(performerId, signal);
+        ? await findOwnRelated(catalog, related, signal)
+        : await findRelated(related, signal);
       if (revision !== request.current) return;
       // On to the queue's end, then the scenes it does not hold, then around from its start.
       const away = outside.findIndex(item => item.id === playing?.id);
@@ -384,7 +399,7 @@ export function NativePlayerPane({
         const order = pageOrder(lanes, screen);
         // A split page is first searched from the playing item on.
         const from = index === 0 && stop === here && !whole ? order.findIndex(item => item.id === playing?.id) + 1 : 0;
-        const next = order.find((item, position) => position >= from && features(item));
+        const next = order.find((item, position) => position >= from && matches(item));
         const place = next && locatePlaylistItem(lanes, screen, next);
         if (!place) continue;
         inserted.current = { page: stop, item: next };
@@ -392,9 +407,13 @@ export function NativePlayerPane({
         return;
       }
       publish({ ...previous, busy: false, error: "" });
-      const performer = playing?.scene.performers?.find(performer => performer.id === performerId);
-      const name = performer?.name?.trim() || `Performer ${performerId}`;
-      setNotice(`No other matching scenes featuring ${name}.`);
+      const performer = played?.scene.performers?.find(performer => performer.id === related.id);
+      const studio = played?.scene.studio?.id === related.id ? played.scene.studio : null;
+      setNotice(
+        related.kind === "studio"
+          ? `No other matching scenes from ${studioName({ ...studio, id: related.id })}.`
+          : `No other matching scenes featuring ${performerName({ ...performer, id: related.id })}.`,
+      );
     } catch (error) {
       publish({ ...previous, busy: false, error: error instanceof Error ? error.message : String(error) });
     }
@@ -487,7 +506,7 @@ export function NativePlayerPane({
   /** A search result plays at once, from its place in the queue. A new catalog starts on its result page. */
   const select = (selected: Item, choice?: CatalogChoice) => {
     restoring.current = null;
-    // A newer choice wins over any page, performer or restore lookup still in flight.
+    // A newer choice wins over any page, performer, studio or restore lookup still in flight.
     request.current++;
     lookup.current?.abort();
     setNotice("");
@@ -692,20 +711,15 @@ export function NativePlayerPane({
     >
       <PaneHeader
         editing={editing}
-        item={item}
+        item={played}
         screenIndex={position}
         searchSession={searchScreen}
         onSelect={select}
         sceneMove={carry}
         busy={state.busy}
         buttons={screenButtons}
-        onNavigatePerformer={performerId => {
-          const active = current.current;
-          if (
-            !active.busy &&
-            active.items[active.cursor]?.scene.performers?.some(performer => performer.id === performerId)
-          )
-            void nextFeaturing(performerId);
+        onNavigateRelated={related => {
+          if (!current.current.busy && played && isRelated(played.scene, related)) void nextRelated(related);
         }}
       />
       {item && video.next && (
@@ -760,8 +774,10 @@ export function NativePlayerPane({
         <div className="ms-queue-status" role="status">
           {restoring.current
             ? "Restoring session…"
-            : "performerId" in retry.current
-              ? "Finding next scene featuring this performer…"
+            : "related" in retry.current
+              ? retry.current.related.kind === "studio"
+                ? "Finding next scene from this studio…"
+                : "Finding next scene featuring this performer…"
               : "Loading next page…"}
         </div>
       )}
@@ -783,7 +799,7 @@ export function NativePlayerPane({
             onClick={() => {
               const step = retry.current;
               if ("pane" in step) void restore(step.pane);
-              else if ("performerId" in step) void nextFeaturing(step.performerId);
+              else if ("related" in step) void nextRelated(step.related);
               else void navigate(step.direction);
             }}
           >

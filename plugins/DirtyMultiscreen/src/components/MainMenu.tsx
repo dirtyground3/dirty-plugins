@@ -59,6 +59,7 @@ function row({
 /** The Playback settings the menu switches, in the order of the settings page. */
 const PLAYBACK_OPTIONS = [
   { key: "startMuted", label: "Start muted" },
+  { key: "oneAudio", label: "Keep one audio on" },
   { key: "randomStart", label: "Random start" },
   { key: "loop", label: "Loop scenes" },
   { key: "skipSeen", label: "Skip seen videos" },

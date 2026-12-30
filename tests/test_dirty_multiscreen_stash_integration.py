@@ -142,7 +142,7 @@ const settings = requireSource('DirtyMultiscreen', 'src/domain/settings.ts').nor
   // With one item a page, the pages are the places in the queue: Alpha, Beta, Delta, Gamma.
   const sorted = { filter: { sort: 'title', direction: 'ASC', page: 1, per_page: 1 } };
   const places = async (scope, marker, id) => {
-    const { pages, outside } = await queries.findPerformer(scope, marker, id, signal);
+    const { pages, outside } = await queries.findRelated(scope, marker, { kind: 'performer', id }, signal);
     return [pages, outside.map(scene => scene.title)];
   };
   assert.deepEqual(await places(sorted, false, performer), [[1, 2], []], 'a performer has places in the session sort');

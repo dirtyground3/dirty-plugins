@@ -35,6 +35,12 @@ function createMultiscreenHarness(options = {}) {
     media = new Map(),
     screens = new Map(),
     nativeCalls = [],
+    // What a video or a press finds as its screen.
+    cells = new Map(),
+    cellOf = screen => {
+      if (!cells.has(screen)) cells.set(screen, { dataset: { msScreen: String(screen) } });
+      return cells.get(screen);
+    },
     // The burger's toggle, which takes focus back when the saved-grids dialog closes.
     menuToggle = { className: "dirty-ui-action-menu-toggle" },
     screenMenu = {
@@ -58,8 +64,11 @@ function createMultiscreenHarness(options = {}) {
         pair.waiting = node.props.className.includes("ms-next-video");
         pair.screen = Number(address.match(/ms-native-(\d+)/)?.[1]);
         pair.video.closest = selector =>
-          selector === ".ms-next-video" ? (pair.waiting ? {} : null) : { dataset: { msScreen: String(pair.screen) } };
+          selector === ".ms-next-video" ? (pair.waiting ? {} : null) : cellOf(pair.screen);
       }
+      if (node.props.ref && node.props.className?.includes("ms-screen-buttons"))
+        node.props.ref.current = options.buttonRow;
+      if (node.props.ref && /^ms-route\b/.test(node.props.className || "")) node.props.ref.current = route;
       if (node.props.ref && node.props.className?.includes("ms-native-grid")) node.props.ref.current = grid;
       // Each screen listens to the wheel itself, measures itself and finds its video; suites set both per screen.
       if (node.props.ref && /^ms-cell\b/.test(node.props.className || "")) {
@@ -491,6 +500,13 @@ function createMultiscreenHarness(options = {}) {
       contains: node =>
         !!node?.inGrid || [...media.values()].some(pair => pair.video === node && pair.video.isConnected),
     });
+  const route = events({
+    querySelector: () => null,
+    querySelectorAll: selector =>
+      selector === "video"
+        ? grid.querySelectorAll()
+        : [...new Set([...media.values()].map(pair => cellOf(pair.screen)))],
+  });
   const window = events({
     innerWidth: options.width ?? 1600,
     innerHeight: options.height ?? 900,
@@ -607,7 +623,10 @@ function createMultiscreenHarness(options = {}) {
     Set,
   });
   const load = () => vm.runInContext(sourceFor("DirtyMultiscreen"), context);
+  // Something to show instead of the page, such as a control of the settings tab.
+  let shown = null;
   function render() {
+    if (shown) return renderer.render(shown());
     const native = React.createElement("original-nav", {});
     return renderer.render(
       mounted
@@ -624,6 +643,13 @@ function createMultiscreenHarness(options = {}) {
     document,
     navigator,
     grid,
+    route,
+    cellOf,
+    show(view) {
+      shown = view;
+      renderer.invalidate();
+      return flush();
+    },
     context,
     React,
     hub,

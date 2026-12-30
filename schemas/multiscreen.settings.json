@@ -121,6 +121,12 @@
       "description": "Start every video muted.",
       "default": true
     },
+    "oneAudio": {
+      "type": "BOOLEAN",
+      "displayName": "Keep one audio on",
+      "description": "Turning on the sound of a screen turns off the sound of the others.",
+      "default": false
+    },
     "randomStart": {
       "type": "BOOLEAN",
       "displayName": "Random start",
@@ -193,6 +199,12 @@
       "description": "Show a portrait button for each performer on every screen, which moves that screen to the performer's next scene.",
       "default": true
     },
+    "showStudioNavigation": {
+      "type": "BOOLEAN",
+      "displayName": "Show the studio next-scene button",
+      "description": "Show a button on every screen that moves it to the next scene from the same studio.",
+      "default": false
+    },
     "showSceneSearch": {
       "type": "BOOLEAN",
       "displayName": "Show the search button",
@@ -205,11 +217,41 @@
       "description": "Show a button on every screen that adds an O to the scene it plays.",
       "default": true
     },
+    "screenButtonOrder": {
+      "type": "STRING",
+      "displayName": "Order of the buttons on every screen",
+      "description": "The screens' buttons from left to right, by name and separated by commas.",
+      "default": "sceneLink,performers,studio,search,oCounter"
+    },
     "showVisibleOCounter": {
       "type": "BOOLEAN",
       "displayName": "Show the O button for every screen",
       "description": "Show the drops button at the top right, which adds one O to every scene on screen at once.",
       "default": true
+    },
+    "showMainMenu": {
+      "type": "BOOLEAN",
+      "displayName": "Show the menu button",
+      "description": "Show the menu at the top right, with edit mode, the grid, saved grids, reshuffle and playback.",
+      "default": true
+    },
+    "showPauseAll": {
+      "type": "BOOLEAN",
+      "displayName": "Show the pause button for every screen",
+      "description": "Show a button at the top right that pauses every screen, then starts them all.",
+      "default": true
+    },
+    "showClose": {
+      "type": "BOOLEAN",
+      "displayName": "Show the close button",
+      "description": "Show the button at the top right that closes the player. When hidden, the browser's Back button closes it.",
+      "default": true
+    },
+    "cornerButtonOrder": {
+      "type": "STRING",
+      "displayName": "Order of the buttons at the top right",
+      "description": "The buttons at the top right from left to right, by name and separated by commas.",
+      "default": "oCounter,menu,pause,close"
     },
     "showInMenu": {
       "type": "BOOLEAN",
@@ -253,6 +295,7 @@
       "title": "Playback",
       "settings": [
         "startMuted",
+        "oneAudio",
         "randomStart",
         "loopScenes",
         "skipSeen",
@@ -268,9 +311,15 @@
       "settings": [
         "showSceneLink",
         "showPerformerNavigation",
+        "showStudioNavigation",
         "showSceneSearch",
         "showOCounter",
+        "screenButtonOrder",
         "showVisibleOCounter",
+        "showMainMenu",
+        "showPauseAll",
+        "showClose",
+        "cornerButtonOrder",
         "showInMenu"
       ]
     },

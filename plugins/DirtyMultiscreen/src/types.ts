@@ -17,15 +17,14 @@ export interface Settings {
   markerDuration: number;
   moveWithoutEditing: boolean;
 }
-/** Which buttons every screen shows at its top left. */
-export interface ScreenButtons {
-  sceneLink: boolean;
-  performers: boolean;
-  search: boolean;
-  oCounter: boolean;
-}
+/** The buttons a screen can show at its top left. */
+export type ScreenButton = "sceneLink" | "performers" | "studio" | "search" | "oCounter";
+/** The buttons the player can show at the top right. */
+export type CornerButton = "oCounter" | "menu" | "pause" | "close";
 export interface PlaybackSettings {
   startMuted: boolean;
+  /** Turning on a screen's sound turns off the others'. */
+  oneAudio: boolean;
   randomStart: boolean;
   loop: boolean;
   /** Next skips what the other screens have played in this session. */
@@ -45,6 +44,16 @@ export interface Performer {
   name?: string | null;
   image_path?: string | null;
 }
+export interface Studio {
+  id: string;
+  name?: string | null;
+  image_path?: string | null;
+}
+/** The performer or studio that the next scene a button asks for shares with the playing one. */
+export interface Related {
+  kind: "performer" | "studio";
+  id: string;
+}
 export interface Scene {
   id: string;
   title?: string | null;
@@ -58,7 +67,7 @@ export interface Scene {
   rating100?: number | null;
   created_at?: string | null;
   performers?: Performer[];
-  studio?: { id: string } | null;
+  studio?: Studio | null;
 }
 export interface Marker {
   id: string;
@@ -112,9 +121,8 @@ export type SessionSearch = (
   page: number,
   signal: AbortSignal,
 ) => Promise<SessionSearchResult>;
-/** The session's items featuring a performer; an ID list returns only the one after `playing`. */
-/** The queue pages that hold a performer's items, in order, and the performer's items the queue does not hold. */
-export type FindPerformer = (performerId: string, signal: AbortSignal) => Promise<{ pages: number[]; outside: Item[] }>;
+/** The queue pages that hold the related items, in order, and a performer's items the queue does not hold. */
+export type FindRelated = (related: Related, signal: AbortSignal) => Promise<{ pages: number[]; outside: Item[] }>;
 /** The queue page that holds an item. */
 export type FindPage = (item: Item, signal: AbortSignal) => Promise<number | undefined>;
 export type ListKind = "scenes" | "markers";
@@ -433,6 +441,8 @@ export interface ScreenVideo {
 export interface TileProps {
   /** The audio this tile starts with instead of the start-muted setting. */
   audio?: AudioState;
+  /** With Keep one audio on, only another screen can be heard until this one is turned on. */
+  keepMuted: boolean;
   canSkip: boolean;
   /** The video still on show while `next` loads. */
   held: ScreenVideo | null;
@@ -480,7 +490,7 @@ export interface GridProps {
   /** Dragged dividers stick at eighths of their split; Shift resizes freely. */
   snapDividers: boolean;
   fitVideos: boolean;
-  findPerformer: FindPerformer;
+  findRelated: FindRelated;
   findPage: FindPage;
   readDrop: ReadDrop;
   /** The session's queue as this screen plays it, to go on with elsewhere. */
@@ -524,7 +534,8 @@ export interface GridProps {
   /** Filled by the grid while it is mounted, for the changes to the screens that the route makes. */
   screensRef: R.MutableRefObject<ScreensHandle | null>;
   searchSession: SessionSearch;
-  screenButtons: ScreenButtons;
+  /** The buttons every screen shows, in order. */
+  screenButtons: ScreenButton[];
   useFindScene: UseFindScene;
 }
 export interface CounterAction {

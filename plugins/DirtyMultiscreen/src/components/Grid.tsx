@@ -100,7 +100,7 @@ export function NativeMultiscreenGrid({
   fitVideos,
   findPage,
   readDrop,
-  findPerformer,
+  findRelated,
   screensRef,
   layout,
   moveWithoutEditing,
@@ -210,6 +210,26 @@ export function NativeMultiscreenGrid({
     .filter(({ index }) => !closed.includes(index))
     .sort((first, second) => first.place - second.place)
     .map(({ index }) => index);
+  // The screen whose sound was turned on last. Keep one audio on mutes every other one.
+  const [turnedOn, setTurnedOn] = React.useState<number | null>(null);
+  const { oneAudio, startMuted } = playback;
+  const heard =
+    turnedOn !== null && open.includes(turnedOn)
+      ? turnedOn
+      : (open.find(index => !(panes.current[index]?.audio?.muted ?? startMuted)) ?? null);
+  const keepsMuted = (index: number) => oneAudio && index !== heard;
+  const keepsMutedRef = React.useRef(keepsMuted);
+  keepsMutedRef.current = keepsMuted;
+  React.useEffect(() => {
+    if (oneAudio && heard !== null) setTurnedOn(heard);
+  }, [oneAudio, heard]);
+  const startedMuted = React.useRef(startMuted);
+  React.useEffect(() => {
+    if (startedMuted.current === startMuted) return;
+    startedMuted.current = startMuted;
+    // Turning off Start muted turns on the sound at once: here of the first screen, unless one is heard already.
+    if (oneAudio && !startMuted && heard === null) setTurnedOn(open[0] ?? null);
+  }, [startMuted]);
   // Every pane in place order, closed ones too.
   const placeOrder = places.current
     .map((place, index) => ({ place, index }))
@@ -497,7 +517,14 @@ export function NativeMultiscreenGrid({
     };
   }, [snapshotRef, totalScreens]);
   const onSceneChange = React.useCallback(
-    (index: number, item: Item | null, page: number, rotation: number, catalog?: SavedPane["catalog"]) => {
+    (
+      index: number,
+      item: Item | null,
+      played: Item | null,
+      page: number,
+      rotation: number,
+      catalog?: SavedPane["catalog"],
+    ) => {
       setRotations(current => {
         if (current[index] === rotation) return current;
         const next = current.slice();
@@ -526,12 +553,13 @@ export function NativeMultiscreenGrid({
           itemId: item.id,
           item: item.outsidePage || catalog ? item : undefined,
           catalog,
+          audio: previous?.audio ?? (keepsMutedRef.current(index) ? { muted: true, volume: 1 } : undefined),
           time: previous?.itemId === item.id ? previous.time : undefined,
           abLoop: previous?.itemId === item.id ? previous.abLoop : undefined,
         };
         scheduleSave();
       }
-      const id = item?.scene.id ?? null;
+      const id = played?.scene.id ?? null;
       setVisibleByPane(current => {
         if (current[index] === id) return current;
         const next = current.slice();
@@ -559,7 +587,10 @@ export function NativeMultiscreenGrid({
     [updatePane],
   );
   const onAudioChange = React.useCallback(
-    (index: number, audio: AudioState) => updatePane(index, { audio }),
+    (index: number, audio: AudioState) => {
+      updatePane(index, { audio });
+      setTurnedOn(current => (audio.muted ? (current === index ? null : current) : index));
+    },
     [updatePane],
   );
   const applyView = React.useCallback(
@@ -954,7 +985,7 @@ export function NativeMultiscreenGrid({
   const silenced = soundBlocked
     ? open.filter(index => {
         const pane = panes.current[index];
-        return pane && !(pane.audio?.muted ?? playback.startMuted);
+        return pane && !keepsMuted(index) && !(pane.audio?.muted ?? startMuted);
       })
     : [];
   const soundNote = useSoundOffer(silenced.length > 0) ? <SoundNote onTurnOn={onTurnOnSound} /> : null;
@@ -993,10 +1024,11 @@ export function NativeMultiscreenGrid({
             rightClickOptions={rightClickOptions}
             findPage={findPage}
             readDrop={readDrop}
-            findPerformer={findPerformer}
+            findRelated={findRelated}
             nativePlayer={nativePlayer}
             holdVideos={holdVideos}
             soundBlocked={soundBlocked}
+            keepMuted={keepsMuted(screenIndex)}
             soundNote={silenced.length === 1 && silenced[0] === screenIndex ? soundNote : null}
             playback={playback}
             resets={resets}

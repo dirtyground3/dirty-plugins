@@ -4,7 +4,16 @@ import { icon, PluginIconButton } from "./Controls";
 import { LoadedNativePlayer } from "./LoadedNativePlayer";
 
 /** A screen's video, with the next one loading unseen behind it. Both share the screen's audio. */
-export function NativePlayerTile({ audio, held, next, onAudioChange, onShow, playback, ...player }: TileProps) {
+export function NativePlayerTile({
+  audio,
+  held,
+  keepMuted,
+  next,
+  onAudioChange,
+  onShow,
+  playback,
+  ...player
+}: TileProps) {
   const [audioState, setAudioState] = React.useState(
     () =>
       audio ?? {
@@ -21,6 +30,13 @@ export function NativePlayerTile({ audio, held, next, onAudioChange, onShow, pla
       volume: 1,
     });
   }, [playback.startMuted]);
+  const heard = keepMuted && !audioState.muted ? { ...audioState, muted: true } : audioState;
+  // Turned off for good, so its sound does not come back once the option is off or the other screen closes.
+  React.useEffect(() => {
+    if (heard === audioState) return;
+    setAudioState(heard);
+    onAudioChange(heard);
+  }, [heard.muted, audioState.muted]);
   // The video on show comes first, so whatever looks for the screen's video finds that one.
   const videos: ScreenVideo[] = held ? [held, next] : [next];
   return (
@@ -29,13 +45,14 @@ export function NativePlayerTile({ audio, held, next, onAudioChange, onShow, pla
         <SceneVideo
           {...player}
           key={video.id}
-          audioState={audioState}
+          audioState={heard}
           item={video.item}
           playback={playback}
           phase={video === held ? "held" : held ? "waiting" : "shown"}
           onAudioStateChange={value => {
-            setAudioState(value);
+            // The grid first lets this screen be heard, so the choice is not undone.
             onAudioChange(value);
+            setAudioState(value);
           }}
           onReady={() => onShow(video.id)}
         />

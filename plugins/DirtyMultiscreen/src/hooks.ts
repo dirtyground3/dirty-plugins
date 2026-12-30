@@ -9,6 +9,7 @@ import type {
   NativePlayer,
   QueryResult,
   QueryVariables,
+  Related,
   SavedSession,
   Scene,
   SearchCondition,
@@ -90,9 +91,9 @@ function useItems<T>(
       rows(await inQueue(variables => queries.searchSession(variables, marker, condition, page, signal))),
     [key],
   );
-  const findPerformer = React.useCallback(
-    (performerId: string, signal: AbortSignal) =>
-      inQueue(variables => queries.findPerformer(variables, marker, performerId, signal)),
+  const findRelated = React.useCallback(
+    (related: Related, signal: AbortSignal) =>
+      inQueue(variables => queries.findRelated(variables, marker, related, signal)),
     [key],
   );
   const findPage = React.useCallback(
@@ -167,7 +168,7 @@ function useItems<T>(
       pending.current.clear();
     };
   }, [refresh]);
-  return { loading, error, result, refresh, page, sort, loadPage, search, findPerformer, findPage, scope };
+  return { loading, error, result, refresh, page, sort, loadPage, search, findRelated, findPage, scope };
 }
 export function useSceneQuery(settings: Settings, context: LaunchContext | null, enabled: boolean, resume: ResumeRef) {
   return useItems(settings, context, enabled, false, { count: 0, scenes: [] as Scene[] }, resume);

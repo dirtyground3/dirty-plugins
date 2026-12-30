@@ -1,6 +1,7 @@
+import type * as R from "react";
 import { CONNECTION_HELP, sharesConnection, streamLimit } from "../domain/connections";
 import { isMarkerLaunchContext } from "../domain/context";
-import { getMarkerItem, getSceneItem } from "../domain/items";
+import { getMarkerItem, getSceneItem, isRelated } from "../domain/items";
 import { growPlaylists, pagePlaylists, pagesHolding } from "../domain/playlists";
 import {
   CONTROLS_IDLE_MS,
@@ -13,6 +14,7 @@ import {
 } from "../hooks";
 import { closedScreens, queueKey, readSession, writeSession } from "../domain/session";
 import {
+  CORNER_BUTTONS,
   dealtSettings,
   getSceneLimit,
   GRID_LIMITS,
@@ -22,10 +24,10 @@ import {
   normalizeRightClickOptions,
   normalizeSnapDividers,
   normalizeRecentGrids,
-  normalizeScreenButtons,
   normalizeSettings,
-  normalizeShowVisibleOCounter,
   savedGridSettings,
+  SCREEN_BUTTONS,
+  shownButtons,
 } from "../domain/settings";
 import { loadGridSize, storeGridSize, useRecentGrid } from "../savedGrids";
 import { saveScreenshot } from "../screenshot";
@@ -37,13 +39,15 @@ import { NativeMultiscreenGrid } from "./Grid";
 import { GridChangeDialog } from "./GridPicker";
 import { MainMenu } from "./MainMenu";
 import type { PlaybackOption } from "./MainMenu";
+import { PauseAllButton } from "./PauseAllButton";
 import { useBlockedSound } from "./SoundNote";
 import { usePresentation } from "./usePresentation";
 import { fillShape, layoutShape, leaves, readingOrder } from "../domain/custom";
 import type { CustomLayout } from "../domain/custom";
 import type {
+  CornerButton,
   FindPage,
-  FindPerformer,
+  FindRelated,
   GridProps,
   GridSize,
   GridSnapshot,
@@ -214,7 +218,6 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
   const fitVideos = normalizeFitVideos(rawSettings);
   const snapDividers = normalizeSnapDividers(rawSettings);
   const rightClickOptions = normalizeRightClickOptions(rawSettings);
-  const showVisibleOCounter = normalizeShowVisibleOCounter(rawSettings);
   // Nothing is saved before the settings say how many autosaves to keep.
   const recentGrids = settingsQuery.loading ? 0 : normalizeRecentGrids(rawSettings);
   // A launch is a new autosave; a resumed session goes on updating its own.
@@ -230,7 +233,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
   const grownRef = React.useRef(grown);
   grownRef.current = grown;
   const playbackSettings = React.useMemo(() => normalizePlayback(rawSettings), [rawSettings]);
-  const screenButtons = React.useMemo(() => normalizeScreenButtons(rawSettings), [rawSettings]);
+  const screenButtons = React.useMemo(() => shownButtons(SCREEN_BUTTONS, rawSettings), [rawSettings]);
   // Whether the open screens loop and fill, which the grid reports while it plays. The menu's Loop scenes and Fit
   // videos raise their reset, which puts every screen back on the setting.
   const [screensLoop, setScreensLoop] = React.useState<ScreensState | null>(null);
@@ -272,15 +275,15 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
     [markerMode, markersQuery.search, scenesQuery.search, settings.markerDuration],
   );
   const pageSize = getSceneLimit(queue);
-  const findQueued = activeQuery.findPerformer;
-  const findPerformer = React.useCallback<FindPerformer>(
-    async (performerId, signal) => {
+  const findQueued = activeQuery.findRelated;
+  const findRelated = React.useCallback<FindRelated>(
+    async (related, signal) => {
       if (explicitSelection) {
-        const matches = items.filter(item => item.scene.performers?.some(performer => performer.id === performerId));
+        const matches = items.filter(item => isRelated(item.scene, related));
         const ids = (list: Item[]) => list.map(item => item.id);
         return { pages: pagesHolding(ids(items), ids(matches), pageSize), outside: [] };
       }
-      const { pages, outside } = await findQueued(performerId, signal);
+      const { pages, outside } = await findQueued(related, signal);
       return { pages, outside: outside.map(getSceneItem).filter(item => item !== null) };
     },
     [explicitSelection, items, pageSize, findQueued],
@@ -598,6 +601,61 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
     void activeQuery.refresh();
     nativePlayerQuery.refresh();
   };
+  const cornerViews: Record<CornerButton, () => R.ReactNode> = {
+    oCounter: () => <VisibleOCounterButton sceneIds={visibleNativeSceneIds} />,
+    menu: () => (
+      <MainMenu
+        editing={playing ? editing : null}
+        onToggleEditing={() => setEditing(value => !value)}
+        grid={
+          playing
+            ? {
+                columns: settings.columns,
+                rows: settings.rows,
+                custom: !!layout,
+                fill: fillState,
+                onToggleFit: changeFitVideos,
+                onPick: size => {
+                  // The same grid returns from custom rows without dealing again.
+                  if (size.columns !== settings.columns || size.rows !== settings.rows) setPendingGrid(size);
+                  else if (layout) {
+                    screensRef.current?.record();
+                    setLayout(null);
+                  }
+                },
+              }
+            : null
+        }
+        canAdd={addable.length > 0 || !!grownGrid}
+        onAdd={() => addScreen()}
+        onScreenshot={playing ? takeScreenshot : null}
+        onPresent={playing ? startPresenting : null}
+        order={!error && items.length > 0 ? settings.sceneOrder : null}
+        onShuffle={reshuffle}
+        savedGrids={
+          !settingsQuery.loading && !settingsQuery.error
+            ? {
+                capture: docsCapture,
+                keepRecent: recentGrids,
+                snapshot,
+                onOpen: openGrid,
+                layout: currentLayout,
+                onOpenLayout: openLayout,
+              }
+            : null
+        }
+        playback={
+          !settingsQuery.loading && !settingsQuery.error
+            ? { ...playbackSettings, loop: playbackLoop, onToggle: togglePlayback }
+            : null
+        }
+      />
+    ),
+    pause: () => playing && <PauseAllButton route={routeRef} screens={settings.totalScreens - addable.length} />,
+    close: () => (
+      <PluginIconButton ariaLabel="Close DirtyMultiscreen" fallback="x" icon={icon("close")} onClick={closeRoute} />
+    ),
+  };
   return (
     <div
       className={`ms-route${docsCapture ? " ms-docs-capture" : ""}${presenting ? " ms-presenting" : ""}${resting ? " ms-cursor-resting" : ""}`}
@@ -641,7 +699,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
           findPage={findPage}
           readDrop={readDrop}
           sessionQueue={sessionQueue}
-          findPerformer={findPerformer}
+          findRelated={findRelated}
           screenButtons={screenButtons}
           continuation={continuation}
           playback={playbackSettings}
@@ -692,56 +750,11 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
           onConfirm={() => changeGrid(pendingGrid)}
         />
       )}
-      {/* A row in the corner, always visible while editing: the O counter, the menu, then Close at the corner. */}
+      {/* The main buttons in the corner, in the order the settings give them and always visible while editing. */}
       <div className={"ms-floating" + (controlsIdle ? " ms-floating-idle" : "")} ref={floatingRef}>
-        {showVisibleOCounter && <VisibleOCounterButton sceneIds={visibleNativeSceneIds} />}
-        <MainMenu
-          editing={playing ? editing : null}
-          onToggleEditing={() => setEditing(value => !value)}
-          grid={
-            playing
-              ? {
-                  columns: settings.columns,
-                  rows: settings.rows,
-                  custom: !!layout,
-                  fill: fillState,
-                  onToggleFit: changeFitVideos,
-                  onPick: size => {
-                    // The same grid returns from custom rows without dealing again.
-                    if (size.columns !== settings.columns || size.rows !== settings.rows) setPendingGrid(size);
-                    else if (layout) {
-                      screensRef.current?.record();
-                      setLayout(null);
-                    }
-                  },
-                }
-              : null
-          }
-          canAdd={addable.length > 0 || !!grownGrid}
-          onAdd={() => addScreen()}
-          onScreenshot={playing ? takeScreenshot : null}
-          onPresent={playing ? startPresenting : null}
-          order={!error && items.length > 0 ? settings.sceneOrder : null}
-          onShuffle={reshuffle}
-          savedGrids={
-            !settingsQuery.loading && !settingsQuery.error
-              ? {
-                  capture: docsCapture,
-                  keepRecent: recentGrids,
-                  snapshot,
-                  onOpen: openGrid,
-                  layout: currentLayout,
-                  onOpenLayout: openLayout,
-                }
-              : null
-          }
-          playback={
-            !settingsQuery.loading && !settingsQuery.error
-              ? { ...playbackSettings, loop: playbackLoop, onToggle: togglePlayback }
-              : null
-          }
-        />
-        <PluginIconButton ariaLabel="Close DirtyMultiscreen" fallback="x" icon={icon("close")} onClick={closeRoute} />
+        {shownButtons(CORNER_BUTTONS, rawSettings).map(button => (
+          <React.Fragment key={button}>{cornerViews[button]()}</React.Fragment>
+        ))}
       </div>
     </div>
   );

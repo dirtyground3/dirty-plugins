@@ -2,7 +2,7 @@ import { getMarkerItem, getSceneItem, orderSelected } from "./domain/items";
 import { pagePlaylists } from "./domain/playlists";
 import { catalogScope, SEARCH_PAGE_SIZE } from "./queries";
 import { queries } from "./runtime";
-import type { Item, OwnQueue, QueryResult, SearchCondition, SessionQueue, SessionSearchResult } from "./types";
+import type { Item, OwnQueue, QueryResult, Related, SearchCondition, SessionQueue, SessionSearchResult } from "./types";
 
 export const catalogPageCount = (count: number) => Math.max(1, Math.ceil(count / SEARCH_PAGE_SIZE));
 
@@ -79,9 +79,9 @@ export const findOwnPage = ({ condition, session }: OwnQueue, id: string, signal
     : queries.findPage(catalogQueue(condition!), false, id, signal);
 
 /** A search's queue keeps its performer filter, so every match has a place in it. */
-export async function findOwnPerformer({ condition, session }: OwnQueue, performerId: string, signal: AbortSignal) {
+export async function findOwnRelated({ condition, session }: OwnQueue, related: Related, signal: AbortSignal) {
   const { pages, outside } = session
-    ? await queries.findPerformer(session.scope, session.marker, performerId, signal)
-    : await queries.findPerformer(catalogQueue(condition!), false, performerId, signal, true);
+    ? await queries.findRelated(session.scope, session.marker, related, signal)
+    : await queries.findRelated(catalogQueue(condition!), false, related, signal, true);
   return { pages, outside: session ? outside.map(getSceneItem).filter(item => item !== null) : [] };
 }

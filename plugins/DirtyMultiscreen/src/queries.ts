@@ -9,6 +9,7 @@ import type {
   MarkerContext,
   QueryResult,
   QueryVariables,
+  Related,
   Scene,
   SearchCondition,
   Settings,
@@ -16,7 +17,7 @@ import type {
 
 // Play history, ratings, dates, performers and studios feed the scene orders.
 const SCENE_FIELDS =
-  "id title paths{stream} files{basename width height}sceneStreams{url mime_type label} play_count last_played_at o_counter rating100 created_at performers{id name image_path} studio{id}";
+  "id title paths{stream} files{basename width height}sceneStreams{url mime_type label} play_count last_played_at o_counter rating100 created_at performers{id name image_path} studio{id name image_path}";
 const SCENES =
   "query MultiscreenScenes($filter:FindFilterType,$scene_filter:SceneFilterType,$ids:[ID!]){findScenes(filter:$filter,scene_filter:$scene_filter,ids:$ids){count scenes{" +
   SCENE_FIELDS +
@@ -161,7 +162,7 @@ export function createQueries(DirtyPlugins: Pick<Hub, "graphql">, stash: Pick<Ho
     }
     return EMPTY;
   }
-  // Paging a search or stepping through a performer reuses the last scan.
+  // Paging a search or stepping through a performer or studio reuses the last scan.
   let scanned: { list: string[]; key: string; matches: Listed[] } | null = null;
   /**
    * The list's items that match a scene condition, in list order. Stash's ids argument ignores
@@ -392,21 +393,22 @@ export function createQueries(DirtyPlugins: Pick<Hub, "graphql">, stash: Pick<Ho
       );
     },
     /**
-     * The queue pages that hold a performer's items, and the performer's scenes outside the queue: following another
-     * portrait replaces the positive performer criterion of a scene list and keeps its other filters.
+     * The queue pages that hold a performer's or studio's items, and the performer's scenes outside the queue:
+     * following another portrait replaces the positive performer criterion of a scene list and keeps its other filters.
      */
-    findPerformer: async (
+    findRelated: async (
       scope: QueryVariables,
       marker: boolean,
-      performerId: string,
+      { kind, id }: Related,
       signal: AbortSignal,
       preservePerformerFilter = false,
     ): Promise<{ pages: number[]; outside: Scene[] }> => {
       if (scope.ids) throw new Error("Selected session items must be searched locally.");
       const size = Number(scope.filter.per_page);
-      const includes = { value: [performerId], modifier: "INCLUDES" };
+      const includes = { value: [id], modifier: "INCLUDES" };
+      const criterion = kind === "studio" ? { studios: { ...includes, depth: 0 } } : { performers: includes };
       if (scope.list) {
-        const matches = await matchListed(scope.list, marker, { performers: includes }, signal);
+        const matches = await matchListed(scope.list, marker, criterion, signal);
         return {
           pages: pagesHolding(
             scope.list,
@@ -418,6 +420,7 @@ export function createQueries(DirtyPlugins: Pick<Hub, "graphql">, stash: Pick<Ho
       }
       const { performers: original, ...otherFilters } = scope.scene_filter ?? {};
       const replacePerformer =
+        kind === "performer" &&
         !marker &&
         !preservePerformerFilter &&
         isRecord(original) &&
@@ -425,14 +428,13 @@ export function createQueries(DirtyPlugins: Pick<Hub, "graphql">, stash: Pick<Ho
       const lookup = replacePerformer
         ? { ...scope, scene_filter: Object.keys(otherFilters).length ? otherFilters : undefined }
         : scope;
-      const performers = { ...(replacePerformer ? original : {}), ...includes };
       const [found, queue] = await Promise.all([
         graphqlRequest<QueryResult>(
           replacePerformer ? SCENES_WITH_PERFORMER : marker ? MARKER_IDS : SCENE_IDS,
           {
             ...lookup,
             filter: { ...scope.filter, page: 1, per_page: -1 },
-            ...narrowed(lookup, marker, { performers }),
+            ...narrowed(lookup, marker, replacePerformer ? { performers: { ...original, ...includes } } : criterion),
           },
           { signal },
         ),

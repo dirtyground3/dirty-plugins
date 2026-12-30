@@ -704,21 +704,29 @@ async function main() {
     defaults,
     "the screens' buttons are absent from query settings",
   );
-  assert.deepEqual(plain(a.normalizeScreenButtons({})), {
-    sceneLink: true,
-    performers: true,
-    search: true,
-    oCounter: true,
-  });
+  const screen = settings => plain(a.shownButtons(a.SCREEN_BUTTONS, settings));
+  assert.deepEqual(screen({}), ["sceneLink", "performers", "search", "oCounter"], "the studio button is opt-in");
+  assert.deepEqual(screen({ showPerformerNavigation: false, showOCounter: "false", showSceneSearch: "bad" }), [
+    "sceneLink",
+    "search",
+  ]);
   assert.deepEqual(
-    plain(a.normalizeScreenButtons({ showPerformerNavigation: false, showOCounter: "false", showSceneSearch: "bad" })),
-    { sceneLink: true, performers: false, search: true, oCounter: false },
+    screen({ screenButtonOrder: "oCounter,search,gone,search", showStudioNavigation: true }),
+    ["oCounter", "search", "sceneLink", "performers", "studio"],
+    "an order leaves out unknown and repeated names, and the buttons it lacks come last",
   );
+  const corner = settings => plain(a.shownButtons(a.CORNER_BUTTONS, settings));
+  assert.deepEqual(corner({}), ["oCounter", "menu", "pause", "close"]);
+  assert.deepEqual(corner({ cornerButtonOrder: "close,pause,menu,oCounter", showVisibleOCounter: "false" }), [
+    "close",
+    "pause",
+    "menu",
+  ]);
+  for (const row of [a.SCREEN_BUTTONS, a.CORNER_BUTTONS])
+    assert.equal(a.DEFAULT_SETTINGS[row.order], Object.keys(row.settings).join(), "the default order is the first one");
   assert.equal(a.normalizeSettings({ moveWithoutEditing: "true" }).moveWithoutEditing, true);
   assert.equal(a.normalizeSnapDividers({}), true, "edges snap by default");
   assert.equal(a.normalizeSnapDividers({ snapDividers: "false" }), false);
-  assert.equal(a.normalizeShowVisibleOCounter({}), true, "the O button for every screen shows by default");
-  assert.equal(a.normalizeShowVisibleOCounter({ showVisibleOCounter: "false" }), false);
   assert.equal(a.normalizeRightClickOptions({}), false, "right-click controls are opt-in");
   assert.equal(a.normalizeRightClickOptions({ rightClickOptions: " true " }), true);
   assert.equal(a.normalizeRightClickOptions({ rightClickOptions: "false" }), false);
@@ -1001,6 +1009,7 @@ async function main() {
   assert.deepEqual(plain(a.playbackSort("list", "random", 7)), { sort: "random_7" });
   assert.deepEqual(plain(a.normalizePlayback({})), {
     startMuted: true,
+    oneAudio: false,
     randomStart: true,
     loop: true,
     skipSeen: true,
@@ -1223,7 +1232,7 @@ async function main() {
   });
   const paged = scope => ({ ...scope, filter: { ...scope.filter, per_page: 2 } });
   assert.deepEqual(
-    plain(await performerQueries.findPerformer(paged(sceneScope), false, "p1", signal)),
+    plain(await performerQueries.findRelated(paged(sceneScope), false, { kind: "performer", id: "p1" }, signal)),
     { pages: [1, 3], outside: [] },
     "a performer's scenes are found by their pages in the queue",
   );
@@ -1240,18 +1249,30 @@ async function main() {
     },
     { filter: wholeQueue, scene_filter: sceneScope.scene_filter },
   ]);
-  assert.deepEqual(plain((await performerQueries.findPerformer(paged(markerScope), true, "p1", signal)).pages), [1, 3]);
+  assert.deepEqual(
+    plain(
+      (await performerQueries.findRelated(paged(markerScope), true, { kind: "performer", id: "p1" }, signal)).pages,
+    ),
+    [1, 3],
+  );
   assert.match(performerRequests[2].query, /MultiscreenMarkerIds/);
   assert.deepEqual(plain(performerRequests[2].variables.scene_marker_filter), {
     tags: markerScope.scene_marker_filter.tags,
     scene_filter: { performers: { value: ["p1"], modifier: "INCLUDES" }, AND: { organized: true } },
   });
+  await performerQueries.findRelated(paged(sceneScope), false, { kind: "studio", id: "s1" }, signal);
+  assert.deepEqual(
+    plain(performerRequests[4].variables.scene_filter),
+    { studios: { value: ["s1"], modifier: "INCLUDES", depth: 0 }, AND: sceneScope.scene_filter },
+    "a studio's scenes are found inside the session filter, without its child studios",
+  );
+  performerRequests.length = 4;
   const launchedPerformer = paged({
     filter: {},
     scene_filter: { performers: { value: ["p2"], modifier: "INCLUDES" } },
   });
   assert.deepEqual(
-    plain(await performerQueries.findPerformer(launchedPerformer, false, "p1", signal)),
+    plain(await performerQueries.findRelated(launchedPerformer, false, { kind: "performer", id: "p1" }, signal)),
     { pages: [1, 3], outside: [{ id: "x" }] },
     "a co-performer's scenes without the launch performer have no place in the queue",
   );
@@ -1266,7 +1287,7 @@ async function main() {
   });
   assert.equal(await performerQueries.findPage(paged(sceneScope), false, "gone", signal), undefined);
   await assert.rejects(
-    performerQueries.findPerformer({ filter: {}, ids: ["3"] }, false, "p1", signal),
+    performerQueries.findRelated({ filter: {}, ids: ["3"] }, false, { kind: "performer", id: "p1" }, signal),
     /searched locally/,
   );
 
@@ -1620,12 +1641,12 @@ async function main() {
   );
 
   listRequests.length = 0;
-  const places = await listQueries.findPerformer(scope, false, "p", signal);
+  const places = await listQueries.findRelated(scope, false, { kind: "performer", id: "p" }, signal);
   const held = scope.list.filter(id => byId.get(id)?.performers.some(performer => performer.id === "p"));
   const pageOf = id => Math.floor(scope.list.indexOf(id) / scope.filter.per_page) + 1;
   assert(held.length > 1);
   assert.deepEqual(plain(places), { pages: held.map(pageOf), outside: [] }, "in list order");
-  await listQueries.findPerformer(scope, false, "p", signal);
+  await listQueries.findRelated(scope, false, { kind: "performer", id: "p" }, signal);
   assert.deepEqual(
     listRequests.map(request => request.variables.ids?.join() ?? "scan"),
     ["scan"],
@@ -1661,7 +1682,7 @@ async function main() {
     ["9,8,7"],
     "with nothing searched or filtered, the list is paged without a scan",
   );
-  assert.deepEqual(plain(await markerQueries.findPerformer(markerList, true, "p", signal)), {
+  assert.deepEqual(plain(await markerQueries.findRelated(markerList, true, { kind: "performer", id: "p" }, signal)), {
     pages: [1],
     outside: [],
   });
@@ -1766,7 +1787,10 @@ async function carriedQueue() {
   assert.deepEqual(ids(page.lanes[0]), ["marker-93", "marker-94"]);
   assert.equal(page.pageCount, 3);
   assert.equal(await catalog.findOwnPage(queue, "marker-95", signal), 3, "an item's page, by its own ID");
-  assert.deepEqual(Array.from((await catalog.findOwnPerformer(queue, "8", signal)).pages), [3]);
+  assert.deepEqual(
+    Array.from((await catalog.findOwnRelated(queue, { kind: "performer", id: "8" }, signal)).pages),
+    [3],
+  );
   const found = await catalog.searchOwnQueue(queue, { find: { q: "x" }, scene: {} }, 1, signal);
   assert.equal(found.count, 6);
   assert.equal(found.items[0].playbackRange.end, 9);

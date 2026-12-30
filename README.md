@@ -24,7 +24,7 @@ a shared SQLite database, and is installed automatically as a dependency.
 | --- | --- | ---: |
 | [DirtyStats](plugins/DirtyStats/) | A customizable dashboard and a page for every statistic: highlights, a yearly rewind, play activity, growth, ages, ratings, studios, tags and cast connections, plus comparisons with StashDB. | 1.2.4 |
 | [DirtyRank](plugins/DirtyRank/) | Ranks performers in boxes chosen by Stash filters through category battles: one editable verdict from -3 to 3 per pair, ratings fitted to every verdict, battles ordered by the information they add, Gauntlet mode and leaderboards. | 1.2.1 |
-| [DirtyMultiscreen](plugins/DirtyMultiscreen/) | Plays scenes or markers in a configurable, immersive multi-pane grid. | 1.2.4 |
+| [DirtyMultiscreen](plugins/DirtyMultiscreen/) | Plays scenes or markers in a configurable, immersive multi-pane grid. | 1.2.5 |
 | [DirtyFileExtractor](plugins/DirtyFileExtractor/) | Copies selected scene or image files and extracts selected markers as precisely bounded MP4 clips without changing the originals. | 1.2.1 |
 | [DirtyTasks](plugins/DirtyTasks/) | Organizes files, creates additional encoded versions on the same scene, updates scene tags and performer details with independent action triggers, and backs up library data. | 1.2.3 |
 | [DirtyCaptions](plugins/DirtyCaptions/) | Displays embedded text subtitles and filters scenes by embedded caption tracks without separate subtitle files or video re-encoding. | 1.2.1 |
@@ -182,12 +182,14 @@ Every change saves automatically.
   or in the list's own order. Scenes that share a performer or studio are kept
   apart.
 - Supports split scene lists, random start points, looping, start-muted
-  playback, and pausing while the tab is hidden.
+  playback, sound from one screen at a time, and pausing while the tab is hidden.
 - Plays bounded markers and applies a configurable duration when a marker has
   no end time.
 - Each screen has a link to its scene, a search with Stash's own search,
-  filter and sort controls, and an O button for its scene; a top-right button
-  adds an O to every visible scene once per playback session.
+  filter and sort controls, buttons for the next scene with the same performer or
+  from the same studio, and an O button for its scene. At the top right, one button
+  pauses or starts every screen and another adds an O to every visible scene once
+  per playback session. The settings hide, show and order all of them.
 
 #### DirtyMultiscreen playback
 
@@ -203,7 +205,7 @@ performer buttons stay sharp.
 
 Settings are grouped into Grid, Scenes, Playback, Navigation and Saved grids: set
 the grid geometry, choose the scene order and how scenes are shared between
-panes, how they start, loop, mute and pause, which buttons every screen shows,
+panes, how they start, loop, mute and pause, which buttons show and in which order,
 whether the grid button appears in the Stash header, and how many autosaves to keep.
 
 ### DirtyFileExtractor
