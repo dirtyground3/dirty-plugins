@@ -42,10 +42,8 @@ export const PAGES = {
   "/tags": "tags",
 } as const;
 type PageName = (typeof PAGES)[keyof typeof PAGES];
-type PageIcons = Record<PageName, () => JSX.Element> & {
-  /** While Stash works on a task, the part that is a `gear` turns. */
-  settings(turning: boolean): JSX.Element;
-};
+/** While Stash works on a task, the part of the settings that is a `gear` turns. */
+type PageIcons = Record<PageName | "settings", () => JSX.Element>;
 
 const ring = (x: number, y: number, r: number, color: string) => (
   <circle cx={x} cy={y} r={r} fill="none" stroke={color} strokeWidth={2} />
@@ -631,21 +629,15 @@ function stijlIcons({ lines, ground, neutral, between, tag, hole }: StijlColors)
         {dot(7.6, 7.6, 2.1, hole)}
       </Art>
     ),
-    // Half a gear would cut each tooth at its flat side as it turns, so a turning one is whole.
-    settings: turning => {
-      const wheel = turned(15, 12, 12, solid(teeth(10, 7.5, 12), STIJL_BLUE));
-      return turning ? (
-        <Art view={view}>
-          {gear(wheel)}
+    // The styles show its upper half, and the whole gear while it turns.
+    settings: () => (
+      <Art view={view} className="dui-half-gear">
+        <g>
+          {gear(turned(15, 12, 12, solid(teeth(10, 7.5, 12), STIJL_BLUE)))}
           {dot(12, 12, 3.9, STIJL_RED)}
-        </Art>
-      ) : (
-        <Art view="2 -3 20 20">
-          <g clipPath="inset(0 0 50%)">{wheel}</g>
-          {solid("M8.1 12a3.9 3.9 0 0 1 7.8 0z", STIJL_RED)}
-        </Art>
-      );
-    },
+        </g>
+      </Art>
+    ),
   };
 }
 

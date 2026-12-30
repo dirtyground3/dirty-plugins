@@ -31,7 +31,7 @@ function PageIcon({ page, own }: { page: IconName; own: ReactElement<MenuPart> }
   if (page === "settings")
     return (
       <i aria-hidden="true" className={"dirty-ui-nav-icon" + (spin ? " dui-turning" : "")}>
-        {icons.settings(!!spin)}
+        {icons.settings()}
       </i>
     );
   // Stash's own classes give it the size and place of the icon it stands for.

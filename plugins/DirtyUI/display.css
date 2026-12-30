@@ -1445,6 +1445,44 @@
   }
 }
 
+/*
+ * De Stijl's gear rests half below the icon, which cuts it off there. It rises to turn, as half a gear would cut each
+ * tooth at its flat side, and sinks again afterwards.
+ */
+.dui-half-gear {
+  overflow: hidden;
+}
+
+.dui-half-gear > g {
+  transform: translateY(10px);
+}
+
+.dui-turning .dui-half-gear > g {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dui-half-gear > g {
+    transition: transform 0.5s ease-in-out;
+  }
+
+  /*
+   * On its way down it rolls on by two of its twelve teeth, which leaves it looking the same, instead of stopping dead.
+   * Not by its transform: the browser starts no transition where an animation just ended.
+   */
+  .dui-half-gear .dui-gear {
+    rotate: 60deg;
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: rotate 0.5s ease-out;
+  }
+
+  .dui-turning .dui-half-gear .dui-gear {
+    rotate: 0deg;
+    transition: none;
+  }
+}
+
 /* Phones, once their menu is their own */
 @media (max-width: 1199.98px) {
   [data-dui~="menuPhone:true"] .top-nav {

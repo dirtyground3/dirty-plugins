@@ -1145,11 +1145,13 @@ test("Statistics and Settings have the theme's icons, and the gear still turns w
   assert.equal(stats.props.name, "stats");
   assert.equal(settings.props.className, "dirty-ui-nav-icon");
   assert.equal(buttons({ theme: "arcade" }, true)[1].props.className, "dirty-ui-nav-icon dui-turning");
-  // De Stijl's half gear is whole while it turns; the others only turn.
+  // One drawing for both, so that the styles can move De Stijl's half gear up and down.
   const drawn = (theme, spin) => JSON.stringify(buttons({ theme }, spin)[1].props.children);
-  assert.equal(drawn("candy", true), drawn("candy", false));
-  assert(drawn("destijl", false).includes("clipPath") && !drawn("destijl", false).includes("dui-gear"));
-  assert(!drawn("destijl", true).includes("clipPath") && drawn("destijl", true).includes("dui-gear"));
+  for (const theme of ["candy", "destijl"]) {
+    assert.equal(drawn(theme, true), drawn(theme, false));
+    assert(drawn(theme, true).includes("dui-gear"));
+  }
+  assert(drawn("destijl", false).includes("dui-half-gear"));
   for (const own of buttons({ theme: "stockstash" }, true)) assert.equal(own.type, "stash-icon");
 });
 
