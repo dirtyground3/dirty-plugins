@@ -4,11 +4,8 @@ run-name: Security score of ${{ github.ref_name }}
 # Publishes the OpenSSF Scorecard result behind the README badge. The service refuses results from a
 # job with other steps, env vars or defaults:
 # https://github.com/ossf/scorecard-action#workflow-restrictions
-# It accepts main only. The weekly run covers releases, whose own push starts no workflows.
+# It accepts main only.
 on:
-  push:
-    branches:
-      - main
   schedule:
     - cron: "41 5 * * 1"
 

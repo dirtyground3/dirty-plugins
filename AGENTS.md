@@ -361,7 +361,11 @@ Rules behind the flow:
   ruleset exempt the workflow token, so `main` cannot also refuse direct pushes.
 - GitHub Pages replaces the whole site on every deploy, so each deploy builds
   its own branch's source and copies the other one as published
-  (`scripts/fetch-channel.mjs`). Deploys run only for `main` and `prerelease`.
+  (`scripts/fetch-channel.mjs`). When both branches are at one commit, its deploy
+  publishes both sources, so only a push to `prerelease` starts one. After a push
+  to `main` alone, run `gh workflow run deploy.yml --ref main`.
+- CodeQL scans each push to `prerelease`. `main` has only the weekly CodeQL and
+  Scorecard runs.
 - Local package build (needs Node dependencies, Go, Bash and Python):
   `./build_site.sh _site/main`. The package script builds staging and limits
   output cleanup to `_site/`. Package update identities include plugin source

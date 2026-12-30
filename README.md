@@ -3,7 +3,7 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dirtyground3/dirty-plugins/badge)](https://scorecard.dev/viewer/?uri=github.com/dirtyground3/dirty-plugins)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18913/badge)](https://www.bestpractices.dev/projects/18913)
 [![CodeQL](https://github.com/dirtyground3/dirty-plugins/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/dirtyground3/dirty-plugins/actions/workflows/codeql.yml)
-[![Tests](https://img.shields.io/github/actions/workflow/status/dirtyground3/dirty-plugins/deploy.yml?branch=main&label=tests)](https://github.com/dirtyground3/dirty-plugins/actions/workflows/deploy.yml)
+[![Tests](https://img.shields.io/github/actions/workflow/status/dirtyground3/dirty-plugins/deploy.yml?branch=prerelease&label=tests)](https://github.com/dirtyground3/dirty-plugins/actions/workflows/deploy.yml)
 [![License: MIT, and AGPL-3.0 for DirtyUI](https://img.shields.io/badge/license-MIT%20%7C%20AGPL--3.0%20(DirtyUI)-blue)](#license)
 
 Dirty Plugins is a collection of integrated plugins for
@@ -842,10 +842,13 @@ git push --atomic origin HEAD:main HEAD:prerelease
 node scripts/release.mjs github
 ```
 
-Skip the commit when `finalize` prints nothing.
+Skip the commit when `finalize` prints nothing. Push both branches together as
+shown: a push to `main` alone publishes nothing.
 
 Each deploy builds its own channel and copies the other one as published,
-because GitHub Pages replaces the whole site. The published layout is:
+because GitHub Pages replaces the whole site. When both branches are at one
+commit, as after a release, its deploy publishes both channels. The published
+layout is:
 
 ```text
 main/

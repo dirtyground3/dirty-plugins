@@ -2,11 +2,12 @@ name: Deploy plugin source to GitHub Pages
 run-name: Publish ${{ github.ref_name }}
 
 # main publishes main/index.yml and prerelease publishes prerelease/index.yml. A deploy replaces the
-# whole site, so each run builds its own channel and keeps the other one as published.
+# whole site, so each run builds its own channel and keeps the other one as published. A release
+# moves both branches to one commit, whose prerelease run publishes both channels, so a push to main
+# starts none.
 on:
   push:
     branches:
-      - main
       - prerelease
   workflow_dispatch:
 
@@ -45,7 +46,12 @@ jobs:
           cache-dependency-path: native/dirtyplugins/go.sum
 
       - name: Check versions for this channel
-        run: node scripts/release.mjs check "$CHANNEL"
+        run: |
+          node scripts/release.mjs check "$CHANNEL"
+          # A commit that main has too is published there as well.
+          if [ "$(git rev-parse -q --verify origin/main)" = "$GITHUB_SHA" ]; then
+            node scripts/release.mjs check main
+          fi
 
       - name: Install development dependencies and run checks
         run: |

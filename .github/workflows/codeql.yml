@@ -2,12 +2,11 @@ name: CodeQL
 run-name: Security scan of ${{ github.ref_name }}
 
 # GitHub's security scan of the TypeScript, the Go program and the workflows. Findings appear under
-# the repository's Security tab and hold no deploy back. The weekly run covers main, because the
-# release workflow's own push starts no workflows.
+# the repository's Security tab and hold no deploy back. Every change is scanned on prerelease, so
+# main has only the weekly run.
 on:
   push:
     branches:
-      - main
       - prerelease
   schedule:
     - cron: "23 5 * * 1"
