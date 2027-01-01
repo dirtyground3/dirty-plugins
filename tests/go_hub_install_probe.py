@@ -353,7 +353,7 @@ class LocalStash(Stash):
 class UnixStash(LocalStash):
     """Native macOS or Linux. Stash's PATH holds only links to the tools the launcher needs."""
 
-    TOOLS = ("uname", "dirname", "tr")
+    TOOLS = ("uname", "dirname", "tr", "chmod")
 
     def __init__(self, binary, source, binaries):
         machine = {"x86_64": "amd64", "amd64": "amd64", "arm64": "arm64", "aarch64": "arm64"}[platform.machine().lower()]
@@ -408,8 +408,6 @@ class UnixStash(LocalStash):
         cases = [
             ("a missing program names its package for the page to install", lambda: binary.rename(str(binary) + ".off"),
              lambda: Path(str(binary) + ".off").rename(binary), "(" + self.program_package() + ")"),
-            ("a binary without execute permission gets chmod guidance", lambda: binary.chmod(0o644), lambda: binary.chmod(0o755),
-             "not executable"),
             ("an unsupported CPU names the system and the supported list", fake_uname, real, " riscv64"),
             ("a launcher without execute permission fails the call", lambda: launcher.chmod(0o644), lambda: launcher.chmod(0o755), ""),
         ]
@@ -420,6 +418,9 @@ class UnixStash(LocalStash):
                 check(name, "unexpected" not in message and expected in message, message)
             finally:
                 repairs()
+        binary.chmod(0o644)
+        message = self.failure("probe")
+        check("the launcher restores a lost execute permission", "unexpected success" in message, message)
 
 
 class DockerStash(Stash):
@@ -509,7 +510,6 @@ class DockerStash(Stash):
         cases = [
             ("a missing program names its package for the page to install", "mv '{b}' '{b}.off'", "mv '{b}.off' '{b}'",
              "(" + self.program_package() + ")"),
-            ("a binary without execute permission gets chmod guidance", "chmod -x '{b}'", "chmod +x '{b}'", "not executable"),
             ("an unsupported CPU names the system and the supported list",
              "printf '#!/bin/sh\\n[ \"$1\" = -m ] && echo riscv64 || /bin/uname \"$@\"\\n' > /opt/probe/bin/uname && chmod 755 /opt/probe/bin/uname",
              "rm /opt/probe/bin/uname", "Linux riscv64"),
@@ -523,6 +523,9 @@ class DockerStash(Stash):
                 check(name, "unexpected" not in message and expected in message, message)
             finally:
                 self.root_sh(repairs.format(b=binary, l=launcher))
+        self.root_sh("chmod -x '" + binary + "'")
+        message = self.failure("probe")
+        check("the launcher restores a lost execute permission", "unexpected success" in message, message)
 
 
 def scenario(stash, source):

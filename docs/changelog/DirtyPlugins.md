@@ -2,6 +2,11 @@
 
 Newest first. Each GitHub Release of DirtyPlugins uses the entry that names its version.
 
+- **DirtyPlugins 1.2.6:** the plugins start on a NAS whose shared folders use access lists.
+  - On some of them every Dirty plugin stopped with "dirty-plugins-hub in Stash's plugins folder is not executable",
+    although the system could run that file.
+  - If the program did lose its execute permission, DirtyPlugins restores it, as long as Stash owns the file.
+
 - **DirtyPlugins 1.2.5:** import a backup, and the scene filter window works again.
   - **Import a backup…** in the **General** tab brings plugins back to how they were in a backup, either a DirtyTasks
     backup or one made with **Create backup**. You choose the plugins, and the current database is copied first.

@@ -63,6 +63,9 @@ candidate is installed there.
   hub release, and a command shim fails on paths containing `&`, `^` or `@`.
 - ZIP entries carry Unix modes, which Stash keeps on install and update. Without
   `/bin/sh` or the launcher's execute bit, only Stash's `fork/exec` error appears.
+- BusyBox, the shell of Stash's Docker image, answers `[ -x ]` from the mode bits and
+  ignores access lists. When it says no, the launcher starts the program once without a
+  request to find out, and restores the execute bit if the system refuses too.
 - Stash's installer sets no macOS quarantine attribute. Files marked with it, as
   a browser download would be, still ran from a non-GUI process. A manual
   install from a desktop browser is unchecked.

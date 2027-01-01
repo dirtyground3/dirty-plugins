@@ -40,6 +40,11 @@ read -r wanted 2>/dev/null <"$dir/program-version"
 read -r installed 2>/dev/null <"$plugins/$package/version"
 [ "$installed" -ge "$wanted" ] 2>/dev/null ||
   fail "DirtyPlugins needs a newer program for this computer ($package). Open or refresh a Stash page to update it."
-[ -x "$binary" ] ||
+# BusyBox's -x reads only the mode bits, not the access lists NAS shares use, so ask the system too.
+runs() {
+  "$binary" </dev/null >/dev/null 2>&1
+  [ $? -ne 126 ]
+}
+[ -x "$binary" ] || runs || { chmod u+x "$binary" 2>/dev/null && runs; } ||
   fail "$package/dirty-plugins-hub in Stash's plugins folder is not executable. Allow execution (chmod +x, and no noexec mount) or reinstall $package."
 exec "$binary" "$@"

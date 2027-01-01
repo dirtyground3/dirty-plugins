@@ -64,9 +64,10 @@ func (l launcher) system(name, machine string) {
 	l.write(filepath.Join(l.tools, "uname"), "#!/bin/sh\n[ \"$1\" = -m ] && echo "+machine+" || echo "+name+"\n")
 }
 
+// install adds a program that fails without a request, as the real one does.
 func (l launcher) install(name, version string) {
 	l.Helper()
-	l.write(filepath.Join(l.plugins, name, "dirty-plugins-hub"), "#!/bin/sh\necho \""+name+" $# $(cat)\"\n")
+	l.write(filepath.Join(l.plugins, name, "dirty-plugins-hub"), "#!/bin/sh\nrequest=$(cat)\necho \""+name+" $# $request\"\n[ -n \"$request\" ]\n")
 	l.write(filepath.Join(l.plugins, name, "version"), version)
 }
 
@@ -151,11 +152,28 @@ func TestLauncherNamesProblemsAnInstallCannotFix(t *testing.T) {
 	l.copyTo(stray)
 	stdout, stderr, err = l.launch(stray, "dirty-plugins-hub")
 	l.refused(stdout, stderr, err, "stray dirty-plugins-hub", "")
-	if runtime.GOOS != "windows" { // Windows files have no execute permission.
-		if err := os.Chmod(filepath.Join(l.plugins, name, "dirty-plugins-hub"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		stdout, stderr, err := l.fromPlugin()
-		l.refused(stdout, stderr, err, "is not executable", "")
+}
+
+func TestLauncherRestoresALostExecutePermission(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows files have no execute permission")
+	}
+	l := newLauncher(t)
+	const name = "program-dirtyPlugins-linux-amd64"
+	l.install(name, "200\n")
+	if err := os.Chmod(filepath.Join(l.plugins, name, "dirty-plugins-hub"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Stash may not change a file that belongs to another account.
+	chmod := filepath.Join(l.tools, "chmod")
+	l.write(chmod, "#!/bin/sh\nexit 1\n")
+	stdout, stderr, err := l.fromPlugin()
+	l.refused(stdout, stderr, err, "is not executable", "")
+	if err := os.Remove(chmod); err != nil {
+		t.Fatal(err)
+	}
+	// Trying the program first leaves the request for the real call.
+	if stdout, stderr, err := l.fromPlugin(); err != nil || stdout != name+" 1 request" {
+		t.Errorf("%q, %v; %s", stdout, err, stderr)
 	}
 }
