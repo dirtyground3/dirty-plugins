@@ -419,7 +419,7 @@ func (w *encodingWork) repair(ctx context.Context) error {
 		}
 	}
 	// Other programs may still read a track that FFmpeg cannot.
-	op.KeepOriginal = op.Rule.replaces() && hasAudio(op.Media) && (source.audio.amount == 0 || slices.Contains(source.audio.tracks, 0))
+	op.KeepOriginal = hasAudio(op.Media) && (source.audio.amount == 0 || slices.Contains(source.audio.tracks, 0))
 	switch {
 	case op.Rule.Direct:
 		op.Remade, _ = nextRepair("", source, hasAudio(op.Media))

@@ -354,3 +354,38 @@ func TestOneFolderIsSharedWithDirtyTasks(t *testing.T) {
 		t.Error("going back to Stash's folder kept the chosen one")
 	}
 }
+
+// A new installation has no battles, grids or settings. Undoing an import brings that back.
+func TestUndoBringsBackAnEmptyInstallation(t *testing.T) {
+	old := newSavedGrids(t)
+	old.set("dirtyStats", values{"showInMenu": true})
+	old.record("one")
+	old.save("Then", nil)
+	path := old.zipped(t.TempDir(), zipName, databaseName)
+
+	g := newSavedGrids(t)
+	chosen := []string{"multiscreen", "dirtyRank", "dirtyStats"}
+	g.must("backupImport", values{"path": path, "plugins": chosen}, nil)
+	if value, _ := g.setting("dirtyStats", "showInMenu"); value != "true" || g.battles() != 1 || g.names() != "Then" {
+		t.Fatalf("imported %s, %d battles and grids %s", value, g.battles(), g.names())
+	}
+	var copies listed
+	if g.must("backupList", values{"folder": g.root}, &copies); len(copies.Backups) != 1 {
+		t.Fatalf("copies = %+v", copies.Backups)
+	}
+	undo := copies.Backups[0].Path
+	var found contents
+	g.must("backupContents", values{"path": undo}, &found)
+	if want := []backupPart{{"multiscreen", 0}, {"dirtyRank", 0}, {"dirtyStats", 0}}; !slices.Equal(found.Plugins, want) {
+		t.Fatalf("the copy offers %+v", found.Plugins)
+	}
+	g.must("backupImport", values{"path": undo, "plugins": chosen}, nil)
+	if value, _ := g.setting("dirtyStats", "showInMenu"); value != "" || g.battles() != 0 || g.names() != "" {
+		t.Errorf("undo left %s, %d battles and grids %s", value, g.battles(), g.names())
+	}
+	// Later backups offer only what they have.
+	g.must("backupContents", values{"path": g.zipped(t.TempDir(), zipName, databaseName)}, &found)
+	if slices.ContainsFunc(found.Plugins, func(part backupPart) bool { return part.ID != "multiscreen" }) {
+		t.Errorf("a later backup offers %+v", found.Plugins)
+	}
+}

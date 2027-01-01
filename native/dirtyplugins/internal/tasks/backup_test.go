@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -363,6 +364,66 @@ func TestDefaultLimitNeverDeletesEarlierBackups(t *testing.T) {
 					t.Fatalf("%v: %+v, %v", change.settings, saved, err)
 				}
 				value = saved
+			}
+		})
+	}
+}
+
+// Without the scrapers folder, earlier backups stay only if they have scrapers: a library may never have had any.
+func TestMissingScrapersKeepTheBackupsThatHaveThem(t *testing.T) {
+	for name, test := range map[string]struct {
+		file string // in the earlier backup
+		left int
+	}{"had scrapers": {"scrapers/example.yml", 2}, "never had any": {"config.yml", 1}} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Setenv("DIRTY_PLUGINS_DATABASE_PATH", "")
+			folder, hubRoot, stashDB := filepath.Join(root, "backups"), filepath.Join(root, "dirtyPlugins"), filepath.Join(root, "stash.sqlite")
+			live, err := sql.Open("sqlite", stashDB)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer live.Close()
+			if _, err := live.Exec("CREATE TABLE scenes (title TEXT)"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(folder, 0700); err != nil {
+				t.Fatal(err)
+			}
+			file, err := os.Create(filepath.Join(folder, "dirty-backup-20260101_000000.zip"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			archive := zip.NewWriter(file)
+			if _, err := archive.Create(test.file); err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(archive.Close(), file.Close()); err != nil {
+				t.Fatal(err)
+			}
+			oldCall := call
+			t.Cleanup(func() { call = oldCall })
+			call = func(_ *stash.Connection, _ string, _ map[string]any, target any) error {
+				general := &target.(*stashBackup).Configuration.General
+				general.DatabasePath, general.BackupDirectoryPath, general.ScrapersPath = stashDB, folder, filepath.Join(root, "scrapers")
+				return nil
+			}
+			if _, err := storage.WithDatabase(hubRoot, func(conn *sql.Conn, _ string) (any, error) {
+				save(t, conn, map[string]any{"backup": map[string]any{"keep": 1}})
+				return nil, nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			clock(t, time.Date(2026, 12, 28, 3, 0, 0, 0, time.Local))
+			var log strings.Builder
+			if _, err := Run("", request(map[string]any{"task": "backup"}), hubRoot, &log); err != nil {
+				t.Fatal(err)
+			}
+			if backups, err := backupsIn(folder); err != nil || len(backups) != test.left {
+				t.Errorf("%d backups left, want %d: %v", len(backups), test.left, err)
+			}
+			if strings.Contains(log.String(), "found no scrapers") != (test.left == 2) {
+				t.Errorf("log: %s", log.String())
 			}
 		})
 	}

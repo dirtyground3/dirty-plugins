@@ -2,6 +2,14 @@
 
 Newest first. Each GitHub Release of DirtyPlugins uses the entry that names its version.
 
+- **DirtyPlugins 1.2.7:** DirtyTasks keeps originals and backups you may still need, and undoing an import is complete.
+  - **Delete all old files…** in DirtyTasks leaves an original when its repaired file may lack something it holds. Repairs
+    that add a copy are judged like those that replace the original. This counts for repairs made from now on; copies
+    added by earlier repairs carry no such mark.
+  - When a DirtyTasks backup finds no scrapers but an earlier backup in the folder has them, no older backup is deleted.
+  - Importing the copy made before an import also brings back a plugin that had no data yet, such as on a new
+    installation. Until now the imported battles, grids and settings stayed.
+
 - **DirtyPlugins 1.2.6:** the plugins start on a NAS whose shared folders use access lists.
   - On some of them every Dirty plugin stopped with "dirty-plugins-hub in Stash's plugins folder is not executable",
     although the system could run that file.

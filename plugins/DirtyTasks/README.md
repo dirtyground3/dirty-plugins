@@ -468,7 +468,8 @@ file presence and size, and shared-file ownership across the whole job.
 These checks do not reread full media contents; deletion still performs its full content checks.
 
 Deletion asks for confirmation, checks each original and replacement against
-their recorded content, and skips shared, changed or missing files. It makes
+their recorded content, and skips shared, changed or missing files, and originals
+whose repaired file may lack something they hold. It makes
 the replacement primary first when needed, then removes the original through
 Stash, respecting Stash's trash setting. Other scene files and metadata stay
 intact. Both actions run in Stash's task queue and report changed, skipped and
@@ -518,7 +519,8 @@ Every part except the Stash database can be turned off. **Keep newest
 backups** deletes older `dirty-backup-…` zips in that folder after a successful
 backup. A new installation starts at 2. If you already have backups, all are kept until you
 choose a number. 0 keeps them all, and other files are never touched. A backup that lacks
-a part you chose deletes none. Settings autosave; the section shows how many backups the
+a part you chose deletes none; for scrapers, that is when an earlier backup in the
+folder has them. Settings autosave; the section shows how many backups the
 folder holds, the newest one and a failed attempt after it.
 
 Generated files, the cache and installed plugins are left out: Generate and the

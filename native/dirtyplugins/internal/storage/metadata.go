@@ -15,8 +15,17 @@ func Write(conn *sql.Conn, fn func() error) error { return transaction(conn, tru
 func Read(conn *sql.Conn, fn func() error) error { return transaction(conn, false, fn) }
 
 func Metadata(conn *sql.Conn, namespace, key string, target any) error {
+	return readMetadata(conn, "main", namespace, key, target)
+}
+
+// BackupMetadata reads from the attached backup.
+func BackupMetadata(conn *sql.Conn, namespace, key string, target any) error {
+	return readMetadata(conn, "backup", namespace, key, target)
+}
+
+func readMetadata(conn *sql.Conn, database, namespace, key string, target any) error {
 	var value string
-	err := conn.QueryRowContext(context.Background(), "SELECT value FROM dirty_metadata WHERE namespace=? AND key=?", namespace, key).Scan(&value)
+	err := conn.QueryRowContext(context.Background(), "SELECT value FROM "+database+".dirty_metadata WHERE namespace=? AND key=?", namespace, key).Scan(&value)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

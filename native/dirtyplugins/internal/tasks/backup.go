@@ -283,7 +283,8 @@ func fileInfo(path string) (fs.FileInfo, error) {
 	return info, err
 }
 
-// collectBackupFiles lists the chosen files. missing names what every library with these settings has.
+// collectBackupFiles lists the chosen files. missing names what every library with these settings has,
+// and the scrapers when only an earlier backup has them.
 func collectBackupFiles(stash stashBackup, options backupOptions, destination string, restore map[string]string) (entries []backupEntry, missing []string, err error) {
 	general := stash.Configuration.General
 	if config := general.ConfigFilePath; options.Configuration && config != "" {
@@ -330,11 +331,28 @@ func collectBackupFiles(stash stashBackup, options backupOptions, destination st
 		}
 		if len(entries) > count {
 			restore[folder.prefix] = folder.path
-		} else if folder.prefix == "blobs" {
-			missing = append(missing, "blobs")
+		} else if folder.prefix == "blobs" || earlierBackupHas(destination, folder.prefix) {
+			missing = append(missing, folder.prefix)
 		}
 	}
 	return entries, missing, nil
+}
+
+// earlierBackupHas tells whether a backup in the folder has files of this part. One that cannot be
+// opened may have them, unless it is no archive at all.
+func earlierBackupHas(folder, prefix string) bool {
+	backups, err := backupsIn(folder)
+	if err != nil {
+		return true
+	}
+	return slices.ContainsFunc(backups, func(name string) bool {
+		archive, err := zip.OpenReader(filepath.Join(folder, name))
+		if err != nil {
+			return !errors.Is(err, zip.ErrFormat)
+		}
+		defer archive.Close()
+		return slices.ContainsFunc(archive.File, func(file *zip.File) bool { return strings.HasPrefix(file.Name, prefix+"/") })
+	})
 }
 
 func collectBackupFolder(entries []backupEntry, folder, prefix string, method uint16, destination fs.FileInfo) ([]backupEntry, error) {

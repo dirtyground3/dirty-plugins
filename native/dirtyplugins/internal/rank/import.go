@@ -23,13 +23,15 @@ func BackupBattles(conn *sql.Conn) (int, error) {
 	return battles, err
 }
 
+// PrepareImport creates the tables that an import fills, within the caller's write transaction.
+func PrepareImport(conn *sql.Conn) error {
+	return repository{context.Background(), conn}.createSchema()
+}
+
 // Import replaces the settings, and the battles when the attached backup has them as this version
-// stores them.
+// stores them. PrepareImport comes first.
 func Import(conn *sql.Conn, settings map[string]any) error {
 	r := repository{context.Background(), conn}
-	if err := r.createSchema(); err != nil {
-		return err
-	}
 	version, err := storage.BackupVersion(conn, PluginID)
 	if err != nil {
 		return err

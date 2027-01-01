@@ -24,6 +24,9 @@ import (
 const (
 	databaseName  = "dirty_plugins.sqlite3"
 	multiscreenID = "multiscreen"
+	// undoNamespace marks the copy made before an import with the plugins that importing it puts back,
+	// because one without any data yet would not show in it.
+	undoNamespace = "dirtyPlugins.undo"
 )
 
 // databaseCopy matches the copies storage.Backup makes.
@@ -96,6 +99,9 @@ func runBackupMode(root, mode string, request protocol.Request) (any, error) {
 	result, err := withBackupCopy(root, args.Path, func(conn *sql.Conn, path string) (any, error) {
 		if !importing {
 			return backupContents(conn)
+		}
+		if err := storage.Write(conn, func() error { return prepareImport(conn, args.Plugins) }); err != nil {
+			return nil, err
 		}
 		// Importing this copy undoes the import. The drive with the backup
 		// folder may be away.
@@ -243,17 +249,39 @@ func backupContents(conn *sql.Conn) (any, error) {
 		"SELECT EXISTS(SELECT 1 FROM backup.sqlite_master WHERE name='dirty_multiscreen_grids')").Scan(&grids); err != nil {
 		return nil, err
 	}
+	undone := []string{}
+	if err := storage.BackupMetadata(conn, undoNamespace, "plugins", &undone); err != nil {
+		return nil, err
+	}
 	parts := []backupPart{}
 	for _, id := range managedIDs {
 		part := backupPart{ID: id}
 		if id == rank.PluginID {
 			part.Battles = battles
 		}
-		if len(settings[id]) > 0 || part.Battles != 0 || grids && id == multiscreenID {
+		if len(settings[id]) > 0 || part.Battles != 0 || grids && id == multiscreenID || slices.Contains(undone, id) {
 			parts = append(parts, part)
 		}
 	}
 	return map[string]any{"plugins": parts}, nil
+}
+
+// prepareImport makes the copy that follows complete: it gets even the empty tables of these plugins,
+// so importing it removes what the import brings.
+func prepareImport(conn *sql.Conn, plugins []string) error {
+	for _, id := range plugins {
+		var err error
+		switch id {
+		case rank.PluginID:
+			err = rank.PrepareImport(conn)
+		case multiscreenID:
+			_, err = conn.ExecContext(context.Background(), gridsTable+";"+layoutsTable)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return storage.PutMetadata(conn, undoNamespace, "plugins", plugins)
 }
 
 // importBackup puts each plugin back to how it is in the attached backup.
@@ -267,7 +295,8 @@ func importBackup(conn *sql.Conn, plugins []string) error {
 			return err
 		}
 	}
-	return nil
+	_, err = conn.ExecContext(context.Background(), "DELETE FROM main.dirty_metadata WHERE namespace=?", undoNamespace)
+	return err
 }
 
 func importPlugin(conn *sql.Conn, id string, settings map[string]json.RawMessage) error {
@@ -281,9 +310,6 @@ func importPlugin(conn *sql.Conn, id string, settings map[string]json.RawMessage
 	case tasks.PluginID:
 		return tasks.ImportSettings(conn, values)
 	case multiscreenID:
-		if _, err := conn.ExecContext(context.Background(), gridsTable+";"+layoutsTable); err != nil {
-			return err
-		}
 		for _, table := range []string{"dirty_multiscreen_grids", "dirty_multiscreen_layouts"} {
 			if err := storage.CopyFromBackup(conn, table); err != nil {
 				return err

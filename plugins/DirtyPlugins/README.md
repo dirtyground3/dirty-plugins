@@ -115,7 +115,7 @@ where earlier versions saved their copies. Tick the plugins you want, or
   Encoding runs stay as they are.
 
 The current database is copied to the backup folder first, so you can undo an
-import by importing that copy. If the folder is not available, the copy goes to
+import by importing that copy, even for a plugin that had no data yet. If the folder is not available, the copy goes to
 the installed DirtyPlugins folder. The backup itself is only read, and Stash's
 own data is not part of an import.
 

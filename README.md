@@ -29,7 +29,7 @@ a shared SQLite database, and is installed automatically as a dependency.
 | [DirtyTasks](plugins/DirtyTasks/) | Organizes files, creates additional encoded versions on the same scene, updates scene tags and performer details with independent action triggers, and backs up library data. | 1.2.3 |
 | [DirtyCaptions](plugins/DirtyCaptions/) | Displays embedded text subtitles and filters scenes by embedded caption tracks without separate subtitle files or video re-encoding. | 1.2.1 |
 | [DirtyUI](plugins/DirtyUI/) | Gives Stash's own pages the suite theme, with cards, a menu bar and a filter bar you can arrange. | 1.0.1 |
-| [DirtyPlugins](plugins/DirtyPlugins/) | Required shared runtime, settings hub, suite theme, and database owner. Installed automatically. | 1.2.6 |
+| [DirtyPlugins](plugins/DirtyPlugins/) | Required shared runtime, settings hub, suite theme, and database owner. Installed automatically. | 1.2.7 |
 
 ## Shared look and settings
 

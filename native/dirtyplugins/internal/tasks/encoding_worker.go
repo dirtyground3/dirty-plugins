@@ -533,7 +533,7 @@ func (w *encodingWork) prepareFile(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	op.KeepOriginal = op.KeepOriginal || op.Rule.replaces() && op.mayLack(output, identity.Size)
+	op.KeepOriginal = op.KeepOriginal || op.Rule.repair() && op.mayLack(output, identity.Size)
 	converting := op.Rule.Quality == "source" || op.Convert || op.Rule.audioOnly() || op.Rule.repair()
 	if !converting && identity.Size >= op.Identity.Size {
 		w.notSmaller = true

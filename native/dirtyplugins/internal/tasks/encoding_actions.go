@@ -132,6 +132,9 @@ func originalFile(scene encodingScene, op *encodingOperation, outputIDs []string
 	if op.dropsData() {
 		return nil, encodingError("Original has data tracks that its repaired copy lacks; retained")
 	}
+	if op.KeepOriginal {
+		return nil, encodingError("Original may hold something that its repaired copy lacks; retained")
+	}
 	if slices.Contains(outputIDs, source.ID) {
 		return nil, encodingError("Original is also a replacement in this job")
 	}
