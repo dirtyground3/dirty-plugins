@@ -2,6 +2,10 @@
 
 Newest first. Each GitHub Release of DirtyRank uses the entry that names its version.
 
+- **DirtyRank 1.2.2:** a card no longer stays on "Loading top scene…".
+  - Turning off the automatic previews while one loads ends its loading message.
+  - When two categories in a box have the same name, the message under the field now speaks of the box.
+
 - **DirtyRank 1.2.1:** horizontal performer pictures are shown whole.
   - In a battle, the card of a performer with a horizontal picture takes the picture's shape instead of cropping it.
   - On the leaderboards the card keeps the size of the others, with a blurred copy of the picture around it.

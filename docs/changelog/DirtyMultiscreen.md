@@ -2,6 +2,9 @@
 
 Newest first. Each GitHub Release of DirtyMultiscreen uses the entry that names its version.
 
+- **DirtyMultiscreen 1.2.6:** switching whether screens move without edit mode no longer reloads
+  the scenes that play.
+
 - **DirtyMultiscreen 1.2.5:** pause every screen at once, and arrange the buttons your way.
   - A new button at the top right pauses every screen, then starts them all.
   - In the Navigation settings, drag the buttons on every screen into the order you like. The buttons at the top right

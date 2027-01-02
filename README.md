@@ -23,13 +23,13 @@ a shared SQLite database, and is installed automatically as a dependency.
 | Plugin | What it does | Version |
 | --- | --- | ---: |
 | [DirtyStats](plugins/DirtyStats/) | A customizable dashboard and a page for every statistic: highlights, a yearly rewind, play activity, growth, ages, ratings, studios, tags and cast connections, plus comparisons with StashDB. | 1.2.4 |
-| [DirtyRank](plugins/DirtyRank/) | Ranks performers in boxes chosen by Stash filters through category battles: one editable verdict from -3 to 3 per pair, ratings fitted to every verdict, battles ordered by the information they add, Gauntlet mode and leaderboards. | 1.2.1 |
-| [DirtyMultiscreen](plugins/DirtyMultiscreen/) | Plays scenes or markers in a configurable, immersive multi-pane grid. | 1.2.5 |
-| [DirtyFileExtractor](plugins/DirtyFileExtractor/) | Copies selected scene or image files and extracts selected markers as precisely bounded MP4 clips without changing the originals. | 1.2.1 |
+| [DirtyRank](plugins/DirtyRank/) | Ranks performers in boxes chosen by Stash filters through category battles: one editable verdict from -3 to 3 per pair, ratings fitted to every verdict, battles ordered by the information they add, Gauntlet mode and leaderboards. | 1.2.2 |
+| [DirtyMultiscreen](plugins/DirtyMultiscreen/) | Plays scenes or markers in a configurable, immersive multi-pane grid. | 1.2.6 |
+| [DirtyFileExtractor](plugins/DirtyFileExtractor/) | Copies selected scene or image files and extracts selected markers as precisely bounded MP4 clips without changing the originals. | 1.2.2 |
 | [DirtyTasks](plugins/DirtyTasks/) | Organizes files, creates additional encoded versions on the same scene, updates scene tags and performer details with independent action triggers, and backs up library data. | 1.2.3 |
-| [DirtyCaptions](plugins/DirtyCaptions/) | Displays embedded text subtitles and filters scenes by embedded caption tracks without separate subtitle files or video re-encoding. | 1.2.1 |
-| [DirtyUI](plugins/DirtyUI/) | Gives Stash's own pages the suite theme, with cards, a menu bar and a filter bar you can arrange. | 1.0.1 |
-| [DirtyPlugins](plugins/DirtyPlugins/) | Required shared runtime, settings hub, suite theme, and database owner. Installed automatically. | 1.2.7 |
+| [DirtyCaptions](plugins/DirtyCaptions/) | Displays embedded text subtitles and filters scenes by embedded caption tracks without separate subtitle files or video re-encoding. | 1.2.2 |
+| [DirtyUI](plugins/DirtyUI/) | Gives Stash's own pages the suite theme, with cards, a menu bar and a filter bar you can arrange. | 1.0.2 |
+| [DirtyPlugins](plugins/DirtyPlugins/) | Required shared runtime, settings hub, suite theme, and database owner. Installed automatically. | 1.2.8 |
 
 ## Shared look and settings
 

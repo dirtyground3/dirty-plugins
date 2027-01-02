@@ -2,6 +2,8 @@
 
 Newest first. Each GitHub Release of DirtyFileExtractor uses the entry that names its version.
 
+- **DirtyFileExtractor 1.2.2:** unused code removed. Nothing changes in use.
+
 - **DirtyFileExtractor 1.2.1:** long lists scroll more smoothly. The plugin no longer measures the page each time a list
   changes.
 

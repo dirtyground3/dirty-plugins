@@ -2,6 +2,9 @@
 
 Newest first. Each GitHub Release of DirtyUI uses the entry that names its version.
 
+- **DirtyUI 1.0.2:** performers show on a scene card when you place them only in the look for pointing at it.
+  Before, they stayed hidden unless the card's normal look had them too.
+
 - **DirtyUI 1.0.1:** a menu bar that knows your other plugins, tables that load as you scroll, labels that stay in view,
   and faster Masonry.
   - The menu bar's **Entries** also list the buttons of your Dirty plugins that are turned off, such as DirtyRank's

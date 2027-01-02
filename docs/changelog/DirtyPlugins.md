@@ -2,6 +2,10 @@
 
 Newest first. Each GitHub Release of DirtyPlugins uses the entry that names its version.
 
+- **DirtyPlugins 1.2.8:** undo works in DirtyRank after you disable a category.
+  - Undoing a DirtyRank verdict no longer fails when its category or box has been disabled since.
+  - Without a destination folder, DirtyFileExtractor now says where to choose one.
+
 - **DirtyPlugins 1.2.7:** DirtyTasks keeps originals and backups you may still need, and undoing an import is complete.
   - **Delete all old files…** in DirtyTasks leaves an original when its repaired file may lack something it holds. Repairs
     that add a copy are judged like those that replace the original. This counts for repairs made from now on; copies
