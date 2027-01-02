@@ -454,7 +454,6 @@ export function createQueries(DirtyPlugins: Pick<Hub, "graphql">, stash: Pick<Ho
       signal: AbortSignal,
     ): Promise<number | undefined> =>
       pagesHolding(await queueIds(scope, marker, signal), [id], Number(scope.filter.per_page))[0],
-    findSceneMarkersQuery: MARKERS,
     incrementSceneOQuery: INCREMENT_O,
   };
 }

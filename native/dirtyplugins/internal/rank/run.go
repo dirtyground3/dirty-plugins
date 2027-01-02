@@ -85,7 +85,7 @@ func (r repository) run(mode string, args rankRequest) (any, error) {
 		case "undo":
 			return r.undo(args, settings)
 		case "loadVerdicts":
-			pool, err := settings.pool(args, false, false)
+			pool, err := settings.pool(args, false)
 			if err != nil {
 				return nil, err
 			}
@@ -106,7 +106,7 @@ func (r repository) reset(args rankRequest) (any, error) {
 		if err != nil {
 			return err
 		}
-		pool, err := normalizeSettings(raw).pool(args, false, false)
+		pool, err := normalizeSettings(raw).pool(args, false)
 		if err != nil {
 			return err
 		}

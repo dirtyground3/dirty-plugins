@@ -110,7 +110,6 @@ function fixture(fail = {}) {
     react: { StateView: noop, StatisticSelector: noop },
     debugLog: noop,
     theme: {
-      defaultKey: "classic",
       currentKey: "classic",
       normalizeKey: key => key,
       ready: Promise.resolve("classic"),

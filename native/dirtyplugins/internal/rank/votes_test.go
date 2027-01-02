@@ -99,6 +99,32 @@ func (v votes) near(label string, got, want float64) {
 	}
 }
 
+func TestAVoteIsUndoneAfterItsCategoryOrBoxIsDisabled(t *testing.T) {
+	v := newVotes(t)
+	settings := func(box, category bool) values {
+		boxes, _ := json.Marshal([]values{{"id": "BOX-TEST", "enabled": box}, {"id": "BOX-OTHER", "enabled": true}})
+		categories, _ := json.Marshal(values{"BOX-TEST": []values{{"id": "first", "name": "First", "enabled": category}, {"id": "other", "name": "Other"}}})
+		return values{"genderBoxes": string(boxes), "categories": string(categories)}
+	}
+	pair := values{"categoryId": "first", "cohort": "BOX-TEST", "leftId": "2", "rightId": "10"}
+	v.must("saveSettings", nil, values{"settings": settings(true, true), "expectedRevision": 0})
+	v.must("record", nil, pair, values{"score": 2, "verdictId": "one"})
+	v.must("record", nil, pair, values{"score": 1, "verdictId": "two"})
+
+	v.must("saveSettings", nil, values{"settings": settings(true, false), "expectedRevision": 1})
+	v.refuse("disabled DirtyRank category", "record", pair, values{"score": 1, "verdictId": "three"})
+	v.must("undo", nil, pair, values{"verdictId": "two"})
+
+	v.must("saveSettings", nil, values{"settings": settings(false, true), "expectedRevision": 2})
+	v.refuse("battles are disabled", "record", pair, values{"score": 1, "verdictId": "three"})
+	v.must("undo", nil, pair, values{"verdictId": "one"})
+
+	var stored struct{ Verdicts [][]any }
+	if v.must("loadVerdicts", &stored, pair); len(stored.Verdicts) != 0 {
+		t.Errorf("after undoing: %v", stored.Verdicts)
+	}
+}
+
 func TestVotesAreRecordedConfirmedAndUndone(t *testing.T) {
 	v := newVotes(t)
 	var saved struct {

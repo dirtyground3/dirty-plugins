@@ -19,7 +19,7 @@ type fitSettings struct {
 
 type settings struct {
 	fitSettings
-	// A category can be read/reset even when disabled. Only recording needs an enabled box.
+	// A category can be read, reset and undone even when disabled. Only recording needs an enabled box and category.
 	boxes      map[string]bool
 	categories map[string]map[string]bool
 }
@@ -42,7 +42,6 @@ var constants = func() (value struct {
 var (
 	standardCohorts = []string{"FEMALE", "MALE", "TRANSGENDER_FEMALE", "TRANSGENDER_MALE", "INTERSEX", "NON_BINARY"}
 	customCohort    = regexp.MustCompile("^BOX-[A-Z0-9-]{1,60}$")
-	slugSeparators  = regexp.MustCompile("[^a-z0-9]+")
 )
 
 func validCohort(cohort string) bool {
@@ -186,7 +185,7 @@ type poolID struct{ category, cohort string }
 
 func (p poolID) key() string { return p.category + "|" + p.cohort }
 
-func (s settings) pool(args rankRequest, recording, requireCategoryEnabled bool) (poolID, error) {
+func (s settings) pool(args rankRequest, recording bool) (poolID, error) {
 	cohort := strings.ToUpper(trimSpace(args.Cohort))
 	enabled, exists := s.boxes[cohort]
 	if !exists {
@@ -197,7 +196,7 @@ func (s settings) pool(args rankRequest, recording, requireCategoryEnabled bool)
 	}
 	id := trimSpace(args.CategoryID)
 	enabled, exists = s.categories[cohort][id]
-	if !exists || requireCategoryEnabled && !enabled {
+	if !exists || recording && !enabled {
 		return poolID{}, fmt.Errorf("Unknown or disabled DirtyRank category for %s: %s", cohort, id)
 	}
 	return poolID{id, cohort}, nil

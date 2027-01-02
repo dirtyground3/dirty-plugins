@@ -777,6 +777,37 @@ test("nothing is written over a scene's video until the hover state says so", ()
   });
 });
 
+test("performers show in the state that has them, and under Stash's text only there", () => {
+  const shownBy = (settings, patch) => {
+    const page = start({ kept: { dirtyUIDisplay: JSON.stringify({ sceneText: "own", ...settings }) } });
+    const scene = { performers: [{ id: "4", name: "Ada" }] };
+    const looks = [];
+    const visit = (node, look) => {
+      if (Array.isArray(node)) return node.forEach(child => visit(child, look));
+      if (!node || typeof node !== "object") return;
+      if (typeof node.type === "function") return visit(node.type(node.props), look);
+      const { className = "", children } = node.props;
+      if (className === "dui-card-performers") looks.push(look);
+      visit(children, /dui-(rest|pointed)/.exec(className)?.[0] || look);
+    };
+    if (patch === "SceneCard.Details") visit(page.patches[patch].change({ scene }, null), "text");
+    else {
+      const props = { className: "scene-card", image: { props: { scene } }, title: "A", url: "/" };
+      const card = page.patches.GridCard.change(props)[0];
+      visit([card.overlays, card.details], "both");
+    }
+    return looks;
+  };
+  const hover = { scenePerformers: false, sceneLayout: "top sceneTitle", sceneHoverLayout: "bottom scenePerformers" };
+  assert.deepEqual(shownBy(hover), ["dui-pointed"], "switched on for the hover state alone");
+  const both = { scenePerformers: true, sceneLayout: "bottom scenePerformers", sceneHoverLayout: "" };
+  assert.equal(shownBy(both).length > 0, true);
+  const text = settings => shownBy(settings, "SceneCard.Details");
+  assert.deepEqual(text({ sceneText: "below", scenePerformers: true }), ["text"]);
+  assert.deepEqual(text({ sceneText: "below", scenePerformers: false }), []);
+  assert.deepEqual(text(both), [], "an arranged card has them in their own place");
+});
+
 test("the settings' preview shows one state and keeps the room of the other", () => {
   const settings = {
     performerLayout: "bottom performerName",

@@ -34,7 +34,7 @@ hub?.registerPlugin(PLUGIN_ID, () => {
       result,
       { className },
       result.props.children,
-      <CaptionsController key="dirty-captions-controller" scene={props.scene} capture={capture} />,
+      <CaptionsController key="dirty-captions-controller" scene={props.scene} />,
     );
   });
 });

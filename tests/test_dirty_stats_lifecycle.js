@@ -15,7 +15,7 @@ async function main() {
     window: {
       PluginApi: { React: {} },
       DirtyPlugins: {
-        theme: { defaultKey: "classic" },
+        theme: {},
         getPluginSettings: () => new Promise(resolve => pending.push(resolve)),
       },
     },

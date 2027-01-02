@@ -24,7 +24,7 @@ func parseChoice(args rankRequest, settings settings, recording bool) (choice, e
 		return c, errors.New("A verdict requires a valid idempotency ID")
 	}
 	var err error
-	c.pool, err = settings.pool(args, recording, true)
+	c.pool, err = settings.pool(args, recording)
 	return c, err
 }
 

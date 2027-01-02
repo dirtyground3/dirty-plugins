@@ -77,9 +77,8 @@ loads and reports unavailable components; it does not replace native performer
 cards, scene players, or their theme behaviour. Use
 `DirtyPlugins.native.ensureComponents(loadableName, requiredNames)` when one
 Stash module registers several components, as the Stats filters do.
-`DirtyPlugins.react.Dialog` and `DirtyPlugins.ui.manageDialog` share focus,
-Escape, stacked scroll locks, and focus restoration across React and DOM
-dialogs. A dialog containing Stash filters uses `allowNativePopup` so a native
+`DirtyPlugins.react.Dialog` and the folder picker share focus, Escape, stacked
+scroll locks, and focus restoration. A dialog containing Stash filters uses `allowNativePopup` so a native
 popup can take focus. `DirtyPlugins.ui.pickFolder({ title, initialPath, onSelect })`
 opens the shared server folder picker over Stash's directory query; a rejected
 `onSelect` keeps it open with the error, and capture mode hides folder names. `DirtyPlugins.captureEnabled`
@@ -120,7 +119,7 @@ the installed DirtyPlugins folder. The backup itself is only read, and Stash's
 own data is not part of an import.
 
 Stash's own pages keep the host theme unless DirtyUI is installed.
-`DirtyPlugins.theme.defaultKey` is `destijl-dark` (De Stijl Dark). An existing DirtyStats
+The default theme is `destijl-dark` (De Stijl Dark). An existing DirtyStats
 theme remains effective until a suite theme is saved; unknown values display
 De Stijl Dark without rewriting storage. `DirtyPlugins.theme.subscribe` signals
 changes to Stats charts, and `currentKey` exposes the resolved choice.

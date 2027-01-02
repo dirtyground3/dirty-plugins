@@ -285,7 +285,6 @@ export interface FilterProps {
   onClose(): void;
 }
 export interface ThemeApi {
-  defaultKey: string;
   currentKey: string;
   normalizeKey(value: unknown): string;
   subscribe(listener: (key: string) => void): () => void;
@@ -316,7 +315,7 @@ export interface HubApi {
   ): Promise<{ revision: number; settings?: Record<string, unknown> }>;
   createSaveController: typeof createSaveController;
   createJobHook: typeof createJobHook;
-  ui: Pick<typeof import("./dialogs"), "notify" | "manageDialog"> & Pick<typeof import("./folderPicker"), "pickFolder">;
+  ui: Pick<typeof import("./dialogs"), "notify"> & Pick<typeof import("./folderPicker"), "pickFolder">;
   react: typeof import("./components/Controls") &
     typeof import("./components/Settings") &
     typeof import("./components/Navigation") &

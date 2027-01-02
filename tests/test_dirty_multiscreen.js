@@ -692,7 +692,6 @@ async function main() {
     avoidDuplicates: true,
     splitScenes: false,
     markerDuration: 30,
-    moveWithoutEditing: false,
   });
   assert.deepEqual(
     a.normalizeSettings({ startMuted: false, randomStart: false, loopScenes: false, pauseWhenHidden: false }),
@@ -724,7 +723,13 @@ async function main() {
   ]);
   for (const row of [a.SCREEN_BUTTONS, a.CORNER_BUTTONS])
     assert.equal(a.DEFAULT_SETTINGS[row.order], Object.keys(row.settings).join(), "the default order is the first one");
-  assert.equal(a.normalizeSettings({ moveWithoutEditing: "true" }).moveWithoutEditing, true);
+  assert.deepEqual(
+    a.normalizeSettings({ moveWithoutEditing: true }),
+    defaults,
+    "moving without editing is absent from query settings",
+  );
+  assert.equal(a.normalizeMoveWithoutEditing({}), false, "moving without editing is opt-in");
+  assert.equal(a.normalizeMoveWithoutEditing({ moveWithoutEditing: "true" }), true);
   assert.equal(a.normalizeSnapDividers({}), true, "edges snap by default");
   assert.equal(a.normalizeSnapDividers({ snapDividers: "false" }), false);
   assert.equal(a.normalizeRightClickOptions({}), false, "right-click controls are opt-in");

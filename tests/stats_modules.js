@@ -86,7 +86,6 @@ function prepare(context, currentTheme) {
   // The 1.0 hub always provides the full theme API; suites override what they exercise.
   hub.theme = Object.assign(
     {
-      defaultKey: "classic",
       currentKey: "classic",
       normalizeKey: key => key,
       ready: Promise.resolve("classic"),

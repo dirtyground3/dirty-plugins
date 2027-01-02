@@ -97,7 +97,7 @@ func readOptions(raw map[string]json.RawMessage) (options, error) {
 	}
 	root := str("destinationFolder")
 	if root == "" {
-		return options{}, errors.New("Set Destination folder under Settings > Plugins > DirtyFileExtractor first")
+		return options{}, errors.New("Choose the Destination folder in DirtyFileExtractor's settings first")
 	}
 	root = expandFolder(root)
 	if info, err := os.Stat(root); err == nil && !info.IsDir() {

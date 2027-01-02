@@ -161,7 +161,7 @@ async function main() {
   ])
     assert.equal(hub[name], undefined, name);
   for (const name of ["html", "SettingsField"]) assert.equal(hub.react[name], undefined, name);
-  assert.deepEqual(Object.keys(hub.ui).sort(), ["manageDialog", "notify", "pickFolder"]);
+  assert.deepEqual(Object.keys(hub.ui).sort(), ["notify", "pickFolder"]);
   assert.equal(hub.theme.load, undefined);
   const definition = (pluginId, name) => h.settingsDefinitions[pluginId].settings[name];
   const numberField = domain.fieldDefinition("multiscreen", {

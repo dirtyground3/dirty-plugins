@@ -175,7 +175,7 @@ func makePlan(ctx context.Context, items []item, opt options, result *extraction
 		base := operation{kind: item.kind, id: item.id}
 		if clip := item.clip; clip != nil {
 			if clip.Seconds == nil {
-				missing("marker start time is not a number (None)")
+				missing("marker has no start time")
 				continue
 			}
 			files = files[:1]

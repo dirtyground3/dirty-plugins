@@ -6,7 +6,7 @@ import type { NativeProps, PanelProps } from "../../DirtyPlugins/src/types";
 import { cardWidth } from "./cardWidth";
 import { CardFacts, PERFORMER_FACTS, SCENE_FACTS, SCENE_YEAR } from "./components/CardFacts";
 import { arrangeCard, cardOf } from "./components/CardParts";
-import { CardPerformers } from "./components/CardPerformers";
+import { PerformersInPlace } from "./components/CardPerformers";
 import { RatingInPlace } from "./components/CardRating";
 import { CardRow } from "./components/CardRow";
 import { TagsInPlace } from "./components/CardTags";
@@ -108,7 +108,7 @@ hub?.registerPlugin(PLUGIN_ID, () => {
   addTo("SceneCard.Details", ({ scene }) => ({
     before: (
       <React.Fragment>
-        <CardPerformers performers={scene?.performers} />
+        <PerformersInPlace performers={scene?.performers} />
         <CardFacts item={scene} facts={SCENE_FACTS} kind="scene" />
         <CardFacts item={scene} facts={SCENE_YEAR} kind="scene" />
         <TagsInPlace item={scene} kind="scene" />

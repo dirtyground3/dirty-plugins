@@ -19,12 +19,6 @@ func Backup(conn *sql.Conn, folder string) (string, error) {
 	return target, BackupTo(conn, target)
 }
 
-// BackupBeforeMigration uses a separate reader while the schema writer holds
-// the lock. The snapshot contains the committed state before the migration.
-func BackupBeforeMigration(path string) error {
-	return SnapshotFile(path, filepath.Join(filepath.Dir(path), backupName()))
-}
-
 func backupName() string {
 	var id [16]byte
 	rand.Read(id[:])

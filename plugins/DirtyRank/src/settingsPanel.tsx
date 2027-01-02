@@ -326,16 +326,14 @@ export function DirtyRankSettings(props: PanelProps) {
             .toLowerCase() === name,
       )
     )
-      return "Use a unique name for this performer sex.";
+      return "Use a name that is unique within this box.";
     return "";
   }
 
   const visibleStatus = documentationCapture()
     ? error
       ? "Operation failed; details hidden in documentation mode."
-      : status.indexOf("Backup created:") === 0
-        ? "Backup created; path hidden in documentation mode."
-        : status
+      : status
     : error || status;
 
   // Inactive tabs stay mounted but hidden, so unsaved input and validation survive switching.

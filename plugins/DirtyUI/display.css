@@ -544,7 +544,7 @@
 }
 
 /* Only what another plugin added is still to be shown. */
-.dui-extra > :is(.scene-card__details, .performer-card__age, .dui-card-facts, .dui-card-performers) {
+.dui-extra > :is(.scene-card__details, .performer-card__age, .dui-card-facts) {
   display: none;
 }
 

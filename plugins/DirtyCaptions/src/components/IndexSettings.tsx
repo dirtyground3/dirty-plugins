@@ -10,27 +10,25 @@ export function IndexSettings() {
     [error, setError] = React.useState("");
   const alive = React.useRef(true),
     locked = React.useRef(false),
-    revision = React.useRef(0),
-    request = React.useRef(0);
+    revision = React.useRef(0);
   React.useEffect(() => {
     alive.current = true;
     let polling = false;
     function poll() {
       if (!alive.current || locked.current || polling) return;
       polling = true;
-      const version = revision.current,
-        id = ++request.current;
+      const version = revision.current;
       hub
         .runPluginOperation<Status>(PLUGIN_ID, { mode: "indexStatus" })
         .then(
           result => {
-            if (alive.current && version === revision.current && id === request.current) {
+            if (alive.current && version === revision.current) {
               setStatus(result);
               setError("");
             }
           },
           failure => {
-            if (alive.current && version === revision.current && id === request.current) setError(failure.message);
+            if (alive.current && version === revision.current) setError(failure.message);
           },
         )
         .finally(() => {
@@ -43,7 +41,6 @@ export function IndexSettings() {
     const timer = window.setInterval(poll, 3000);
     return () => {
       alive.current = false;
-      request.current++;
       window.clearInterval(timer);
     };
   }, []);

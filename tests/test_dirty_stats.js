@@ -38,7 +38,7 @@ const context = {
       graphql() {},
       captureEnabled: search => search === "?docsCapture=1",
       react: {},
-      theme: { defaultKey: "classic", ready: Promise.resolve("candy") },
+      theme: { ready: Promise.resolve("candy") },
       ui: { notify: (...args) => notifications.push(args) },
       getPluginSettings: () => Promise.resolve(storedSettings),
       configurePlugin: (pluginId, settings) => {

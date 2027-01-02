@@ -405,6 +405,19 @@ async function main() {
     new Promise(done => {
       resolve = done;
     });
+  // Switched off while the preview waits or loads, autoplay leaves no card that says it is loading.
+  for (const requested of [false, true]) {
+    const switched = card(true);
+    switched.render();
+    if (requested) await flush();
+    assert(visibleText(switched.render()).includes("Loading top scene"));
+    switched.props.settings = { ...switched.props.settings, autoPlayTopScenes: false };
+    switched.render();
+    assert(!visibleText(switched.render()).includes("Loading top scene"), "a cancelled preview is no longer loading");
+    if (requested) assert(calls.at(-1).signal.aborted);
+    switched.unmount();
+  }
+  timers.clear();
   const cancelled = card(true);
   cancelled.render();
   await flush();

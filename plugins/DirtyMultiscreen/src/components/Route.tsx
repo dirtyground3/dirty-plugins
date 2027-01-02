@@ -20,6 +20,7 @@ import {
   GRID_LIMITS,
   growGrid,
   normalizeFitVideos,
+  normalizeMoveWithoutEditing,
   normalizePlayback,
   normalizeRightClickOptions,
   normalizeSnapDividers,
@@ -31,7 +32,7 @@ import {
 } from "../domain/settings";
 import { loadGridSize, storeGridSize, useRecentGrid } from "../savedGrids";
 import { saveScreenshot } from "../screenshot";
-import { contexts, DirtyPlugins, PluginApi, React } from "../runtime";
+import { contexts, DirtyPlugins, PLUGIN_ID, PluginApi, React } from "../runtime";
 import { icon, PluginIconButton, StateView } from "./Controls";
 import { VisibleOCounterButton } from "./Counter";
 import { refuseLink, useDrops } from "./Drops";
@@ -64,7 +65,6 @@ import type {
   SeenHistory,
   SessionSearch,
 } from "../types";
-const PLUGIN_ID = "multiscreen";
 const closeRoute = () => {
   if (window.history.length > 1) window.history.back();
   else window.location.assign("/scenes");
@@ -217,6 +217,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
   const rawSettings = settingsQuery.data;
   const fitVideos = normalizeFitVideos(rawSettings);
   const snapDividers = normalizeSnapDividers(rawSettings);
+  const moveWithoutEditing = normalizeMoveWithoutEditing(rawSettings);
   const rightClickOptions = normalizeRightClickOptions(rawSettings);
   // Nothing is saved before the settings say how many autosaves to keep.
   const recentGrids = settingsQuery.loading ? 0 : normalizeRecentGrids(rawSettings);
@@ -689,7 +690,7 @@ function MultiscreenSession({ onRestart }: { onRestart(): void }) {
           onLayoutChange={setLayout}
           editing={editing}
           onFinishEditing={() => setEditing(false)}
-          moveWithoutEditing={settings.moveWithoutEditing}
+          moveWithoutEditing={moveWithoutEditing}
           snapDividers={snapDividers}
           rightClickOptions={rightClickOptions}
           fitVideos={fitVideos}

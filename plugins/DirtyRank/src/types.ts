@@ -134,7 +134,6 @@ export interface RankPerformer {
   gender?: string;
   image_path?: string;
   scene_count?: number;
-  dirtyRankState?: Record<string, RankPool>;
 }
 export interface RankEntry {
   performer: RankPerformer;

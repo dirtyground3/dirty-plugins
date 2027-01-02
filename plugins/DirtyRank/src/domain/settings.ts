@@ -22,13 +22,6 @@ type BoundedKey = Exclude<keyof typeof limits, "leaderboardPerformerCount">;
 export const CATEGORY_PREFERENCE_STORAGE_KEY = "dirtyRank:selectedCategoryByCohort";
 // Defaults, bounds and presets are generated from schemas/dirtyRank.settings.json.
 export const DEFAULT_CATEGORY_DEFINITIONS = constants.defaultCategories.map(category => Object.assign({}, category));
-function defaultCategoriesByCohort() {
-  const result: Record<string, RankCategory[]> = {};
-  COHORTS.forEach(cohort => {
-    result[cohort[0]] = DEFAULT_CATEGORY_DEFINITIONS.map(category => Object.assign({}, category));
-  });
-  return result;
-}
 // Rating strategies subtract `uncertainty` category RDs before comparing with the category average.
 export const OVERALL_SCORE_STRATEGIES = [
   {
@@ -91,10 +84,6 @@ export function overallScoreParameterError(
     ? "Enter a number from " + definition.min + " to " + definition.max + "."
     : "";
 }
-export const DEFAULT_SETTINGS = Object.assign(
-  { categoriesByCohort: defaultCategoriesByCohort() },
-  JSON.parse(JSON.stringify(defaults)) as typeof defaults,
-);
 /** The advanced rating values that "Undo changes" restores. */
 export const RATING_PARAMETER_KEYS = [
   "initialRating",
@@ -126,7 +115,6 @@ function parseBoxes(value: unknown, enabledCohorts: string[]) {
   if (Array.isArray(value))
     value.slice(0, 24).forEach(input => {
       const raw = asObject(input);
-      if (!raw || typeof raw !== "object") return;
       const id = String(raw.id || "")
         .trim()
         .toUpperCase();
@@ -204,7 +192,6 @@ function parseCategoryList(value: unknown) {
   const categories: RankCategory[] = [];
   inputs.slice(0, 24).forEach(input => {
     const raw = asObject(input);
-    if (!raw || typeof raw !== "object") return;
     const name = String(raw.name || "")
       .trim()
       .slice(0, 80);

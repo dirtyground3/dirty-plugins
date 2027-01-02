@@ -27,6 +27,9 @@ export const normalizeFitVideos = (rawSettings: Record<string, unknown>) =>
 /** Whether dragged dividers stick at eighths, chosen in the grid picker. */
 export const normalizeSnapDividers = (rawSettings: Record<string, unknown>) =>
   coerceBoolean(rawSettings.snapDividers, DEFAULT_SETTINGS.snapDividers);
+/** Whether screens move and resize outside edit mode. */
+export const normalizeMoveWithoutEditing = (rawSettings: Record<string, unknown>) =>
+  coerceBoolean(rawSettings.moveWithoutEditing, DEFAULT_SETTINGS.moveWithoutEditing);
 /** Whether a right-click shows a screen's edit controls outside edit mode. */
 export const normalizeRightClickOptions = (rawSettings: Record<string, unknown>) =>
   coerceBoolean(rawSettings.rightClickOptions, DEFAULT_SETTINGS.rightClickOptions);
@@ -98,7 +101,6 @@ export function normalizeSettings(rawSettings: Record<string, unknown>): Setting
       LIMITS.markerDuration.min,
       LIMITS.markerDuration.max,
     ),
-    moveWithoutEditing: coerceBoolean(rawSettings.moveWithoutEditing, DEFAULT_SETTINGS.moveWithoutEditing),
   };
 }
 /** The settings the queue was dealt under: a grid grown by + keeps the queue of the grid it grew from. */

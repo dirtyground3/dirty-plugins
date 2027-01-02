@@ -37,8 +37,10 @@ export function PerformerCard(props: PerformerCardProps): R.JSX.Element | null {
     };
   }, []);
   React.useEffect(() => {
-    if (props.settings.autoPlayTopScenes && Number(performer.scene_count || 0) > 0) {
-      setSceneLoading(true);
+    const plays = props.settings.autoPlayTopScenes && Number(performer.scene_count || 0) > 0;
+    // The cleanup cancelled what was loading, so this also ends its message.
+    setSceneLoading(plays);
+    if (plays) {
       autoPreviewTimerRef.current = window.setTimeout(() => {
         openTopScene(true);
       }, 400);

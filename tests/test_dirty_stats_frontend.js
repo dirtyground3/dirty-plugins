@@ -662,7 +662,6 @@ test("replaceStatsPage sends only the native statistics page to the dashboard", 
       captureUrl: path => path,
       react: {},
       theme: {
-        defaultKey: "classic",
         currentKey: "classic",
         normalizeKey: key => key,
         ready: Promise.resolve("classic"),
@@ -724,7 +723,6 @@ test("the header button follows showInMenu without a reload", async () => {
       getPluginSettings: async pluginId => (pluginId === "dirtyStats" ? { ...stored } : {}),
       react: { NavAction: "nav-action", NavIcon: "nav-icon" },
       theme: {
-        defaultKey: "classic",
         currentKey: "classic",
         normalizeKey: key => key,
         ready: Promise.resolve("classic"),

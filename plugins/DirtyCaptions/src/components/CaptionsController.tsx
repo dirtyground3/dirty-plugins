@@ -15,7 +15,7 @@ function unanswered(error: unknown) {
 }
 
 /** Attaches embedded caption tracks to the native scene player. */
-export function CaptionsController({ scene }: { scene: Scene; capture: boolean }) {
+export function CaptionsController({ scene }: { scene: Scene }) {
   const node = React.useRef<HTMLDivElement>(null),
     [status, setStatus] = React.useState({ message: "", retry: false });
   const [revision, refresh] = React.useState(0),

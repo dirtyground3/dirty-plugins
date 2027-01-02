@@ -8,7 +8,6 @@ function normalizeKey(value: unknown) {
 }
 
 export const theme: ThemeApi = {
-  defaultKey: DEFAULT_VISUAL_THEME,
   currentKey: DEFAULT_VISUAL_THEME,
   normalizeKey,
   subscribe(listener) {

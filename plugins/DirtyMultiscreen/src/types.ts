@@ -15,7 +15,6 @@ export interface Settings {
   avoidDuplicates: boolean;
   splitScenes: boolean;
   markerDuration: number;
-  moveWithoutEditing: boolean;
 }
 /** The buttons a screen can show at its top left. */
 export type ScreenButton = "sceneLink" | "performers" | "studio" | "search" | "oCounter";

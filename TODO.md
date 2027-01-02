@@ -51,10 +51,6 @@ implementing them. Completed work is recorded in Git history and release notes.
   `native/dirtyplugins/internal/tasks/templates.go`: path comparison
   prevents case-only renames on Windows; case-fold duplicates are not detected
   on macOS.
-- [ ] **15. DirtyRank autoplay loading state.**
-  `plugins/DirtyRank/src/components/PerformerCard.tsx`: disabling
-  `autoPlayTopScenes` during a request invalidates its completion callbacks
-  without resetting `sceneLoading`. Reset loading in the setting effect/cleanup.
 - [ ] **17. DirtyFileExtractor repeated transport failures.**
   `native/dirtyplugins/internal/extractor/`:
   decide whether to abort after a bounded number of consecutive transport

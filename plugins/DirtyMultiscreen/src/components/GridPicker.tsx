@@ -2,7 +2,6 @@ import { GRID_LIMITS } from "../domain/settings";
 import { DirtyPlugins, React } from "../runtime";
 import type { GridSize } from "../types";
 
-export type { GridSize };
 export const sizeLabel = ({ columns, rows }: GridSize) => `${columns} × ${rows}`;
 
 /**

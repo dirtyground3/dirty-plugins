@@ -22,7 +22,7 @@ reusing save/error colours.
 | Browser page title | `react.usePageTitle(pluginName, viewTitle)` | Plugin name and current view label |
 | Statistic navigation | `StatisticSelector` with `to` on each option, so the items are links | Available statistics and their routes |
 | Secondary row actions | `ActionMenu` (⋮ overflow menu); an item with `items` opens them beneath it, and `content` shows a node such as a picker | Which actions are rare enough to hide |
-| Modal | `react.Dialog` or `ui.manageDialog` for DOM-created content | Dialog body and data operation |
+| Modal | `react.Dialog` | Dialog body and data operation |
 | Server folder setting | A read-only path with **Browse…** opening `ui.pickFolder` | Title and what the chosen folder saves |
 
 Call `DirtyPlugins.react.usePageTitle("Plugin", "View")` in each route component.
@@ -57,7 +57,7 @@ theme stylesheet from another origin. Stats' category palettes and ECharts
 options stay in Stats. Chart presentation reads CSS roles when options are
 built; literal white and black remain available for data outlines and labels.
 The General settings tab stores `visualTheme` for all suite-owned surfaces.
-`DirtyPlugins.theme.defaultKey` is `destijl-dark` (De Stijl Dark). Without a saved
+The default theme is `destijl-dark` (De Stijl Dark). Without a saved
 suite theme, or with an unknown value, the suite displays De Stijl Dark without
 rewriting storage. `theme.currentKey` and `theme.subscribe` let chart adapters react to a
 change. The selected class sits on the document root, including portals;
@@ -118,9 +118,8 @@ Refract does at 14px, wins: do not override it.
 ## Dialogs and native content
 
 `react.Dialog` renders in `document.body`; give it an accessible label or
-labelled-by heading. `ui.manageDialog` applies the same initial focus, Tab
-loop, Escape handling, stacked scroll lock, and focus return to DOM-created
-dialogs such as FileExtractor's folder picker. Both APIs accept
+labelled-by heading. It handles the initial focus, Tab loop, Escape, stacked
+scroll lock and focus return, as `ui.pickFolder` does. Pass
 `allowNativePopup` when Stash filters open a nested modal outside the dialog.
 Wrap Stash's filtered list in `.dirty-ui-native-filter` when a dialog uses it only
 for its filter: that keeps the search, saved filters and filter button and hides

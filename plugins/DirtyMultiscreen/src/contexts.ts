@@ -63,8 +63,7 @@ const sameList = (held: HeldList, next: Announcement) =>
   held.ids.every((id, index) => id === next.ids![index]);
 
 export function createContexts() {
-  const timers = new Set<number>(),
-    listeners = new Set<() => void>(),
+  const listeners = new Set<() => void>(),
     signatures = new Map<string, string>();
   const lists = new Map<string, ListContext>(),
     details = new Map<string, string>(),
@@ -74,11 +73,7 @@ export function createContexts() {
   function notifyContextChange(key: string, signature: string) {
     if (signatures.get(key) === signature) return;
     signatures.set(key, signature);
-    const id = window.setTimeout(() => {
-      timers.delete(id);
-      listeners.forEach(listener => listener());
-    }, 0);
-    timers.add(id);
+    window.setTimeout(() => listeners.forEach(listener => listener()), 0);
   }
   /** The most recent list any plugin announced for the page; when it is withdrawn, the previous one applies again. */
   function announcedList(pathname: string): LaunchContext | null {

@@ -3,7 +3,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const { sourcePath } = require("./plugin_paths");
+const { runSource, sourcePath } = require("./plugin_paths");
 
 const noop = function () {};
 const React = {
@@ -121,7 +121,7 @@ const hub = window.DirtyPlugins;
 const ui = hub.react;
 assert(hub && ui, "the shared hub should expose the pilot components");
 assert.equal(ui.html, undefined, "the pre-1.0 HTM tag was removed; plugins render TSX");
-assert.equal(hub.theme.defaultKey, "destijl-dark", "the hub owns the suite's default visual theme");
+assert.equal(hub.theme.currentKey, "destijl-dark", "the hub owns the suite's default visual theme");
 
 const titleObservers = [];
 window.MutationObserver = class {
@@ -365,8 +365,9 @@ const opener = {
 };
 const managedDialog = { ...dialog, querySelector: () => firstFocus };
 document.activeElement = opener;
+const { manageDialog } = runSource("DirtyPlugins", "src/dialogs.ts", { document, window });
 let closed = 0;
-const releaseDialog = hub.ui.manageDialog({
+const releaseDialog = manageDialog({
   dialog: managedDialog,
   opener,
   onClose() {
@@ -378,7 +379,7 @@ assert.equal(document.activeElement, firstFocus, "a managed dialog focuses its f
 assert.equal(bodyClasses.has("dirty-ui-modal-open"), true);
 let topClosed = 0;
 const topDialog = { ...dialog, querySelector: () => lastFocus };
-const releaseTop = hub.ui.manageDialog({
+const releaseTop = manageDialog({
   dialog: topDialog,
   opener: firstFocus,
   onClose() {
@@ -421,7 +422,7 @@ const emptyDialog = {
     document.activeElement = this;
   },
 };
-const releaseEmpty = hub.ui.manageDialog({ dialog: emptyDialog, opener });
+const releaseEmpty = manageDialog({ dialog: emptyDialog, opener });
 assert.equal(document.activeElement, emptyDialog, "a dialog without controls remains focusable");
 releaseEmpty();
 
